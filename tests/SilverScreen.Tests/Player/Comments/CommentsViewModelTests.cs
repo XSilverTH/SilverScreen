@@ -653,6 +653,103 @@ public sealed class CommentsViewModelTests
         Assert.Equal("Could not delete comment.", row.DeleteError);
     }
 
+    [Fact]
+    public async Task PostReplyAsync_OnTopLevelComment_InsertsReplyExpandsParentAndUpdatesReplyCount()
+    {
+        var service = new ControlledCommentService
+        {
+            PostReplyHandler = (parentId, text, replyAction) =>
+                Task.FromResult(new YouTubeCommentPostResult(
+                    true,
+                    new YouTubeComment("reply-1", "Alice", text, "Just now", 0, parentId)))
+        };
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+        var request = Assert.Single(service.Requests);
+        request.Completion.SetResult(new YouTubeCommentsResult(
+            [new YouTubeComment("c1", "Bob", "Parent comment", "1h ago", 2, ReplyAction: "reply-token-1")],
+            true,
+            "Loaded"));
+
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+        Assert.True(viewModel.State.VisibleComments[0].CanReply);
+
+        viewModel.BeginReply("c1");
+        Assert.True(viewModel.State.VisibleComments[0].IsReplying);
+
+        var posted = await viewModel.PostReplyAsync("c1", "  Hello Bob!  ", "Alice");
+        Assert.True(posted);
+        Assert.Single(service.ReplyPostCalls);
+        Assert.Equal(("c1", "Hello Bob!", "reply-token-1"), service.ReplyPostCalls[0]);
+
+        Assert.Equal(["c1", "reply-1"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+        Assert.False(viewModel.State.VisibleComments[0].IsReplying);
+        Assert.True(viewModel.State.VisibleComments[0].RepliesExpanded);
+        Assert.Equal(1, viewModel.State.VisibleComments[0].ReplyCount);
+        Assert.Equal("Hello Bob!", viewModel.State.VisibleComments[1].Comment.Text);
+    }
+
+    [Fact]
+    public async Task BeginReply_OnNestedReply_PrefillsAuthorMentionAndPreservesDraft()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+        var request = Assert.Single(service.Requests);
+        request.Completion.SetResult(new YouTubeCommentsResult(
+            [
+                new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyCount: 1, ReplyAction: "tok-1"),
+                new YouTubeComment("r1", "@Alice", "First reply", "30m ago", 0, ParentId: "c1", ReplyAction: "tok-2")
+            ],
+            true,
+            "Loaded"));
+
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+        viewModel.ToggleReplies("c1");
+        viewModel.BeginReply("r1");
+
+        var replyRow = viewModel.State.VisibleComments[1];
+        Assert.True(replyRow.IsReplying);
+        Assert.Equal("@Alice ", replyRow.ReplyDraft);
+
+        viewModel.UpdateReplyDraft("r1", "@Alice custom draft");
+        viewModel.ToggleReplies("c1");
+        viewModel.ToggleReplies("c1");
+        Assert.Equal("@Alice custom draft", viewModel.State.VisibleComments[1].ReplyDraft);
+
+        viewModel.CancelReply("r1");
+        Assert.False(viewModel.State.VisibleComments[1].IsReplying);
+        Assert.Null(viewModel.State.VisibleComments[1].ReplyDraft);
+    }
+
+    [Fact]
+    public async Task PostReplyAsync_WhenServiceFails_SetsReplyErrorAndKeepsDraft()
+    {
+        var service = new ControlledCommentService
+        {
+            PostReplyHandler = (_, _, _) =>
+                Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Rate limited"))
+        };
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+        var request = Assert.Single(service.Requests);
+        request.Completion.SetResult(new YouTubeCommentsResult(
+            [new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyAction: "tok-1")],
+            true,
+            "Loaded"));
+
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+        viewModel.BeginReply("c1");
+        var posted = await viewModel.PostReplyAsync("c1", "My reply");
+
+        Assert.False(posted);
+        var row = Assert.Single(viewModel.State.VisibleComments);
+        Assert.True(row.IsReplying);
+        Assert.False(row.IsPostingReply);
+        Assert.Equal("My reply", row.ReplyDraft);
+        Assert.Equal("Rate limited", row.ReplyError);
+    }
+
     private sealed class ControlledCommentService : IYouTubeCommentService
     {
         public bool SetCommentLikeResult { get; set; } = true;
@@ -668,9 +765,11 @@ public sealed class CommentsViewModelTests
             return Task.FromResult(SetCommentLikeResult);
         }
         public List<(string VideoId, string Text)> PostCalls { get; } = [];
+        public List<(string ParentCommentId, string Text, string? ReplyAction)> ReplyPostCalls { get; } = [];
         public List<(string CommentId, string Text, string? UpdateAction)> UpdateCalls { get; } = [];
         public List<(string CommentId, string? DeleteAction)> DeleteCalls { get; } = [];
         public Func<string, string, Task<YouTubeCommentPostResult>>? PostCommentHandler { get; init; }
+        public Func<string, string, string?, Task<YouTubeCommentPostResult>>? PostReplyHandler { get; init; }
         public Func<string, string, string?, Task<YouTubeCommentPostResult>>? UpdateCommentHandler { get; init; }
         public Func<string, string?, Task<YouTubeCommentActionResult>>? DeleteCommentHandler { get; init; }
 
@@ -682,6 +781,18 @@ public sealed class CommentsViewModelTests
             PostCalls.Add((videoId, text));
             return PostCommentHandler is not null
                 ? PostCommentHandler(videoId, text)
+                : Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Not configured"));
+        }
+
+        public Task<YouTubeCommentPostResult> PostReplyAsync(
+            string parentCommentId,
+            string text,
+            string? replyAction,
+            CancellationToken cancellationToken = default)
+        {
+            ReplyPostCalls.Add((parentCommentId, text, replyAction));
+            return PostReplyHandler is not null
+                ? PostReplyHandler(parentCommentId, text, replyAction)
                 : Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Not configured"));
         }
 

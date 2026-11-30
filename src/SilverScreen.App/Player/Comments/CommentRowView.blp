@@ -87,6 +87,24 @@ Gtk.Box CommentRowView {
                 valign: start;
                 halign: end;
 
+                Gtk.Button comment_reply_button {
+                  valign: center;
+                  visible: false;
+                  tooltip-text: "Reply to comment";
+                  clicked => $OnReplyButtonClicked();
+
+                  styles [
+                    "flat",
+                    "square",
+                  ]
+
+                  Gtk.Image {
+                    icon-name: "mail-reply-sender-symbolic";
+                    pixel-size: 16;
+                    accessible-role: presentation;
+                  }
+                }
+
                 Gtk.Button comment_translate_button {
                   valign: center;
                   visible: false;
@@ -399,6 +417,106 @@ Gtk.Box CommentRowView {
                   label: "Load more replies";
                 }
               }
+            }
+
+            Gtk.Revealer comment_reply_revealer {
+              reveal-child: false;
+              transition-type: slide_down;
+              transition-duration: 200;
+
+              child: Gtk.Box comment_reply_box {
+                orientation: vertical;
+                spacing: 8;
+
+              styles [
+                "comment-reply-box",
+              ]
+
+              Gtk.Box {
+                orientation: horizontal;
+                spacing: 10;
+                hexpand: true;
+
+                Adw.Avatar comment_reply_avatar {
+                  size: 24;
+                  show-initials: true;
+                  valign: start;
+                  accessible-role: presentation;
+                }
+
+                Gtk.Overlay {
+                  hexpand: true;
+
+                  child: Gtk.ScrolledWindow {
+                    hexpand: true;
+                    hscrollbar-policy: never;
+                    vscrollbar-policy: automatic;
+                    propagate-natural-height: true;
+                    min-content-height: 44;
+                    max-content-height: 120;
+
+                    child: Gtk.TextView comment_reply_text {
+                      wrap-mode: word;
+                      accepts-tab: false;
+                      hexpand: true;
+
+                      styles [
+                        "comment-composer-text",
+                      ]
+                    };
+                  };
+
+                  [overlay]
+                  Gtk.Label comment_reply_placeholder {
+                    label: "Add a reply...";
+                    halign: start;
+                    valign: start;
+                    can-target: false;
+
+                    styles [
+                      "dim-label",
+                    ]
+                  }
+                }
+              }
+
+              Gtk.Label comment_reply_error_label {
+                visible: false;
+                wrap: true;
+                xalign: 0;
+
+                styles [
+                  "caption",
+                  "error",
+                ]
+              }
+
+              Gtk.Box {
+                orientation: horizontal;
+                spacing: 8;
+                halign: end;
+
+                Gtk.Button comment_reply_cancel_button {
+                  label: "Cancel";
+                  clicked => $OnReplyCancelClicked();
+
+                  styles [
+                    "comment-composer-button",
+                  ]
+                }
+
+                Gtk.Button comment_reply_submit_button {
+                  label: "Reply";
+                  sensitive: false;
+                  clicked => $OnReplySubmitClicked();
+
+                  styles [
+                    "suggested-action",
+                    "comment-composer-button",
+                  ]
+                }
+              }
+            };
             }
           }
         }

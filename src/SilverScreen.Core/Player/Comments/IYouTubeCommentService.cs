@@ -56,6 +56,18 @@ public interface IYouTubeCommentService
             ErrorMessage: "Posting comments is not supported."));
     }
 
+    /// <summary>Posts a reply to an existing comment using its InnerTube reply token.</summary>
+    Task<YouTubeCommentPostResult> PostReplyAsync(
+        string parentCommentId,
+        string text,
+        string? replyAction,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new YouTubeCommentPostResult(
+            false,
+            ErrorMessage: "Replying to comments is not supported."));
+    }
+
     /// <summary>Updates the text of an existing comment using its InnerTube update token.</summary>
     Task<YouTubeCommentPostResult> UpdateCommentAsync(
         string commentId,

@@ -25,14 +25,18 @@ public partial class CommentRowView : ViewBase<Box>
 
     private readonly NativeMemoryPressure _avatarPressure = new();
     private readonly Action<string>? _beginEditRequested;
+    private readonly Action<string>? _beginReplyRequested;
     private readonly Action<string>? _cancelEditRequested;
+    private readonly Action<string>? _cancelReplyRequested;
     private readonly Action<string>? _deleteRequested;
     private readonly Func<string, bool> _linkActivated;
     private readonly Action<string>? _likeRequested;
     private readonly Action<string>? _loadMoreRepliesRequested;
     private readonly Action<string> _repliesToggleRequested;
+    private readonly Action<string, string>? _replyDraftChanged;
     private readonly Action<string, string>? _saveEditRequested;
     private readonly Action? _stickyCollapseChanged;
+    private readonly Action<string, string>? _submitReplyRequested;
     private readonly Action<string>? _textExpandToggleRequested;
     private readonly IThumbnailService? _thumbnails;
     private readonly Action<string>? _translateRequested;
@@ -52,7 +56,10 @@ public partial class CommentRowView : ViewBase<Box>
     private int _boundDepth;
     private bool? _boundHasMoreReplies;
     private bool _boundIsEditing;
+    private bool _boundIsPostingReply;
+    private bool _boundIsReplying;
     private bool _boundIsTextExpanded;
+    private bool _suppressReplyBufferChanged;
     private bool _boundIsFirstSibling = true;
     private bool _boundIsLastInThread = true;
     private bool _boundIsLastSibling = true;
@@ -78,7 +85,11 @@ public partial class CommentRowView : ViewBase<Box>
         Action<string, string>? saveEditRequested = null,
         Action<string>? deleteRequested = null,
         Action<string>? textExpandToggleRequested = null,
-        Action? stickyCollapseChanged = null)
+        Action? stickyCollapseChanged = null,
+        Action<string>? beginReplyRequested = null,
+        Action<string>? cancelReplyRequested = null,
+        Action<string, string>? replyDraftChanged = null,
+        Action<string, string>? submitReplyRequested = null)
     {
         _repliesToggleRequested =
             repliesToggleRequested ?? throw new ArgumentNullException(nameof(repliesToggleRequested));
@@ -93,6 +104,10 @@ public partial class CommentRowView : ViewBase<Box>
         _deleteRequested = deleteRequested;
         _textExpandToggleRequested = textExpandToggleRequested;
         _stickyCollapseChanged = stickyCollapseChanged;
+        _beginReplyRequested = beginReplyRequested;
+        _cancelReplyRequested = cancelReplyRequested;
+        _replyDraftChanged = replyDraftChanged;
+        _submitReplyRequested = submitReplyRequested;
 
         comment_tree_gutter.SetDrawFunc(DrawTreeLines);
         DisableInnerScrollCapture(comment_text_clip);
@@ -123,6 +138,12 @@ public partial class CommentRowView : ViewBase<Box>
             Lifetime.Track(
                 () => editBuffer.OnChanged += OnEditBufferChanged,
                 () => editBuffer.OnChanged -= OnEditBufferChanged);
+
+        var replyBuffer = comment_reply_text.Buffer;
+        if (replyBuffer is not null)
+            Lifetime.Track(
+                () => replyBuffer.OnChanged += OnReplyBufferChanged,
+                () => replyBuffer.OnChanged -= OnReplyBufferChanged);
         Lifetime.Track(() => { }, () =>
         {
             CancelAvatarLoad();
@@ -270,7 +291,14 @@ public partial class CommentRowView : ViewBase<Box>
         string? editError = null,
         bool isDeleting = false,
         string? deleteError = null,
-        bool isTextExpanded = false)
+        bool isTextExpanded = false,
+        bool canReply = false,
+        bool isReplying = false,
+        bool isPostingReply = false,
+        string? replyDraft = null,
+        string? replyError = null,
+        string? replyAuthorName = null,
+        Texture? replyAvatarTexture = null)
     {
         var displayText = isTranslated && !string.IsNullOrEmpty(translatedText)
             ? translatedText
@@ -432,6 +460,15 @@ public partial class CommentRowView : ViewBase<Box>
         }
 
         comment_inline_actions_box.SetVisible(showNestedToggle || showLoadMore);
+        UpdateReplyControls(
+            sameId,
+            canReply,
+            isReplying,
+            isPostingReply,
+            replyDraft,
+            replyError,
+            replyAuthorName,
+            replyAvatarTexture);
     }
 
     public void Unbind()
@@ -450,6 +487,8 @@ public partial class CommentRowView : ViewBase<Box>
         _boundTranslationError = null;
         _boundDepth = 0;
         _boundIsEditing = false;
+        _boundIsPostingReply = false;
+        _boundIsReplying = false;
         _boundIsTextExpanded = false;
         _isHovered = false;
         _isLongComment = false;
@@ -517,6 +556,29 @@ public partial class CommentRowView : ViewBase<Box>
         comment_delete_cancel_button.SetSensitive(true);
         comment_action_error_label.SetVisible(false);
         comment_action_error_label.SetText(string.Empty);
+        comment_reply_button.SetVisible(false);
+        comment_reply_button.SetSensitive(true);
+        comment_reply_button.RemoveCssClass("accent");
+        comment_reply_revealer.SetRevealChild(false);
+        comment_reply_avatar.Text = string.Empty;
+        comment_reply_avatar.ShowInitials = false;
+        comment_reply_avatar.CustomImage = null!;
+        _suppressReplyBufferChanged = true;
+        try
+        {
+            comment_reply_text.Buffer?.SetText(string.Empty, 0);
+        }
+        finally
+        {
+            _suppressReplyBufferChanged = false;
+        }
+        comment_reply_text.SetSensitive(true);
+        comment_reply_placeholder.SetVisible(true);
+        comment_reply_error_label.SetVisible(false);
+        comment_reply_error_label.SetText(string.Empty);
+        comment_reply_cancel_button.SetSensitive(true);
+        comment_reply_submit_button.SetLabel("Reply");
+        comment_reply_submit_button.SetSensitive(false);
     }
 
     private void UpdateManagementControls(
@@ -647,6 +709,132 @@ public partial class CommentRowView : ViewBase<Box>
     {
         if (!string.IsNullOrEmpty(BoundCommentId))
             _deleteRequested?.Invoke(BoundCommentId);
+    }
+
+    private void UpdateReplyControls(
+        bool sameId,
+        bool canReply,
+        bool isReplying,
+        bool isPostingReply,
+        string? replyDraft,
+        string? replyError,
+        string? replyAuthorName,
+        Texture? replyAvatarTexture)
+    {
+        var allowReply = canReply && _beginReplyRequested is not null;
+        comment_reply_button.SetVisible(allowReply);
+        comment_reply_button.SetSensitive(!isPostingReply);
+        if (isReplying)
+            comment_reply_button.AddCssClass("accent");
+        else
+            comment_reply_button.RemoveCssClass("accent");
+
+        var wasReplying = _boundIsReplying;
+        _boundIsReplying = isReplying;
+        _boundIsPostingReply = isPostingReply;
+
+        comment_reply_revealer.SetRevealChild(isReplying);
+        if (!isReplying)
+        {
+            comment_reply_error_label.SetVisible(false);
+            comment_reply_error_label.SetText(string.Empty);
+            return;
+        }
+
+        var hasAuthor = !string.IsNullOrWhiteSpace(replyAuthorName);
+        comment_reply_avatar.Text = hasAuthor ? replyAuthorName! : string.Empty;
+        comment_reply_avatar.ShowInitials = hasAuthor;
+        comment_reply_avatar.CustomImage = replyAvatarTexture!;
+
+        if (!sameId || !wasReplying)
+        {
+            var initialText = replyDraft ?? string.Empty;
+            var buffer = comment_reply_text.Buffer;
+            if (buffer is not null)
+            {
+                _suppressReplyBufferChanged = true;
+                try
+                {
+                    buffer.SetText(initialText, -1);
+                    buffer.GetEndIter(out var endIter);
+                    buffer.PlaceCursor(endIter);
+                }
+                finally
+                {
+                    _suppressReplyBufferChanged = false;
+                }
+            }
+
+            comment_reply_text.GrabFocus();
+        }
+
+        comment_reply_text.SetSensitive(!isPostingReply);
+        comment_reply_cancel_button.SetSensitive(!isPostingReply);
+        comment_reply_submit_button.SetLabel(isPostingReply ? "Replying…" : "Reply");
+        UpdateReplyInputState(isPostingReply);
+
+        var hasReplyError = !string.IsNullOrWhiteSpace(replyError);
+        comment_reply_error_label.SetVisible(hasReplyError);
+        comment_reply_error_label.SetText(replyError ?? string.Empty);
+    }
+
+    private void OnReplyBufferChanged(object? sender, EventArgs args)
+    {
+        if (_suppressReplyBufferChanged)
+            return;
+
+        var text = UpdateReplyInputState(_boundIsPostingReply);
+        if (!string.IsNullOrEmpty(BoundCommentId))
+            _replyDraftChanged?.Invoke(BoundCommentId, text);
+    }
+
+    private string UpdateReplyInputState(bool isPosting)
+    {
+        var buffer = comment_reply_text.Buffer;
+        if (buffer is null)
+        {
+            comment_reply_placeholder.SetVisible(true);
+            comment_reply_submit_button.SetSensitive(false);
+            return string.Empty;
+        }
+
+        buffer.GetBounds(out var start, out var end);
+        var text = buffer.GetText(start, end, false);
+        comment_reply_placeholder.SetVisible(string.IsNullOrEmpty(text));
+        comment_reply_submit_button.SetSensitive(!isPosting && !string.IsNullOrWhiteSpace(text));
+        return text;
+    }
+
+    private void OnReplyButtonClicked(object? sender, EventArgs args)
+    {
+        if (string.IsNullOrEmpty(BoundCommentId) || _boundIsPostingReply)
+            return;
+
+        if (_boundIsReplying)
+            _cancelReplyRequested?.Invoke(BoundCommentId);
+        else
+            _beginReplyRequested?.Invoke(BoundCommentId);
+    }
+
+    private void OnReplyCancelClicked(object? sender, EventArgs args)
+    {
+        if (!string.IsNullOrEmpty(BoundCommentId))
+            _cancelReplyRequested?.Invoke(BoundCommentId);
+    }
+
+    private void OnReplySubmitClicked(object? sender, EventArgs args)
+    {
+        if (string.IsNullOrEmpty(BoundCommentId))
+            return;
+
+        var buffer = comment_reply_text.Buffer;
+        if (buffer is null)
+            return;
+
+        buffer.GetBounds(out var start, out var end);
+        var text = buffer.GetText(start, end, false);
+        if (!string.IsNullOrWhiteSpace(text))
+            _submitReplyRequested?.Invoke(BoundCommentId, text);
     }
 
     private void UpdateLikeButton(YouTubeComment comment)

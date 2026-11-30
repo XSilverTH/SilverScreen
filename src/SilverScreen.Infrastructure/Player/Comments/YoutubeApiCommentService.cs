@@ -334,6 +334,53 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
         }
     }
 
+    public async Task<YouTubeCommentPostResult> PostReplyAsync(
+        string parentCommentId,
+        string text,
+        string? replyAction,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(parentCommentId) ||
+            string.IsNullOrWhiteSpace(text) ||
+            string.IsNullOrWhiteSpace(replyAction))
+            return new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply.");
+
+        var trimmedText = text.Trim();
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var client = _clientProvider.GetClient();
+            var created = await client.Comments
+                .CreateReplyAsync(replyAction, trimmedText, cancellationToken)
+                .ConfigureAwait(false);
+
+            var mapped = MapComment(created, parentCommentId);
+            lock (_gate)
+            {
+                if (_loadedCommentIds.Add(mapped.Id))
+                {
+                    _loadedComments.Add(mapped);
+                    IncrementParentReplyCount(parentCommentId);
+                }
+            }
+
+            return new YouTubeCommentPostResult(true, mapped);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var message = MapMutationError(exception, "reply to", parentCommentId);
+            return new YouTubeCommentPostResult(false, ErrorMessage: message);
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
     public async Task<YouTubeCommentPostResult> UpdateCommentAsync(
         string commentId,
         string text,
@@ -502,7 +549,21 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
             comment.UnlikeAction,
             comment.UpdateAction,
             comment.DeleteAction,
-            comment.IsEdited);
+            comment.IsEdited,
+            comment.ReplyAction);
+    }
+
+    private void IncrementParentReplyCount(string parentId)
+    {
+        for (var i = 0; i < _loadedComments.Count; i++)
+        {
+            if (!string.Equals(_loadedComments[i].Id, parentId, StringComparison.Ordinal))
+                continue;
+
+            var parent = _loadedComments[i];
+            _loadedComments[i] = parent with { ReplyCount = parent.ReplyCount + 1 };
+            break;
+        }
     }
 
     private void UpdateParentReplyMetadata(string parentId, bool hasMoreReplies)

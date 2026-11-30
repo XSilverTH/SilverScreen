@@ -42,7 +42,12 @@ public sealed record CommentRowState(
     string? EditError = null,
     bool IsDeleting = false,
     string? DeleteError = null,
-    bool IsTextExpanded = false);
+    bool IsTextExpanded = false,
+    bool CanReply = false,
+    bool IsReplying = false,
+    bool IsPostingReply = false,
+    string? ReplyDraft = null,
+    string? ReplyError = null);
 
 public sealed record CommentsViewState(
     CommentsViewStatus Status,
@@ -78,6 +83,10 @@ public sealed class CommentsViewModel(
     private readonly Dictionary<string, string> _editErrors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _deletingIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _deleteErrors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _replyingIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _postingReplyIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _replyDrafts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _replyErrors = new(StringComparer.Ordinal);
     private readonly Lock _loadGate = new();
     private readonly Dictionary<string, List<YouTubeComment>> _repliesByParentId = [];
     private readonly List<string> _topLevelCommentIds = [];
@@ -236,6 +245,171 @@ public sealed class CommentsViewModel(
 
             _postCommentError = string.IsNullOrWhiteSpace(result.ErrorMessage)
                 ? "Could not post comment. Try again shortly."
+                : result.ErrorMessage;
+            PublishVisibleState();
+            return false;
+        }
+    }
+
+    public void BeginReply(string commentId)
+    {
+        lock (_loadGate)
+        {
+            if (_disposed ||
+                string.IsNullOrWhiteSpace(commentId) ||
+                !_commentsById.TryGetValue(commentId, out var comment) ||
+                string.IsNullOrWhiteSpace(comment.ReplyAction) ||
+                _deletingIds.Contains(commentId))
+                return;
+
+            _replyingIds.Add(commentId);
+            _replyErrors.Remove(commentId);
+            if (!_replyDrafts.ContainsKey(commentId) &&
+                !string.IsNullOrWhiteSpace(comment.ParentId) &&
+                !string.IsNullOrWhiteSpace(comment.AuthorName))
+            {
+                var mention = comment.AuthorName.StartsWith('@')
+                    ? comment.AuthorName
+                    : $"@{comment.AuthorName}";
+                _replyDrafts[commentId] = $"{mention} ";
+            }
+
+            PublishVisibleState();
+        }
+    }
+
+    public void UpdateReplyDraft(string commentId, string text)
+    {
+        lock (_loadGate)
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(commentId) || !_replyingIds.Contains(commentId))
+                return;
+
+            _replyDrafts[commentId] = text;
+            if (_replyErrors.Remove(commentId))
+                PublishVisibleState();
+        }
+    }
+
+    public void CancelReply(string commentId)
+    {
+        lock (_loadGate)
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(commentId) || _postingReplyIds.Contains(commentId))
+                return;
+
+            var changed = _replyingIds.Remove(commentId);
+            changed |= _replyDrafts.Remove(commentId);
+            changed |= _replyErrors.Remove(commentId);
+            if (changed)
+                PublishVisibleState();
+        }
+    }
+
+    public async Task<bool> PostReplyAsync(
+        string commentId,
+        string text,
+        string? authorName = null,
+        string? authorAvatarUrl = null)
+    {
+        if (string.IsNullOrWhiteSpace(commentId) || string.IsNullOrWhiteSpace(text))
+            return false;
+
+        YouTubeComment target;
+        string replyAction;
+        long generation;
+        string? videoId;
+        var trimmedText = text.Trim();
+
+        lock (_loadGate)
+        {
+            if (_disposed ||
+                _postingReplyIds.Contains(commentId) ||
+                _deletingIds.Contains(commentId) ||
+                !_commentsById.TryGetValue(commentId, out target!) ||
+                string.IsNullOrWhiteSpace(target.ReplyAction))
+                return false;
+
+            replyAction = target.ReplyAction;
+            _postingReplyIds.Add(commentId);
+            _replyErrors.Remove(commentId);
+            _replyDrafts[commentId] = trimmedText;
+            generation = _loadGeneration;
+            videoId = _videoId;
+            PublishVisibleState();
+        }
+
+        YouTubeCommentPostResult result;
+        try
+        {
+            result = await _comments.PostReplyAsync(commentId, trimmedText, replyAction).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            lock (_loadGate)
+            {
+                _postingReplyIds.Remove(commentId);
+                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                    PublishVisibleState();
+            }
+
+            return false;
+        }
+        catch (Exception exception)
+        {
+            Logger.Warning(exception, "Failed to post reply to comment {CommentId}", commentId);
+            result = new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply. Try again shortly.");
+        }
+
+        lock (_loadGate)
+        {
+            _postingReplyIds.Remove(commentId);
+            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                return false;
+
+            if (result.IsSuccess && result.Comment is { } posted)
+            {
+                var resolvedAuthor = string.IsNullOrWhiteSpace(posted.AuthorName) ||
+                                     string.Equals(posted.AuthorName, "YouTube user", StringComparison.Ordinal) ||
+                                     string.Equals(posted.AuthorName, "You", StringComparison.Ordinal)
+                    ? (string.IsNullOrWhiteSpace(authorName) ? posted.AuthorName : authorName)
+                    : posted.AuthorName;
+                var resolvedAvatar = string.IsNullOrWhiteSpace(posted.AuthorAvatarUrl)
+                    ? authorAvatarUrl
+                    : posted.AuthorAvatarUrl;
+
+                var reply = posted with
+                {
+                    ParentId = commentId,
+                    AuthorName = string.IsNullOrWhiteSpace(resolvedAuthor) ? "You" : resolvedAuthor,
+                    AuthorAvatarUrl = resolvedAvatar
+                };
+
+                var alreadyExists = _commentsById.ContainsKey(reply.Id);
+                _commentsById[reply.Id] = reply;
+                if (!alreadyExists)
+                {
+                    if (!_repliesByParentId.TryGetValue(commentId, out var replies))
+                    {
+                        replies = [];
+                        _repliesByParentId[commentId] = replies;
+                    }
+
+                    replies.Add(reply);
+                    if (_commentsById.TryGetValue(commentId, out var parent))
+                        _commentsById[commentId] = parent with { ReplyCount = parent.ReplyCount + 1 };
+                }
+
+                _expandedCommentIds.Add(commentId);
+                _replyingIds.Remove(commentId);
+                _replyDrafts.Remove(commentId);
+                _replyErrors.Remove(commentId);
+                Publish(CommentsViewStatus.List, State.StatusMessage);
+                return true;
+            }
+
+            _replyErrors[commentId] = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                ? "Could not post reply. Try again shortly."
                 : result.ErrorMessage;
             PublishVisibleState();
             return false;
@@ -958,6 +1132,10 @@ public sealed class CommentsViewModel(
         _editErrors.Clear();
         _deletingIds.Clear();
         _deleteErrors.Clear();
+        _replyingIds.Clear();
+        _postingReplyIds.Clear();
+        _replyDrafts.Clear();
+        _replyErrors.Clear();
         _isPostingComment = false;
         _postCommentError = null;
     }
@@ -1032,6 +1210,8 @@ public sealed class CommentsViewModel(
             var effectiveReplyCount = Math.Max(comment.ReplyCount, loadedReplyCount);
             _editErrors.TryGetValue(commentId, out var editError);
             _deleteErrors.TryGetValue(commentId, out var deleteError);
+            _replyDrafts.TryGetValue(commentId, out var replyDraft);
+            _replyErrors.TryGetValue(commentId, out var replyError);
 
             visibleComments[index] = new CommentRowState(
                 comment,
@@ -1058,7 +1238,12 @@ public sealed class CommentsViewModel(
                 editError,
                 _deletingIds.Contains(commentId),
                 deleteError,
-                _expandedTextCommentIds.Contains(commentId));
+                _expandedTextCommentIds.Contains(commentId),
+                !string.IsNullOrWhiteSpace(comment.ReplyAction),
+                _replyingIds.Contains(commentId),
+                _postingReplyIds.Contains(commentId),
+                replyDraft,
+                replyError);
         }
 
         return Array.AsReadOnly(visibleComments);

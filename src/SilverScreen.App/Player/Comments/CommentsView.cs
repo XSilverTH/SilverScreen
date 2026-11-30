@@ -267,6 +267,10 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
             : "Sign in to YouTube to add a comment";
         if (!canCompose)
             comments_composer_revealer.RevealChild = false;
+
+        foreach (var row in _rowsByCell.Values)
+            if (row.BoundCommentId is { } id && _visibleCommentsById.TryGetValue(id, out var rowState))
+                BindRow(row, rowState);
     }
 
     private void UpdateComposerAvatar()
@@ -320,6 +324,7 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
                     comments_composer_avatar.CustomImage = texture;
                     _composerAvatarTexture?.Dispose();
                     _composerAvatarTexture = texture;
+                    RefreshActiveReplyAvatars();
                     return false;
                 }
                 finally
@@ -346,6 +351,16 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
         comments_composer_avatar.CustomImage = null!;
         _composerAvatarTexture?.Dispose();
         _composerAvatarTexture = null;
+        RefreshActiveReplyAvatars();
+    }
+
+    private void RefreshActiveReplyAvatars()
+    {
+        foreach (var row in _rowsByCell.Values)
+            if (row.BoundCommentId is { } id &&
+                _visibleCommentsById.TryGetValue(id, out var rowState) &&
+                rowState.IsReplying)
+                BindRow(row, rowState);
     }
 
     private void OnComposerBufferChanged(object? sender, EventArgs args)
@@ -485,7 +500,14 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
             rowState.EditError,
             rowState.IsDeleting,
             rowState.DeleteError,
-            rowState.IsTextExpanded);
+            rowState.IsTextExpanded,
+            rowState.CanReply && (_account?.HasManualSession ?? true),
+            rowState.IsReplying,
+            rowState.IsPostingReply,
+            rowState.ReplyDraft,
+            rowState.ReplyError,
+            _account?.ProfileStatus == AccountProfilePresentationStatus.Ready ? _account.DisplayName : null,
+            _composerAvatarTexture);
     }
 
     private string GetOrBuildMarkup(string commentId, string text)
@@ -517,7 +539,13 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
             (id, text) => ViewModel?.SaveEditAsync(id, text).FireAndForget(Logger),
             id => ViewModel?.DeleteCommentAsync(id).FireAndForget(Logger),
             id => ViewModel?.ToggleCommentTextExpanded(id),
-            ScheduleStickyCollapseUpdate);
+            ScheduleStickyCollapseUpdate,
+            id => ViewModel?.BeginReply(id),
+            id => ViewModel?.CancelReply(id),
+            (id, text) => ViewModel?.UpdateReplyDraft(id, text),
+            (id, text) => ViewModel?
+                .PostReplyAsync(id, text, _account?.DisplayName, _account?.AvatarUrl)
+                .FireAndForget(Logger));
         listItem.Child = row.Widget;
         _rowsByCell[row.Widget] = row;
     }

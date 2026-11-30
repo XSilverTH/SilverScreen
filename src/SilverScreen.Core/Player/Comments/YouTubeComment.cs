@@ -15,4 +15,5 @@ public sealed record YouTubeComment(
     string? UnlikeAction = null,
     string? UpdateAction = null,
     string? DeleteAction = null,
-    bool IsEdited = false);
+    bool IsEdited = false,
+    string? ReplyAction = null);
