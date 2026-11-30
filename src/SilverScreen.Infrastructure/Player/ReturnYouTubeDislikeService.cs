@@ -32,12 +32,12 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
     private readonly IPreferencesService? _preferencesService;
 
     public ReturnYouTubeDislikeService()
-        : this(CreateDefaultHttpClient(), true)
+        : this(DefaultHttpClientFactory.Create(DefaultTimeout), true)
     {
     }
 
     public ReturnYouTubeDislikeService(IPreferencesService preferencesService)
-        : this(CreateDefaultHttpClient(), preferencesService, true)
+        : this(DefaultHttpClientFactory.Create(DefaultTimeout), preferencesService, true)
     {
     }
 
@@ -188,19 +188,6 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
         }
     }
 
-    private static HttpClient CreateDefaultHttpClient()
-    {
-        var handler = new SocketsHttpHandler
-        {
-            MaxConnectionsPerServer = 8,
-            EnableMultipleHttp2Connections = true,
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(90),
-            AutomaticDecompression = DecompressionMethods.All
-        };
-        return new HttpClient(handler, true) { Timeout = DefaultTimeout };
-    }
 }
 
 internal sealed record ReturnYouTubeDislikeResponse(string Id, long Likes, long Dislikes);

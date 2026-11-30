@@ -1,5 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 
 namespace SilverScreen.Core.Preferences;
@@ -92,6 +91,27 @@ public static class ThemeModes
 /// </summary>
 public static class VideoQualities
 {
+    /// <summary>Quality options in display order.</summary>
+    public static IReadOnlyList<VideoQuality> All { get; } = Array.AsReadOnly(Enum.GetValues<VideoQuality>());
+
+    /// <summary>Gets the maximum vertical resolution represented by a fixed quality, or null for Best.</summary>
+    public static int? GetTargetHeight(this VideoQuality quality)
+    {
+        return quality switch
+        {
+            VideoQuality.P4320 => 4320,
+            VideoQuality.P2160 => 2160,
+            VideoQuality.P1440 => 1440,
+            VideoQuality.P1080 => 1080,
+            VideoQuality.P720 => 720,
+            VideoQuality.P480 => 480,
+            VideoQuality.P360 => 360,
+            VideoQuality.P240 => 240,
+            VideoQuality.P144 => 144,
+            _ => null
+        };
+    }
+
     public static string ToPersistedString(this VideoQuality quality)
     {
         return quality switch
@@ -206,64 +226,30 @@ public static class PreferredVideoCodecs
     }
 }
 
-public sealed class ThemeModeConverter : JsonConverter<ThemeMode>
+public sealed class ThemeModeConverter : PersistedEnumJsonConverter<ThemeMode>
 {
-    public override ThemeMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? ThemeModes.Parse(reader.GetString())
-            : ThemeMode.System;
-    }
-
-    public override void Write(Utf8JsonWriter writer, ThemeMode value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override ThemeMode DefaultValue => ThemeMode.System;
+    protected override ThemeMode ParseValue(string? value) => ThemeModes.Parse(value);
+    protected override string FormatValue(ThemeMode value) => value.ToPersistedString();
 }
 
-public sealed class VideoQualityConverter : JsonConverter<VideoQuality>
+public sealed class VideoQualityConverter : PersistedEnumJsonConverter<VideoQuality>
 {
-    public override VideoQuality Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? VideoQualities.Parse(reader.GetString())
-            : VideoQuality.Best;
-    }
-
-    public override void Write(Utf8JsonWriter writer, VideoQuality value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override VideoQuality DefaultValue => VideoQuality.Best;
+    protected override VideoQuality ParseValue(string? value) => VideoQualities.Parse(value);
+    protected override string FormatValue(VideoQuality value) => value.ToPersistedString();
 }
 
-public sealed class PreferredVideoCodecConverter : JsonConverter<PreferredVideoCodec>
+public sealed class PreferredVideoCodecConverter : PersistedEnumJsonConverter<PreferredVideoCodec>
 {
-    public override PreferredVideoCodec Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? PreferredVideoCodecs.Parse(reader.GetString())
-            : PreferredVideoCodec.Any;
-    }
-
-    public override void Write(Utf8JsonWriter writer, PreferredVideoCodec value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override PreferredVideoCodec DefaultValue => PreferredVideoCodec.Any;
+    protected override PreferredVideoCodec ParseValue(string? value) => PreferredVideoCodecs.Parse(value);
+    protected override string FormatValue(PreferredVideoCodec value) => value.ToPersistedString();
 }
 
-public sealed class PlaybackBackendKindConverter : JsonConverter<PlaybackBackendKind>
+public sealed class PlaybackBackendKindConverter : PersistedEnumJsonConverter<PlaybackBackendKind>
 {
-    public override PlaybackBackendKind Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? PlaybackBackends.Parse(reader.GetString())
-            : PlaybackBackendKind.Embedded;
-    }
-
-    public override void Write(Utf8JsonWriter writer, PlaybackBackendKind value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override PlaybackBackendKind DefaultValue => PlaybackBackendKind.Embedded;
+    protected override PlaybackBackendKind ParseValue(string? value) => PlaybackBackends.Parse(value);
+    protected override string FormatValue(PlaybackBackendKind value) => value.ToPersistedString();
 }

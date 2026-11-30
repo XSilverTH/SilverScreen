@@ -5,15 +5,13 @@ using Serilog;
 using Serilog.Events;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Core.Common;
 using XSTH.Blueprint.Helpers;
 
 if (args.Length > 0 && args.Contains("--auth")) return RunAuthHelper();
 
 var applicationConfiguration = ApplicationConfiguration.FromEnvironment();
-var stateHome = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-var applicationStateDirectory = string.IsNullOrWhiteSpace(stateHome)
-    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "SilverScreen")
-    : Path.Combine(stateHome, "SilverScreen");
+var applicationStateDirectory = ApplicationPaths.StateAppDirectory;
 var logDirectory = Path.Combine(applicationStateDirectory, "logs");
 try
 {
@@ -22,7 +20,7 @@ try
         .MinimumLevel.Is(ResolveLogLevel(applicationConfiguration.LogLevelOverride))
         .WriteTo.Console()
         .WriteTo.File(
-            Path.Combine(logDirectory, "silverscreen-.log"),
+            Path.Combine(logDirectory, $"{ApplicationPaths.Slug}-.log"),
             rollingInterval: RollingInterval.Day,
             retainedFileCountLimit: 14)
         .CreateLogger();
@@ -31,7 +29,7 @@ catch (Exception setupException)
 {
     // Headless/read-only homes must never fail startup: fall back to console-only logging.
     Console.Error.WriteLine(
-        $"SilverScreen: file log setup failed ({setupException.Message}); continuing with console logging.");
+        $"{ApplicationPaths.Name}: file log setup failed ({setupException.Message}); continuing with console logging.");
     Log.Logger = new LoggerConfiguration()
         .MinimumLevel.Is(ResolveLogLevel(applicationConfiguration.LogLevelOverride))
         .CreateLogger();
@@ -69,7 +67,7 @@ finally
 {
     if (!servicesHandedToApplication)
         (serviceProvider as IDisposable)?.Dispose();
-    Log.Information("Stopping SilverScreen");
+    Log.Information("Stopping {ApplicationName}", ApplicationPaths.Name);
     Log.CloseAndFlush();
 }
 
@@ -92,12 +90,13 @@ internal partial class Program
 
     internal static void LogExternalDependencyVersions(AppPreferences preferences)
     {
-        LogToolVersion("yt-dlp", preferences.YtDlpExecutablePath, "yt-dlp", "--version",
+        LogToolVersion("yt-dlp", preferences.YtDlpExecutablePath, AppPreferences.DefaultYtDlpExecutablePath,
+            "--version",
             static output => output.Trim());
         if (PlaybackBackends.IsEmbedded(preferences.PlaybackBackendKind))
             return;
 
-        LogToolVersion("mpv", preferences.MpvExecutablePath, "mpv", "--version",
+        LogToolVersion("mpv", preferences.MpvExecutablePath, AppPreferences.DefaultMpvExecutablePath, "--version",
             static output =>
             {
                 var firstLine = output.Split('\n', 2)[0].Trim();

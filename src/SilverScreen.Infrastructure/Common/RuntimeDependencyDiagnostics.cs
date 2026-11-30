@@ -70,7 +70,8 @@ public sealed class RuntimeDependencyDiagnostics
     public IReadOnlyList<string> GetStartupWarnings()
     {
         var preferences = _preferencesService.GetPreferences();
-        var ytDlpPath = ResolveExecutablePath(preferences.YtDlpExecutablePath, "yt-dlp");
+        var ytDlpPath = ResolveExecutablePath(preferences.YtDlpExecutablePath,
+            AppPreferences.DefaultYtDlpExecutablePath);
         var warnings = new List<string>(3);
 
         if (!IsExecutableAvailableCached(ytDlpPath))
@@ -91,7 +92,8 @@ public sealed class RuntimeDependencyDiagnostics
         }
         else
         {
-            var mpvPath = ResolveExecutablePath(preferences.MpvExecutablePath, "mpv");
+            var mpvPath = ResolveExecutablePath(preferences.MpvExecutablePath,
+                AppPreferences.DefaultMpvExecutablePath);
             if (!IsExecutableAvailableCached(mpvPath))
             {
                 var mpvMsg = RuntimeDependencyGuidance.MpvUnavailable(mpvPath);

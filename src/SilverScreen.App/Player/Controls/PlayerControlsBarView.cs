@@ -17,7 +17,10 @@ public sealed record QualitySelectionOption(string Quality, bool IsOffline);
 /// </summary>
 public partial class PlayerControlsBarView : ViewBase<Box>
 {
-    private static readonly string[] DefaultQualities = ["Best", "1080p", "720p", "480p", "360p", "240p", "144p"];
+    private static readonly string[] DefaultQualities = VideoQualities.All
+        .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
+        .Select(static quality => quality.ToPersistedString())
+        .ToArray();
     private static readonly ILogger Logger = Log.ForContext<PlayerControlsBarView>();
     private readonly INavigationService _navigation;
     private readonly List<QualitySelectionOption> _qualityOptions = [new("Best", false)];

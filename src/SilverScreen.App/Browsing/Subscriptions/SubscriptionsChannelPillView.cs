@@ -3,6 +3,7 @@ using GdkPixbuf;
 using GObject;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Browsing.Channel;
 using SilverScreen.Core.Browsing.Subscriptions;
 using SilverScreen.Core.Common;
@@ -188,19 +189,13 @@ public partial class SubscriptionsChannelPillView : ViewBase<Box>
     private async Task LoadAvatarAsync(string avatarUrl, string title, int generation, CancellationToken ct)
     {
         if (IsDisposed || ct.IsCancellationRequested) return;
-        var acquired = false;
         try
         {
             var result = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (result is null || IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation) return;
 
-            await _avatarSemaphore.WaitAsync(ct).ConfigureAwait(false);
-            acquired = true;
-            if (IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation) return;
-
-            var pixbuf = await Task
-                .Run(() => Pixbuf.NewFromFileAtScale(result.LocalPath, AvatarSize, AvatarSize, true), ct)
-                .ConfigureAwait(false);
+            var pixbuf = await ImagePixbufLoader.DecodeAsync(
+                result.LocalPath, AvatarSize, AvatarSize, ct, _avatarSemaphore).ConfigureAwait(false);
             if (pixbuf is null) return;
 
             GtkUiDispatch.Run(() =>
@@ -244,17 +239,6 @@ public partial class SubscriptionsChannelPillView : ViewBase<Box>
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to load channel avatar for {Title}", title);
-        }
-        finally
-        {
-            if (acquired)
-                try
-                {
-                    _avatarSemaphore.Release();
-                }
-                catch (ObjectDisposedException)
-                {
-                }
         }
     }
 

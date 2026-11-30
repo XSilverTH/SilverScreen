@@ -59,7 +59,7 @@ public sealed class CommentsViewModel(
     IPreferencesService? preferences = null) : INotifyPropertyChanged, IDisposable
 {
     public const int InitialPageSize = 20;
-    public const int PageSizeIncrement = 20;
+    public const int PageSizeIncrement = InitialPageSize;
     private const string DefaultErrorMessage = "Comments could not be loaded. Try again shortly.";
     private static readonly ILogger Logger = Log.ForContext<CommentsViewModel>();
     private readonly IYouTubeCommentService _comments = comments ?? throw new ArgumentNullException(nameof(comments));

@@ -33,7 +33,7 @@ public static class YtDlpCommandBuilder
         return startInfo;
     }
 
-    private static ProcessStartInfo CreateStartInfo(string executablePath)
+    internal static ProcessStartInfo CreateStartInfo(string executablePath)
     {
         return new ProcessStartInfo
         {

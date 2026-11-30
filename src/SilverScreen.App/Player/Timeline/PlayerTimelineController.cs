@@ -1,4 +1,5 @@
 using Gtk;
+using SilverScreen.Core.Common;
 using SilverScreen.Infrastructure.Player;
 using XSTH.Blueprint.Helpers;
 using Point = Graphene.Point;
@@ -220,14 +221,7 @@ public class PlayerTimelineState(
 
     // --- Time Formatting & Progress Fraction Math ---
 
-    public static string FormatTime(TimeSpan value)
-    {
-        var seconds = Math.Max(0, (long)Math.Floor(value.TotalSeconds));
-        var duration = TimeSpan.FromSeconds(seconds);
-        return duration.TotalHours >= 1
-            ? $"{(int)duration.TotalHours}:{duration.Minutes:D2}:{duration.Seconds:D2}"
-            : $"{duration.Minutes}:{duration.Seconds:D2}";
-    }
+    public static string FormatTime(TimeSpan value) => TimeFormatting.FormatClockDuration(value, clampNegative: true);
 
     public static string FormatDelta(TimeSpan delta)
     {

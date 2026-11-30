@@ -130,7 +130,7 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         {
             throw;
         }
-        catch (YouTubeException exception) when (IsAuthenticationFailure(exception))
+        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
         {
             Logger.Warning(exception, "YoutubeAPI rejected authentication while loading subscribed channels");
             TryClearCachedFeed(generation);
@@ -179,7 +179,7 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
             var videos = page.Items
                 .OfType<VideoFeedItem>()
                 .Where(item => !item.Video.IsShort)
-                .Select(item => MapVideo(item.Video, item.PlaybackProgress))
+                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video, item.PlaybackProgress))
                 .ToArray();
             var nextToken = page.Next?.Export();
 
@@ -227,7 +227,7 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         {
             throw;
         }
-        catch (YouTubeException exception) when (IsAuthenticationFailure(exception))
+        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
         {
             Logger.Warning(exception, "YoutubeAPI rejected authentication while loading subscriptions");
             TryClearCachedFeed(generation);
@@ -310,12 +310,6 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         InvalidateAndClearCachedResults();
     }
 
-    private static bool IsAuthenticationFailure(YouTubeException exception)
-    {
-        return exception is AuthenticationRequiredException or AuthenticationExpiredException
-            or PermissionDeniedException;
-    }
-
     private static SubscribedChannel MapChannel(ChannelSummary channel)
     {
         var avatarUrl = channel.Thumbnails.Count > 0 ? channel.Thumbnails[0].Url.ToString() : null;
@@ -328,23 +322,4 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
             channel.SubscriberCount);
     }
 
-    private static VideoSummary MapVideo(
-        YoutubeAPI.Models.Videos.VideoSummary video,
-        VideoPlaybackProgress? playbackProgress)
-    {
-        var thumbnail = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
-        var channel = video.Channel;
-        return new VideoSummary(
-            video.Id.Value,
-            video.Title,
-            channel.Title,
-            video.Duration ?? TimeSpan.Zero,
-            thumbnail,
-            video.IsShort,
-            video.Url.ToString(),
-            video.PublishedAt is { } publishedAt ? DateOnly.FromDateTime(publishedAt.UtcDateTime) : null,
-            video.PublishedAt,
-            channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress));
-    }
 }

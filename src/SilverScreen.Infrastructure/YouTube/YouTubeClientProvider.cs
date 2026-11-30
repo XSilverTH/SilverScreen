@@ -1,7 +1,4 @@
-using System.Buffers;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Serilog;
 using Serilog.Events;
 using SilverScreen.Core.Account.Session;
@@ -326,31 +323,7 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
     }
 
 
-    private static string HashSessionCookies(string cookieContent)
-    {
-        Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(cookieContent.Length);
-        if (maxByteCount <= 512)
-        {
-            Span<byte> buffer = stackalloc byte[512];
-            var written = Encoding.UTF8.GetBytes(cookieContent, buffer);
-            SHA256.HashData(buffer[..written], hashBytes);
-            return Convert.ToHexString(hashBytes);
-        }
-
-        var rented = ArrayPool<byte>.Shared.Rent(maxByteCount);
-        try
-        {
-            var written = Encoding.UTF8.GetBytes(cookieContent, rented);
-            SHA256.HashData(rented.AsSpan(0, written), hashBytes);
-            return Convert.ToHexString(hashBytes);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxByteCount));
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
+    private static string HashSessionCookies(string cookieContent) => PersistentCacheFile.HashSessionCookies(cookieContent);
 
     private static string TruncateHash(string sessionKey)
     {

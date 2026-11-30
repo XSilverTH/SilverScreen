@@ -6,6 +6,7 @@ using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Serilog;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Infrastructure.Account.Session;
 
@@ -33,8 +34,8 @@ namespace SilverScreen.Infrastructure.Account.Session;
 /// </summary>
 public static partial class TemporaryCookieFile
 {
-    internal const string DirectoryPrefix = "silverscreen-cookies-";
-    private const string IpcDirectoryPrefix = "silverscreen-mpv-";
+    internal const string DirectoryPrefix = ApplicationPaths.Slug + "-cookies-";
+    private const string IpcDirectoryPrefix = ApplicationPaths.Slug + "-mpv-";
 
     private const int OpenWriteOnly = 1;
     private const int OpenNonBlock = 0x800;

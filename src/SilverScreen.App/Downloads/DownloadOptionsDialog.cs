@@ -5,6 +5,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Preferences;
 using XSTH.Blueprint.Helpers;
 using AlertDialog = Adw.AlertDialog;
 using Dialog = Adw.Dialog;
@@ -15,13 +16,6 @@ namespace SilverScreen.Downloads;
 public partial class DownloadOptionsDialog : ViewBase<Dialog>
 {
     private static readonly ILogger Logger = Log.ForContext<DownloadOptionsDialog>();
-
-    private static readonly VideoQuality[] QualityChoices =
-    [
-        VideoQuality.Best, VideoQuality.P4320, VideoQuality.P2160, VideoQuality.P1440,
-        VideoQuality.P1080, VideoQuality.P720, VideoQuality.P480, VideoQuality.P360,
-        VideoQuality.P240, VideoQuality.P144
-    ];
 
     private readonly IDownloadService? _downloadService;
     private readonly string? _editingPresetId;
@@ -53,6 +47,9 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
         _editingPresetId = editingPresetId;
         _onSavePreset = onSavePreset;
 
+        var qualityModel = (StringList)quality_row.Model;
+        qualityModel.Splice(0, qualityModel.GetNItems(),
+            VideoQualityChoices.Labels);
         ConfigureMode(initialPresetName);
         ApplyOptions(initialOptions);
     }
@@ -144,7 +141,7 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
 
             media_mode_row.Selected = options.MediaMode == DownloadMediaMode.AudioOnly ? 1u : 0u;
 
-            var qIdx = Array.IndexOf(QualityChoices, options.Quality);
+            var qIdx = VideoQualityChoices.IndexOf(options.Quality);
             quality_row.Selected = (uint)(qIdx >= 0 ? qIdx : 0);
 
             codec_row.Selected = options.PreferredCodec switch
@@ -255,10 +252,7 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
         var mode = media_mode_row.Selected == 1
             ? DownloadMediaMode.AudioOnly
             : DownloadMediaMode.VideoAndAudio;
-        var qualityIdx = (int)quality_row.Selected;
-        var quality = qualityIdx >= 0 && qualityIdx < QualityChoices.Length
-            ? QualityChoices[qualityIdx]
-            : VideoQuality.Best;
+        var quality = VideoQualityChoices.FromIndex(quality_row.Selected);
         var codec = codec_row.Selected switch
         {
             1 => PreferredVideoCodec.Av1,

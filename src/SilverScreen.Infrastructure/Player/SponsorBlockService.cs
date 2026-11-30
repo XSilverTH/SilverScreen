@@ -34,7 +34,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
     private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>> _inFlight =
         new(StringComparer.Ordinal);
 
-    public SponsorBlockService() : this(CreateDefaultHttpClient(), true)
+    public SponsorBlockService() : this(DefaultHttpClientFactory.Create(DefaultTimeout), true)
     {
     }
 
@@ -207,19 +207,6 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
                !double.IsNaN(end) && !double.IsInfinity(end) && end <= TimeSpan.MaxValue.TotalSeconds;
     }
 
-    private static HttpClient CreateDefaultHttpClient()
-    {
-        var handler = new SocketsHttpHandler
-        {
-            MaxConnectionsPerServer = 8,
-            EnableMultipleHttp2Connections = true,
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(90),
-            AutomaticDecompression = DecompressionMethods.All
-        };
-        return new HttpClient(handler, true) { Timeout = DefaultTimeout };
-    }
 }
 
 internal sealed record SponsorBlockVideoResponse(

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Serilog;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Preferences;
 
@@ -76,33 +78,7 @@ public sealed class FilePreferencesService : IPreferencesService
 
     private void WriteAtomically(AppPreferences preferences)
     {
-        var directory = Path.GetDirectoryName(_filePath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-        var temporaryPath = Path.Combine(
-            directory ?? Directory.GetCurrentDirectory(),
-            $".{Path.GetFileName(_filePath)}.{Guid.NewGuid():N}.tmp");
-
-        try
-        {
-            using (var stream = new FileStream(
-                       temporaryPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       4096,
-                       FileOptions.WriteThrough))
-            {
-                JsonSerializer.Serialize(stream, preferences, PreferencesJsonContext.Default.AppPreferences);
-                stream.Flush(true);
-            }
-
-            File.Move(temporaryPath, _filePath, true);
-        }
-        finally
-        {
-            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
-        }
+        AtomicJsonFile.Write(_filePath, preferences, PreferencesJsonContext.Default.AppPreferences);
     }
 
     private AppPreferences LoadOrCreate()
@@ -132,14 +108,6 @@ public sealed class FilePreferencesService : IPreferencesService
 
     private static string GetDefaultPreferencesFilePath()
     {
-        var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-        if (!string.IsNullOrWhiteSpace(configHome)) return Path.Combine(configHome, "SilverScreen", "preferences.json");
-
-        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        configHome = string.IsNullOrWhiteSpace(userHome)
-            ? Path.GetTempPath()
-            : Path.Combine(userHome, ".config");
-
-        return Path.Combine(configHome, "SilverScreen", "preferences.json");
+        return Path.Combine(ApplicationPaths.ConfigAppDirectory, "preferences.json");
     }
 }

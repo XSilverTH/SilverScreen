@@ -9,37 +9,39 @@ public sealed record ExecutablePathStatus(bool Found, string Detail);
 
 public sealed record PreferencesEditorState
 {
-    public ThemeMode Theme { get; init; } = ThemeMode.System;
-    public VideoQuality VideoQuality { get; init; } = VideoQuality.Best;
-    public PreferredVideoCodec PreferredCodec { get; init; } = PreferredVideoCodec.Any;
-    public string YtDlpExecutablePath { get; init; } = "yt-dlp";
-    public string MpvExecutablePath { get; init; } = "mpv";
-    public PlaybackBackendKind PlaybackBackend { get; init; } = PlaybackBackendKind.Embedded;
-    public bool OpenInFullscreen { get; init; } = true;
-    public bool AutoAdvanceNextVideo { get; init; } = true;
-    public bool MarkWatchedVideos { get; init; }
-    public bool YouTubePlaybackTelemetryEnabled { get; init; }
-    public bool DiscordRichPresenceEnabled { get; init; }
-    public bool RydEnabled { get; init; }
-    public bool SponsorBlockAutoSkipEnabled { get; init; }
-    public bool SponsorBlockSegmentDisplayEnabled { get; init; } = true;
-    public bool ResumePlaybackAutomatically { get; init; }
-    public bool ResumePlaybackOnDemand { get; init; }
-    public bool ShortcutOsdEnabled { get; init; } = true;
-    public PlayerShortcutBindings Shortcuts { get; init; } = new();
-    public int WindowWidth { get; init; } = 1180;
-    public int WindowHeight { get; init; } = 760;
-    public bool WindowMaximized { get; init; }
+    private static readonly AppPreferences Defaults = new();
+
+    public ThemeMode Theme { get; init; } = Defaults.ThemeMode;
+    public VideoQuality VideoQuality { get; init; } = Defaults.Quality;
+    public PreferredVideoCodec PreferredCodec { get; init; } = Defaults.PreferredCodec;
+    public string YtDlpExecutablePath { get; init; } = Defaults.YtDlpExecutablePath;
+    public string MpvExecutablePath { get; init; } = Defaults.MpvExecutablePath;
+    public PlaybackBackendKind PlaybackBackend { get; init; } = Defaults.PlaybackBackendKind;
+    public bool OpenInFullscreen { get; init; } = Defaults.OpenInFullscreen;
+    public bool AutoAdvanceNextVideo { get; init; } = Defaults.AutoAdvanceNextVideo;
+    public bool MarkWatchedVideos { get; init; } = Defaults.MarkWatchedVideos;
+    public bool YouTubePlaybackTelemetryEnabled { get; init; } = Defaults.YouTubePlaybackTelemetryEnabled;
+    public bool DiscordRichPresenceEnabled { get; init; } = Defaults.DiscordRichPresenceEnabled;
+    public bool RydEnabled { get; init; } = Defaults.RydEnabled;
+    public bool SponsorBlockAutoSkipEnabled { get; init; } = Defaults.SponsorBlockAutoSkipEnabled;
+    public bool SponsorBlockSegmentDisplayEnabled { get; init; } = Defaults.SponsorBlockSegmentDisplayEnabled;
+    public bool ResumePlaybackAutomatically { get; init; } = Defaults.ResumePlaybackAutomatically;
+    public bool ResumePlaybackOnDemand { get; init; } = Defaults.ResumePlaybackOnDemand;
+    public bool ShortcutOsdEnabled { get; init; } = Defaults.ShortcutOsdEnabled;
+    public PlayerShortcutBindings Shortcuts { get; init; } = Defaults.Shortcuts;
+    public int WindowWidth { get; init; } = Defaults.WindowWidth;
+    public int WindowHeight { get; init; } = Defaults.WindowHeight;
+    public bool WindowMaximized { get; init; } = Defaults.WindowMaximized;
 
     public IReadOnlyList<string> SponsorBlockCategories { get; init; } =
-        [.. Core.Player.SponsorBlockCategories.All];
+        [.. Defaults.SponsorBlockCategories];
 
-    public string PreferredSubtitleLanguage { get; init; } = string.Empty;
-    public string YouTubeLanguage { get; init; } = AppPreferences.DefaultYouTubeLanguage;
-    public string LibraryDirectory { get; init; } = AppPreferences.GetDefaultLibraryDirectory();
-    public int MaxConcurrentDownloads { get; init; } = AppPreferences.DefaultMaxConcurrentDownloads;
-    public bool ShowCustomDownloadOption { get; init; } = true;
-    public EquatableArray<DownloadPreset> DownloadPresets { get; init; } = EquatableArray<DownloadPreset>.Empty;
+    public string PreferredSubtitleLanguage { get; init; } = Defaults.PreferredSubtitleLanguage;
+    public string YouTubeLanguage { get; init; } = Defaults.YouTubeLanguage;
+    public string LibraryDirectory { get; init; } = Defaults.LibraryDirectory;
+    public int MaxConcurrentDownloads { get; init; } = Defaults.MaxConcurrentDownloads;
+    public bool ShowCustomDownloadOption { get; init; } = Defaults.ShowCustomDownloadOption;
+    public EquatableArray<DownloadPreset> DownloadPresets { get; init; } = Defaults.DownloadPresets;
 }
 
 public sealed record PreferencesSaveResult(

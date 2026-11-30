@@ -7,6 +7,7 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
@@ -960,41 +961,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
         try
         {
-            var dir = Path.GetDirectoryName(_queueFilePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
             var persistable = _jobs
                 .Where(static j => j.Status is not DownloadJobStatus.Completed)
                 .ToArray();
-
-            var tempPath = Path.Combine(
-                dir ?? Directory.GetCurrentDirectory(),
-                $".{Path.GetFileName(_queueFilePath)}.{Guid.NewGuid():N}.tmp");
-
-            try
-            {
-                using (var stream = new FileStream(
-                           tempPath,
-                           FileMode.CreateNew,
-                           FileAccess.Write,
-                           FileShare.None,
-                           4096,
-                           FileOptions.WriteThrough))
-                {
-                    JsonSerializer.Serialize(
-                        stream,
-                        new PersistedDownloadQueue(CurrentQueueSchemaVersion, persistable),
-                        DownloadQueueJsonContext.Default.PersistedDownloadQueue);
-                    stream.Flush(true);
-                }
-
-                File.Move(tempPath, _queueFilePath, true);
-            }
-            finally
-            {
-                TryDeleteFile(tempPath);
-            }
+            AtomicJsonFile.Write(
+                _queueFilePath,
+                new PersistedDownloadQueue(CurrentQueueSchemaVersion, persistable),
+                DownloadQueueJsonContext.Default.PersistedDownloadQueue);
         }
         catch (Exception ex)
         {
@@ -1119,6 +1092,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
     }
 
+    private static string GetDefaultQueueFilePath()
+    {
+        return Path.Combine(ApplicationPaths.DataAppDirectory, "downloads.json");
+    }
+
     private static void TryDeleteFile(string path)
     {
         try
@@ -1129,19 +1107,5 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         catch
         {
         }
-    }
-
-    private static string GetDefaultQueueFilePath()
-    {
-        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        if (string.IsNullOrWhiteSpace(dataHome))
-        {
-            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            dataHome = string.IsNullOrWhiteSpace(userHome)
-                ? Path.GetTempPath()
-                : Path.Combine(userHome, ".local", "share");
-        }
-
-        return Path.Combine(dataHome, "SilverScreen", "downloads.json");
     }
 }

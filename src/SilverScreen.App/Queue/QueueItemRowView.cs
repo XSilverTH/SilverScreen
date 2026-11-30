@@ -4,6 +4,7 @@ using Gio;
 using GObject;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Queue;
@@ -108,13 +109,13 @@ public partial class QueueItemRowView : ViewBase<Box>
 
 
         _actionGroup = Lifetime.Own(SimpleActionGroup.New());
-        (_playNowAction, _playNowHandler) = CreateAction("play-now", () =>
+        (_playNowAction, _playNowHandler) = SimpleActionFactory.Create("play-now", () =>
         {
             if (_binding.TryGetPlayTarget(out var itemId, out var index))
                 _playRequested?.Invoke(itemId, index);
         });
-        (_moveUpAction, _moveUpHandler) = CreateAction("move-up", () => MoveBy(-1));
-        (_moveDownAction, _moveDownHandler) = CreateAction("move-down", () => MoveBy(1));
+        (_moveUpAction, _moveUpHandler) = SimpleActionFactory.Create("move-up", () => MoveBy(-1));
+        (_moveDownAction, _moveDownHandler) = SimpleActionFactory.Create("move-down", () => MoveBy(1));
         _actionGroup.AddAction(_playNowAction);
         _actionGroup.AddAction(_moveUpAction);
         _actionGroup.AddAction(_moveDownAction);
@@ -195,7 +196,7 @@ public partial class QueueItemRowView : ViewBase<Box>
         _binding.Bind(item, index);
         title.SetText(item.Video.Title);
         channel.SetText(item.Video.ChannelName);
-        duration_pill.SetText(FormatDuration(item.Video.Duration));
+        duration_pill.SetText(PresentationFormatting.FormatCompactDuration(item.Video.Duration));
         SetWatchProgress(item.Video.PlaybackProgress?.WatchedFraction);
         _thumbnailAlternativeText = $"{item.Video.Title} thumbnail";
 
@@ -332,7 +333,6 @@ public partial class QueueItemRowView : ViewBase<Box>
 
     private async Task LoadThumbnailAsync(VideoSummary video, int generation, CancellationToken cancellationToken)
     {
-        var acquired = false;
         Pixbuf? pixbuf;
         try
         {
@@ -341,14 +341,11 @@ public partial class QueueItemRowView : ViewBase<Box>
                 _bindingGeneration != generation)
                 return;
 
-            await DecodeSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-            acquired = true;
             if (IsDisposed || cancellationToken.IsCancellationRequested || _bindingGeneration != generation)
                 return;
 
-            pixbuf = await Task.Run(
-                    () => Pixbuf.NewFromFileAtScale(result.LocalPath, ThumbnailWidth, ThumbnailHeight, true),
-                    cancellationToken)
+            pixbuf = await ImagePixbufLoader.DecodeAsync(
+                result.LocalPath, ThumbnailWidth, ThumbnailHeight, cancellationToken, DecodeSemaphore)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -360,12 +357,6 @@ public partial class QueueItemRowView : ViewBase<Box>
             Logger.Warning(exception, "Failed to load thumbnail for queue item");
             return;
         }
-        finally
-        {
-            if (acquired)
-                DecodeSemaphore.Release();
-        }
-
         var decodedPixbuf = pixbuf ?? throw new InvalidOperationException("Thumbnail decode returned no pixbuf.");
         if (IsDisposed || cancellationToken.IsCancellationRequested || _bindingGeneration != generation)
         {
@@ -439,24 +430,6 @@ public partial class QueueItemRowView : ViewBase<Box>
         _boundPicture?.Paintable = null!;
 
         texture?.Dispose();
-    }
-
-    private static (SimpleAction Action, SignalHandler<SimpleAction, SimpleAction.ActivateSignalArgs> Handler)
-        CreateAction(string name, Action callback)
-    {
-        var action = SimpleAction.New(name, null);
-        SignalHandler<SimpleAction, SimpleAction.ActivateSignalArgs> handler = (_, _) => callback();
-        action.OnActivate += handler;
-        return (action, handler);
-    }
-
-    private static string FormatDuration(TimeSpan duration)
-    {
-        return duration.TotalHours >= 1
-            ? $"{(int)duration.TotalHours}h {duration.Minutes:00}m"
-            : duration.TotalMinutes >= 1
-                ? $"{(int)duration.TotalMinutes}m"
-                : $"{duration.Seconds}s";
     }
 
     protected override void Dispose(bool disposing)

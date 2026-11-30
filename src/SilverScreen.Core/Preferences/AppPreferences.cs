@@ -7,6 +7,10 @@ namespace SilverScreen.Core.Preferences;
 
 public sealed record AppPreferences
 {
+    public const string DefaultMpvExecutablePath = "mpv";
+    public const string DefaultYtDlpExecutablePath = "yt-dlp";
+    public const VideoQuality DefaultVideoQuality = VideoQuality.Best;
+
     public const int DefaultMaxConcurrentDownloads = 2;
     public const int MinConcurrentDownloads = 1;
     public const int MaxConcurrentDownloadsLimit = 8;
@@ -21,11 +25,11 @@ public sealed record AppPreferences
 
     public bool OpenInFullscreen { get; set; } = true;
     public bool AutoAdvanceNextVideo { get; set; } = true;
-    public string MpvExecutablePath { get; set; } = "mpv";
+    public string MpvExecutablePath { get; set; } = DefaultMpvExecutablePath;
 
     [JsonPropertyName("VideoQuality")]
     [JsonConverter(typeof(VideoQualityConverter))]
-    public VideoQualityEnum Quality { get; set; } = VideoQualityEnum.Best;
+    public VideoQualityEnum Quality { get; set; } = DefaultVideoQuality;
 
     [JsonPropertyName("PreferredCodec")]
     [JsonConverter(typeof(PreferredVideoCodecConverter))]
@@ -39,7 +43,7 @@ public sealed record AppPreferences
     {
         return string.IsNullOrWhiteSpace(YouTubeLanguage) ? DefaultYouTubeLanguage : YouTubeLanguage.Trim();
     }
-    public string YtDlpExecutablePath { get; set; } = "yt-dlp";
+    public string YtDlpExecutablePath { get; set; } = DefaultYtDlpExecutablePath;
     public bool MarkWatchedVideos { get; set; }
     public bool YouTubePlaybackTelemetryEnabled { get; set; }
     public bool DiscordRichPresenceEnabled { get; set; }
@@ -73,6 +77,6 @@ public sealed record AppPreferences
                 : Path.Combine(userHome, "Videos");
         }
 
-        return Path.Combine(videosDir, "SilverScreen");
+        return Path.Combine(videosDir, ApplicationPaths.Name);
     }
 }

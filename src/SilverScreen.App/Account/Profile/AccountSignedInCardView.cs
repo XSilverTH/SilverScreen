@@ -2,6 +2,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using XSTH.Blueprint.Helpers;
@@ -52,8 +53,7 @@ public partial class AccountSignedInCardView(IThumbnailService thumbnails) : Vie
         {
             var thumbnail = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (thumbnail is null) return;
-            pixbuf = await Task.Run(() => Pixbuf.NewFromFileAtScale(thumbnail.LocalPath, 128, 128, true), ct)
-                .ConfigureAwait(false);
+            pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 128, 128, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

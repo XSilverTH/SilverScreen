@@ -2,6 +2,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -71,8 +72,7 @@ public partial class DownloadJobRowView : ViewBase<Box>
             if (result is null || IsDisposed || !string.Equals(_loadedThumbVideoId, video.Id, StringComparison.Ordinal))
                 return;
 
-            var pixbuf = await Task.Run(() => Pixbuf.NewFromFileAtScale(result.LocalPath, 96, 54, true))
-                .ConfigureAwait(false);
+            var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, 96, 54).ConfigureAwait(false);
             if (pixbuf is null) return;
 
             GtkUiDispatch.Run(

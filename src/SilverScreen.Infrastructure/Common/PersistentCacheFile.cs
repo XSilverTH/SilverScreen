@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Serilog;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Infrastructure.Common;
 
@@ -56,17 +57,7 @@ internal static class PersistentCacheFile
     public static string GetCacheFilePath(string fileName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-
-        var cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        if (string.IsNullOrWhiteSpace(cacheHome))
-        {
-            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            cacheHome = string.IsNullOrWhiteSpace(userHome)
-                ? Path.GetTempPath()
-                : Path.Combine(userHome, ".cache");
-        }
-
-        return Path.Combine(cacheHome, "SilverScreen", fileName);
+        return Path.Combine(ApplicationPaths.CacheAppDirectory, fileName);
     }
 
     public static T? Read<T>(string filePath, JsonTypeInfo<T> typeInfo) where T : class
@@ -96,35 +87,7 @@ internal static class PersistentCacheFile
     {
         try
         {
-            var directory = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
-
-            var temporaryPath = Path.Combine(
-                directory ?? Directory.GetCurrentDirectory(),
-                $".{Path.GetFileName(filePath)}.{Guid.NewGuid():N}.tmp");
-
-            try
-            {
-                using (var stream = new FileStream(
-                           temporaryPath,
-                           FileMode.CreateNew,
-                           FileAccess.Write,
-                           FileShare.None,
-                           4096,
-                           FileOptions.WriteThrough))
-                {
-                    JsonSerializer.Serialize(stream, value, typeInfo);
-                    stream.Flush(true);
-                }
-
-                File.Move(temporaryPath, filePath, true);
-            }
-            finally
-            {
-                if (File.Exists(temporaryPath))
-                    File.Delete(temporaryPath);
-            }
+            AtomicJsonFile.Write(filePath, value, typeInfo);
         }
         catch (Exception ex)
         {

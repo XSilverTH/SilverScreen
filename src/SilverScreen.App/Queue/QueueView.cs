@@ -1,6 +1,7 @@
 using Gio;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Queue;
@@ -113,7 +114,7 @@ public partial class QueueView : ViewBase<Box, QueueViewModel>
                 remainingTicks += state.Items[i].Video.Duration.Ticks;
             var remainingDuration = TimeSpan.FromTicks(remainingTicks);
             queue_summary_label.SetText(
-                $"Playing {state.CurrentPlayingIndex + 1} of {state.Items.Count} · {FormatDuration(remainingDuration)} remaining");
+                $"Playing {state.CurrentPlayingIndex + 1} of {state.Items.Count} · {PresentationFormatting.FormatCompactDuration(remainingDuration)} remaining");
         }
         else
         {
@@ -271,16 +272,7 @@ public partial class QueueView : ViewBase<Box, QueueViewModel>
     private static string FormatSummary(int count, TimeSpan duration)
     {
         var noun = count == 1 ? "video" : "videos";
-        return $"{count} {noun} · {FormatDuration(duration)}";
-    }
-
-    private static string FormatDuration(TimeSpan duration)
-    {
-        return duration.TotalHours >= 1
-            ? $"{(int)duration.TotalHours}h {duration.Minutes:00}m"
-            : duration.TotalMinutes >= 1
-                ? $"{(int)duration.TotalMinutes}m"
-                : $"{duration.Seconds}s";
+        return $"{count} {noun} · {PresentationFormatting.FormatCompactDuration(duration)}";
     }
 
     protected override void Dispose(bool disposing)

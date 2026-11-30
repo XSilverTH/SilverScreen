@@ -477,18 +477,9 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
     private static string GetSignOutIntentPath(string? tempRoot)
     {
         if (!string.IsNullOrWhiteSpace(tempRoot))
-            return Path.Combine(tempRoot, ".silverscreen-signed-out");
+            return Path.Combine(tempRoot, $".{ApplicationPaths.Slug}-signed-out");
 
-        var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-        if (string.IsNullOrWhiteSpace(configHome))
-        {
-            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            configHome = string.IsNullOrWhiteSpace(userHome)
-                ? Path.GetTempPath()
-                : Path.Combine(userHome, ".config");
-        }
-
-        return Path.Combine(configHome, "SilverScreen", "sign-out-intent");
+        return Path.Combine(ApplicationPaths.ConfigAppDirectory, "sign-out-intent");
     }
 
     private static byte[] Encode(string cookieContent)

@@ -2,6 +2,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -100,7 +101,6 @@ public partial class VideoCardThumbnailView : ViewBase<Overlay>
 
     private async Task LoadThumbnailAsync(VideoSummary video, int generation, CancellationToken ct)
     {
-        var acquired = false;
         Pixbuf? pixbuf;
         try
         {
@@ -116,14 +116,11 @@ public partial class VideoCardThumbnailView : ViewBase<Overlay>
             if (IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation)
                 return;
 
-            await DecodeSemaphore.WaitAsync(ct).ConfigureAwait(false);
-            acquired = true;
             if (IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation)
                 return;
 
-            pixbuf = await Task
-                .Run(() => Pixbuf.NewFromFileAtScale(localThumbPath, CardWidth, ThumbnailHeight, true), ct)
-                .ConfigureAwait(false);
+            pixbuf = await ImagePixbufLoader.DecodeAsync(
+                localThumbPath, CardWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -134,12 +131,6 @@ public partial class VideoCardThumbnailView : ViewBase<Overlay>
             Logger.Warning(ex, "Failed to load thumbnail for video");
             return;
         }
-        finally
-        {
-            if (acquired)
-                DecodeSemaphore.Release();
-        }
-
         var decodedPixbuf = pixbuf ?? throw new InvalidOperationException("Thumbnail decode returned no pixbuf.");
         GtkUiDispatch.Run(() =>
         {

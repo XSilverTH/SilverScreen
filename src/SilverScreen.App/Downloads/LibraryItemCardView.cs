@@ -4,6 +4,7 @@ using GdkPixbuf;
 using Gio;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
@@ -190,7 +191,6 @@ public partial class LibraryItemCardView : ViewBase<Bin>
 
     private async Task LoadThumbnailAsync(LibraryEntry entry, int generation, CancellationToken ct)
     {
-        var acquired = false;
         Pixbuf? pixbuf;
         try
         {
@@ -205,14 +205,11 @@ public partial class LibraryItemCardView : ViewBase<Bin>
                 IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation)
                 return;
 
-            await DecodeSemaphore.WaitAsync(ct).ConfigureAwait(false);
-            acquired = true;
             if (IsDisposed || ct.IsCancellationRequested || _bindingGeneration != generation)
                 return;
 
-            pixbuf = await Task
-                .Run(() => Pixbuf.NewFromFileAtScale(localThumb!, CardWidth, ThumbnailHeight, true), ct)
-                .ConfigureAwait(false);
+            pixbuf = await ImagePixbufLoader.DecodeAsync(
+                localThumb!, CardWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -222,12 +219,6 @@ public partial class LibraryItemCardView : ViewBase<Bin>
         {
             return;
         }
-        finally
-        {
-            if (acquired)
-                DecodeSemaphore.Release();
-        }
-
         if (pixbuf is null) return;
         GtkUiDispatch.Run(() => !IsDisposed && !ct.IsCancellationRequested && _bindingGeneration == generation, () =>
         {

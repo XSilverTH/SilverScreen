@@ -1,4 +1,5 @@
 using Gtk;
+using SilverScreen.Core.Common;
 using AboutDialog = Adw.AboutDialog;
 
 namespace SilverScreen.Shell;
@@ -6,8 +7,8 @@ namespace SilverScreen.Shell;
 internal static partial class ApplicationMetadata
 {
     internal const string ApplicationId = "io.github.silverscreen.SilverScreen";
-    internal const string IconName = "silverscreen";
-    internal const string ApplicationName = "SilverScreen";
+    internal const string IconName = ApplicationPaths.Slug;
+    internal const string ApplicationName = ApplicationPaths.Name;
     private const string Copyright = "Copyright © XSilverTH";
     private const string DeveloperName = "XSilverTH";
     private const string IssueUrl = "https://github.com/XSilverTH/SilverScreen/issues";

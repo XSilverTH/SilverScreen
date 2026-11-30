@@ -276,6 +276,11 @@ public static partial class YtDlpFormatSelector
         if (string.Equals(trimmed, "4k", StringComparison.OrdinalIgnoreCase)) return 2160;
         if (string.Equals(trimmed, "2k", StringComparison.OrdinalIgnoreCase)) return 1440;
 
+        // Keep named quality heights in one place while retaining yt-dlp's broader custom
+        // quality syntax below (for example, frame-rate-qualified values).
+        var knownQualityHeight = VideoQualities.Parse(trimmed).GetTargetHeight();
+        if (knownQualityHeight.HasValue) return knownQualityHeight;
+
         var match = HeightRegex().Match(trimmed);
         if (match.Success && int.TryParse(match.Groups["height"].ValueSpan, NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out var h))

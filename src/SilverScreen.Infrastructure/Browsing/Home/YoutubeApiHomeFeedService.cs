@@ -135,7 +135,7 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
                         .ConfigureAwait(false);
 
                 videos.AddRange(page.Items.OfType<VideoFeedItem>().Where(item => !item.Video.IsShort)
-                    .Select(item => MapVideo(item.Video, item.PlaybackProgress))
+                    .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video, item.PlaybackProgress))
                     .Where(video => knownVideoIds.Add(video.Id)));
 
                 nextToken = page.Next?.Export();
@@ -168,7 +168,7 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
         {
             throw;
         }
-        catch (YouTubeException exception) when (IsAuthenticationFailure(exception))
+        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
         {
             Logger.Warning(exception, "YoutubeAPI rejected authentication while loading home recommendations");
             TryClearCachedResults(generation);
@@ -254,10 +254,9 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
     {
         lock (_lock)
         {
-            if (generation != _requestGeneration)
+            if (!YoutubeApiFeedHelpers.TryClearCachedVideos(generation, _requestGeneration, _loadedVideos))
                 return;
 
-            _loadedVideos.Clear();
             _continuationToken = null;
             _cachedFeedPage = FeedPage.Empty;
         }
@@ -277,29 +276,4 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
     }
 
 
-    private static bool IsAuthenticationFailure(YouTubeException exception)
-    {
-        return exception is AuthenticationRequiredException or AuthenticationExpiredException
-            or PermissionDeniedException;
-    }
-
-    private static VideoSummary MapVideo(
-        YoutubeAPI.Models.Videos.VideoSummary video,
-        VideoPlaybackProgress? playbackProgress)
-    {
-        var thumbnail = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
-        var channel = video.Channel;
-        return new VideoSummary(
-            video.Id.Value,
-            video.Title,
-            channel.Title,
-            video.Duration ?? TimeSpan.Zero,
-            thumbnail,
-            video.IsShort,
-            video.Url.ToString(),
-            video.PublishedAt is { } publishedAt ? DateOnly.FromDateTime(publishedAt.UtcDateTime) : null,
-            video.PublishedAt,
-            channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress));
-    }
 }

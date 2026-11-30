@@ -3,6 +3,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player.Comments;
@@ -150,9 +151,8 @@ public partial class CommentRowView : ViewBase<Box>
         {
             var thumbnail = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (thumbnail is not null)
-                pixbuf = await Task.Run(
-                    () => Pixbuf.NewFromFileAtScale(thumbnail.LocalPath, AvatarSize, AvatarSize, true),
-                    ct).ConfigureAwait(false);
+                pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, AvatarSize, AvatarSize, ct)
+                    .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -651,7 +651,7 @@ public partial class CommentRowView : ViewBase<Box>
 
     private void UpdateLikeButton(YouTubeComment comment)
     {
-        comment_header_likes_label.SetText(FormatCount(comment.LikeCount));
+        comment_header_likes_label.SetText(PresentationFormatting.FormatCount(comment.LikeCount));
         var canToggle = _likeRequested is not null &&
                         !string.IsNullOrWhiteSpace(comment.IsLiked ? comment.UnlikeAction : comment.LikeAction);
         comment_like_button.SetSensitive(canToggle);
@@ -990,11 +990,6 @@ public partial class CommentRowView : ViewBase<Box>
         {
             comment_text_label.SetText(text);
         }
-    }
-
-    private static string FormatCount(long value)
-    {
-        return value.ToString("N0");
     }
 
     private static string FormatReplyCount(int replyCount)

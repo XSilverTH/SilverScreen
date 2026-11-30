@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Core.Player;
 
@@ -499,9 +500,7 @@ public static class PlaybackStatsFormatter
 
     private static string FormatDuration(TimeSpan time)
     {
-        return time.TotalHours >= 1
-            ? $"{(int)time.TotalHours}:{time.Minutes:D2}:{time.Seconds:D2}"
-            : $"{time.Minutes}:{time.Seconds:D2}";
+        return TimeFormatting.FormatClockDuration(time);
     }
 
     private static string Escape(string text)

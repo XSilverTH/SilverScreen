@@ -44,14 +44,7 @@ public static class YtDlpDownloadCommandBuilder
                        ?? throw new ArgumentException("A valid YouTube video ID is required.", nameof(job));
 
         var options = job.Options.Normalized();
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ytDlpExecutablePath.Trim(),
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
+        var startInfo = YtDlpCommandBuilder.CreateStartInfo(ytDlpExecutablePath.Trim());
 
         var args = startInfo.ArgumentList;
         args.Add("--ignore-config");

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using DBus.Services.Secrets;
 using Serilog;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Infrastructure.Account.Session;
 
@@ -12,10 +13,10 @@ namespace SilverScreen.Infrastructure.Account.Session;
 internal sealed class DBusCookieSecretStore : ICookieSecretStore
 {
     private const string ApplicationAttribute = "application";
-    private const string ApplicationValue = "SilverScreen";
+    private const string ApplicationValue = ApplicationPaths.Name;
     private const string CredentialAttribute = "credential";
     private const string CredentialValue = "youtube-manual-session";
-    private const string Label = "SilverScreen YouTube session";
+    private const string Label = ApplicationPaths.Name + " YouTube session";
     private const string ContentType = "application/octet-stream";
     private const string DefaultCollectionAlias = "default";
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Serilog;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
@@ -234,35 +235,17 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
     {
         Directory.CreateDirectory(_libraryDirectory);
         var indexPath = Path.Combine(_libraryDirectory, IndexFileName);
-        var tempPath = Path.Combine(_libraryDirectory, $".silverscreen-library.{Guid.NewGuid():N}.tmp");
-
         var payload = new PersistedLibraryIndex(
             CurrentSchemaVersion,
             _entries.Values.OrderByDescending(e => e.DownloadedAt).ToArray());
 
         try
         {
-            using (var stream = new FileStream(
-                       tempPath,
-                       FileMode.CreateNew,
-                       FileAccess.Write,
-                       FileShare.None,
-                       4096,
-                       FileOptions.WriteThrough))
-            {
-                JsonSerializer.Serialize(stream, payload, LibraryJsonContext.Default.PersistedLibraryIndex);
-                stream.Flush(true);
-            }
-
-            File.Move(tempPath, indexPath, true);
+            AtomicJsonFile.Write(indexPath, payload, LibraryJsonContext.Default.PersistedLibraryIndex);
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Failed to persist Library index to {IndexPath}", indexPath);
-        }
-        finally
-        {
-            TryDeleteFile(tempPath);
         }
     }
 
@@ -272,7 +255,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
             ? AppPreferences.GetDefaultLibraryDirectory()
             : configuredDirectory.Trim();
         return Path.GetFullPath(raw);
-    }
+        }
 
     private static void TryDeleteFile(string path)
     {

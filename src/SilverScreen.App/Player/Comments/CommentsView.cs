@@ -3,6 +3,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Account.Profile;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
@@ -299,7 +300,7 @@ public partial class CommentsView : ViewBase<Box, CommentsViewModel>
             if (thumbnail is null || token.IsCancellationRequested || IsDisposed)
                 return;
 
-            var pixbuf = await Task.Run(() => Pixbuf.NewFromFileAtScale(thumbnail.LocalPath, 32, 32, true), token)
+            var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 32, 32, token)
                 .ConfigureAwait(false);
             if (pixbuf is null || token.IsCancellationRequested || IsDisposed)
             {

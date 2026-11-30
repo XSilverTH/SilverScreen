@@ -1,4 +1,5 @@
 using Gtk;
+using SilverScreen.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using XSTH.Blueprint.Helpers;
@@ -59,8 +60,8 @@ internal sealed class PlayerEngagementController : IDisposable
     {
         GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
         {
-            _likesLabel.SetText(engagement is null ? "—" : FormatCount(engagement.Likes));
-            _dislikesLabel.SetText(engagement is null ? "—" : FormatCount(engagement.Dislikes));
+            _likesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Likes));
+            _dislikesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Dislikes));
         });
     }
 
@@ -106,8 +107,8 @@ internal sealed class PlayerEngagementController : IDisposable
     {
         SetReactionSensitive(_session.CanVote);
         SetRatingState(_session.RatingState);
-        _likesLabel.SetText(_session.Engagement is null ? "—" : FormatCount(_session.Engagement.Likes));
-        _dislikesLabel.SetText(_session.Engagement is null ? "—" : FormatCount(_session.Engagement.Dislikes));
+        _likesLabel.SetText(_session.Engagement is null ? "—" : PresentationFormatting.FormatCount(_session.Engagement.Likes));
+        _dislikesLabel.SetText(_session.Engagement is null ? "—" : PresentationFormatting.FormatCount(_session.Engagement.Dislikes));
     }
 
     private void SetReactionSensitive(bool sensitive)
@@ -132,8 +133,4 @@ internal sealed class PlayerEngagementController : IDisposable
             : "/SilverScreen/Assets/dislike-symbolic.svg");
     }
 
-    private static string FormatCount(long value)
-    {
-        return value.ToString("N0");
-    }
 }

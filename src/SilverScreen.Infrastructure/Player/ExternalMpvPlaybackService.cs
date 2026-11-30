@@ -91,7 +91,7 @@ public sealed class ExternalMpvPlaybackService(
             // Never throws: TemporaryCookieFile.CreateLease returns null on temp-create failure.
             cookieFile = _coordinator.AcquireCookieFileLease();
             activeOptions = GetActiveOptions();
-            ipcDirectory = Directory.CreateTempSubdirectory("silverscreen-mpv-");
+            ipcDirectory = Directory.CreateTempSubdirectory(ApplicationPaths.Slug + "-mpv-");
             var ipcEndpoint = Path.Combine(ipcDirectory.FullName, "mpv.sock");
 
             var command =

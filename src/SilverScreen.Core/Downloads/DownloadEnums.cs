@@ -1,5 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Core.Downloads;
@@ -332,19 +331,7 @@ public static class QualityMismatchHelper
 {
     public static int? GetTargetHeight(VideoQuality quality)
     {
-        return quality switch
-        {
-            VideoQuality.P4320 => 4320,
-            VideoQuality.P2160 => 2160,
-            VideoQuality.P1440 => 1440,
-            VideoQuality.P1080 => 1080,
-            VideoQuality.P720 => 720,
-            VideoQuality.P480 => 480,
-            VideoQuality.P360 => 360,
-            VideoQuality.P240 => 240,
-            VideoQuality.P144 => 144,
-            _ => null
-        };
+        return quality.GetTargetHeight();
     }
 
     public static string FormatQualityLabel(DownloadMediaMode mediaMode, VideoQuality requestedQuality,
@@ -412,96 +399,44 @@ public static class QualityMismatchHelper
     }
 }
 
-public sealed class DownloadDestinationKindConverter : JsonConverter<DownloadDestinationKind>
+public sealed class DownloadDestinationKindConverter : PersistedEnumJsonConverter<DownloadDestinationKind>
 {
-    public override DownloadDestinationKind Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? DownloadDestinationKinds.Parse(reader.GetString())
-            : DownloadDestinationKind.Library;
-    }
-
-    public override void Write(Utf8JsonWriter writer, DownloadDestinationKind value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override DownloadDestinationKind DefaultValue => DownloadDestinationKind.Library;
+    protected override DownloadDestinationKind ParseValue(string? value) => DownloadDestinationKinds.Parse(value);
+    protected override string FormatValue(DownloadDestinationKind value) => value.ToPersistedString();
 }
 
-public sealed class DownloadMediaModeConverter : JsonConverter<DownloadMediaMode>
+public sealed class DownloadMediaModeConverter : PersistedEnumJsonConverter<DownloadMediaMode>
 {
-    public override DownloadMediaMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? DownloadMediaModes.Parse(reader.GetString())
-            : DownloadMediaMode.VideoAndAudio;
-    }
-
-    public override void Write(Utf8JsonWriter writer, DownloadMediaMode value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override DownloadMediaMode DefaultValue => DownloadMediaMode.VideoAndAudio;
+    protected override DownloadMediaMode ParseValue(string? value) => DownloadMediaModes.Parse(value);
+    protected override string FormatValue(DownloadMediaMode value) => value.ToPersistedString();
 }
 
-public sealed class DownloadContainerFormatConverter : JsonConverter<DownloadContainerFormat>
+public sealed class DownloadContainerFormatConverter : PersistedEnumJsonConverter<DownloadContainerFormat>
 {
-    public override DownloadContainerFormat Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? DownloadContainerFormats.Parse(reader.GetString())
-            : DownloadContainerFormat.Auto;
-    }
-
-    public override void Write(Utf8JsonWriter writer, DownloadContainerFormat value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override DownloadContainerFormat DefaultValue => DownloadContainerFormat.Auto;
+    protected override DownloadContainerFormat ParseValue(string? value) => DownloadContainerFormats.Parse(value);
+    protected override string FormatValue(DownloadContainerFormat value) => value.ToPersistedString();
 }
 
-public sealed class DownloadSubtitleModeConverter : JsonConverter<DownloadSubtitleMode>
+public sealed class DownloadSubtitleModeConverter : PersistedEnumJsonConverter<DownloadSubtitleMode>
 {
-    public override DownloadSubtitleMode Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? DownloadSubtitleModes.Parse(reader.GetString())
-            : DownloadSubtitleMode.None;
-    }
-
-    public override void Write(Utf8JsonWriter writer, DownloadSubtitleMode value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override DownloadSubtitleMode DefaultValue => DownloadSubtitleMode.None;
+    protected override DownloadSubtitleMode ParseValue(string? value) => DownloadSubtitleModes.Parse(value);
+    protected override string FormatValue(DownloadSubtitleMode value) => value.ToPersistedString();
 }
 
-public sealed class SponsorBlockDownloadModeConverter : JsonConverter<SponsorBlockDownloadMode>
+public sealed class SponsorBlockDownloadModeConverter : PersistedEnumJsonConverter<SponsorBlockDownloadMode>
 {
-    public override SponsorBlockDownloadMode Read(ref Utf8JsonReader reader, Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? SponsorBlockDownloadModes.Parse(reader.GetString())
-            : SponsorBlockDownloadMode.MarkAsChapters;
-    }
-
-    public override void Write(Utf8JsonWriter writer, SponsorBlockDownloadMode value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override SponsorBlockDownloadMode DefaultValue => SponsorBlockDownloadMode.MarkAsChapters;
+    protected override SponsorBlockDownloadMode ParseValue(string? value) => SponsorBlockDownloadModes.Parse(value);
+    protected override string FormatValue(SponsorBlockDownloadMode value) => value.ToPersistedString();
 }
 
-public sealed class DownloadJobStatusConverter : JsonConverter<DownloadJobStatus>
+public sealed class DownloadJobStatusConverter : PersistedEnumJsonConverter<DownloadJobStatus>
 {
-    public override DownloadJobStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        return reader.TokenType == JsonTokenType.String
-            ? DownloadJobStatuses.Parse(reader.GetString())
-            : DownloadJobStatus.Queued;
-    }
-
-    public override void Write(Utf8JsonWriter writer, DownloadJobStatus value, JsonSerializerOptions options)
-    {
-        writer.WriteStringValue(value.ToPersistedString());
-    }
+    protected override DownloadJobStatus DefaultValue => DownloadJobStatus.Queued;
+    protected override DownloadJobStatus ParseValue(string? value) => DownloadJobStatuses.Parse(value);
+    protected override string FormatValue(DownloadJobStatus value) => value.ToPersistedString();
 }

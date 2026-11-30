@@ -3,6 +3,7 @@ using Gio;
 using GObject;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -54,23 +55,23 @@ public sealed class VideoCardContextMenu : IDisposable
 
         _baseActions =
         [
-            CreateAction("play", () =>
+            SimpleActionFactory.Create("play", () =>
             {
                 if (_video is { } v) Play(v);
             }),
-            CreateAction("play-alternate", () =>
+            SimpleActionFactory.Create("play-alternate", () =>
             {
                 if (_video is { } v) PlayAlternate(v);
             }),
-            CreateAction("add-to-queue", () =>
+            SimpleActionFactory.Create("add-to-queue", () =>
             {
                 if (_video is { } v) AddToQueue(v);
             }),
-            CreateAction("open-channel", () =>
+            SimpleActionFactory.Create("open-channel", () =>
             {
                 if (_video is { } v) OpenChannel(v);
             }),
-            CreateAction("copy-link", () =>
+            SimpleActionFactory.Create("copy-link", () =>
             {
                 if (_video is { } v) CopyLink(v);
             })
@@ -274,12 +275,4 @@ public sealed class VideoCardContextMenu : IDisposable
         }
     }
 
-    private static (SimpleAction Action, SignalHandler<SimpleAction, SimpleAction.ActivateSignalArgs> Handler)
-        CreateAction(string name, Action handler)
-    {
-        var a = SimpleAction.New(name, null);
-        SignalHandler<SimpleAction, SimpleAction.ActivateSignalArgs> onActivate = (_, _) => handler();
-        a.OnActivate += onActivate;
-        return (a, onActivate);
-    }
 }

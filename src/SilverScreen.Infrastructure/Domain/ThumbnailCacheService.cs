@@ -6,6 +6,7 @@ using System.Text;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
+using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Domain;
 
@@ -50,7 +51,10 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     private volatile bool _initialized;
 
     public ThumbnailCacheService()
-        : this(CreateDefaultHttpClient(), GetDefaultCacheDirectory(), disposeHttpClient: true)
+        : this(DefaultHttpClientFactory.Create(
+            DefaultTimeout,
+            maxConnectionsPerServer: 16,
+            responseDrainTimeout: TimeSpan.FromSeconds(2)), GetDefaultCacheDirectory(), disposeHttpClient: true)
     {
     }
 
@@ -268,32 +272,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 
     private static string GetDefaultCacheDirectory()
     {
-        var cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        if (!string.IsNullOrWhiteSpace(cacheHome)) return Path.Combine(cacheHome, "SilverScreen", "thumbnails");
-        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        cacheHome = string.IsNullOrWhiteSpace(userHome)
-            ? Path.GetTempPath()
-            : Path.Combine(userHome, ".cache");
-
-        return Path.Combine(cacheHome, "SilverScreen", "thumbnails");
-    }
-
-    private static HttpClient CreateDefaultHttpClient()
-    {
-        var handler = new SocketsHttpHandler
-        {
-            MaxConnectionsPerServer = 16,
-            EnableMultipleHttp2Connections = true,
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(90),
-            ResponseDrainTimeout = TimeSpan.FromSeconds(2),
-            AutomaticDecompression = DecompressionMethods.All
-        };
-        return new HttpClient(handler, true)
-        {
-            Timeout = DefaultTimeout
-        };
+        return Path.Combine(ApplicationPaths.CacheAppDirectory, "thumbnails");
     }
 
     private string GetCachePath(Uri uri)

@@ -2,6 +2,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using XSTH.Blueprint.Helpers;
@@ -71,7 +72,7 @@ public partial class ChannelProfileCardView(IThumbnailService thumbnails) : View
         {
             var result = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (result is null) return;
-            pixbuf = await Task.Run(() => Pixbuf.NewFromFileAtScale(result.LocalPath, AvatarSize, AvatarSize, true), ct)
+            pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)

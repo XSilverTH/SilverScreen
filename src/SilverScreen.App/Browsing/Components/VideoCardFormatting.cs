@@ -1,4 +1,5 @@
 using System.Globalization;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Browsing.Components;
@@ -7,9 +8,7 @@ internal static class VideoCardFormatting
 {
     public static string FormatDuration(TimeSpan duration)
     {
-        return duration.TotalHours >= 1
-            ? $"{(int)duration.TotalHours}:{duration.Minutes:00}:{duration.Seconds:00}"
-            : $"{duration.Minutes}:{duration.Seconds:00}";
+        return TimeFormatting.FormatClockDuration(duration);
     }
 
     public static string FormatUploadAge(DateOnly uploadDate, DateOnly today)

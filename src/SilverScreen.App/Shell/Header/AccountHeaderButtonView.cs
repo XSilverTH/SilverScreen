@@ -3,6 +3,7 @@ using Gdk;
 using GdkPixbuf;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Account.Auth;
 using SilverScreen.Account.Profile;
 using SilverScreen.Core.Common;
@@ -120,8 +121,7 @@ public partial class AccountHeaderButtonView : ViewBase<MenuButton>
         {
             var thumbnail = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (thumbnail is not null)
-                pixbuf = await Task.Run(() => Pixbuf.NewFromFileAtScale(thumbnail.LocalPath, 48, 48, true), ct)
-                    .ConfigureAwait(false);
+                pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 48, 48, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

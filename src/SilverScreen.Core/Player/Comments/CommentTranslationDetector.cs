@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Core.Player.Comments;
 
@@ -18,7 +19,7 @@ public static partial class CommentTranslationDetector
 
     private static readonly Dictionary<string, HashSet<string>> LatinStopwords = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["en"] =
+        [AppPreferences.DefaultYouTubeLanguage] =
         [
             with(StringComparer.OrdinalIgnoreCase),
             "the", "and", "that", "have", "for", "not", "with", "you", "this", "but",
@@ -116,7 +117,8 @@ public static partial class CommentTranslationDetector
         if (!hasLatinLetter)
             return false;
 
-        if (string.Equals(targetBase, "en", StringComparison.OrdinalIgnoreCase) && hasNonAsciiLatinDiacritic)
+        if (string.Equals(targetBase, AppPreferences.DefaultYouTubeLanguage, StringComparison.OrdinalIgnoreCase) &&
+            hasNonAsciiLatinDiacritic)
             return true;
 
         return MatchesForeignLatinStopwords(cleaned, targetBase);
@@ -125,7 +127,7 @@ public static partial class CommentTranslationDetector
     internal static string NormalizeBaseLanguage(string? language)
     {
         if (string.IsNullOrWhiteSpace(language))
-            return "en";
+            return AppPreferences.DefaultYouTubeLanguage;
 
         var trimmed = language.Trim();
         var sepIndex = trimmed.IndexOfAny(['-', '_']);
