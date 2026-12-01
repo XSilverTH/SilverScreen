@@ -14,11 +14,12 @@ public sealed class LibMpvPlayerTests
     public void LoadAssumesPlaybackStartsUnpausedUntilMpvReportsOtherwise()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
+        var resolver = new FakeMediaResolver();
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
         var states = new ConcurrentQueue<LibMpvPlaybackState>();
         player.StateChanged += (_, state) => states.Enqueue(state);
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences(), null);
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
 
         Assert.True(SpinWait.SpinUntil(
             () => states.Any(state => state is { IsLoading: true, IsPaused: false }), TimeSpan.FromSeconds(2)));
@@ -28,9 +29,10 @@ public sealed class LibMpvPlayerTests
     public void LoadResetsMpvPauseStateBeforeReplacingVideo()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
+        var resolver = new FakeMediaResolver();
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences(), null);
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
 
         Assert.True(SpinWait.SpinUntil(
             () => native.Commands.Any(command => command.StartsWith("loadfile|", StringComparison.Ordinal)),
@@ -39,81 +41,107 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
-    public void LoadSetsScriptOptsWithCustomYtDlpPath()
+    public void Load_DirectAdaptiveStream_SetsUserAgentAudioFilesAndLoadsWithoutYtdl()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
-        var preferences = new AppPreferences { YtDlpExecutablePath = "/custom/path/to/yt-dlp" };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("abc123_X-yZ", new ResolvedMedia(
+            "https://cdn.example.com/video-1080p.webm",
+            "https://cdn.example.com/audio-opus.webm",
+            "1080p",
+            DateTimeOffset.UtcNow.AddHours(6),
+            null,
+            IsLive: false,
+            UserAgent: "SilverScreenTestUA/1.0",
+            Subtitles:
+            [
+                new ResolvedSubtitleTrack("https://cdn.example.com/sub-fr.vtt", "fr", "French"),
+                new ResolvedSubtitleTrack("https://cdn.example.com/sub-en-auto.vtt", "en", "English (auto)", true),
+                new ResolvedSubtitleTrack("https://cdn.example.com/sub-en.vtt", "en", "English", false)
+            ]));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var prefs = new AppPreferences { PreferredSubtitleLanguage = "en" };
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), preferences, null);
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), prefs);
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.StringProperties.Any(p =>
-                p.Name == "script-opts" && p.Value == "ytdl_hook-ytdl_path=/custom/path/to/yt-dlp"),
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/video-1080p.webm|replace"),
             TimeSpan.FromSeconds(2)));
-    }
 
-    [Fact]
-    public void LoadOmitsScriptOptsWhenYtDlpPathIsEmpty()
-    {
-        var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
-        var preferences = new AppPreferences { YtDlpExecutablePath = "" };
+        Assert.Contains(("user-agent", "SilverScreenTestUA/1.0"), native.StringProperties);
+        Assert.Contains("change-list|audio-files|clr|", native.Commands);
+        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|set|", StringComparison.Ordinal));
+        Assert.Contains(("sid", "no"), native.StringProperties);
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), preferences, null);
-
-        Assert.True(SpinWait.SpinUntil(
-            () => native.StringProperties.Any(p => p.Name == "ytdl-raw-options"),
-            TimeSpan.FromSeconds(2)));
+        Assert.DoesNotContain(native.StringProperties, p => p.Name.StartsWith("ytdl", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(native.StringProperties, p => p.Name == "script-opts");
+        Assert.DoesNotContain(native.StringProperties, p => p.Name == "cookies-file");
+        Assert.DoesNotContain(native.Commands, c => c.Contains("watch?v=", StringComparison.OrdinalIgnoreCase));
+
+        player.HandleFileLoaded();
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("audio-add|https://cdn.example.com/audio-opus.webm|select") &&
+                  native.Commands.Count(c => c.StartsWith("sub-add|", StringComparison.Ordinal)) == 3,
+            TimeSpan.FromSeconds(2)));
+        Assert.Contains("sub-add|https://cdn.example.com/sub-fr.vtt|auto|French|fr", native.Commands);
+        Assert.Contains("sub-add|https://cdn.example.com/sub-en-auto.vtt|auto|English (auto)|en", native.Commands);
+        Assert.Contains("sub-add|https://cdn.example.com/sub-en.vtt|select|English|en", native.Commands);
     }
 
     [Fact]
-    public void LoadSetsYtdlRawOptionsWithoutAutoSubsToPreventLogSpamAndMemoryLeak()
+    public void Load_MuxedOrLiveHlsStream_ClearsAudioFilesAndReportsIsLive()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
-        var preferences = new AppPreferences { MarkWatchedVideos = true, YouTubePlaybackTelemetryEnabled = false };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("live123_XyZ", new ResolvedMedia(
+            "https://manifest.example.com/live/master.m3u8",
+            null,
+            "Best",
+            DateTimeOffset.UtcNow.AddHours(2),
+            null,
+            IsLive: true,
+            UserAgent: null));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var states = new ConcurrentQueue<LibMpvPlaybackState>();
+        player.StateChanged += (_, state) => states.Enqueue(state);
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), preferences, "/tmp/cookies.txt");
+        player.Load(new PlaybackRequest([Video("live123_XyZ")]), new AppPreferences());
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.StringProperties.Any(p => p.Name == "ytdl-raw-options"),
+            () => native.Commands.Contains("loadfile|https://manifest.example.com/live/master.m3u8|replace"),
             TimeSpan.FromSeconds(2)));
+        Assert.Contains(("ytdl", "no"), native.OptionStrings);
+        Assert.Contains(("user-agent", "libmpv"), native.StringProperties);
+        Assert.Contains("change-list|audio-files|clr|", native.Commands);
+        Assert.DoesNotContain(native.StringProperties, p => p.Name == "audio-files");
+        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|set|", StringComparison.Ordinal));
 
-        var rawOptions = native.StringProperties.First(p => p.Name == "ytdl-raw-options").Value;
-        Assert.DoesNotContain("write-subs=", rawOptions);
-        Assert.DoesNotContain("sub-langs=", rawOptions);
-        Assert.DoesNotContain("sub-format=", rawOptions);
-        Assert.Contains("cookies=/tmp/cookies.txt", rawOptions);
-        Assert.Contains("mark-watched=", rawOptions);
-        Assert.DoesNotContain("write-auto-subs", rawOptions);
-        Assert.Contains(("cookies", true), native.FlagProperties);
-        Assert.Contains(native.StringProperties, p => p.Name == "cookies-file" && p.Value == "/tmp/cookies.txt");
+        player.HandleFileLoaded();
+        Assert.True(SpinWait.SpinUntil(() => states.Any(s => s is { HasMedia: true, IsLive: true }),
+            TimeSpan.FromSeconds(2)));
     }
 
     [Fact]
-    public void LoadSetsSubtitleYtdlRawOptionsWhenPreferredSubtitleLanguageIsConfigured()
+    public void Load_LocalFile_BypassesResolverAndLoadsDirectly()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
-        var preferences = new AppPreferences
-        {
-            PreferredSubtitleLanguage = "en",
-            MarkWatchedVideos = false
-        };
+        var resolver = new FakeMediaResolver();
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var localVideo = new VideoSummary("local-1", "Local Video", "Local", TimeSpan.FromMinutes(2), "", false,
+            LocalFilePath: "/tmp/test-video.mkv");
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), preferences, null);
+        player.Load(new PlaybackRequest([localVideo]), new AppPreferences());
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.StringProperties.Any(p => p.Name == "ytdl-raw-options"),
+            () => native.Commands.Contains("loadfile|/tmp/test-video.mkv|replace"),
             TimeSpan.FromSeconds(2)));
-
-        var rawOptions = native.StringProperties.First(p => p.Name == "ytdl-raw-options").Value;
-        Assert.Contains("write-subs=", rawOptions);
-        Assert.Contains("sub-langs=en.*", rawOptions);
-        Assert.Contains("sub-format=vtt", rawOptions);
-        Assert.DoesNotContain("write-auto-subs", rawOptions);
+        Assert.Empty(resolver.ResolveCalls);
+        Assert.Contains(("ytdl", "no"), native.OptionStrings);
+        Assert.Contains(("user-agent", "libmpv"), native.StringProperties);
+        Assert.Contains("change-list|audio-files|clr|", native.Commands);
+        Assert.DoesNotContain(native.StringProperties, p => p.Name == "audio-files");
+        Assert.Contains(("sid", "auto"), native.StringProperties);
     }
 
     [Fact]
@@ -181,17 +209,60 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
-    public void LoadWithoutCookieFileDisablesMpvCookies()
+    public void QueueNavigation_MovePlaylistPlayIndexPreloadAndAutoAdvanceOnEof()
     {
-        var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
+        resolver.SetMedia("vid2_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid2.webm", "https://cdn.example.com/aud2.webm", "1080p",
+            DateTimeOffset.UtcNow.AddHours(6), null));
+        var localVideo = new VideoSummary("local-3", "Local 3", "Local", TimeSpan.FromMinutes(1), "", false,
+            LocalFilePath: "/tmp/vid3.mkv");
+        var states = new ConcurrentQueue<LibMpvPlaybackState>();
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        player.StateChanged += (_, s) => states.Enqueue(s);
 
-        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences(), null);
+        player.Load(new PlaybackRequest([Video("vid1_123456"), Video("vid2_123456"), localVideo]),
+            new AppPreferences { AutoAdvanceNextVideo = true });
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.FlagProperties.Any(p => p.Name == "cookies" && !p.Value),
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1.webm|replace"),
             TimeSpan.FromSeconds(2)));
-        Assert.Contains(native.StringProperties, p => p.Name == "cookies-file" && p.Value == string.Empty);
+        Assert.Contains(("keep-open", "no"), native.StringProperties);
+        Assert.Contains(resolver.PreloadCalls, ids => ids.SequenceEqual(["vid2_123456"]));
+
+        // Simulate EOF on vid1 -> auto-advances to vid2 (index 1)
+        var endFile = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 0, 0, 0);
+        var pEndFile = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+        Marshal.StructureToPtr(endFile, pEndFile, false);
+        try
+        {
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndFile));
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid2.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pEndFile);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => states.Any(s => s.PlaylistIndex == 1), TimeSpan.FromSeconds(2)));
+
+        // Move forward to local video (index 2) -> keep-open becomes "always" on last item
+        player.MovePlaylist(true);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|/tmp/vid3.mkv|replace"),
+            TimeSpan.FromSeconds(2)));
+        Assert.Equal("always", native.StringProperties.Last(p => p.Name == "keep-open").Value);
+
+        // Move back to index 0
+        player.PlayPlaylistIndex(0);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Count(c => c == "loadfile|https://cdn.example.com/vid1.webm|replace") == 2,
+            TimeSpan.FromSeconds(2)));
     }
 
 
@@ -331,29 +402,35 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
-    public void PlaylistCommandsDispatchCorrectMpvArguments()
+    public void UpdatePlaylistRequest_WhenCurrentRemoved_SwitchesToNextItem()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
+        resolver.SetMedia("vid2_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid2.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var video1 = Video("vid1_123456");
+        var video2 = Video("vid2_123456");
 
-        player.PlayPlaylistIndex(3);
-        player.RemovePlaylistItem(1);
-        player.MovePlaylistItem(0, 2);
-        player.MovePlaylistItem(4, 1);
-        player.AppendPlaylistItem("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        player.Load(new PlaybackRequest([video1, video2]), new AppPreferences());
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1.webm|replace"),
+            TimeSpan.FromSeconds(2)));
 
-        Assert.True(SpinWait.SpinUntil(() => native.Commands.Count >= 5, TimeSpan.FromSeconds(2)));
-        Assert.Contains("playlist-play-index|3", native.Commands);
-        Assert.Contains("playlist-remove|1", native.Commands);
-        Assert.Contains("playlist-move|0|3", native.Commands);
-        Assert.Contains("playlist-move|4|1", native.Commands);
-        Assert.Contains("loadfile|https://www.youtube.com/watch?v=dQw4w9WgXcQ|append-play", native.Commands);
+        player.UpdatePlaylistRequest(new PlaybackRequest([video2]));
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid2.webm|replace"),
+            TimeSpan.FromSeconds(2)));
     }
 
     [Fact]
     public void ShutdownRenderer_CapturesPlaybackPositionAndState_AndRestoresUponReinitialization()
     {
-        var native = new RecordingNative();
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
         var pPropName = Marshal.StringToCoTaskMemUTF8("time-pos");
         var pPropData = Marshal.AllocCoTaskMem(sizeof(double));
         Marshal.StructureToPtr(42.5d, pPropData, false);
@@ -363,18 +440,18 @@ public sealed class LibMpvPlayerTests
 
         try
         {
-            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
-            using var player = new LibMpvPlayer(native, action => action());
+            using var player = new LibMpvPlayer(native, action => action(), resolver);
             var positionUpdated = false;
             player.StateChanged += (_, s) =>
             {
                 if (s.Position == TimeSpan.FromSeconds(42.5d)) positionUpdated = true;
             };
             var request = new PlaybackRequest([Video("abc123_X-yZ")]);
-            player.Load(request, new AppPreferences(), null);
+            player.Load(request, new AppPreferences());
             player.InitializeRenderer();
             player.HandleFileLoaded();
 
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
             Assert.True(SpinWait.SpinUntil(() => positionUpdated, TimeSpan.FromSeconds(2)));
 
             // Shutdown renderer (simulates GL unrealize)
@@ -401,6 +478,7 @@ public sealed class LibMpvPlayerTests
     public void ShutdownRenderer_IgnoresPropertyNotificationsUntilReloadIsConsumed()
     {
         var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
         var allocations = new List<nint>();
 
         nint Property(string name, LibMpvFormat format, Action<nint> write)
@@ -418,16 +496,24 @@ public sealed class LibMpvPlayerTests
         var initialPosition = Property("time-pos", LibMpvFormat.Double,
             pointer => Marshal.StructureToPtr(42.5d, pointer, false));
         var initialPause = Property("pause", LibMpvFormat.Flag, pointer => Marshal.WriteInt32(pointer, 1));
-        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, initialPosition));
-        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, initialPause));
 
         try
         {
-            using var player = new LibMpvPlayer(native, action => action());
-            player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences(), null);
+            using var player = new LibMpvPlayer(native, action => action(), resolver);
+            var initialApplied = false;
+            player.StateChanged += (_, s) =>
+            {
+                if (s.Position == TimeSpan.FromSeconds(42.5d) && s.IsPaused)
+                    initialApplied = true;
+            };
+            player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
             player.InitializeRenderer();
             player.HandleFileLoaded();
-            Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, initialPosition));
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, initialPause));
+            Assert.True(SpinWait.SpinUntil(() => initialApplied && native.EventsToYield.IsEmpty,
+                TimeSpan.FromSeconds(2)));
 
             player.ShutdownRenderer();
 
@@ -455,7 +541,8 @@ public sealed class LibMpvPlayerTests
     [Fact]
     public void ShutdownRenderer_PreservesPauseStateAcrossRendererReinitialization()
     {
-        var native = new RecordingNative();
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
         var pPropName = Marshal.StringToCoTaskMemUTF8("pause");
         var pPropData = Marshal.AllocCoTaskMem(sizeof(int));
         Marshal.WriteInt32(pPropData, 1);
@@ -465,14 +552,15 @@ public sealed class LibMpvPlayerTests
 
         try
         {
-            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
-            using var player = new LibMpvPlayer(native, action => action());
+            using var player = new LibMpvPlayer(native, action => action(), resolver);
             var request = new PlaybackRequest([Video("abc123_X-yZ")]);
-            player.Load(request, new AppPreferences(), null);
+            player.Load(request, new AppPreferences());
             player.InitializeRenderer();
             player.HandleFileLoaded();
 
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
             Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+            Thread.Sleep(20);
 
             player.ShutdownRenderer();
             player.InitializeRenderer();
@@ -662,18 +750,22 @@ public sealed class LibMpvPlayerTests
     public void UpdatePlaylistRequest_SyncsReloadSourceSoRemovedEntryDoesNotReappearOnReload()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-best.webm", null, "Best", DateTimeOffset.UtcNow.AddHours(6), null));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
         var preferences = new AppPreferences();
         var video1 = Video("vid1_123456");
         var video2 = Video("vid2_123456");
         var video3 = Video("vid3_123456");
         var initialRequest = new PlaybackRequest([video1, video2, video3]);
-        player.Load(initialRequest, preferences, null);
-        Assert.True(SpinWait.SpinUntil(() => native.Commands.Count >= 3, TimeSpan.FromSeconds(2)));
+        player.Load(initialRequest, preferences);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-best.webm|replace"),
+            TimeSpan.FromSeconds(2)));
 
         player.HandleFileLoaded();
 
-        // Clear commands recorded from initial load
         while (native.Commands.TryTake(out _))
         {
         }
@@ -682,46 +774,334 @@ public sealed class LibMpvPlayerTests
         var updatedRequest = new PlaybackRequest([video1, video3]);
         player.UpdatePlaylistRequest(updatedRequest);
 
-        // Trigger quality change which invokes LoadCurrentRequest using the saved request
+        // Trigger quality change which reloads the current item without touching removed vid2
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-720p.webm", null, "720p", DateTimeOffset.UtcNow.AddHours(6), null));
         player.SetQuality("720p");
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.Commands.Any(c => c.StartsWith("loadfile|", StringComparison.Ordinal)),
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-720p.webm|replace"),
             TimeSpan.FromSeconds(2)));
-        // Allow enqueued commands to finish
-        Thread.Sleep(50);
-
-        // Verify the reloaded URLs only contain vid1 and vid3, not the removed vid2
-        var loadedUrls = native.Commands
-            .Where(c => c.StartsWith("loadfile|", StringComparison.Ordinal))
-            .Select(c => c.Split('|')[1])
-            .ToList();
-
-        Assert.Equal(2, loadedUrls.Count);
-        Assert.Contains(loadedUrls, url => url.Contains("vid1"));
-        Assert.Contains(loadedUrls, url => url.Contains("vid3"));
-        Assert.DoesNotContain(loadedUrls, url => url.Contains("vid2"));
+        Assert.DoesNotContain(resolver.PreloadCalls.Last(), id => id == "vid2_123456");
     }
 
     [Fact]
-    public void SetQuality_WithWeirdResolutionAndPreferredCodec_SetsYtdlFormat()
+    public void SetQuality_ResolvesNewQualityAndRestoresPositionAndPauseState()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-1080p.webm", "https://cdn.example.com/aud1.webm", "1080p",
+            DateTimeOffset.UtcNow.AddHours(6), null));
+        var pPropName = Marshal.StringToCoTaskMemUTF8("time-pos");
+        var pPropData = Marshal.AllocCoTaskMem(sizeof(double));
+        Marshal.StructureToPtr(42.5d, pPropData, false);
+        var prop = new LibMpvEventProperty(pPropName, LibMpvFormat.Double, pPropData);
+        var pProp = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        Marshal.StructureToPtr(prop, pProp, false);
+
+        try
+        {
+            using var player = new LibMpvPlayer(native, action => action(), resolver);
+            player.Load(new PlaybackRequest([Video("vid1_123456")]),
+                new AppPreferences { PreferredCodec = PreferredVideoCodec.Vp9 });
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-1080p.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
+            player.HandleFileLoaded();
+            Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+
+            resolver.SetMedia("vid1_123456", new ResolvedMedia(
+                "https://cdn.example.com/vid1-720p.webm", "https://cdn.example.com/aud1.webm", "720p",
+                DateTimeOffset.UtcNow.AddHours(6), null));
+            player.SetQuality("720p");
+
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-720p.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+            Assert.Contains(("vid1_123456", "720p", false), resolver.ResolveCalls);
+
+            player.HandleFileLoaded();
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("seek|42.5|absolute+exact"),
+                TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pProp);
+            Marshal.FreeCoTaskMem(pPropData);
+            Marshal.FreeCoTaskMem(pPropName);
+        }
+    }
+
+    [Fact]
+    public void ExpiredStream_OnHttp403Error_InvalidatesAndRefreshesOnceAndSeeksBack()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-stale.webm", "https://cdn.example.com/aud1-stale.webm", "1080p",
+            DateTimeOffset.UtcNow.AddHours(6), null));
+
+        var pPropName = Marshal.StringToCoTaskMemUTF8("time-pos");
+        var pPropData = Marshal.AllocCoTaskMem(sizeof(double));
+        Marshal.StructureToPtr(120.0d, pPropData, false);
+        var prop = new LibMpvEventProperty(pPropName, LibMpvFormat.Double, pPropData);
+        var pProp = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        Marshal.StructureToPtr(prop, pProp, false);
+
+        var pPrefix = Marshal.StringToCoTaskMemUTF8("ffmpeg");
+        var pLevel = Marshal.StringToCoTaskMemUTF8("error");
+        var pText = Marshal.StringToCoTaskMemUTF8("HTTP error 403 Forbidden\n");
+        var logMsg = new LibMpvEventLogMessage(pPrefix, pLevel, pText, LibMpvLogLevel.Error);
+        var pLog = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
+        Marshal.StructureToPtr(logMsg, pLog, false);
+
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+        Marshal.StructureToPtr(endErr, pEndErr, false);
+
+        try
+        {
+            using var player = new LibMpvPlayer(
+                native, action => action(), resolver, TimeSpan.FromMilliseconds(50));
+            var failures = new ConcurrentQueue<string>();
+            player.PlaybackFailed += (_, msg) => failures.Enqueue(msg);
+
+            player.Load(new PlaybackRequest([Video("vid1_123456")]), new AppPreferences());
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-stale.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
+            player.HandleFileLoaded();
+            Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+
+            // Update resolver with fresh URLs for forceRefresh: true
+            resolver.SetMedia("vid1_123456", new ResolvedMedia(
+                "https://cdn.example.com/vid1-fresh.webm", "https://cdn.example.com/aud1-fresh.webm", "1080p",
+                DateTimeOffset.UtcNow.AddHours(6), null));
+
+            // Simulate HTTP 403 error log + EndFile(Error)
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, pLog));
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndErr));
+
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-fresh.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+            Assert.Contains("vid1_123456", resolver.InvalidatedIds);
+            Assert.Contains(("vid1_123456", "Best", true), resolver.ResolveCalls);
+            Assert.Empty(failures);
+
+            player.HandleFileLoaded();
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("seek|120|absolute+exact"),
+                TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pEndErr);
+            Marshal.FreeCoTaskMem(pLog);
+            Marshal.FreeCoTaskMem(pText);
+            Marshal.FreeCoTaskMem(pLevel);
+            Marshal.FreeCoTaskMem(pPrefix);
+            Marshal.FreeCoTaskMem(pProp);
+            Marshal.FreeCoTaskMem(pPropData);
+            Marshal.FreeCoTaskMem(pPropName);
+        }
+    }
+
+    [Fact]
+    public void ExpiredStream_WhenRefreshAlsoFails_PublishesFailureWithoutLooping()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-stale.webm", null, "1080p",
+            DateTimeOffset.UtcNow.AddMinutes(-5), null));
+
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+        Marshal.StructureToPtr(endErr, pEndErr, false);
+
+        try
+        {
+            using var player = new LibMpvPlayer(
+                native, action => action(), resolver, TimeSpan.FromMilliseconds(50));
+            var failures = new ConcurrentQueue<string>();
+            player.PlaybackFailed += (_, msg) => failures.Enqueue(msg);
+
+            // Initially return expiring stream on forceRefresh:false, then fresh on forceRefresh:true
+            // After load, fail twice with EndFile(Error) without HandleFileLoaded -> second error must fail without retrying again.
+            resolver.SetForceRefreshMedia("vid1_123456", new ResolvedMedia(
+                "https://cdn.example.com/vid1-fresh.webm", null, "1080p",
+                DateTimeOffset.UtcNow.AddHours(6), null));
+
+            player.Load(new PlaybackRequest([Video("vid1_123456")]), new AppPreferences());
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-fresh.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+            Assert.Contains(("vid1_123456", "Best", true), resolver.ResolveCalls);
+
+            // Simulate error on fresh stream -> triggers reactive retry once
+            var pPrefix = Marshal.StringToCoTaskMemUTF8("ffmpeg");
+            var pLevel = Marshal.StringToCoTaskMemUTF8("error");
+            var pText = Marshal.StringToCoTaskMemUTF8("HTTP error 403 Forbidden\n");
+            var logMsg = new LibMpvEventLogMessage(pPrefix, pLevel, pText, LibMpvLogLevel.Error);
+            var pLog = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
+            Marshal.StructureToPtr(logMsg, pLog, false);
+            try
+            {
+                native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, pLog));
+                native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndErr));
+                Assert.True(SpinWait.SpinUntil(
+                    () => resolver.ResolveCalls.Count(c => c.ForceRefresh) >= 2,
+                    TimeSpan.FromSeconds(2)));
+
+                // Second immediate error without FileLoaded must publish failure and NOT retry a third time
+                native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, pLog));
+                native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndErr));
+                Assert.True(SpinWait.SpinUntil(() => !failures.IsEmpty, TimeSpan.FromSeconds(2)));
+                Assert.Equal(2, resolver.ResolveCalls.Count(c => c.ForceRefresh));
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(pLog);
+                Marshal.FreeCoTaskMem(pText);
+                Marshal.FreeCoTaskMem(pLevel);
+                Marshal.FreeCoTaskMem(pPrefix);
+            }
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pEndErr);
+        }
+    }
+
+    [Fact]
+    public void EndFile_EofWhenAutoAdvanceDisabled_DoesNotAdvance()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
+        resolver.SetMedia("vid2_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid2.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
+
+        var endEof = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 0, 0, 0);
+        var pEndEof = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+        Marshal.StructureToPtr(endEof, pEndEof, false);
+        try
+        {
+            using var player = new LibMpvPlayer(native, action => action(), resolver);
+            player.Load(new PlaybackRequest([Video("vid1_123456"), Video("vid2_123456")]),
+                new AppPreferences { AutoAdvanceNextVideo = false });
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+            Assert.Contains(("keep-open", "always"), native.StringProperties);
+
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndEof));
+            Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+            Thread.Sleep(50);
+
+            Assert.DoesNotContain("loadfile|https://cdn.example.com/vid2.webm|replace", native.Commands);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pEndEof);
+        }
+    }
+
+    [Fact]
+    public void Load_WithFutureAvailableAt_RaisesStreamDelayDetectedAndWaitsBeforeLoadfile()
     {
         var native = new RecordingNative();
-        using var player = new LibMpvPlayer(native, action => action());
-        var video = Video("vid1_123456");
-        var request = new PlaybackRequest([video]);
-        var prefs = new AppPreferences { PreferredCodec = PreferredVideoCodec.Vp9 };
-        player.Load(request, prefs, null);
-        player.HandleFileLoaded();
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-delayed.webm",
+            null,
+            "1080p",
+            DateTimeOffset.UtcNow.AddHours(6),
+            null,
+            AvailableAt: DateTimeOffset.UtcNow.AddMilliseconds(300)));
 
-        player.SetQuality("864p");
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var detectedDelays = new ConcurrentQueue<TimeSpan>();
+        player.StreamDelayDetected += (_, d) => detectedDelays.Enqueue(d);
+
+        player.Load(new PlaybackRequest([Video("vid1_123456")]), new AppPreferences());
+
+        Assert.True(SpinWait.SpinUntil(() => !detectedDelays.IsEmpty, TimeSpan.FromSeconds(2)));
+        Assert.True(detectedDelays.TryPeek(out var delay) && delay > TimeSpan.Zero);
+        Assert.DoesNotContain("loadfile|https://cdn.example.com/vid1-delayed.webm|replace", native.Commands);
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.StringProperties.Any(p => p.Name == "ytdl-format" && p.Value.Contains("864")),
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-delayed.webm|replace"),
             TimeSpan.FromSeconds(2)));
+    }
 
-        var ytdlFormatProp = native.StringProperties.Last(p => p.Name == "ytdl-format");
-        Assert.Contains("bestvideo[vcodec^=vp09][height<=864]", ytdlFormatProp.Value);
+    [Fact]
+    public void FreshStream_OnImmediateHttp403Error_AppliesRetryBackoffAndRaisesStreamDelayDetected()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-early.webm",
+            null,
+            "1080p",
+            DateTimeOffset.UtcNow.AddHours(6),
+            null));
+        resolver.SetForceRefreshMedia("vid1_123456", new ResolvedMedia(
+            "https://cdn.example.com/vid1-ready.webm",
+            null,
+            "1080p",
+            DateTimeOffset.UtcNow.AddHours(6),
+            null));
+
+        var pPrefix = Marshal.StringToCoTaskMemUTF8("ffmpeg");
+        var pLevel = Marshal.StringToCoTaskMemUTF8("error");
+        var pText = Marshal.StringToCoTaskMemUTF8("HTTP error 403 Forbidden\n");
+        var logMsg = new LibMpvEventLogMessage(pPrefix, pLevel, pText, LibMpvLogLevel.Error);
+        var pLog = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
+        Marshal.StructureToPtr(logMsg, pLog, false);
+
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+        Marshal.StructureToPtr(endErr, pEndErr, false);
+
+        try
+        {
+            using var player = new LibMpvPlayer(
+                native, action => action(), resolver, TimeSpan.FromMilliseconds(200));
+            var detectedDelays = new ConcurrentQueue<TimeSpan>();
+            player.StreamDelayDetected += (_, d) => detectedDelays.Enqueue(d);
+
+            player.Load(new PlaybackRequest([Video("vid1_123456")]), new AppPreferences());
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-early.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, pLog));
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndErr));
+
+            Assert.True(SpinWait.SpinUntil(() => !detectedDelays.IsEmpty, TimeSpan.FromSeconds(2)));
+            Assert.Contains(TimeSpan.FromMilliseconds(200), detectedDelays);
+            Assert.True(SpinWait.SpinUntil(
+                () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-ready.webm|replace"),
+                TimeSpan.FromSeconds(2)));
+            Assert.Contains("vid1_123456", resolver.InvalidatedIds);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pEndErr);
+            Marshal.FreeCoTaskMem(pLog);
+            Marshal.FreeCoTaskMem(pText);
+            Marshal.FreeCoTaskMem(pLevel);
+            Marshal.FreeCoTaskMem(pPrefix);
+        }
     }
 
     [Fact]
@@ -756,6 +1136,20 @@ public sealed class LibMpvPlayerTests
 
         Assert.Contains(native.ObservedProperties,
             p => p.Name == "hwdec-current" && p.Format == LibMpvFormat.String);
+    }
+
+    [Fact]
+    public void ConstructorConfiguresChunkedRangeRequestOptionsAndToleratesUnsupportedOptionalOptions()
+    {
+        var native = new RecordingNative
+        {
+            UnsupportedOptionNames = ["curl-max-request-size"]
+        };
+        using var player = new LibMpvPlayer(native, action => action());
+
+        Assert.True(player.IsAvailable);
+        Assert.Contains(("curl-max-request-size", "10485760"), native.OptionStrings);
+        Assert.Contains(("stream-lavf-o", "request_size=10485760"), native.OptionStrings);
     }
 
     [Fact]
@@ -854,10 +1248,10 @@ public sealed class LibMpvPlayerTests
     }
 
     [Theory]
-    [InlineData("ytdl_hook", "Waiting 4.00 seconds for the stream to become available...", 4.0)]
-    [InlineData("ytdl_hook", "Waiting 12.5 seconds for the stream to become available...", 12.5)]
-    [InlineData("ytdl_hook", "Waiting 2 seconds for the stream to become available", 2.0)]
-    [InlineData("ytdl_hook", "Waiting 4,50 seconds for the stream to become available...", 4.5)]
+    [InlineData("ffmpeg", "Waiting 4.00 seconds for the stream to become available...", 4.0)]
+    [InlineData("stream", "Waiting 12.5 seconds for the stream to become available...", 12.5)]
+    [InlineData("hls", "Waiting 2 seconds for the stream to become available", 2.0)]
+    [InlineData("dash", "Waiting 4,50 seconds for the stream to become available...", 4.5)]
     [InlineData("other_prefix", "Waiting 3.00 seconds for the stream to become available...", 3.0)]
     public void TryParseStreamDelay_ParsesValidMessages(string prefix, string message, double expectedSeconds)
     {
@@ -868,9 +1262,9 @@ public sealed class LibMpvPlayerTests
     }
 
     [Theory]
-    [InlineData("ytdl_hook", "Waiting 0 seconds for the stream to become available")]
-    [InlineData("ytdl_hook", "Waiting -2.5 seconds for the stream to become available")]
-    [InlineData("ytdl_hook", "Some other log message from ytdl")]
+    [InlineData("stream", "Waiting 0 seconds for the stream to become available")]
+    [InlineData("stream", "Waiting -2.5 seconds for the stream to become available")]
+    [InlineData("stream", "Some other log message from stream")]
     [InlineData("ffmpeg", "Waiting 5 seconds for something else")]
     [InlineData("", "")]
     public void TryParseStreamDelay_RejectsInvalidMessages(string prefix, string message)
@@ -885,7 +1279,7 @@ public sealed class LibMpvPlayerTests
     public void LogMessageWithStreamDelay_FiresStreamDelayDetectedEvent()
     {
         var native = new RecordingNative { KeepEventLoopAlive = true };
-        var pPrefix = Marshal.StringToCoTaskMemUTF8("ytdl_hook");
+        var pPrefix = Marshal.StringToCoTaskMemUTF8("ffmpeg");
         var pLevel = Marshal.StringToCoTaskMemUTF8("info");
         var pText = Marshal.StringToCoTaskMemUTF8("Waiting 4.00 seconds for the stream to become available...\n");
         var logMessage = new LibMpvEventLogMessage(pPrefix, pLevel, pText, LibMpvLogLevel.Info);
@@ -922,9 +1316,76 @@ public sealed class LibMpvPlayerTests
         return new VideoSummary(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
     }
 
+    private sealed class FakeMediaResolver : IYouTubeMediaResolver
+    {
+        private readonly ConcurrentDictionary<string, ResolvedMedia> _byId = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, ResolvedMedia> _forceRefreshById = new(StringComparer.Ordinal);
+        public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh)> ResolveCalls { get; } = [];
+        public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
+        public ConcurrentQueue<string> InvalidatedIds { get; } = [];
+
+        public void SetMedia(string videoId, ResolvedMedia media)
+        {
+            _byId[videoId] = media;
+        }
+
+        public void SetForceRefreshMedia(string videoId, ResolvedMedia media)
+        {
+            _forceRefreshById[videoId] = media;
+        }
+
+        public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
+            string videoId,
+            string? preferredQuality = null,
+            bool forceRefresh = false,
+            CancellationToken cancellationToken = default)
+        {
+            ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh));
+            if (forceRefresh && _forceRefreshById.TryGetValue(videoId, out var forced))
+                return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(forced));
+
+            if (_byId.TryGetValue(videoId, out var media))
+                return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(media));
+
+            var fallback = new ResolvedMedia(
+                $"https://cdn.example.com/{videoId}.webm",
+                null,
+                preferredQuality ?? "Best",
+                DateTimeOffset.UtcNow.AddHours(6),
+                null);
+            return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(fallback));
+        }
+
+        public Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
+            string videoId,
+            bool forceRefresh = false,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new YouTubeVideoDetailsResult(null, false, "Unavailable"));
+        }
+
+        public Task<IReadOnlyList<string>> GetQualityTracksAsync(
+            string videoId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<string>>(["1080p", "720p"]);
+        }
+
+        public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
+        {
+            PreloadCalls.Enqueue([.. videoIds.Take(maxCount)]);
+        }
+
+        public void Invalidate(string videoId)
+        {
+            InvalidatedIds.Enqueue(videoId);
+        }
+    }
+
     private sealed class RecordingNative : ILibMpvNativeApi
     {
         public ConcurrentBag<string> Commands { get; } = [];
+        public ConcurrentQueue<(string Name, string Value)> OptionStrings { get; } = [];
         public ConcurrentQueue<(string Name, string Value)> StringProperties { get; } = [];
         public ConcurrentQueue<(string Name, bool Value)> FlagProperties { get; } = [];
         public ConcurrentQueue<(string Name, LibMpvFormat Format)> ObservedProperties { get; } = [];
@@ -932,6 +1393,7 @@ public sealed class LibMpvPlayerTests
         public ManualResetEventSlim? BlockCommandEvent { get; set; }
         public ManualResetEventSlim? CommandStartedEvent { get; set; }
         public Dictionary<string, string> ReadProperties { get; } = [];
+        public HashSet<string> UnsupportedOptionNames { get; init; } = new(StringComparer.Ordinal);
         public string? RequestedLogLevel { get; private set; }
         public bool KeepEventLoopAlive { get; set; }
         public ConcurrentQueue<LibMpvEvent> EventsToYield { get; } = [];
@@ -945,7 +1407,8 @@ public sealed class LibMpvPlayerTests
 
         public int SetOptionString(nint handle, string name, string value)
         {
-            return 0;
+            OptionStrings.Enqueue((name, value));
+            return UnsupportedOptionNames.Contains(name) ? -8 : 0;
         }
 
         public int Initialize(nint handle)

@@ -469,6 +469,38 @@ public sealed class PlaybackSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Engagement_WhenRydDisabled_SkipsFetchAndClearsOnToggle()
+    {
+        var video = CreateVideo("dQw4w9WgXcQ", "Video");
+        _videoEngagement.Engagements[video.Id] = new VideoEngagement(5000, 120);
+        _preferences.UpdatePreferences(new AppPreferences { RydEnabled = false });
+
+        Assert.False(_session.RydEnabled);
+        _session.Start(new PlaybackRequest([video]));
+        await Task.Delay(50);
+
+        Assert.Equal(0, _videoEngagement.CallCount);
+        Assert.Null(_session.Engagement);
+
+        var rydEvents = new List<bool>();
+        _session.RydEnabledChanged += rydEvents.Add;
+
+        _preferences.UpdatePreferences(new AppPreferences { RydEnabled = true });
+        await WaitForAsync(() => _session.Engagement is not null);
+
+        Assert.True(_session.RydEnabled);
+        Assert.Equal([true], rydEvents);
+        Assert.Equal(1, _videoEngagement.CallCount);
+        Assert.Equal(5000, _session.Engagement?.Likes);
+
+        _preferences.UpdatePreferences(new AppPreferences { RydEnabled = false });
+
+        Assert.False(_session.RydEnabled);
+        Assert.Null(_session.Engagement);
+        Assert.Equal([true, false], rydEvents);
+    }
+
+    [Fact]
     public async Task PreferencesChanged_UpdatesSponsorBlockAndResume()
     {
         _preferences.Current = _preferences.Current with
@@ -763,9 +795,11 @@ public sealed class PlaybackSessionTests : IDisposable
     private sealed class FakeVideoEngagementService : IVideoEngagementService
     {
         public Dictionary<string, VideoEngagement> Engagements { get; } = new(StringComparer.Ordinal);
+        public int CallCount { get; private set; }
 
         public Task<VideoEngagement?> GetEngagementAsync(string videoId, CancellationToken cancellationToken = default)
         {
+            CallCount++;
             Engagements.TryGetValue(videoId, out var engagement);
             return Task.FromResult(engagement);
         }

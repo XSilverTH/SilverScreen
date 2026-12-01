@@ -95,9 +95,6 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IPlaybackService, ExternalMpvPlaybackService>();
         services.AddSingleton(static provider =>
             new Lazy<IPlaybackService>(provider.GetRequiredService<IPlaybackService>));
-        // yt-dlp runner and media resolver back the mpv fallback path: when mpv exits fast
-        // with a non-zero code, the playback service resolves direct media URLs and relaunches once.
-        services.AddSingleton<IYtDlpRunner, YtDlpRunner>();
         services.AddSingleton<ISearchService, YoutubeApiSearchService>();
         services.AddSingleton<ISearchSuggestionService, YoutubeApiSearchSuggestionService>();
         services.AddSingleton<IChannelService, YoutubeApiChannelService>();
@@ -109,9 +106,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<DownloadCoordinatorService>();
         services.AddSingleton<IDownloadService>(static provider =>
             provider.GetRequiredService<DownloadCoordinatorService>());
-        services.AddSingleton<YtDlpMediaResolver>();
+        services.AddSingleton<YoutubeApiMediaResolver>();
         services.AddSingleton<IYouTubeMediaResolver>(static provider =>
-            provider.GetRequiredService<YtDlpMediaResolver>());
+            provider.GetRequiredService<YoutubeApiMediaResolver>());
         services.AddSingleton<IYouTubeCommentService, YoutubeApiCommentService>();
         services.AddSingleton<IAuthenticatedHomeFeedService, YoutubeApiHomeFeedService>();
         services.AddSingleton<IAuthenticatedHistoryService, YoutubeApiHistoryService>();

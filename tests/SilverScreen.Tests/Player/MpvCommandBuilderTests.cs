@@ -285,4 +285,51 @@ public sealed class MpvCommandBuilderTests
 
         Assert.Equal("No playable URL is available.", ex.Message);
     }
+
+    [Theory]
+    [InlineData("Best", null)]
+    [InlineData("4320p", "bestvideo[height<=4320]+bestaudio/best[height<=4320]")]
+    [InlineData("2160p", "bestvideo[height<=2160]+bestaudio/best[height<=2160]")]
+    [InlineData("1440p", "bestvideo[height<=1440]+bestaudio/best[height<=1440]")]
+    [InlineData("1080p", "bestvideo[height<=1080]+bestaudio/best[height<=1080]")]
+    [InlineData("864p", "bestvideo[height<=864]+bestaudio/best[height<=864]")]
+    [InlineData("720p", "bestvideo[height<=720]+bestaudio/best[height<=720]")]
+    [InlineData("480p", "bestvideo[height<=480]+bestaudio/best[height<=480]")]
+    [InlineData("360p", "bestvideo[height<=360]+bestaudio/best[height<=360]")]
+    [InlineData("240p", "bestvideo[height<=240]+bestaudio/best[height<=240]")]
+    [InlineData("144p", "bestvideo[height<=144]+bestaudio/best[height<=144]")]
+    [InlineData("4K", "bestvideo[height<=2160]+bestaudio/best[height<=2160]")]
+    [InlineData("2K", "bestvideo[height<=1440]+bestaudio/best[height<=1440]")]
+    [InlineData("8K", "bestvideo[height<=4320]+bestaudio/best[height<=4320]")]
+    [InlineData("1080p60", "bestvideo[height<=1080]+bestaudio/best[height<=1080]")]
+    [InlineData("2160p (4K)", "bestvideo[height<=2160]+bestaudio/best[height<=2160]")]
+    [InlineData("", null)]
+    [InlineData("auto", null)]
+    public void BuildYtdlFormat_MapsExpectedQualityStrings(string quality, string? expected)
+    {
+        var actual = MpvCommandBuilder.BuildYtdlFormat(quality);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void BuildYtdlFormat_WithPreferredCodec_GeneratesFallbackChain()
+    {
+        var av1_1080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Av1);
+        Assert.Equal(
+            "bestvideo[vcodec^=av01][height<=1080]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+            av1_1080);
+
+        var av1_best = MpvCommandBuilder.BuildYtdlFormat("Best", PreferredVideoCodec.Av1);
+        Assert.Equal("bestvideo[vcodec^=av01]+bestaudio/bestvideo+bestaudio/best", av1_best);
+
+        var vp9_1080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Vp9);
+        Assert.Equal(
+            "bestvideo[vcodec^=vp09][height<=1080]+bestaudio/bestvideo[vcodec^=vp9][height<=1080]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+            vp9_1080);
+
+        var h264_720 = MpvCommandBuilder.BuildYtdlFormat("720p", PreferredVideoCodec.H264);
+        Assert.Equal(
+            "bestvideo[vcodec^=avc1][height<=720]+bestaudio/bestvideo[vcodec^=h264][height<=720]+bestaudio/bestvideo[height<=720]+bestaudio/best[height<=720]",
+            h264_720);
+    }
 }

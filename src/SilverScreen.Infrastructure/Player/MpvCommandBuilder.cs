@@ -1,14 +1,15 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Infrastructure.YouTube;
 
 namespace SilverScreen.Infrastructure.Player;
 
 public sealed record MpvPlaybackCommand(string ExecutablePath, IReadOnlyList<string> Arguments);
 
-public static class MpvCommandBuilder
+public static partial class MpvCommandBuilder
 {
     /// <summary>
     ///     Builds the external-mpv argv for the FULL queue snapshot: watch URLs plus cookie
@@ -116,11 +117,79 @@ public static class MpvCommandBuilder
         return playbackUrls;
     }
 
+    /// <summary>
+    ///     Single source of truth mapping a quality label and codec preference to the yt-dlp/mpv format selector.
+    ///     Null means "Best" (leave the player default in place). Pure: no I/O.
+    /// </summary>
     public static string? BuildYtdlFormat(string videoQuality,
         PreferredVideoCodec preferredCodec = PreferredVideoCodec.Any)
     {
-        return YtDlpFormatSelector.ToMpvFormat(videoQuality, preferredCodec);
+        var targetHeight = ParseTargetHeight(videoQuality);
+        var codecPrefix = BuildCodecTargetFormat(preferredCodec, targetHeight);
+
+        if (targetHeight is null)
+            return codecPrefix is null
+                ? null
+                : $"{codecPrefix}bestvideo+bestaudio/best";
+
+        var baseFormat = $"bestvideo[height<={targetHeight.Value}]+bestaudio/best[height<={targetHeight.Value}]";
+        return codecPrefix is not null ? $"{codecPrefix}{baseFormat}" : baseFormat;
     }
+
+    internal static int? ParseTargetHeight(string? quality)
+    {
+        if (string.IsNullOrWhiteSpace(quality))
+            return null;
+
+        var trimmed = quality.Trim();
+        if (string.Equals(trimmed, "Best", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "Auto", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (string.Equals(trimmed, "8k", StringComparison.OrdinalIgnoreCase)) return 4320;
+        if (string.Equals(trimmed, "4k", StringComparison.OrdinalIgnoreCase)) return 2160;
+        if (string.Equals(trimmed, "2k", StringComparison.OrdinalIgnoreCase)) return 1440;
+
+        var knownQualityHeight = VideoQualities.Parse(trimmed).GetTargetHeight();
+        if (knownQualityHeight.HasValue) return knownQualityHeight;
+
+        var match = HeightRegex().Match(trimmed);
+        if (match.Success && int.TryParse(match.Groups["height"].ValueSpan, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var h))
+            return h;
+
+        var bareNumberMatch = BareNumberRegex().Match(trimmed);
+        if (bareNumberMatch.Success && int.TryParse(bareNumberMatch.ValueSpan, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var bareH))
+            return bareH;
+
+        if (trimmed.Contains("8K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("4320")) return 4320;
+        if (trimmed.Contains("4K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("2160")) return 2160;
+        if (trimmed.Contains("2K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("1440")) return 1440;
+
+        return null;
+    }
+
+    private static string? BuildCodecTargetFormat(PreferredVideoCodec codec, int? targetHeight)
+    {
+        var heightCondition = targetHeight.HasValue ? $"[height<={targetHeight.Value}]" : string.Empty;
+
+        return codec switch
+        {
+            PreferredVideoCodec.Av1 => $"bestvideo[vcodec^=av01]{heightCondition}+bestaudio/",
+            PreferredVideoCodec.Vp9 =>
+                $"bestvideo[vcodec^=vp09]{heightCondition}+bestaudio/bestvideo[vcodec^=vp9]{heightCondition}+bestaudio/",
+            PreferredVideoCodec.H264 =>
+                $"bestvideo[vcodec^=avc1]{heightCondition}+bestaudio/bestvideo[vcodec^=h264]{heightCondition}+bestaudio/",
+            _ => null
+        };
+    }
+
+    [GeneratedRegex(@"(?<height>\d{2,4})p", RegexOptions.IgnoreCase, "en-US")]
+    private static partial Regex HeightRegex();
+
+    [GeneratedRegex(@"^\d{2,4}$")]
+    private static partial Regex BareNumberRegex();
 
     public static ProcessStartInfo BuildStartInfo(MpvPlaybackCommand command)
     {

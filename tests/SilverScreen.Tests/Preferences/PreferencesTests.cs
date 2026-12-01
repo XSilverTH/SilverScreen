@@ -306,4 +306,46 @@ public sealed class PreferencesTests : IDisposable
         Assert.Equal("H.264 / AVC", PreferredVideoCodec.H264.ToDisplayString());
         Assert.Equal("No preference", PreferredVideoCodec.Any.ToDisplayString());
     }
+
+    [Fact]
+    public void LoadPreferences_WithEmptyExecutablePathsAndNullShortcuts_HealsDefaultsWithoutResettingOtherSettings()
+    {
+        File.WriteAllText(_tempFilePath, """
+            {
+              "Theme": "Dark",
+              "PlaybackBackend": "External MPV",
+              "OpenInFullscreen": false,
+              "MpvExecutablePath": "",
+              "YtDlpExecutablePath": "   ",
+              "Shortcuts": null,
+              "WindowMaximized": true
+            }
+            """);
+
+        var service = new FilePreferencesService(_tempFilePath);
+        var loaded = service.GetPreferences();
+
+        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, loaded.MpvExecutablePath);
+        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, loaded.YtDlpExecutablePath);
+        Assert.Equal(["space", "k"], loaded.Shortcuts.TogglePause);
+        Assert.Equal(ThemeMode.Dark, loaded.ThemeMode);
+        Assert.Equal(PlaybackBackendKind.ExternalMpv, loaded.PlaybackBackendKind);
+        Assert.False(loaded.OpenInFullscreen);
+        Assert.True(loaded.WindowMaximized);
+    }
+
+    [Fact]
+    public void SavePreferences_WithWhitespaceExecutablePaths_NormalizesToDefaults()
+    {
+        var service = new FilePreferencesService(_tempFilePath);
+        service.SavePreferences(new AppPreferences
+        {
+            MpvExecutablePath = "   ",
+            YtDlpExecutablePath = string.Empty
+        });
+
+        var loaded = new FilePreferencesService(_tempFilePath).GetPreferences();
+        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, loaded.MpvExecutablePath);
+        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, loaded.YtDlpExecutablePath);
+    }
 }

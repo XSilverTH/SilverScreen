@@ -63,6 +63,12 @@ public sealed class FilePreferencesService : IPreferencesService
         var libraryDir = string.IsNullOrWhiteSpace(preferences.LibraryDirectory)
             ? AppPreferences.GetDefaultLibraryDirectory()
             : preferences.LibraryDirectory.Trim();
+        var mpvPath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
+            ? AppPreferences.DefaultMpvExecutablePath
+            : preferences.MpvExecutablePath.Trim();
+        var ytDlpPath = string.IsNullOrWhiteSpace(preferences.YtDlpExecutablePath)
+            ? AppPreferences.DefaultYtDlpExecutablePath
+            : preferences.YtDlpExecutablePath.Trim();
         var maxConcurrent = Math.Clamp(
             preferences.MaxConcurrentDownloads,
             AppPreferences.MinConcurrentDownloads,
@@ -70,7 +76,11 @@ public sealed class FilePreferencesService : IPreferencesService
 
         return preferences with
         {
-            Shortcuts = preferences.Shortcuts with { },
+            Shortcuts = (preferences.Shortcuts ?? new PlayerShortcutBindings()) with { },
+            MpvExecutablePath = mpvPath,
+            YtDlpExecutablePath = ytDlpPath,
+            PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage?.Trim() ?? string.Empty,
+            YouTubeLanguage = preferences.YouTubeLanguage?.Trim() ?? string.Empty,
             LibraryDirectory = libraryDir,
             MaxConcurrentDownloads = maxConcurrent
         };

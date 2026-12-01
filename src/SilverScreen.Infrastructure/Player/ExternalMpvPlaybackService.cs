@@ -5,14 +5,13 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Infrastructure.YouTube;
 
 namespace SilverScreen.Infrastructure.Player;
 
 public sealed class ExternalMpvPlaybackService(
     IPreferencesService preferencesService,
     PlaybackCoordinator playbackCoordinator,
-    YtDlpMediaResolver? mediaResolver = null)
+    IYouTubeMediaResolver? mediaResolver = null)
     : IPlaybackService, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ExternalMpvPlaybackService>();
@@ -36,7 +35,7 @@ public sealed class ExternalMpvPlaybackService(
         ICookieFileProvider? cookieFileProvider = null,
         IPlaybackPresenceService? playbackPresenceService = null,
         IYouTubePlaybackTelemetryService? playbackTelemetryService = null,
-        YtDlpMediaResolver? mediaResolver = null)
+        IYouTubeMediaResolver? mediaResolver = null)
         : this(
             preferencesService,
             new PlaybackCoordinator(cookieFileProvider, playbackPresenceService, playbackTelemetryService),
@@ -63,7 +62,7 @@ public sealed class ExternalMpvPlaybackService(
     ///     Launches external mpv with the FULL queue snapshot as watch URLs plus cookie lease,
     ///     ytdl-format, and IPC endpoint. mpv+yt-dlp fetch formats and advance the playlist.
     ///     If mpv exits fast with a non-zero code (ytdl_hook extraction failure), the current
-    ///     video is resolved once via <see cref="YtDlpMediaResolver.TryResolveAsFallbackAsync" />
+    ///     video is resolved once via <see cref="IYouTubeMediaResolver.ResolveMediaAsync" />
     ///     and mpv is relaunched a single time with the direct media URLs. Returns a status
     ///     string, never throws for empty requests or temporary-file failures (only
     ///     ArgumentNullException for a null request).
@@ -172,8 +171,12 @@ public sealed class ExternalMpvPlaybackService(
         var prefs = _preferencesService.GetPreferences();
         return new PlaybackOptions
         {
-            MpvExecutablePath = prefs.MpvExecutablePath,
-            YtDlpExecutablePath = prefs.YtDlpExecutablePath,
+            MpvExecutablePath = string.IsNullOrWhiteSpace(prefs.MpvExecutablePath)
+                ? AppPreferences.DefaultMpvExecutablePath
+                : prefs.MpvExecutablePath.Trim(),
+            YtDlpExecutablePath = string.IsNullOrWhiteSpace(prefs.YtDlpExecutablePath)
+                ? AppPreferences.DefaultYtDlpExecutablePath
+                : prefs.YtDlpExecutablePath.Trim(),
             VideoQuality = prefs.Quality.ToPersistedString(),
             PreferredCodec = prefs.PreferredCodec,
             MarkWatchedVideos = prefs is { MarkWatchedVideos: true, YouTubePlaybackTelemetryEnabled: false },
@@ -292,7 +295,7 @@ public sealed class ExternalMpvPlaybackService(
     /// <summary>
     ///     Single-shot recovery for mpv ytdl_hook extraction failures: a fast non-zero exit means
     ///     mpv never started playing, so the current video is resolved once via
-    ///     <see cref="YtDlpMediaResolver.TryResolveAsFallbackAsync" /> and mpv is relaunched with
+    ///     <see cref="IYouTubeMediaResolver.ResolveMediaAsync" /> and mpv is relaunched with
     ///     the direct media URLs through the same launch path (fresh cookie lease and IPC
     ///     directory, cleaned up exactly like the initial launch). The retry never retries itself.
     ///     Never throws.
@@ -317,9 +320,26 @@ public sealed class ExternalMpvPlaybackService(
             return;
 
         var video = request.Videos[request.EffectiveStartIndex];
-        Logger.Warning("MPV exited quickly with code {ExitCode}; attempting yt-dlp fallback", exitCode);
+        var videoId = NormalizeToVideoId(video.Id);
+        if (videoId is null)
+        {
+            Logger.Warning("Skipping MPV fallback retry: invalid video ID");
+            return;
+        }
 
-        var fallback = await mediaResolver.TryResolveAsFallbackAsync(video.Id).ConfigureAwait(false);
+        Logger.Warning("MPV exited quickly with code {ExitCode}; attempting native fallback resolution", exitCode);
+
+        YouTubeMediaResolutionResult fallback;
+        try
+        {
+            fallback = await mediaResolver.ResolveMediaAsync(videoId).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.Warning(ex, "MPV fallback resolution threw unexpectedly");
+            return;
+        }
+
         if (fallback is not YouTubeMediaResolutionResult.Success(var media) ||
             string.IsNullOrWhiteSpace(media.VideoUrl))
         {
@@ -332,12 +352,29 @@ public sealed class ExternalMpvPlaybackService(
             return;
         }
 
+        if (media.AvailableAt is { } availableAt)
+        {
+            var availabilityDelay = availableAt - DateTimeOffset.UtcNow;
+            if (availabilityDelay > TimeSpan.Zero)
+            {
+                var boundedDelay = availabilityDelay > TimeSpan.FromSeconds(30)
+                    ? TimeSpan.FromSeconds(30)
+                    : availabilityDelay;
+                Logger.Debug("Waiting {DelaySeconds:0.0}s for MPV fallback stream availability",
+                    boundedDelay.TotalSeconds);
+                await Task.Delay(boundedDelay).ConfigureAwait(false);
+            }
+        }
+
         Logger.Information("MPV fallback resolved direct media; relaunching once");
         var retryPlaybackUrls = MpvCommandBuilder.GetPlaybackUrls(request).ToArray();
         retryPlaybackUrls[request.EffectiveStartIndex] = media.VideoUrl;
-        IReadOnlyList<string>? extraArguments = string.IsNullOrWhiteSpace(media.AudioUrl)
-            ? null
-            : [$"--audio-file={media.AudioUrl}"];
+        var extraArgs = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(media.AudioUrl))
+            extraArgs.Add($"--audio-file={media.AudioUrl}");
+        if (!string.IsNullOrWhiteSpace(media.UserAgent))
+            extraArgs.Add($"--user-agent={media.UserAgent}");
+        IReadOnlyList<string>? extraArguments = extraArgs.Count > 0 ? extraArgs : null;
         if (Volatile.Read(ref _disposed))
         {
             Logger.Information("Skipping MPV fallback relaunch because the playback service is disposed");
@@ -351,6 +388,21 @@ public sealed class ExternalMpvPlaybackService(
                 retryPlaybackUrls)
             .ConfigureAwait(false);
         Logger.Information("MPV fallback relaunch finished: {Status}", status);
+    }
+
+    private static string? NormalizeToVideoId(string? videoIdOrUrl)
+    {
+        if (string.IsNullOrWhiteSpace(videoIdOrUrl))
+            return null;
+        var text = videoIdOrUrl.Trim();
+        if (PlaybackRequest.LooksLikeYouTubeVideoId(text))
+            return text;
+        return YouTubeUrlParser.Parse(text) switch
+        {
+            YouTubeUrlParseResult.Video(var videoId) => videoId,
+            YouTubeUrlParseResult.Shorts(var videoId) => videoId,
+            _ => null
+        };
     }
 
     private static void CleanupCookieLease(IDisposable? cookieFileLease, string reason)

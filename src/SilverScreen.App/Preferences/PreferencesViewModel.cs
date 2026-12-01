@@ -163,8 +163,12 @@ public sealed class PreferencesViewModel
             ThemeMode = state.Theme,
             Quality = state.VideoQuality,
             PreferredCodec = state.PreferredCodec,
-            YtDlpExecutablePath = state.YtDlpExecutablePath,
-            MpvExecutablePath = state.MpvExecutablePath,
+            YtDlpExecutablePath = string.IsNullOrWhiteSpace(state.YtDlpExecutablePath)
+                ? AppPreferences.DefaultYtDlpExecutablePath
+                : state.YtDlpExecutablePath.Trim(),
+            MpvExecutablePath = string.IsNullOrWhiteSpace(state.MpvExecutablePath)
+                ? AppPreferences.DefaultMpvExecutablePath
+                : state.MpvExecutablePath.Trim(),
             PlaybackBackendKind = state.PlaybackBackend,
             OpenInFullscreen = state.OpenInFullscreen,
             AutoAdvanceNextVideo = state.AutoAdvanceNextVideo,

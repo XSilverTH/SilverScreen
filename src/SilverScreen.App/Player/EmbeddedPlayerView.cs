@@ -66,7 +66,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
         _downloads = dependencies.Downloads;
         _notifications = notifications;
 
-        _player = Lifetime.Own(new LibMpvPlayer(a => GtkUiDispatch.Run(() => !IsDisposed, a)));
+        _player = Lifetime.Own(new LibMpvPlayer(a => GtkUiDispatch.Run(() => !IsDisposed, a), _mediaResolver));
         var desktopMedia = Lifetime.Own(new DesktopMediaIntegration(_player, PresentPlayer));
         _session = Lifetime.Own(new PlaybackSession(dependencies, desktopMedia));
         var linkRouter = new PlayerLinkRouter(pos => _player.SeekAbsolute(pos),
@@ -107,14 +107,11 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
 
         request = ResolveUnsetLocalPaths(request);
 
-        try
+        var validationError = ValidatePlaybackRequest(request);
+        if (validationError is not null)
         {
-            _ = MpvCommandBuilder.GetPlaybackUrls(request);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Failed to resolve playback URLs for request");
-            return Task.FromResult(DiagnosticSanitizer.Sanitize(exception.Message));
+            Logger.Warning("Playback request rejected: {Error}", validationError);
+            return Task.FromResult(validationError);
         }
 
         if (!_player.IsAvailable)
@@ -134,6 +131,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             }
 
             EndSession(true);
+            _loadedRequest = null;
             _session.Start(request);
             _syncingQueue = true;
             try
@@ -145,8 +143,9 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
                 _syncingQueue = false;
             }
 
-            _queueViewModel.SetCurrentPlayingIndex(0);
-            var first = request.Videos[0];
+            var startIndex = request.EffectiveStartIndex;
+            _queueViewModel.SetCurrentPlayingIndex(startIndex);
+            var first = request.Videos[startIndex];
             _failedVideo = null;
             _lastPlaybackRequest = request;
             _overlay.Error.ClearError();
@@ -162,16 +161,17 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
                 firstLocalEntry, !string.IsNullOrWhiteSpace(first.LocalFilePath));
             _overlay.HeaderBar.UpdateCurrentVideo(first);
             _overlay.Loading.SetLoading(true);
-            _overlay.ControlsBar.SetQueueControls(request.Videos.Length > 1, false, request.Videos.Length > 1,
-                player_queue_split_view.ShowSidebar);
+            _overlay.ControlsBar.SetQueueControls(request.Videos.Length > 1, startIndex > 0,
+                startIndex < request.Videos.Length - 1, player_queue_split_view.ShowSidebar);
+            PreloadUpcomingVideos(request, startIndex);
             PresentPlayer();
             _overlay.Shortcuts.Attach();
             Widget.GrabFocus();
 
             if (!_overlay.Surface.IsRendererReady) _overlay.Surface.MakeCurrent();
-            if (!_overlay.Surface.IsRendererReady) return;
-            _player.Load(request, _preferences.GetPreferences(), _session.CookieFilePath);
+            if (!_overlay.Surface.IsRendererReady || ReferenceEquals(_loadedRequest, request)) return;
             _loadedRequest = request;
+            _player.Load(request, _preferences.GetPreferences());
         });
         return Task.FromResult("Opening embedded player.");
     }
@@ -266,8 +266,8 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
     {
         _overlay.Shortcuts.Attach();
         if (_session.Request is null || ReferenceEquals(_loadedRequest, _session.Request)) return;
-        _player.Load(_session.Request, _preferences.GetPreferences(), _session.CookieFilePath);
         _loadedRequest = _session.Request;
+        _player.Load(_session.Request, _preferences.GetPreferences());
     }
 
     private void OnStateChanged(object? sender, LibMpvPlaybackState state)
@@ -287,6 +287,8 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
         _overlay.HeaderBar.UpdateCurrentVideo(video);
         _commentsView.SetVideo(video.Id);
         if (Widget.ShowSidebar) _commentsView.EnsureLoaded();
+        if (_session.Request is { } req)
+            PreloadUpcomingVideos(req, playlistIndex);
     }
 
     private void OnPlaybackFailed(object? sender, string detail)
@@ -326,39 +328,10 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
 
             if (newVideos.SequenceEqual(currentVideos)) return;
 
-            if (newVideos.Length > currentVideos.Length &&
-                newVideos.Take(currentVideos.Length).SequenceEqual(currentVideos))
+            if (newVideos.IsDefaultOrEmpty)
             {
-                for (var i = currentVideos.Length; i < newVideos.Length; i++)
-                {
-                    var video = newVideos[i];
-                    var url = video.LocalFilePath
-                              ?? _library?.TryGetPlayableEntry(video.Id)?.ResolveFilePath(_library.LibraryDirectory)
-                              ?? video.WatchUrl
-                              ?? PlaybackRequest.BuildWatchUrl(video.Id);
-                    if (!string.IsNullOrWhiteSpace(url))
-                        _player.AppendPlaylistItem(url);
-                }
-            }
-            else if (newVideos.Length == currentVideos.Length - 1)
-            {
-                var removedIndex = -1;
-                for (var i = 0; i < newVideos.Length; i++)
-                    if (currentVideos[i].Id != newVideos[i].Id)
-                    {
-                        removedIndex = i;
-                        break;
-                    }
-
-                if (removedIndex < 0)
-                    removedIndex = currentVideos.Length - 1;
-
-                _player.RemovePlaylistItem(removedIndex);
-            }
-            else if (newVideos.Length == currentVideos.Length)
-            {
-                if (QueuePlaylistMove.TryTranslate(currentVideos, newVideos, out var fromIndex, out var toIndex))
-                    _player.MovePlaylistItem(fromIndex, toIndex);
+                EndSession(true);
+                return;
             }
 
             _session.UpdateQueue(newVideos);
@@ -366,6 +339,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             {
                 _player.UpdatePlaylistRequest(updatedRequest);
                 _loadedRequest = updatedRequest;
+                PreloadUpcomingVideos(updatedRequest, _session.CurrentPlaylistIndex);
             }
 
             var count = newVideos.Length;
@@ -473,6 +447,49 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             _library?.TryGetPlayableEntry(current.Id),
             option.IsOffline);
         _player.SetQuality(option.Quality);
+    }
+
+    private static string? ValidatePlaybackRequest(PlaybackRequest request)
+    {
+        if (request.Videos.IsDefaultOrEmpty)
+            return PlaybackRequest.EmptyQueueMessage;
+
+        foreach (var video in request.Videos)
+        {
+            if (!string.IsNullOrWhiteSpace(video.LocalFilePath))
+            {
+                if (!Path.IsPathFullyQualified(video.LocalFilePath))
+                    return "Local playback path must be an absolute path.";
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(video.Id) || !PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
+                return "No playable URL is available.";
+        }
+
+        return null;
+    }
+
+    private void PreloadUpcomingVideos(PlaybackRequest request, int currentIndex)
+    {
+        if (request.Videos.IsDefaultOrEmpty)
+            return;
+
+        var start = Math.Max(0, currentIndex + 1);
+        if (start >= request.Videos.Length)
+            return;
+
+        var upcomingIds = new List<string>();
+        for (var i = start; i < request.Videos.Length; i++)
+        {
+            var video = request.Videos[i];
+            if (string.IsNullOrWhiteSpace(video.LocalFilePath) &&
+                PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
+                upcomingIds.Add(video.Id);
+        }
+
+        if (upcomingIds.Count > 0)
+            _mediaResolver.PreloadUpcoming(upcomingIds);
     }
 
     private sealed class EmbeddedPlayerPlaybackService(EmbeddedPlayerView player) : IPlaybackService

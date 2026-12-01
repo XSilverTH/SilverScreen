@@ -24,7 +24,7 @@ public static class PlayerErrorClassifier
 
         // 1. Account / Sign-in required / Bot verification
         if (lower.Contains("bot") || lower.Contains("sign in") || lower.Contains("login") ||
-            lower.Contains("age-restricted"))
+            lower.Contains("age-restricted") || lower.Contains("authentication"))
             return new PlayerErrorInfo(
                 "Sign-in Required",
                 "YouTube requires account verification or sign-in to view this video.",
@@ -44,16 +44,19 @@ public static class PlayerErrorClassifier
         // 3. Unavailable / Private / Geo-restricted / Removed
         if (lower.Contains("unavailable") || lower.Contains("private") || lower.Contains("removed") ||
             lower.Contains("not available in your country") || lower.Contains("geo") || lower.Contains("blocked") ||
-            lower.Contains("premieres in") || lower.Contains("this video has been removed"))
+            lower.Contains("premieres in") || lower.Contains("this video has been removed") ||
+            lower.Contains("live stream") && lower.Contains("offline"))
             return new PlayerErrorInfo(
                 "Video Unavailable",
                 "This video is private, removed, or unavailable in your location.",
                 "dialog-error-symbolic",
                 sanitized);
 
-        // 4. Stream / Format extraction
+        // 4. Stream / Format extraction & CDN expiry
         if (lower.Contains("ytdl") || lower.Contains("yt-dlp") || lower.Contains("format") ||
-            lower.Contains("extractor"))
+            lower.Contains("extractor") || lower.Contains("cipher") || lower.Contains("n-token") ||
+            lower.Contains("manifest") || lower.Contains("stream") || lower.Contains("403") ||
+            lower.Contains("410") || lower.Contains("forbidden") || lower.Contains("expired"))
             return new PlayerErrorInfo(
                 "Stream Extraction Failed",
                 "The media extractor could not resolve a compatible video stream.",

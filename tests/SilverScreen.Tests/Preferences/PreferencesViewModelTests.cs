@@ -132,6 +132,25 @@ public sealed class PreferencesViewModelTests
         Assert.Equal(PreferredVideoCodec.Av1, service.Saved.PreferredCodec);
     }
 
+    [Fact]
+    public void Save_WithEmptyExecutablePaths_PersistsDefaultsWhilePreservingEditorText()
+    {
+        var service = new FakePreferencesService(new AppPreferences());
+        var viewModel = new PreferencesViewModel(service);
+
+        var result = viewModel.Save(viewModel.EditorState with
+        {
+            MpvExecutablePath = "",
+            YtDlpExecutablePath = "  "
+        });
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, service.Saved!.MpvExecutablePath);
+        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, service.Saved.YtDlpExecutablePath);
+        Assert.Equal("", result.State.MpvExecutablePath);
+        Assert.Equal("  ", result.State.YtDlpExecutablePath);
+    }
+
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService
     {
         private AppPreferences _current = initial;

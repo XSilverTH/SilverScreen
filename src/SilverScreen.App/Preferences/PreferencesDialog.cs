@@ -26,6 +26,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
     private string? _lastValidatedMpvPath;
     private string? _lastValidatedYtDlpPath;
     private string _libraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
+    private bool _initialized;
     private bool _loading;
     private CancellationTokenSource? _pathValidationCts;
 
@@ -79,8 +80,17 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             controller => controller.OnKeyPressed -= OnKeyPressed);
         Lifetime.Track(() => Widget.OnClosed += OnClosed, () => Widget.OnClosed -= OnClosed);
 
-        quality_model.Splice(0, quality_model.GetNItems(), VideoQualityChoices.Labels);
-        InitializeFields();
+        _loading = true;
+        try
+        {
+            quality_model.Splice(0, quality_model.GetNItems(), VideoQualityChoices.Labels);
+            InitializeFields();
+        }
+        finally
+        {
+            _loading = false;
+            _initialized = true;
+        }
     }
 
     public event EventHandler<string>? SaveFailed;
@@ -96,39 +106,38 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
         _loading = true;
         try
         {
-            theme_row.Selected = (uint)state.Theme;
-            quality_row.Selected = (uint)Math.Max(0, VideoQualityChoices.IndexOf(state.VideoQuality));
-            preferred_codec_row.Selected = (uint)state.PreferredCodec;
-            playback_backend_row.Selected =
-                state.PlaybackBackend == PlaybackBackendKind.Embedded ? 1u : 0u;
-            fullscreen_row.Active = state.OpenInFullscreen;
-            auto_advance_next_video_row.Active = state.AutoAdvanceNextVideo;
-            ((Editable)ytdlp_path_row).SetText(state.YtDlpExecutablePath);
-            ((Editable)mpv_path_row).SetText(state.MpvExecutablePath);
-            ((Editable)subtitle_language_row).SetText(state.PreferredSubtitleLanguage);
-            if (!string.Equals(((Editable)youtube_language_row).GetText(), state.YouTubeLanguage,
-                    StringComparison.Ordinal))
-                ((Editable)youtube_language_row).SetText(state.YouTubeLanguage);
-            mark_watched_row.Active = state.MarkWatchedVideos;
-            youtube_playback_telemetry_row.Active = state.YouTubePlaybackTelemetryEnabled;
-            discord_rich_presence_row.Active = state.DiscordRichPresenceEnabled;
-            ryd_enabled_row.Active = state.RydEnabled;
-            sponsorblock_auto_skip_row.Active = state.SponsorBlockAutoSkipEnabled;
-            sponsorblock_display_row.Active = state.SponsorBlockSegmentDisplayEnabled;
-            resume_playback_automatically_row.Active = state.ResumePlaybackAutomatically;
-            resume_playback_on_demand_row.Active = state.ResumePlaybackOnDemand;
-            shortcut_osd_enabled_row.Active = state.ShortcutOsdEnabled;
+            SetComboSelectedIfChanged(theme_row, (uint)state.Theme);
+            SetComboSelectedIfChanged(quality_row, (uint)Math.Max(0, VideoQualityChoices.IndexOf(state.VideoQuality)));
+            SetComboSelectedIfChanged(preferred_codec_row, (uint)state.PreferredCodec);
+            SetComboSelectedIfChanged(playback_backend_row,
+                state.PlaybackBackend == PlaybackBackendKind.Embedded ? 1u : 0u);
+            SetSwitchActiveIfChanged(fullscreen_row, state.OpenInFullscreen);
+            SetSwitchActiveIfChanged(auto_advance_next_video_row, state.AutoAdvanceNextVideo);
+            SetEntryTextIfChanged(ytdlp_path_row, state.YtDlpExecutablePath);
+            SetEntryTextIfChanged(mpv_path_row, state.MpvExecutablePath);
+            SetEntryTextIfChanged(subtitle_language_row, state.PreferredSubtitleLanguage);
+            SetEntryTextIfChanged(youtube_language_row, state.YouTubeLanguage);
+            SetSwitchActiveIfChanged(mark_watched_row, state.MarkWatchedVideos);
+            SetSwitchActiveIfChanged(youtube_playback_telemetry_row, state.YouTubePlaybackTelemetryEnabled);
+            SetSwitchActiveIfChanged(discord_rich_presence_row, state.DiscordRichPresenceEnabled);
+            SetSwitchActiveIfChanged(ryd_enabled_row, state.RydEnabled);
+            SetSwitchActiveIfChanged(sponsorblock_auto_skip_row, state.SponsorBlockAutoSkipEnabled);
+            SetSwitchActiveIfChanged(sponsorblock_display_row, state.SponsorBlockSegmentDisplayEnabled);
+            SetSwitchActiveIfChanged(resume_playback_automatically_row, state.ResumePlaybackAutomatically);
+            SetSwitchActiveIfChanged(resume_playback_on_demand_row, state.ResumePlaybackOnDemand);
+            SetSwitchActiveIfChanged(shortcut_osd_enabled_row, state.ShortcutOsdEnabled);
             ApplyShortcuts(state.Shortcuts);
             foreach (var (category, row) in _sponsorBlockCategoryRows)
-                row.Active = state.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+                SetSwitchActiveIfChanged(row, state.SponsorBlockCategories.Contains(category, StringComparer.Ordinal));
             _libraryDirectory = state.LibraryDirectory;
             library_folder_row.Subtitle = state.LibraryDirectory;
             library_folder_reset_button.Sensitive = !string.Equals(
                 state.LibraryDirectory,
                 AppPreferences.GetDefaultLibraryDirectory(),
                 StringComparison.Ordinal);
-            max_concurrent_downloads_row.SetValue(state.MaxConcurrentDownloads);
-            show_custom_download_row.Active = state.ShowCustomDownloadOption;
+            if (Math.Abs(max_concurrent_downloads_row.GetValue() - state.MaxConcurrentDownloads) > 0.001)
+                max_concurrent_downloads_row.SetValue(state.MaxConcurrentDownloads);
+            SetSwitchActiveIfChanged(show_custom_download_row, state.ShowCustomDownloadOption);
             RebuildPresetRows(state.DownloadPresets);
             UpdatePathStatus();
         }
@@ -136,6 +145,25 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
         {
             _loading = false;
         }
+    }
+
+    private static void SetComboSelectedIfChanged(ComboRow row, uint selected)
+    {
+        if (row.Selected != selected)
+            row.Selected = selected;
+    }
+
+    private static void SetSwitchActiveIfChanged(SwitchRow row, bool active)
+    {
+        if (row.Active != active)
+            row.Active = active;
+    }
+
+    private static void SetEntryTextIfChanged(EntryRow row, string value)
+    {
+        var editable = (Editable)row;
+        if (!string.Equals(editable.GetText(), value, StringComparison.Ordinal))
+            editable.SetText(value);
     }
 
     private void ApplyShortcuts(PlayerShortcutBindings shortcuts)
@@ -246,7 +274,10 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
 
     private void OnRowNotify(object? sender, EventArgs e)
     {
-        if (_loading) return;
+        if (IsDisposed || !_initialized || _loading) return;
+        if (e is GObject.Object.NotifySignalArgs notifyArgs &&
+            notifyArgs.Pspec.GetName() is not ("selected" or "active" or "value"))
+            return;
 
         var changedOption = ReferenceEquals(sender, mark_watched_row)
             ? PreferencesMutuallyExclusiveOption.MarkWatchedVideos
@@ -263,7 +294,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
 
     private void OnRowChanged(object? sender, EventArgs e)
     {
-        if (_loading) return;
+        if (IsDisposed || !_initialized || _loading) return;
         Save();
     }
 

@@ -40,6 +40,8 @@ internal sealed class PlayerEngagementController : IDisposable
 
         _lifetime.Track(() => _session.EngagementChanged += OnEngagementChanged,
             () => _session.EngagementChanged -= OnEngagementChanged);
+        _lifetime.Track(() => _session.RydEnabledChanged += OnRydEnabledChanged,
+            () => _session.RydEnabledChanged -= OnRydEnabledChanged);
         _lifetime.Track(() => _session.RatingStateChanged += OnRatingStateChanged,
             () => _session.RatingStateChanged -= OnRatingStateChanged);
         _lifetime.Track(() => _session.VideoChanged += OnVideoChanged, () => _session.VideoChanged -= OnVideoChanged);
@@ -58,11 +60,12 @@ internal sealed class PlayerEngagementController : IDisposable
 
     private void OnEngagementChanged(VideoEngagement? engagement)
     {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
-        {
-            _likesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Likes));
-            _dislikesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Dislikes));
-        });
+        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () => UpdateEngagementLabels(engagement));
+    }
+
+    private void OnRydEnabledChanged(bool _)
+    {
+        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () => UpdateEngagementLabels(_session.Engagement));
     }
 
     private void OnRatingStateChanged(YouTubeRatingState ratingState)
@@ -78,8 +81,7 @@ internal sealed class PlayerEngagementController : IDisposable
     {
         GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
         {
-            _likesLabel.SetText("—");
-            _dislikesLabel.SetText("—");
+            UpdateEngagementLabels(null);
             SetRatingState(YouTubeRatingState.None);
             SetReactionSensitive(_session.CanVote);
         });
@@ -97,8 +99,7 @@ internal sealed class PlayerEngagementController : IDisposable
 
     private void Clear()
     {
-        _likesLabel.SetText("—");
-        _dislikesLabel.SetText("—");
+        UpdateEngagementLabels(null);
         SetRatingState(YouTubeRatingState.None);
         SetReactionSensitive(false);
     }
@@ -107,8 +108,18 @@ internal sealed class PlayerEngagementController : IDisposable
     {
         SetReactionSensitive(_session.CanVote);
         SetRatingState(_session.RatingState);
-        _likesLabel.SetText(_session.Engagement is null ? "—" : PresentationFormatting.FormatCount(_session.Engagement.Likes));
-        _dislikesLabel.SetText(_session.Engagement is null ? "—" : PresentationFormatting.FormatCount(_session.Engagement.Dislikes));
+        UpdateEngagementLabels(_session.Engagement);
+    }
+
+    private void UpdateEngagementLabels(VideoEngagement? engagement)
+    {
+        var showCounts = _session.RydEnabled;
+        _likesLabel.SetVisible(showCounts);
+        _dislikesLabel.SetVisible(showCounts);
+        if (!showCounts) return;
+
+        _likesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Likes));
+        _dislikesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Dislikes));
     }
 
     private void SetReactionSensitive(bool sensitive)

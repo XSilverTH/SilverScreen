@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
@@ -31,12 +30,15 @@ public sealed record LibMpvPlaybackState(
     IReadOnlyList<LibMpvSubtitleTrack> SubtitleTracks,
     IReadOnlyList<LibMpvChapter> Chapters,
     bool IsBuffering = false,
-    int BufferingPercent = 0);
+    int BufferingPercent = 0,
+    bool IsLive = false);
 
 public sealed partial class LibMpvPlayer : IDisposable
 {
     private const double TimePosEmitDeltaSeconds = 0.20;
     private const double TimePosEmitIntervalMs = 150.0;
+    private static readonly TimeSpan DefaultFreshStreamRetryDelay = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MaxStreamAvailabilityDelay = TimeSpan.FromSeconds(30);
     private static readonly ILogger Logger = Log.ForContext<LibMpvPlayer>();
 
     private readonly Channel<Action> _commands = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
@@ -46,24 +48,32 @@ public sealed partial class LibMpvPlayer : IDisposable
     });
 
     private readonly Action<Action> _dispatch;
+    private readonly TimeSpan _freshStreamRetryDelay;
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
+    private readonly IYouTubeMediaResolver? _mediaResolver;
     private readonly Lock _seekGate = new();
     private string? _availabilityError;
     private Task? _commandPump;
-    private string? _cookieFilePath;
+    private ResolvedMedia? _currentResolvedMedia;
+    private string? _currentVideoId;
     private Task? _eventPump;
     private string? _ffmpegVersion;
     private nint _handle;
+    private bool _hasRetriedExpiredCurrentItem;
     private bool _initialized;
     private bool _isAvailable = true;
     private TimeSpan _lastEmittedPosition;
     private string? _lastErrorMessage;
+    private long _lastRecoveryTimestamp;
     private string? _lastReportedHwdec;
     private long _lastTimePosEmitTimestamp;
+    private CancellationTokenSource? _loadCts;
+    private long _loadGeneration;
     private string? _mpvVersion;
     private (double Seconds, bool Exact)? _pendingSeek;
+    private int _playlistIndex = -1;
     private AppPreferences? _preferences;
     private string _quality = "Best";
     private ReloadSnapshot? _reload;
@@ -78,20 +88,31 @@ public sealed partial class LibMpvPlayer : IDisposable
     private GCHandle _updateCallbackHandle;
 
 
-    public LibMpvPlayer(Action<Action> dispatch) : this(new Lazy<ILibMpvNativeApi>(static () => new LibMpvNative()),
-        dispatch, true)
+    public LibMpvPlayer(Action<Action> dispatch, IYouTubeMediaResolver? mediaResolver = null)
+        : this(new Lazy<ILibMpvNativeApi>(static () => new LibMpvNative()), dispatch, mediaResolver, null, true)
     {
     }
 
-    internal LibMpvPlayer(ILibMpvNativeApi native, Action<Action> dispatch) : this(
-        new Lazy<ILibMpvNativeApi>(() => native), dispatch)
+    internal LibMpvPlayer(
+        ILibMpvNativeApi native,
+        Action<Action> dispatch,
+        IYouTubeMediaResolver? mediaResolver = null,
+        TimeSpan? freshStreamRetryDelay = null)
+        : this(new Lazy<ILibMpvNativeApi>(() => native), dispatch, mediaResolver, freshStreamRetryDelay)
     {
     }
 
-    private LibMpvPlayer(Lazy<ILibMpvNativeApi> lazyNative, Action<Action> dispatch, bool lazy = false)
+    private LibMpvPlayer(
+        Lazy<ILibMpvNativeApi> lazyNative,
+        Action<Action> dispatch,
+        IYouTubeMediaResolver? mediaResolver = null,
+        TimeSpan? freshStreamRetryDelay = null,
+        bool lazy = false)
     {
         _lazyNative = lazyNative ?? throw new ArgumentNullException(nameof(lazyNative));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
+        _mediaResolver = mediaResolver;
+        _freshStreamRetryDelay = freshStreamRetryDelay ?? DefaultFreshStreamRetryDelay;
         if (!lazy) EnsureInitialized();
     }
 
@@ -113,6 +134,18 @@ public sealed partial class LibMpvPlayer : IDisposable
     {
         if (IsDisposing) return;
         IsDisposing = true;
+
+        CancellationTokenSource? loadCts;
+        lock (_gate)
+        {
+            Volatile.Write(ref _loadGeneration, Volatile.Read(ref _loadGeneration) + 1);
+            loadCts = _loadCts;
+            _loadCts = null;
+        }
+
+        loadCts?.Cancel();
+        loadCts?.Dispose();
+
         if (_initialized && _isAvailable && _handle != 0)
             try
             {
@@ -180,10 +213,13 @@ public sealed partial class LibMpvPlayer : IDisposable
                 _handle = native.Create();
                 if (_handle == 0) throw new LibMpvException("mpv_create returned no handle.");
                 Check(native.SetOptionString(_handle, "config", "no"));
+                Check(native.SetOptionString(_handle, "ytdl", "no"));
                 Check(native.SetOptionString(_handle, "vo", "libmpv"));
                 Check(native.SetOptionString(_handle, "hwdec", "auto-safe"));
                 Check(native.SetOptionString(_handle, "demuxer-max-bytes", "33554432"));
                 Check(native.SetOptionString(_handle, "demuxer-max-back-bytes", "16777216"));
+                TrySetOptionalOption(native, "curl-max-request-size", "10485760");
+                TrySetOptionalOption(native, "stream-lavf-o", "request_size=10485760");
                 Check(native.Initialize(_handle));
                 Check(native.RequestLogMessages(_handle, "info"));
                 Observe("time-pos", LibMpvFormat.Double);
@@ -193,7 +229,6 @@ public sealed partial class LibMpvPlayer : IDisposable
                 Observe("mute", LibMpvFormat.Flag);
                 Observe("speed", LibMpvFormat.Double);
                 Observe("seekable", LibMpvFormat.Flag);
-                Observe("playlist-pos", LibMpvFormat.Int64);
                 Observe("path", LibMpvFormat.String);
                 Observe("sid", LibMpvFormat.Int64);
                 Observe("paused-for-cache", LibMpvFormat.Flag);
@@ -237,7 +272,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
             if (!_resumeAfterRenderer) return;
             _resumeAfterRenderer = false;
-            Enqueue(LoadCurrentRequest);
+            StartLoadCurrentItem(false);
         }
         catch (Exception exception)
         {
@@ -245,34 +280,55 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
     }
 
-    public void Load(PlaybackRequest request, AppPreferences preferences, string? cookieFilePath)
+    public void Load(PlaybackRequest request, AppPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(preferences);
-        _ = MpvCommandBuilder.GetPlaybackUrls(request);
+        if (request.Videos.IsDefaultOrEmpty)
+        {
+            PublishFailure(PlaybackRequest.EmptyQueueMessage);
+            return;
+        }
+
+        EnsureInitialized();
+        var startIndex = request.EffectiveStartIndex;
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
             _request = request;
             _preferences = preferences;
-            _cookieFilePath = cookieFilePath;
             _quality = preferences.Quality.ToPersistedString();
+            _playlistIndex = startIndex;
+            _currentVideoId = request.Videos[startIndex].Id;
+            _currentResolvedMedia = null;
             _reload = null;
+            _hasRetriedExpiredCurrentItem = false;
+            _lastRecoveryTimestamp = 0;
             _lastErrorMessage = null;
             _lastEmittedPosition = TimeSpan.Zero;
             _lastTimePosEmitTimestamp = 0;
             _state = _state with
             {
-                IsPaused = false, IsLoading = true, IsBuffering = false, BufferingPercent = 0, SubtitleTracks = [],
+                PlaylistIndex = startIndex,
+                Position = TimeSpan.Zero,
+                Duration = TimeSpan.Zero,
+                IsPaused = false,
+                HasMedia = false,
+                IsLoading = true,
+                IsBuffering = false,
+                BufferingPercent = 0,
+                IsLive = false,
+                SubtitleTracks = [],
                 Chapters = []
             };
         }
 
         Logger.Information(
-            "Loading playback request with {Count} item(s) at quality {Quality}", request.Videos.Length, _quality);
+            "Loading playback request with {Count} item(s) at index {Index} and quality {Quality}",
+            request.Videos.Length, startIndex, _quality);
         PublishState();
 
-        Enqueue(LoadCurrentRequest);
+        StartLoadCurrentItem(false);
     }
 
     public void SetPaused(bool paused)
@@ -303,48 +359,121 @@ public sealed partial class LibMpvPlayer : IDisposable
 
     public void MovePlaylist(bool forward)
     {
-        Enqueue(() => Check(Native.Command(_handle, forward ? "playlist-next" : "playlist-prev")));
+        int targetIndex;
+        lock (_gate)
+        {
+            if (IsDisposing || !IsAvailable || _request is null || _request.Videos.IsDefaultOrEmpty)
+                return;
+
+            targetIndex = forward ? _playlistIndex + 1 : _playlistIndex - 1;
+            if (targetIndex < 0 || targetIndex >= _request.Videos.Length)
+                return;
+        }
+
+        PlayPlaylistIndex(targetIndex);
     }
 
     public void PlayPlaylistIndex(int index)
     {
-        Enqueue(() =>
-            Check(Native.Command(_handle, "playlist-play-index", index.ToString(CultureInfo.InvariantCulture))));
-    }
+        EnsureInitialized();
+        lock (_gate)
+        {
+            if (IsDisposing || !IsAvailable || _request is null ||
+                index < 0 || index >= _request.Videos.Length)
+                return;
 
+            _playlistIndex = index;
+            _currentVideoId = _request.Videos[index].Id;
+            _currentResolvedMedia = null;
+            _reload = null;
+            _hasRetriedExpiredCurrentItem = false;
+            _lastRecoveryTimestamp = 0;
+            _lastErrorMessage = null;
+            _lastEmittedPosition = TimeSpan.Zero;
+            _lastTimePosEmitTimestamp = 0;
+            _state = _state with
+            {
+                PlaylistIndex = index,
+                Position = TimeSpan.Zero,
+                Duration = TimeSpan.Zero,
+                IsPaused = false,
+                HasMedia = false,
+                IsLoading = true,
+                IsBuffering = false,
+                BufferingPercent = 0,
+                IsLive = false,
+                SubtitleTracks = [],
+                Chapters = []
+            };
+        }
 
-    public void RemovePlaylistItem(int index)
-    {
-        Enqueue(() => Check(Native.Command(_handle, "playlist-remove", index.ToString(CultureInfo.InvariantCulture))));
-    }
-
-    public void MovePlaylistItem(int fromIndex, int toIndex)
-    {
-        if (fromIndex == toIndex) return;
-        var mpvTarget = toIndex > fromIndex ? toIndex + 1 : toIndex;
-        Enqueue(() => Check(Native.Command(_handle, "playlist-move",
-            fromIndex.ToString(CultureInfo.InvariantCulture),
-            mpvTarget.ToString(CultureInfo.InvariantCulture))));
-    }
-
-    public void AppendPlaylistItem(string url)
-    {
-        Enqueue(() => Check(Native.Command(_handle, "loadfile", url, "append-play")));
+        PublishState();
+        StartLoadCurrentItem(false);
     }
 
     /// <summary>
-    ///     Updates the request used by renderer reloads without restarting the current
-    ///     playlist. Live queue edits are applied to mpv separately by the caller.
+    ///     Updates the active queue request without restarting playback unless the currently
+    ///     playing entry was removed from the queue.
     /// </summary>
     public void UpdatePlaylistRequest(PlaybackRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Videos.IsDefaultOrEmpty)
+        {
+            Stop();
+            return;
+        }
+
+        var switchToIndex = -1;
+        var indexChanged = false;
+        var autoAdvance = false;
+        var currentIndex = -1;
+
         lock (_gate)
         {
             if (IsDisposing) return;
 
+            var matchedIndex = -1;
+            if (!string.IsNullOrWhiteSpace(_currentVideoId))
+                for (var i = 0; i < request.Videos.Length; i++)
+                    if (string.Equals(request.Videos[i].Id, _currentVideoId, StringComparison.Ordinal))
+                    {
+                        matchedIndex = i;
+                        break;
+                    }
+
             _request = request;
+            if (matchedIndex < 0)
+            {
+                switchToIndex = Math.Clamp(_playlistIndex, 0, request.Videos.Length - 1);
+            }
+            else
+            {
+                indexChanged = _playlistIndex != matchedIndex;
+                _playlistIndex = matchedIndex;
+                currentIndex = matchedIndex;
+                _state = _state with { PlaylistIndex = matchedIndex };
+                autoAdvance = _preferences is { AutoAdvanceNextVideo: true } &&
+                              matchedIndex + 1 < request.Videos.Length;
+            }
         }
+
+        if (switchToIndex >= 0)
+        {
+            PlayPlaylistIndex(switchToIndex);
+            return;
+        }
+
+        if (_handle != 0 && !IsDisposing)
+            Enqueue(() =>
+            {
+                if (!IsDisposing && _handle != 0)
+                    Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
+            });
+
+        PreloadUpcomingVideos(request, currentIndex);
+        if (indexChanged)
+            PublishState();
     }
 
 
@@ -406,25 +535,56 @@ public sealed partial class LibMpvPlayer : IDisposable
     {
         if (string.IsNullOrWhiteSpace(quality))
             throw new ArgumentException("Quality cannot be null or whitespace.", nameof(quality));
+        EnsureInitialized();
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
             _quality = quality;
-            if (!_state.HasMedia || _request is null) return;
-            _reload ??= new ReloadSnapshot(_state.PlaylistIndex, _state.Position, _state.IsPaused, _state.Volume,
-                _state.Speed);
+            if (_request is null || _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length) return;
+            if (_state.HasMedia)
+            {
+                var selectedSubLang = _state.SubtitleTracks.FirstOrDefault(t => t.IsSelected)?.Language ?? string.Empty;
+                _reload ??= new ReloadSnapshot(_playlistIndex, _state.Position, _state.IsPaused, _state.Volume,
+                    _state.Speed, selectedSubLang);
+            }
+
+            _hasRetriedExpiredCurrentItem = false;
+            _lastRecoveryTimestamp = 0;
+            _lastErrorMessage = null;
+            _state = _state with
+            {
+                HasMedia = false,
+                IsLoading = true,
+                IsBuffering = false,
+                BufferingPercent = 0,
+                SubtitleTracks = [],
+                Chapters = []
+            };
         }
 
-        Enqueue(LoadCurrentRequest);
+        PublishState();
+        StartLoadCurrentItem(false);
     }
 
     public void UpdatePreferences(AppPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
+        bool autoAdvance;
+        bool hasActiveRequest;
         lock (_gate)
         {
             _preferences = preferences;
+            hasActiveRequest = _request is not null && _playlistIndex >= 0 && _playlistIndex < _request.Videos.Length;
+            autoAdvance = hasActiveRequest && preferences.AutoAdvanceNextVideo &&
+                          _playlistIndex + 1 < _request!.Videos.Length;
         }
+
+        if (hasActiveRequest && _handle != 0 && !IsDisposing)
+            Enqueue(() =>
+            {
+                if (!IsDisposing && _handle != 0)
+                    Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
+            });
     }
 
     public void Render(int width, int height)
@@ -458,8 +618,11 @@ public sealed partial class LibMpvPlayer : IDisposable
             _renderContext = 0;
             _resumeAfterRenderer = _state.HasMedia;
             if (_state.HasMedia && _request is not null)
-                _reload ??= new ReloadSnapshot(_state.PlaylistIndex, _state.Position, _state.IsPaused, _state.Volume,
-                    _state.Speed);
+            {
+                var selectedSubLang = _state.SubtitleTracks.FirstOrDefault(t => t.IsSelected)?.Language ?? string.Empty;
+                _reload ??= new ReloadSnapshot(_playlistIndex, _state.Position, _state.IsPaused, _state.Volume,
+                    _state.Speed, selectedSubLang);
+            }
         }
 
         SetPaused(true);
@@ -475,11 +638,21 @@ public sealed partial class LibMpvPlayer : IDisposable
             _pendingSeek = null;
         }
 
+        CancellationTokenSource? loadCts;
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
+            Volatile.Write(ref _loadGeneration, Volatile.Read(ref _loadGeneration) + 1);
+            loadCts = _loadCts;
+            _loadCts = null;
             _reload = null;
             _resumeAfterRenderer = false;
+            _currentResolvedMedia = null;
+            _currentVideoId = null;
+            _playlistIndex = -1;
+            _hasRetriedExpiredCurrentItem = false;
+            _lastRecoveryTimestamp = 0;
+            _lastErrorMessage = null;
             _lastEmittedPosition = TimeSpan.Zero;
             _lastTimePosEmitTimestamp = 0;
             _state = _state with
@@ -493,11 +666,14 @@ public sealed partial class LibMpvPlayer : IDisposable
                 IsLoading = false,
                 IsBuffering = false,
                 BufferingPercent = 0,
+                IsLive = false,
                 SubtitleTracks = [],
                 Chapters = []
             };
         }
 
+        loadCts?.Cancel();
+        loadCts?.Dispose();
         PublishState();
         if (_handle != 0)
             Enqueue(() =>
@@ -505,6 +681,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 Check(Native.Command(_handle, "playlist-play-index", "none"));
                 Check(Native.Command(_handle, "playlist-clear"));
                 Check(Native.Command(_handle, "stop"));
+                Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
             });
     }
 
@@ -581,8 +758,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
     internal static bool TryParseStreamDelay(string prefix, string text, out TimeSpan delay)
     {
-        if (string.Equals(prefix, "ytdl_hook", StringComparison.OrdinalIgnoreCase) ||
-            text.Contains("stream to become available", StringComparison.OrdinalIgnoreCase))
+        if (text.Contains("stream to become available", StringComparison.OrdinalIgnoreCase))
         {
             var match = StreamWaitRegex().Match(text);
             if (match.Success)
@@ -617,7 +793,7 @@ public sealed partial class LibMpvPlayer : IDisposable
             Dispatch(() => StreamDelayDetected?.Invoke(this, streamDelay));
 
         if (message.LogLevel <= LibMpvLogLevel.Error ||
-            (message.LogLevel <= LibMpvLogLevel.Warn && (prefix == "ytdl_hook" || text.Contains("ERROR"))))
+            (message.LogLevel <= LibMpvLogLevel.Warn && text.Contains("ERROR", StringComparison.OrdinalIgnoreCase)))
             _lastErrorMessage = text;
         switch (message.LogLevel)
         {
@@ -717,9 +893,6 @@ public sealed partial class LibMpvPlayer : IDisposable
                 case "seekable" when property.Format == LibMpvFormat.Flag:
                     _state = _state with { IsSeekable = *(int*)property.Data != 0 };
                     break;
-                case "playlist-pos" when property.Format == LibMpvFormat.Int64:
-                    _state = _state with { PlaylistIndex = checked((int)*(long*)property.Data) };
-                    break;
                 case "sid" when property.Format == LibMpvFormat.Int64:
                     _state = _state with
                     {
@@ -752,13 +925,20 @@ public sealed partial class LibMpvPlayer : IDisposable
         _lastReportedHwdec = null;
         var subtitleTracks = ReadSubtitleTracks();
         var chapters = ReadChapters();
+        ResolvedMedia? resolvedMedia;
+        AppPreferences? preferences;
         ReloadSnapshot? reload;
+        long generation;
         lock (_gate)
         {
+            resolvedMedia = _currentResolvedMedia;
+            preferences = _preferences;
+            generation = Volatile.Read(ref _loadGeneration);
             _state = _state with
             {
                 HasMedia = true,
                 IsLoading = false,
+                IsLive = resolvedMedia?.IsLive ?? false,
                 SubtitleTracks = subtitleTracks,
                 Chapters = chapters
             };
@@ -776,15 +956,61 @@ public sealed partial class LibMpvPlayer : IDisposable
             }
         }
 
-        if (reload is not null)
+        var audioUrlToAdd = resolvedMedia?.AudioUrl;
+        var subtitlesToAdd = resolvedMedia?.Subtitles;
+        if (reload is not null || !string.IsNullOrWhiteSpace(audioUrlToAdd) || subtitlesToAdd is { Count: > 0 })
+        {
+            var preferredSubLang = reload is not null
+                ? reload.SelectedSubtitleLanguage
+                : preferences?.PreferredSubtitleLanguage;
             Enqueue(() =>
             {
-                Check(Native.SetPropertyDouble(_handle, "volume", reload.Volume));
-                Check(Native.SetPropertyDouble(_handle, "speed", reload.Speed));
-                Check(Native.Command(_handle, "seek",
-                    reload.Position.TotalSeconds.ToString(CultureInfo.InvariantCulture), "absolute+exact"));
-                Check(Native.SetPropertyFlag(_handle, "pause", reload.IsPaused));
+                if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+                    return;
+
+                if (!string.IsNullOrWhiteSpace(audioUrlToAdd))
+                    Check(Native.Command(_handle, "audio-add", audioUrlToAdd, "select"));
+
+                if (subtitlesToAdd is { Count: > 0 })
+                {
+                    var selectedIndex = FindPreferredSubtitleIndex(subtitlesToAdd, preferredSubLang);
+                    for (var i = 0; i < subtitlesToAdd.Count; i++)
+                    {
+                        var sub = subtitlesToAdd[i];
+                        if (string.IsNullOrWhiteSpace(sub.Url)) continue;
+                        var flag = i == selectedIndex ? "select" : "auto";
+                        var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
+                        try
+                        {
+                            Check(Native.Command(_handle, "sub-add", sub.Url, flag, title, sub.LanguageCode));
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warning(ex, "Failed to add subtitle track {Language} ({Label})",
+                                sub.LanguageCode, title);
+                        }
+                    }
+
+                    var updatedTracks = ReadSubtitleTracks();
+                    lock (_gate)
+                    {
+                        if (generation == Volatile.Read(ref _loadGeneration))
+                            _state = _state with { SubtitleTracks = updatedTracks };
+                    }
+
+                    PublishState();
+                }
+
+                if (reload is not null)
+                {
+                    Check(Native.SetPropertyDouble(_handle, "volume", reload.Volume));
+                    Check(Native.SetPropertyDouble(_handle, "speed", reload.Speed));
+                    Check(Native.Command(_handle, "seek",
+                        reload.Position.TotalSeconds.ToString(CultureInfo.InvariantCulture), "absolute+exact"));
+                    Check(Native.SetPropertyFlag(_handle, "pause", reload.IsPaused));
+                }
             });
+        }
 
         PublishState();
         LogHardwareDecodingStatus();
@@ -792,69 +1018,392 @@ public sealed partial class LibMpvPlayer : IDisposable
 
     private void HandleEndFile(LibMpvEventEndFile endFile)
     {
+        if (endFile.Reason == LibMpvEndFileReason.Eof)
+        {
+            int? nextIndex = null;
+            lock (_gate)
+            {
+                if (!IsDisposing &&
+                    _request is { } req &&
+                    _preferences is { AutoAdvanceNextVideo: true } &&
+                    _playlistIndex >= 0 &&
+                    _playlistIndex + 1 < req.Videos.Length)
+                {
+                    nextIndex = _playlistIndex + 1;
+                }
+            }
+
+            if (nextIndex is { } idx)
+                PlayPlaylistIndex(idx);
+            return;
+        }
+
         if (endFile.Reason != LibMpvEndFileReason.Error) return;
+
         var detail = !string.IsNullOrWhiteSpace(_lastErrorMessage)
             ? _lastErrorMessage
             : Native.ErrorString(endFile.Error);
+
+        if (TryRecoverExpiredStream(detail))
+            return;
+
         PublishFailure(detail);
     }
 
-    private void LoadCurrentRequest()
+    private void StartLoadCurrentItem(bool forceRefresh, TimeSpan? initialDelay = null)
     {
         PlaybackRequest request;
+        int targetIndex;
         string quality;
-        string? cookieFilePath;
         AppPreferences preferences;
-        ReloadSnapshot? reload;
+        CancellationTokenSource cts;
+        long generation;
+        bool hasNext;
+
         lock (_gate)
         {
-            if (_request is null || _preferences is null) return;
+            if (IsDisposing || !IsAvailable || _request is null || _preferences is null ||
+                _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length)
+                return;
+
+            _loadCts?.Cancel();
+            _loadCts?.Dispose();
+            cts = new CancellationTokenSource();
+            _loadCts = cts;
+            generation = Volatile.Read(ref _loadGeneration) + 1;
+            Volatile.Write(ref _loadGeneration, generation);
+
             request = _request;
+            targetIndex = _playlistIndex;
             quality = _quality;
-            cookieFilePath = _cookieFilePath;
             preferences = _preferences;
-            reload = _reload;
+            hasNext = targetIndex + 1 < request.Videos.Length;
         }
 
-        var urls = MpvCommandBuilder.GetPlaybackUrls(request);
-        var hasRemoteTargets = urls.Any(static url => !MpvCommandBuilder.IsLocalFileTarget(url));
-        if (hasRemoteTargets)
+        PreloadUpcomingVideos(request, targetIndex);
+        _ = Task.Run(() => ResolveAndLoadItemAsync(
+            request, targetIndex, quality, preferences, hasNext, forceRefresh, initialDelay, generation, cts.Token));
+    }
+
+    private async Task ResolveAndLoadItemAsync(
+        PlaybackRequest request,
+        int targetIndex,
+        string quality,
+        AppPreferences preferences,
+        bool hasNext,
+        bool forceRefresh,
+        TimeSpan? initialDelay,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            var rawOptions = BuildYtdlRawOptions(cookieFilePath,
-                preferences.MarkWatchedVideos && !preferences.YouTubePlaybackTelemetryEnabled,
-                preferences.PreferredSubtitleLanguage);
-            Check(Native.SetPropertyString(_handle, "ytdl-raw-options", rawOptions));
-            if (!string.IsNullOrWhiteSpace(cookieFilePath))
+            if (cancellationToken.IsCancellationRequested ||
+                generation != Volatile.Read(ref _loadGeneration) ||
+                IsDisposing)
+                return;
+
+            if (initialDelay is { } retryDelay && retryDelay > TimeSpan.Zero)
             {
-                Check(Native.SetPropertyFlag(_handle, "cookies", true));
-                Check(Native.SetPropertyString(_handle, "cookies-file", cookieFilePath));
-            }
-            else
-            {
-                Check(Native.SetPropertyFlag(_handle, "cookies", false));
-                Check(Native.SetPropertyString(_handle, "cookies-file", string.Empty));
+                await WaitForStreamAvailabilityAsync(retryDelay, generation, cancellationToken)
+                    .ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested ||
+                    generation != Volatile.Read(ref _loadGeneration) ||
+                    IsDisposing)
+                    return;
             }
 
-            Check(Native.SetPropertyString(_handle, "ytdl-format",
-                MpvCommandBuilder.BuildYtdlFormat(quality, preferences.PreferredCodec) ?? string.Empty));
-            if (!string.IsNullOrWhiteSpace(preferences.YtDlpExecutablePath))
-                Check(Native.SetPropertyString(_handle, "script-opts",
-                    $"ytdl_hook-ytdl_path={preferences.YtDlpExecutablePath}"));
+            var video = request.Videos[targetIndex];
+            var autoAdvance = preferences.AutoAdvanceNextVideo && hasNext;
+
+            if (!string.IsNullOrWhiteSpace(video.LocalFilePath))
+            {
+                if (!Path.IsPathFullyQualified(video.LocalFilePath))
+                {
+                    FailLoadGeneration(generation, "Local playback path must be an absolute path.");
+                    return;
+                }
+
+                Enqueue(() => ApplyStreamToMpv(
+                    generation,
+                    video.LocalFilePath,
+                    null,
+                    true,
+                    autoAdvance));
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(video.Id) || !PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
+            {
+                FailLoadGeneration(generation, "No playable URL is available.");
+                return;
+            }
+
+            if (_mediaResolver is null)
+            {
+                FailLoadGeneration(generation, "No media resolver is configured for embedded playback.");
+                return;
+            }
+
+            var result = await _mediaResolver
+                .ResolveMediaAsync(video.Id, quality, forceRefresh, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (cancellationToken.IsCancellationRequested ||
+                generation != Volatile.Read(ref _loadGeneration) ||
+                IsDisposing)
+                return;
+
+            if (result is YouTubeMediaResolutionResult.Success(var media) &&
+                !forceRefresh &&
+                IsExpiringSoon(media.ExpiresAt))
+            {
+                var refreshed = await _mediaResolver
+                    .ResolveMediaAsync(video.Id, quality, true, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (cancellationToken.IsCancellationRequested ||
+                    generation != Volatile.Read(ref _loadGeneration) ||
+                    IsDisposing)
+                    return;
+
+                if (refreshed is YouTubeMediaResolutionResult.Success(var freshMedia))
+                    media = freshMedia;
+                else if (refreshed is YouTubeMediaResolutionResult.Failure(var refreshError) &&
+                         IsExpired(media.ExpiresAt))
+                {
+                    FailLoadGeneration(generation, refreshError);
+                    return;
+                }
+
+                result = new YouTubeMediaResolutionResult.Success(media);
+            }
+
+            if (result is YouTubeMediaResolutionResult.Failure(var statusMessage))
+            {
+                FailLoadGeneration(generation, statusMessage);
+                return;
+            }
+
+            if (result is not YouTubeMediaResolutionResult.Success(var resolved) ||
+                string.IsNullOrWhiteSpace(resolved.VideoUrl) ||
+                !Uri.TryCreate(resolved.VideoUrl, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                FailLoadGeneration(generation, "Resolved stream URL is invalid.");
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (IsDisposing || generation != Volatile.Read(ref _loadGeneration))
+                    return;
+
+                _currentResolvedMedia = resolved;
+                _state = _state with { IsLive = resolved.IsLive };
+            }
+
+            if (resolved.AvailableAt is { } availableAt)
+            {
+                var availabilityDelay = availableAt - DateTimeOffset.UtcNow;
+                if (availabilityDelay > TimeSpan.Zero)
+                {
+                    Logger.Information(
+                        "Waiting {DelaySeconds:0.0}s for YouTube stream {VideoId} availability timestamp",
+                        availabilityDelay.TotalSeconds, video.Id);
+                    await WaitForStreamAvailabilityAsync(availabilityDelay, generation, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (cancellationToken.IsCancellationRequested ||
+                        generation != Volatile.Read(ref _loadGeneration) ||
+                        IsDisposing)
+                        return;
+                }
+            }
+
+            Enqueue(() => ApplyStreamToMpv(
+                generation,
+                resolved.VideoUrl,
+                resolved.UserAgent,
+                false,
+                autoAdvance));
         }
-        else
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            Check(Native.SetPropertyString(_handle, "ytdl-raw-options", string.Empty));
-            Check(Native.SetPropertyFlag(_handle, "cookies", false));
-            Check(Native.SetPropertyString(_handle, "cookies-file", string.Empty));
-            Check(Native.SetPropertyString(_handle, "ytdl-format", string.Empty));
         }
+        catch (Exception exception)
+        {
+            if (!IsDisposing && generation == Volatile.Read(ref _loadGeneration))
+                FailLoadGeneration(generation, exception.Message);
+        }
+    }
 
-        Check(Native.SetPropertyString(_handle, "keep-open",
-            preferences.AutoAdvanceNextVideo ? "yes" : "always"));
+    private void ApplyStreamToMpv(
+        long generation,
+        string videoUrl,
+        string? userAgent,
+        bool isLocal,
+        bool autoAdvance)
+    {
+        if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+            return;
+
+        Check(Native.SetPropertyString(_handle, "user-agent",
+            string.IsNullOrWhiteSpace(userAgent) ? "libmpv" : userAgent));
+        Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
+        Check(Native.SetPropertyString(_handle, "sid", isLocal ? "auto" : "no"));
+        Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
         Check(Native.SetPropertyFlag(_handle, "pause", false));
-        Check(Native.Command(_handle, "loadfile", urls[0], "replace"));
-        foreach (var url in urls.Skip(1)) Check(Native.Command(_handle, "loadfile", url, "append-play"));
-        if (reload is not null) Check(Native.SetPropertyInt64(_handle, "playlist-pos", reload.PlaylistIndex));
+        Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));
+    }
+
+    private void FailLoadGeneration(long generation, string detail)
+    {
+        var shouldPublish = false;
+        lock (_gate)
+        {
+            if (!IsDisposing && generation == Volatile.Read(ref _loadGeneration))
+            {
+                _state = _state with { IsLoading = false, HasMedia = false };
+                shouldPublish = true;
+            }
+        }
+
+        if (!shouldPublish) return;
+        PublishState();
+        PublishFailure(detail);
+    }
+
+    private bool TryRecoverExpiredStream(string detail)
+    {
+        string videoId;
+        TimeSpan? retryDelay = null;
+        lock (_gate)
+        {
+            if (IsDisposing || !IsAvailable || _mediaResolver is null || _request is null ||
+                _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length)
+                return false;
+
+            var current = _request.Videos[_playlistIndex];
+            if (!string.IsNullOrWhiteSpace(current.LocalFilePath) ||
+                !PlaybackRequest.LooksLikeYouTubeVideoId(current.Id))
+                return false;
+
+            if (!CanAttemptExpiredRecoveryLocked())
+                return false;
+
+            if (!IsRecoverableStreamError(detail, _currentResolvedMedia))
+                return false;
+
+            if (!IsExpiringSoon(_currentResolvedMedia?.ExpiresAt))
+            {
+                if (_currentResolvedMedia?.AvailableAt is { } availableAt &&
+                    availableAt > DateTimeOffset.UtcNow)
+                {
+                    retryDelay = availableAt - DateTimeOffset.UtcNow;
+                }
+                else if (!_state.HasMedia && _freshStreamRetryDelay > TimeSpan.Zero)
+                {
+                    retryDelay = _freshStreamRetryDelay;
+                }
+            }
+
+            _hasRetriedExpiredCurrentItem = true;
+            _lastRecoveryTimestamp = Stopwatch.GetTimestamp();
+            _lastErrorMessage = null;
+            videoId = current.Id;
+
+            var selectedSubLang = _state.SubtitleTracks.FirstOrDefault(t => t.IsSelected)?.Language ?? string.Empty;
+            _reload ??= new ReloadSnapshot(_playlistIndex, _state.Position, _state.IsPaused, _state.Volume,
+                _state.Speed, selectedSubLang);
+            _state = _state with
+            {
+                HasMedia = false,
+                IsLoading = true,
+                IsBuffering = false,
+                BufferingPercent = 0
+            };
+        }
+
+        Logger.Warning("Stream playback failed ({Detail}); refreshing resolved URLs for {VideoId} (delay: {DelayMs}ms)",
+            DiagnosticSanitizer.Sanitize(detail), videoId, (int)(retryDelay?.TotalMilliseconds ?? 0));
+        _mediaResolver!.Invalidate(videoId);
+        PublishState();
+        StartLoadCurrentItem(true, retryDelay);
+        return true;
+    }
+
+    private async Task WaitForStreamAvailabilityAsync(
+        TimeSpan delay,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        var boundedDelay = delay > MaxStreamAvailabilityDelay ? MaxStreamAvailabilityDelay : delay;
+        if (boundedDelay <= TimeSpan.Zero ||
+            cancellationToken.IsCancellationRequested ||
+            generation != Volatile.Read(ref _loadGeneration) ||
+            IsDisposing)
+            return;
+
+        Dispatch(() => StreamDelayDetected?.Invoke(this, boundedDelay));
+        await Task.Delay(boundedDelay, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool CanAttemptExpiredRecoveryLocked()
+    {
+        if (!_hasRetriedExpiredCurrentItem)
+            return true;
+
+        return _state.HasMedia &&
+               _lastRecoveryTimestamp != 0 &&
+               Stopwatch.GetElapsedTime(_lastRecoveryTimestamp).TotalSeconds >= 10;
+    }
+
+    internal static bool IsRecoverableStreamError(string? detail, ResolvedMedia? media)
+    {
+        if (IsExpiringSoon(media?.ExpiresAt))
+            return true;
+
+        if (string.IsNullOrWhiteSpace(detail))
+            return false;
+
+        return detail.Contains("403", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("410", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("404", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("forbidden", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("expired", StringComparison.OrdinalIgnoreCase) ||
+               detail.Contains("gone", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsExpiringSoon(DateTimeOffset? expiresAt)
+    {
+        return expiresAt is { } exp && exp <= DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60);
+    }
+
+    private static bool IsExpired(DateTimeOffset? expiresAt)
+    {
+        return expiresAt is { } exp && exp <= DateTimeOffset.UtcNow;
+    }
+
+    private void PreloadUpcomingVideos(PlaybackRequest request, int currentIndex)
+    {
+        if (_mediaResolver is null || request.Videos.IsDefaultOrEmpty)
+            return;
+
+        var start = Math.Max(0, currentIndex + 1);
+        if (start >= request.Videos.Length)
+            return;
+
+        var upcomingIds = new List<string>();
+        for (var i = start; i < request.Videos.Length; i++)
+        {
+            var video = request.Videos[i];
+            if (string.IsNullOrWhiteSpace(video.LocalFilePath) &&
+                PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
+                upcomingIds.Add(video.Id);
+        }
+
+        if (upcomingIds.Count > 0)
+            _mediaResolver.PreloadUpcoming(upcomingIds);
     }
 
     private List<LibMpvSubtitleTrack> ReadSubtitleTracks()
@@ -1359,41 +1908,45 @@ public sealed partial class LibMpvPlayer : IDisposable
         return [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
     }
 
-    private static string BuildYtdlRawOptions(
-        string? cookieFilePath,
-        bool markWatchedVideos,
-        string? preferredSubtitleLanguage = null)
+    private static int FindPreferredSubtitleIndex(
+        IReadOnlyList<ResolvedSubtitleTrack> subtitles,
+        string? preferredLanguage)
     {
-        var options = new List<string>(5);
-        if (!string.IsNullOrWhiteSpace(cookieFilePath))
-            options.Add($"cookies={cookieFilePath}");
+        if (subtitles.Count == 0 || string.IsNullOrWhiteSpace(preferredLanguage))
+            return -1;
 
-        var sanitizedSubLang = SanitizeSubtitleLanguage(preferredSubtitleLanguage);
-        if (sanitizedSubLang is not null)
-        {
-            options.Add("write-subs=");
-            options.Add(string.Equals(sanitizedSubLang, "all", StringComparison.OrdinalIgnoreCase)
-                ? "sub-langs=all"
-                : $"sub-langs={sanitizedSubLang}.*");
-            options.Add("sub-format=vtt");
-        }
+        var trimmed = preferredLanguage.Trim();
+        for (var i = 0; i < subtitles.Count; i++)
+            if (!subtitles[i].IsAutoGenerated && SubtitleLanguageMatches(subtitles[i].LanguageCode, trimmed))
+                return i;
 
-        if (markWatchedVideos)
-            options.Add("mark-watched=");
+        for (var i = 0; i < subtitles.Count; i++)
+            if (SubtitleLanguageMatches(subtitles[i].LanguageCode, trimmed))
+                return i;
 
-        return options.Count == 0 ? string.Empty : string.Join(',', options);
+        return -1;
     }
 
-    private static string? SanitizeSubtitleLanguage(string? language)
+    private static bool SubtitleLanguageMatches(string? language, string preferredLanguage)
     {
-        if (string.IsNullOrWhiteSpace(language)) return null;
-        var trimmed = language.AsSpan().Trim();
-        var sb = new StringBuilder(trimmed.Length);
-        foreach (var ch in trimmed)
-            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
-                sb.Append(ch);
+        if (string.IsNullOrWhiteSpace(language) || string.IsNullOrWhiteSpace(preferredLanguage))
+            return false;
+        if (string.Equals(language, preferredLanguage, StringComparison.OrdinalIgnoreCase))
+            return true;
 
-        return sb.Length > 0 ? sb.ToString() : null;
+        var langSep = language.IndexOfAny(['-', '_']);
+        var prefSep = preferredLanguage.IndexOfAny(['-', '_']);
+        return language.AsSpan(0, langSep < 0 ? language.Length : langSep)
+            .Equals(preferredLanguage.AsSpan(0, prefSep < 0 ? preferredLanguage.Length : prefSep),
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void TrySetOptionalOption(ILibMpvNativeApi native, string name, string value)
+    {
+        var result = native.SetOptionString(_handle, name, value);
+        if (result < 0)
+            Logger.Debug("Optional mpv option {Option}={Value} was not applied: {Error}",
+                name, value, native.ErrorString(result));
     }
 
     private void Observe(string name, LibMpvFormat format)
@@ -1464,7 +2017,8 @@ public sealed partial class LibMpvPlayer : IDisposable
         TimeSpan Position,
         bool IsPaused,
         double Volume,
-        double Speed);
+        double Speed,
+        string? SelectedSubtitleLanguage = null);
 
     private sealed class LibMpvException(string message) : Exception(message);
 }

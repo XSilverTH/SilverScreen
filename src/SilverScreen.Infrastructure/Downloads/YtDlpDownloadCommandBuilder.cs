@@ -3,7 +3,7 @@ using System.Globalization;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Infrastructure.YouTube;
+using SilverScreen.Infrastructure.Player;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
@@ -44,7 +44,14 @@ public static class YtDlpDownloadCommandBuilder
                        ?? throw new ArgumentException("A valid YouTube video ID is required.", nameof(job));
 
         var options = job.Options.Normalized();
-        var startInfo = YtDlpCommandBuilder.CreateStartInfo(ytDlpExecutablePath.Trim());
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = ytDlpExecutablePath.Trim(),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
 
         var args = startInfo.ArgumentList;
         args.Add("--ignore-config");
@@ -82,7 +89,7 @@ public static class YtDlpDownloadCommandBuilder
         }
         else
         {
-            var format = YtDlpFormatSelector.ToMpvFormat(options.Quality.ToPersistedString(), options.PreferredCodec)
+            var format = MpvCommandBuilder.BuildYtdlFormat(options.Quality.ToPersistedString(), options.PreferredCodec)
                          ?? "bestvideo+bestaudio/best";
             args.Add("-f");
             args.Add(format);

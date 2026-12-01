@@ -37,9 +37,9 @@ public sealed class ReturnYouTubeDislikeServiceTests
     }
 
     [Fact]
-    public void FreshPreferences_RydIsOffByDefault()
+    public void FreshPreferences_RydIsOnByDefault()
     {
-        Assert.False(new AppPreferences().RydEnabled);
+        Assert.True(new AppPreferences().RydEnabled);
     }
 
     [Fact]

@@ -49,6 +49,7 @@ internal sealed class PlaybackSession : IDisposable
         _desktopMedia = desktopMedia;
         _library = library;
 
+        RydEnabled = _preferences.GetPreferences().RydEnabled;
         _preferences.PreferencesChanged += OnPreferencesChanged;
     }
 
@@ -76,6 +77,7 @@ internal sealed class PlaybackSession : IDisposable
     public LibMpvPlaybackState? LastPlaybackState { get; private set; }
 
     public VideoEngagement? Engagement { get; private set; }
+    public bool RydEnabled { get; private set; }
     public YouTubeRatingState RatingState { get; private set; } = YouTubeRatingState.None;
 
     public bool CanVote => CurrentVideo is { } v &&
@@ -120,6 +122,7 @@ internal sealed class PlaybackSession : IDisposable
     public event Action<PlaybackRequest>? QueueUpdated;
     public event Action<double, bool>? SeekRequested;
     public event Action<VideoEngagement?>? EngagementChanged;
+    public event Action<bool>? RydEnabledChanged;
     public event Action<YouTubeRatingState>? RatingStateChanged;
     public event Action<IReadOnlyList<SponsorBlockSegment>>? SponsorBlockSegmentsChanged;
     public event Action<SponsorBlockSegment?>? SponsorBlockPromptChanged;
@@ -470,7 +473,8 @@ internal sealed class PlaybackSession : IDisposable
             }
         }
 
-        FetchEngagementAsync(video.Id, version, cts.Token).FireAndForget(Logger);
+        if (prefs.RydEnabled)
+            FetchEngagementAsync(video.Id, version, cts.Token).FireAndForget(Logger);
         FetchRatingAsync(video.Id, version, cts.Token).FireAndForget(Logger);
     }
 
@@ -705,6 +709,25 @@ internal sealed class PlaybackSession : IDisposable
         if (_disposed) return;
 
         if (preferences is { ResumePlaybackAutomatically: false, ResumePlaybackOnDemand: false }) DismissResumePrompt();
+
+        if (preferences.RydEnabled != RydEnabled)
+        {
+            RydEnabled = preferences.RydEnabled;
+            if (!RydEnabled)
+            {
+                Engagement = null;
+                EngagementChanged?.Invoke(null);
+                RydEnabledChanged?.Invoke(false);
+            }
+            else
+            {
+                RydEnabledChanged?.Invoke(true);
+                if (CurrentVideo is { } video &&
+                    PlaybackRequest.LooksLikeYouTubeVideoId(video.Id) &&
+                    _loadCts is { } engagementCts)
+                    FetchEngagementAsync(video.Id, _loadVersion, engagementCts.Token).FireAndForget(Logger);
+            }
+        }
 
         var newKey = PlayerSponsorBlockState.GetSponsorBlockConfigurationKey(preferences);
         if (newKey == _sponsorBlockConfigurationKey) return;

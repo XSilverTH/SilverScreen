@@ -7,6 +7,8 @@ public sealed class PlayerErrorClassifierTests
         "avatar-default-symbolic")]
     [InlineData("Sign in to confirm your age", "Sign-in Required", "avatar-default-symbolic")]
     [InlineData("Login required for age-restricted content", "Sign-in Required", "avatar-default-symbolic")]
+    [InlineData("Authentication required to watch this age-restricted video", "Sign-in Required",
+        "avatar-default-symbolic")]
     public void Classify_RecognizesSignInAndBotVerification(string detail, string expectedTitle, string expectedIcon)
     {
         var info = PlayerErrorClassifier.Classify(detail);
@@ -38,6 +40,7 @@ public sealed class PlayerErrorClassifierTests
     [InlineData("Private video. Sign in if you've been granted access", "Sign-in Required", "avatar-default-symbolic")]
     [InlineData("This video has been removed by the uploader", "Video Unavailable", "dialog-error-symbolic")]
     [InlineData("Geo-blocked content", "Video Unavailable", "dialog-error-symbolic")]
+    [InlineData("Live stream is currently offline", "Video Unavailable", "dialog-error-symbolic")]
     public void Classify_RecognizesUnavailableAndRestrictedVideos(string detail, string expectedTitle,
         string expectedIcon)
     {
@@ -50,6 +53,9 @@ public sealed class PlayerErrorClassifierTests
     [Theory]
     [InlineData("yt-dlp failed to extract stream formats", "Stream Extraction Failed", "dialog-error-symbolic")]
     [InlineData("ytdl_hook: format not found", "Stream Extraction Failed", "dialog-error-symbolic")]
+    [InlineData("HTTP error 403 Forbidden", "Stream Extraction Failed", "dialog-error-symbolic")]
+    [InlineData("Stream manifest expired", "Stream Extraction Failed", "dialog-error-symbolic")]
+    [InlineData("Cipher solver failed for player script", "Stream Extraction Failed", "dialog-error-symbolic")]
     public void Classify_RecognizesStreamExtractionErrors(string detail, string expectedTitle, string expectedIcon)
     {
         var info = PlayerErrorClassifier.Classify(detail);
