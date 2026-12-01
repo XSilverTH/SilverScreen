@@ -152,6 +152,7 @@ internal sealed class PlaybackSession : IDisposable
     private bool _hadSeek;
     private bool _handledResumeForCurrentVideo;
     private bool _playbackProgressLoaded;
+    private SponsorBlockSegment? _previousManualSegment;
     private string _sponsorBlockConfigurationKey = string.Empty;
     private bool _wasPaused;
     private YouTubePlaybackProgress? _youtubePlaybackProgress;
@@ -418,6 +419,7 @@ internal sealed class PlaybackSession : IDisposable
         ResumePromptChanged?.Invoke(ResumePromptMode.None, TimeSpan.Zero);
 
         ActiveManualSegment = null;
+        _previousManualSegment = null;
         _hadSeek = false;
         _wasPaused = false;
         _autoSkippedSegmentIds.Clear();
@@ -562,7 +564,7 @@ internal sealed class PlaybackSession : IDisposable
     {
         if (CurrentVideo is null) return;
 
-        if (SponsorBlockSegments.Count == 0 && ActiveManualSegment is null)
+        if (SponsorBlockSegments.Count == 0 && _previousManualSegment is null)
         {
             _hadSeek = false;
             _wasPaused = state.IsPaused;
@@ -588,41 +590,27 @@ internal sealed class PlaybackSession : IDisposable
             SponsorBlockAutoSkipped?.Invoke(skipSegment);
         }
 
-        if (PlayerSponsorBlockState.ManualSponsorBlockSkipEnabled(prefs))
-        {
-            var candidate = PlayerSponsorBlockState.FindSponsorBlockSegmentAt(SponsorBlockSegments, state.Position);
-            if (candidate is null)
-            {
-                if (ActiveManualSegment is null) return;
-                ActiveManualSegment = null;
-                _hadSeek = false;
-                _wasPaused = state.IsPaused;
-                SponsorBlockPromptChanged?.Invoke(null);
-            }
-            else
-            {
-                var shouldShow = PlayerSponsorBlockState.ShouldShowManualPrompt(
-                    ActiveManualSegment,
-                    candidate,
-                    state.IsPaused,
-                    _wasPaused,
-                    _hadSeek);
+        var candidate = PlayerSponsorBlockState.ManualSponsorBlockSkipEnabled(prefs)
+            ? PlayerSponsorBlockState.FindSponsorBlockSegmentAt(SponsorBlockSegments, state.Position)
+            : null;
+        var shouldShow = PlayerSponsorBlockState.ShouldShowManualPrompt(
+            _previousManualSegment,
+            candidate,
+            state.IsPaused,
+            _wasPaused,
+            _hadSeek);
 
-                ActiveManualSegment = candidate;
-                _hadSeek = false;
-                _wasPaused = state.IsPaused;
+        _previousManualSegment = candidate;
+        _hadSeek = false;
+        _wasPaused = state.IsPaused;
 
-                if (shouldShow)
-                    SponsorBlockPromptChanged?.Invoke(candidate);
-            }
-        }
-        else if (ActiveManualSegment is not null)
+        if (shouldShow)
         {
-            ActiveManualSegment = null;
-            _hadSeek = false;
-            _wasPaused = state.IsPaused;
-            SponsorBlockPromptChanged?.Invoke(null);
+            ActiveManualSegment = candidate;
+            SponsorBlockPromptChanged?.Invoke(candidate);
         }
+        else if (candidate is null)
+            DismissSponsorBlockPrompt();
     }
 
     private async Task FetchSponsorBlockAsync(
@@ -726,6 +714,7 @@ internal sealed class PlaybackSession : IDisposable
         {
             SponsorBlockSegments = [];
             ActiveManualSegment = null;
+            _previousManualSegment = null;
             SponsorBlockSegmentsChanged?.Invoke([]);
             SponsorBlockPromptChanged?.Invoke(null);
             return;
@@ -767,6 +756,7 @@ internal sealed class PlaybackSession : IDisposable
         RatingState = YouTubeRatingState.None;
         SponsorBlockSegments = [];
         ActiveManualSegment = null;
+        _previousManualSegment = null;
         _autoSkippedSegmentIds.Clear();
         ResumePrompt = ResumePromptMode.None;
         ResumePosition = TimeSpan.Zero;

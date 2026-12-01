@@ -603,7 +603,7 @@ public sealed class PlaybackSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task DismissSponsorBlockPrompt_ClearsActivePrompt()
+    public async Task DismissSponsorBlockPrompt_StaysHiddenDuringPlaybackUntilSegmentReentry()
     {
         _preferences.Current = _preferences.Current with
         {
@@ -616,6 +616,8 @@ public sealed class PlaybackSessionTests : IDisposable
         var segment = new SponsorBlockSegment("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20),
             SponsorBlockCategories.Sponsor);
         _sponsorBlock.Segments[video.Id] = [segment];
+        var promptChanges = new List<SponsorBlockSegment?>();
+        _session.SponsorBlockPromptChanged += promptChanges.Add;
 
         _session.Start(new PlaybackRequest([video]));
         await WaitForAsync(() => _session.SponsorBlockSegments.Count > 0);
@@ -625,6 +627,16 @@ public sealed class PlaybackSessionTests : IDisposable
 
         _session.DismissSponsorBlockPrompt();
         Assert.Null(_session.ActiveManualSegment);
+
+        promptChanges.Clear();
+        _session.UpdatePlayback(CreateState(0, 12.5, 100));
+        Assert.Null(_session.ActiveManualSegment);
+        Assert.Empty(promptChanges);
+
+        _session.UpdatePlayback(CreateState(0, 20, 100));
+        _session.UpdatePlayback(CreateState(0, 19.5, 100));
+        Assert.Equal(segment, _session.ActiveManualSegment);
+        Assert.Equal(segment, Assert.Single(promptChanges));
     }
 
     [Fact]
