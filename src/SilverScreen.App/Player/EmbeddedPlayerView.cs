@@ -163,7 +163,6 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             _overlay.Loading.SetLoading(true);
             _overlay.ControlsBar.SetQueueControls(request.Videos.Length > 1, startIndex > 0,
                 startIndex < request.Videos.Length - 1, player_queue_split_view.ShowSidebar);
-            PreloadUpcomingVideos(request, startIndex);
             PresentPlayer();
             _overlay.Shortcuts.Attach();
             Widget.GrabFocus();
@@ -287,8 +286,6 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
         _overlay.HeaderBar.UpdateCurrentVideo(video);
         _commentsView.SetVideo(video.Id);
         if (Widget.ShowSidebar) _commentsView.EnsureLoaded();
-        if (_session.Request is { } req)
-            PreloadUpcomingVideos(req, playlistIndex);
     }
 
     private void OnPlaybackFailed(object? sender, string detail)
@@ -339,7 +336,6 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             {
                 _player.UpdatePlaylistRequest(updatedRequest);
                 _loadedRequest = updatedRequest;
-                PreloadUpcomingVideos(updatedRequest, _session.CurrentPlaylistIndex);
             }
 
             var count = newVideos.Length;
@@ -468,28 +464,6 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
         }
 
         return null;
-    }
-
-    private void PreloadUpcomingVideos(PlaybackRequest request, int currentIndex)
-    {
-        if (request.Videos.IsDefaultOrEmpty)
-            return;
-
-        var start = Math.Max(0, currentIndex + 1);
-        if (start >= request.Videos.Length)
-            return;
-
-        var upcomingIds = new List<string>();
-        for (var i = start; i < request.Videos.Length; i++)
-        {
-            var video = request.Videos[i];
-            if (string.IsNullOrWhiteSpace(video.LocalFilePath) &&
-                PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
-                upcomingIds.Add(video.Id);
-        }
-
-        if (upcomingIds.Count > 0)
-            _mediaResolver.PreloadUpcoming(upcomingIds);
     }
 
     private sealed class EmbeddedPlayerPlaybackService(EmbeddedPlayerView player) : IPlaybackService

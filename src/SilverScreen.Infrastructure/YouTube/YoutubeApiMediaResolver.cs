@@ -78,8 +78,13 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_preloadGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _latestPreloadTargets.Clear();
+            _inFlightPreloads.Clear();
+        }
 
         try
         {
@@ -92,12 +97,6 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         _disposeCts.Dispose();
         _preloadConcurrency.Dispose();
         _cache.Clear();
-
-        lock (_preloadGate)
-        {
-            _latestPreloadTargets.Clear();
-            _inFlightPreloads.Clear();
-        }
 
         lock (_fetchLocksGate)
         {
@@ -220,10 +219,18 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
     {
-        if (_disposed || videoIds is null || videoIds.Count == 0 || maxCount <= 0)
+        if (videoIds is null || videoIds.Count == 0 || maxCount <= 0)
             return;
 
-        PreloadUpcomingAsync(videoIds, maxCount, _disposeCts.Token).FireAndForget(Logger);
+        CancellationToken disposeToken;
+        lock (_preloadGate)
+        {
+            if (_disposed)
+                return;
+            disposeToken = _disposeCts.Token;
+        }
+
+        PreloadUpcomingAsync(videoIds, maxCount, disposeToken).FireAndForget(Logger);
     }
 
     internal async Task PreloadUpcomingAsync(
@@ -471,9 +478,12 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
     private async Task<(bool IsSuccess, YouTubeVideoDetails? Details, string? ErrorMessage)>
         FetchVideoDetailsFromApiAsync(string videoId, CancellationToken cancellationToken)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(_timeout);
+
         try
         {
-            var (summary, description, _, _, _) = await _fetchVideoAsync(VideoId.Parse(videoId), cancellationToken)
+            var (summary, description, _, _, _) = await _fetchVideoAsync(VideoId.Parse(videoId), timeoutCts.Token)
                 .ConfigureAwait(false);
             return (true, new YouTubeVideoDetails(
                 description,
@@ -482,7 +492,21 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 summary.Title,
                 summary.Channel.Title), null);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException exception)
+        {
+            Logger.Warning(exception, "Timed out loading video details for {VideoId}", videoId);
+            return (false, null, "Timed out loading video details from YouTube.");
+        }
+        catch (TimeoutException exception)
+        {
+            Logger.Warning(exception, "Timed out loading video details for {VideoId}", videoId);
+            return (false, null, "Timed out loading video details from YouTube.");
+        }
+        catch (Exception exception)
         {
             Logger.Warning(exception, "YoutubeAPI failed to load details for {VideoId}", videoId);
             return (false, null,
