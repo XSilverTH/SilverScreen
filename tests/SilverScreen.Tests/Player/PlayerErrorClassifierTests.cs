@@ -64,6 +64,43 @@ public sealed class PlayerErrorClassifierTests
         Assert.Contains("extractor", info.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(detail, info.TechnicalDetail);
     }
+    [Theory]
+    [InlineData("OpenGL context creation failed while yt-dlp reported format unavailable", "Graphics Context Error")]
+    [InlineData("HTTP error 403: Connection refused while extracting stream", "Connection Failed")]
+    [InlineData("yt-dlp: HTTP error 403 Forbidden", "Stream Extraction Failed")]
+    [InlineData("Sign in required; connection timed out", "Connection Failed")]
+    [InlineData("Video unavailable; sign in to confirm you’re not a bot", "Sign-in Required")]
+    public void Classify_PrioritizesSpecificFailuresOverMixedIndicators(string detail, string expectedTitle)
+    {
+        var info = PlayerErrorClassifier.Classify(detail);
+        Assert.Equal(expectedTitle, info.Title);
+        Assert.Equal(detail, info.TechnicalDetail);
+    }
+
+    [Theory]
+    [InlineData("Decoder returned 403 while processing frame")]
+    [InlineData("The word stream appears in this unrelated diagnostic")]
+    [InlineData("A format was selected; account status is healthy")]
+    [InlineData("The documentation mentions OpenGL context in an account context")]
+    [InlineData("A timeout occurred while parsing account metadata")]
+    [InlineData("HTTP 503 Service Unavailable: forbidden")]
+    [InlineData("Status code 410 was returned by the decoder")]
+    public void Classify_DoesNotTreatIncidentalKeywordsOrDigitsAsExtractorErrors(string detail)
+    {
+        var info = PlayerErrorClassifier.Classify(detail);
+        Assert.Equal("Playback Failed", info.Title);
+        Assert.Equal(detail, info.TechnicalDetail);
+    }
+
+    [Theory]
+    [InlineData("HTTP error 410 Gone")]
+    [InlineData("HTTP status code: 403")]
+    public void Classify_RecognizesHttpStatusInHttpContext(string detail)
+    {
+        var info = PlayerErrorClassifier.Classify(detail);
+        Assert.Equal("Stream Extraction Failed", info.Title);
+    }
+
 
     [Fact]
     public void Classify_RecognizesOpenGLContextError()
