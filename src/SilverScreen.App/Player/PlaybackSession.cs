@@ -671,7 +671,7 @@ internal sealed class PlaybackSession : IDisposable
             return;
         }
 
-        if (_disposed || cancellationToken.IsCancellationRequested || version != _loadVersion ||
+        if (_disposed || cancellationToken.IsCancellationRequested || !RydEnabled || version != _loadVersion ||
             !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
             return;
 

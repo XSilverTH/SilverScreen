@@ -447,9 +447,30 @@ public sealed class PlaybackSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Engagement_WhenDisabledWhileLookupIsPending_DiscardsLateResult()
+    {
+        var video = CreateVideo("dQw4w9WgXcQ", "Video");
+        var pending = new TaskCompletionSource<VideoEngagement?>();
+        _videoEngagement.Pending = pending;
+        _preferences.UpdatePreferences(_preferences.Current with { RydEnabled = true });
+        var changes = new List<VideoEngagement?>();
+        _session.EngagementChanged += changes.Add;
+
+        _session.Start(new PlaybackRequest([video]));
+        Assert.Equal(1, _videoEngagement.CallCount);
+
+        _preferences.UpdatePreferences(new AppPreferences { RydEnabled = false });
+        await Task.Run(() => pending.SetResult(new VideoEngagement(5000, 120)));
+
+        Assert.Null(_session.Engagement);
+        Assert.DoesNotContain(changes, engagement => engagement is not null);
+    }
+
+    [Fact]
     public async Task EngagementAndVoting_LoadsCounts_AndHandlesVotingLifecycle()
     {
         var video = CreateVideo("dQw4w9WgXcQ", "Video");
+        _preferences.UpdatePreferences(_preferences.Current with { RydEnabled = true });
         _videoEngagement.Engagements[video.Id] = new VideoEngagement(5000, 120);
         _youtubeRating.Ratings[video.Id] = YouTubeRatingState.None;
 
@@ -613,11 +634,12 @@ public sealed class PlaybackSessionTests : IDisposable
     [Fact]
     public async Task VideoChange_CancelsPreviousAsyncLoads_AndPreventsStaleData()
     {
-        _preferences.Current = _preferences.Current with
+        _preferences.UpdatePreferences(_preferences.Current with
         {
+            RydEnabled = true,
             SponsorBlockSegmentDisplayEnabled = true,
             SponsorBlockCategories = [SponsorBlockCategories.Sponsor]
-        };
+        });
 
         var v1 = CreateVideo("dQw4w9WgXcQ", "Video 1");
         var v2 = CreateVideo("abc123_X-yZ", "Video 2");
@@ -824,9 +846,13 @@ public sealed class PlaybackSessionTests : IDisposable
         public Task<VideoEngagement?> GetEngagementAsync(string videoId, CancellationToken cancellationToken = default)
         {
             CallCount++;
+            if (Pending is not null)
+                return Pending.Task;
             Engagements.TryGetValue(videoId, out var engagement);
             return Task.FromResult(engagement);
         }
+        public TaskCompletionSource<VideoEngagement?>? Pending { get; set; }
+
     }
 
     private sealed class FakeYouTubeRatingService : IYouTubeRatingService
