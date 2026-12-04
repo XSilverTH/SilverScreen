@@ -225,6 +225,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 Check(native.SetOptionString(_handle, "ytdl", "no"));
                 Check(native.SetOptionString(_handle, "vo", "libmpv"));
                 Check(native.SetOptionString(_handle, "hwdec", "auto-safe"));
+                Check(native.SetOptionString(_handle, "volume-max", "100"));
                 Check(native.SetOptionString(_handle, "demuxer-max-bytes", "33554432"));
                 Check(native.SetOptionString(_handle, "demuxer-max-back-bytes", "16777216"));
                 TrySetOptionalOption(native, "curl-max-request-size", "10485760");

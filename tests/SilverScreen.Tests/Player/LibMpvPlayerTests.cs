@@ -1631,6 +1631,15 @@ public sealed class LibMpvPlayerTests
         }
     }
 
+    [Fact]
+    public void Initialization_SetsVolumeMaxTo100()
+    {
+        var native = new RecordingNative();
+        using var player = new LibMpvPlayer(native, action => action());
+
+        Assert.Contains(("volume-max", "100"), native.OptionStrings);
+    }
+
     private static VideoSummary Video(string id)
     {
         return new VideoSummary(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
