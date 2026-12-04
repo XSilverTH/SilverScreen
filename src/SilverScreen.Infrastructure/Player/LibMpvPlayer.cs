@@ -340,6 +340,7 @@ public sealed partial class LibMpvPlayer : IDisposable
             "Loading playback request with {Count} item(s) at index {Index} and quality {Quality}",
             request.Videos.Length, startIndex, _quality);
         PublishState(generation);
+        RequestRender();
 
         StartLoadCurrentItem(expectedGeneration: generation);
     }
@@ -427,6 +428,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
 
         PublishState(generation);
+        RequestRender();
         StartLoadCurrentItem(expectedGeneration: generation);
     }
 
@@ -584,6 +586,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
 
         PublishState(generation);
+        RequestRender();
         StartLoadCurrentItem(expectedGeneration: generation);
     }
 
@@ -612,15 +615,23 @@ public sealed partial class LibMpvPlayer : IDisposable
     {
         if (width <= 0 || height <= 0 || IsDisposing) return;
         nint renderContext;
+        bool hasMedia;
         lock (_gate)
         {
             renderContext = _renderContext;
+            hasMedia = _state.HasMedia;
         }
 
         if (renderContext == 0) return;
 
         try
         {
+            if (!hasMedia)
+            {
+                Native.ClearFramebuffer();
+                return;
+            }
+
             Check(Native.Render(renderContext, Native.GetFramebufferBinding(), width, height));
         }
         catch (Exception exception)
@@ -696,6 +707,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         loadCts?.Cancel();
         loadCts?.Dispose();
         PublishState();
+        RequestRender();
         if (_handle != 0)
             Enqueue(() =>
             {
@@ -1398,6 +1410,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         if (!shouldPublish) return;
         PublishState(generation);
+        RequestRender();
         PublishFailure(detail, generation);
     }
 
@@ -2124,6 +2137,11 @@ public sealed partial class LibMpvPlayer : IDisposable
         });
     }
 
+    private void RequestRender()
+    {
+        Dispatch(() => RenderRequested?.Invoke(this, EventArgs.Empty));
+    }
+
     private void Dispatch(Action action)
     {
         if (IsDisposing) return;
@@ -2151,7 +2169,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         try
         {
             if (GCHandle.FromIntPtr(context).Target is LibMpvPlayer { IsDisposing: false } player)
-                player.Dispatch(() => player.RenderRequested?.Invoke(player, EventArgs.Empty));
+                player.RequestRender();
         }
         catch
         {

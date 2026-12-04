@@ -647,6 +647,42 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
+    public void StopAndLoad_RequestRender_AndClearFramebufferUntilMediaLoads()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver();
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+
+        var renderRequests = 0;
+        player.RenderRequested += (_, _) => Interlocked.Increment(ref renderRequests);
+
+        player.InitializeRenderer();
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
+        Assert.True(renderRequests >= 1);
+
+        // While loading (HasMedia == false), Render clears the framebuffer instead of drawing mpv.
+        player.Render(1280, 720);
+        Assert.Equal(1, native.ClearFramebufferCount);
+        Assert.Equal(0, native.RenderCount);
+
+        // Once media is loaded (HasMedia == true), Render delegates to mpv.
+        player.HandleFileLoaded();
+        player.Render(1280, 720);
+        Assert.Equal(1, native.ClearFramebufferCount);
+        Assert.Equal(1, native.RenderCount);
+
+        // Exiting while paused (Stop) requests a render and clears the framebuffer on next render.
+        var requestsBeforeStop = renderRequests;
+        player.SetPaused(true);
+        player.Stop();
+        Assert.True(renderRequests > requestsBeforeStop);
+
+        player.Render(1280, 720);
+        Assert.Equal(2, native.ClearFramebufferCount);
+        Assert.Equal(1, native.RenderCount);
+    }
+
+    [Fact]
     public void ShutdownRenderer_IgnoresPropertyNotificationsUntilReloadIsConsumed()
     {
         var native = new RecordingNative { KeepEventLoopAlive = true };
@@ -1782,13 +1818,22 @@ public sealed class LibMpvPlayerTests
         {
         }
 
+        public int ClearFramebufferCount { get; private set; }
+        public int RenderCount { get; private set; }
+
         public int GetFramebufferBinding()
         {
             return 0;
         }
 
+        public void ClearFramebuffer()
+        {
+            ClearFramebufferCount++;
+        }
+
         public int Render(nint context, int framebuffer, int width, int height)
         {
+            RenderCount++;
             return 0;
         }
 

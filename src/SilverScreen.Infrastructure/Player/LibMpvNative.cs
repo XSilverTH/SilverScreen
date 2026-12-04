@@ -139,6 +139,7 @@ internal interface ILibMpvNativeApi : IDisposable
     int CreateRenderContext(out nint context, nint handle);
     void SetRenderUpdateCallback(nint context, nint callback, nint callbackData);
     int GetFramebufferBinding();
+    void ClearFramebuffer();
     int Render(nint context, int framebuffer, int width, int height);
     void FreeRenderContext(nint context);
     void Destroy(nint handle);
@@ -185,6 +186,8 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     private readonly delegate* unmanaged[Cdecl]<nint, double, LibMpvEvent*> _waitEvent;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _wakeup;
     private nint _epoxyLibrary;
+    private delegate* unmanaged[Cdecl]<uint, void> _glClear;
+    private delegate* unmanaged[Cdecl]<float, float, float, float, void> _glClearColor;
     private delegate* unmanaged[Cdecl]<uint, int*, void> _glGetIntegerv;
     private nint _mpvLibrary;
 
@@ -449,6 +452,38 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         return framebuffer;
     }
 
+    public void ClearFramebuffer()
+    {
+        var clearColor = _glClearColor;
+        if (clearColor == null)
+        {
+            fixed (byte* functionNamePointer = "glClearColor\0"u8)
+            {
+                clearColor =
+                    (delegate* unmanaged[Cdecl]<float, float, float, float, void>)ResolveOpenGlProcAddress(
+                        functionNamePointer);
+            }
+
+            if (clearColor == null) throw new InvalidOperationException("libepoxy could not resolve glClearColor.");
+            _glClearColor = clearColor;
+        }
+
+        var clear = _glClear;
+        if (clear == null)
+        {
+            fixed (byte* functionNamePointer = "glClear\0"u8)
+            {
+                clear = (delegate* unmanaged[Cdecl]<uint, void>)ResolveOpenGlProcAddress(functionNamePointer);
+            }
+
+            if (clear == null) throw new InvalidOperationException("libepoxy could not resolve glClear.");
+            _glClear = clear;
+        }
+
+        clearColor(0f, 0f, 0f, 1f);
+        clear(0x00004000u);
+    }
+
     public int Render(nint context, int framebuffer, int width, int height)
     {
         var fbo = new LibMpvOpenGlFbo(framebuffer, width, height, 0);
@@ -473,6 +508,8 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     public void Dispose()
     {
         if (ReferenceEquals(_currentForOpenGl, this)) _currentForOpenGl = null;
+        _glClear = null;
+        _glClearColor = null;
         _glGetIntegerv = null;
         if (_epoxyLibrary != 0)
         {
