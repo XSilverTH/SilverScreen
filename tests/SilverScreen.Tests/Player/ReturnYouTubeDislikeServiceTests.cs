@@ -19,7 +19,8 @@ public sealed class ReturnYouTubeDislikeServiceTests
                                                 """));
         });
         using var client = new HttpClient(handler);
-        using var service = new ReturnYouTubeDislikeService(client);
+        using var service = new ReturnYouTubeDislikeService(client,
+            new FakePreferencesService(new AppPreferences { RydEnabled = true }));
 
         var first = await service.GetEngagementAsync("dQw4w9WgXcQ");
         var cached = await service.GetEngagementAsync("dQw4w9WgXcQ");
@@ -37,9 +38,20 @@ public sealed class ReturnYouTubeDislikeServiceTests
     }
 
     [Fact]
-    public void FreshPreferences_RydIsOnByDefault()
+    public void FreshPreferences_RydIsOffByDefault()
     {
-        Assert.True(new AppPreferences().RydEnabled);
+        Assert.False(new AppPreferences().RydEnabled);
+    }
+
+    [Fact]
+    public async Task GetEngagementAsync_WithoutPreferences_FailsClosedWithoutHttp()
+    {
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(JsonResponse("{}")));
+        using var client = new HttpClient(handler);
+        using var service = new ReturnYouTubeDislikeService(client);
+
+        Assert.Null(await service.GetEngagementAsync("dQw4w9WgXcQ"));
+        Assert.Equal(0, handler.CallCount);
     }
 
     [Fact]

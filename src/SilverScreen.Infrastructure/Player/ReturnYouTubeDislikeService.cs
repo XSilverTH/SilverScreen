@@ -10,9 +10,8 @@ using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Player;
 
-/// <summary>
-///     Fetches dislike estimates from returnyoutubedislike.com. On by default: unless
-///     <see cref="AppPreferences.RydEnabled" /> is true, every call fails closed to null —
+///     Fetches dislike estimates from returnyoutubedislike.com. Unless
+///     <see cref="AppPreferences.RydEnabled" /> is explicitly true, every call fails closed to null —
 ///     no HTTP traffic and no cached (possibly stale) entries are served. The per-video
 ///     cache is bounded to <see cref="MaxCachedVideos" /> LRU entries with singleflight deduplication.
 /// </summary>
@@ -175,8 +174,8 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
 
     private bool IsEnabled()
     {
-        // No preferences handle (legacy/test construction): preserve the old always-on behavior.
-        if (_preferencesService is null) return true;
+        // No preferences handle (legacy/test construction) fails closed as well.
+        if (_preferencesService is null) return false;
         try
         {
             return _preferencesService.GetPreferences().RydEnabled;

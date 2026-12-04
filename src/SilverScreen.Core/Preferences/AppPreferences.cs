@@ -47,7 +47,7 @@ public sealed record AppPreferences
     public string YtDlpExecutablePath { get; set; } = DefaultYtDlpExecutablePath;
     public bool YouTubePlaybackTelemetryEnabled { get; set; }
     public bool DiscordRichPresenceEnabled { get; set; }
-    public bool RydEnabled { get; set; } = true;
+    public bool RydEnabled { get; set; }
     public bool SponsorBlockAutoSkipEnabled { get; set; }
     public bool SponsorBlockSegmentDisplayEnabled { get; set; } = true;
     public bool ResumePlaybackAutomatically { get; set; }
