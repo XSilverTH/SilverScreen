@@ -194,6 +194,77 @@ public sealed class YouTubePlaybackTelemetryTests
             reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
     }
 
+    [Fact]
+    public async Task DisposeFlushesLatestCoalescedProgressAfterBlockedReport()
+    {
+        const string videoId = "vid1_123456";
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        var release = NewSignal();
+        using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), new Clock(),
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, afterReport: (_, token) => release.Task.WaitAsync(token))));
+        var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
+
+        telemetry.UpdateState(State(0, 0));
+        Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
+        telemetry.UpdateState(State(0, 7));
+        telemetry.UpdateState(State(0, 9));
+        telemetry.Dispose();
+        release.SetResult();
+
+        Assert.Equal(TimeSpan.FromSeconds(9), (await NextReport()).State.Position);
+        Assert.False(reports.Reader.TryRead(out _));
+
+        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
+            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RevocationDuringDisposeDrainCancelsWithoutFinalProgress(bool revokeConsent)
+    {
+        const string videoId = "vid1_123456";
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        var release = NewSignal();
+        var cancellationObserved = NewSignal();
+        var preferences = new Preferences();
+        var session = new Session();
+        using var service = new YouTubePlaybackTelemetryService(preferences, session, new Clock(),
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, afterReport: (_, token) =>
+                {
+                    token.Register(() => cancellationObserved.TrySetResult());
+                    return release.Task.WaitAsync(token);
+                })));
+        var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
+
+        try
+        {
+            telemetry.UpdateState(State(0, 0));
+            Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
+            telemetry.UpdateState(State(0, 7));
+            telemetry.UpdateState(State(0, 9));
+            telemetry.Dispose();
+            if (revokeConsent)
+                preferences.SavePreferences(new() { YouTubePlaybackTelemetryEnabled = false });
+            else
+                session.ClearSession();
+
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            release.SetResult();
+            Assert.False(reports.Reader.TryRead(out _));
+        }
+        finally
+        {
+            release.TrySetResult();
+            telemetry.Dispose();
+        }
+
+        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
+            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
     private static VideoSummary Video(string id) =>
         new(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
 

@@ -66,13 +66,13 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             if (_disposed) return;
             _disposed = true;
             sessions = [.. _sessions];
-            _sessions.Clear();
         }
 
         preferences.PreferencesChanged -= OnPreferencesChanged;
         sessionService.SessionChanged -= OnSessionChanged;
-        foreach (var session in sessions) session.Dispose();
+        foreach (var session in sessions) session.Cancel();
     }
+
 
     private bool IsEnabled() =>
         preferences.GetPreferences().YouTubePlaybackTelemetryEnabled;
@@ -91,9 +91,8 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         lock (_lock)
         {
             sessions = [.. _sessions];
-            _sessions.Clear();
         }
-        foreach (var session in sessions) session.Dispose();
+        foreach (var session in sessions) session.Cancel();
     }
 
     private void Remove(TelemetrySession session)
@@ -130,6 +129,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         private int _currentIndex = -1;
         private Item? _item;
         private bool _disposed;
+        private bool _completing;
 
         private sealed class Item
         {
@@ -144,6 +144,8 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             public CancellationTokenSource Cancellation { get; }
             public CancellationToken Token { get; }
             public PlaybackPresenceState? Pending;
+            public PlaybackPresenceState? Latest;
+            public PlaybackPresenceState? LastSelected;
             public bool WorkerRunning;
             public IPlaybackReporter? Reporter;
             public bool Started;
@@ -156,7 +158,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             ArgumentNullException.ThrowIfNull(updated);
             lock (_lock)
             {
-                if (_disposed || currentIndex < 0 || currentIndex >= updated.Videos.Length) return;
+                if (_disposed || _completing || currentIndex < 0 || currentIndex >= updated.Videos.Length) return;
                 _request = updated;
                 _currentIndex = currentIndex;
                 if (_item is not null &&
@@ -171,7 +173,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             if (owner.createReporter is null || !owner.IsEnabled()) return;
             lock (_lock)
             {
-                if (_disposed || !owner.IsEnabled() ||
+                if (_disposed || _completing || !owner.IsEnabled() ||
                     state.PlaylistIndex < 0 || state.PlaylistIndex >= _request.Videos.Length)
                     return;
 
@@ -185,6 +187,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     return;
 
                 var item = _item ??= new Item(videoId, _consent.Token);
+                item.Latest = state;
                 if (item.WorkerRunning)
                 {
                     item.Pending = state;
@@ -214,16 +217,22 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                 PlaybackPresenceState state;
                 lock (_lock)
                 {
-                    if (_disposed || !ReferenceEquals(_item, item) ||
-                        item.Pending is not { } pending || !ShouldReport(item, pending))
+                    var eligible = item.Pending is { } pending &&
+                        (ShouldReport(item, pending) ||
+                         (_completing && owner.IsEnabled() &&
+                          item.LastSelected != pending &&
+                          (item.Started || (!pending.IsPaused && item.LastSelected is null))));
+                    if (!ReferenceEquals(_item, item) || (!_completing && _disposed) || !eligible)
                     {
                         item.Pending = null;
                         item.WorkerRunning = false;
+                        if (_completing && ReferenceEquals(_item, item)) CancelLocked();
                         return;
                     }
 
-                    state = pending;
+                    state = item.Pending!;
                     item.Pending = null;
+                    item.LastSelected = state;
                     item.LastReport = owner.clock.GetTimestamp();
                     item.LastPaused = state.IsPaused;
                 }
@@ -282,6 +291,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             CancellationTokenSource previous;
             lock (_lock)
             {
+                if (_completing)
+                {
+                    CancelLocked();
+                    return;
+                }
                 if (_disposed) return;
                 previous = _consent;
                 _consent = new CancellationTokenSource();
@@ -296,10 +310,33 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             lock (_lock)
             {
                 if (_disposed) return;
-                _disposed = true;
-                ForgetItem();
+                if (owner.IsEnabled() && _item is { Latest: { } latest } item)
+                {
+                    _disposed = true;
+                    _completing = true;
+                    item.Pending = latest;
+                    if (!item.WorkerRunning)
+                    {
+                        item.WorkerRunning = true;
+                        _ = Task.Run(() => ReportPendingAsync(item, item.Token));
+                    }
+                    return;
+                }
+                CancelLocked();
             }
+        }
 
+        public void Cancel()
+        {
+            lock (_lock) CancelLocked();
+        }
+
+        private void CancelLocked()
+        {
+            if (_disposed && !_completing) return;
+            _disposed = true;
+            _completing = false;
+            ForgetItem();
             CancelAndDisposeAsync(_consent).FireAndForget(Logger);
             owner.Remove(this);
         }
