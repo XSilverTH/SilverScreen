@@ -50,7 +50,7 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
-    public void Load_DirectAdaptiveStream_SetsUserAgentAudioFilesAndLoadsWithoutYtdl()
+    public void Load_DirectAdaptiveStream_OpensAudioWithVideoAndAddsCaptionsAsynchronously()
     {
         var native = new RecordingNative();
         var resolver = new FakeMediaResolver();
@@ -78,8 +78,10 @@ public sealed class LibMpvPlayerTests
             TimeSpan.FromSeconds(2)));
 
         Assert.Contains(("user-agent", "SilverScreenTestUA/1.0"), native.StringProperties);
-        Assert.Contains("change-list|audio-files|clr|", native.Commands);
-        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|set|", StringComparison.Ordinal));
+        Assert.Equal(
+            ["change-list|audio-files|clr|", "change-list|audio-files|append|https://cdn.example.com/audio-opus.webm",
+                "loadfile|https://cdn.example.com/video-1080p.webm|replace"],
+            native.Commands.ToArray());
         Assert.Contains(("sid", "no"), native.StringProperties);
 
         Assert.DoesNotContain(native.StringProperties, p => p.Name.StartsWith("ytdl", StringComparison.OrdinalIgnoreCase));
@@ -90,12 +92,20 @@ public sealed class LibMpvPlayerTests
         player.HandleFileLoaded();
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.Commands.Contains("audio-add|https://cdn.example.com/audio-opus.webm|select") &&
-                  native.Commands.Count(c => c.StartsWith("sub-add|", StringComparison.Ordinal)) == 3,
+            () => native.Commands.Count(c => c.StartsWith("async|sub-add|", StringComparison.Ordinal)) == 3,
             TimeSpan.FromSeconds(2)));
-        Assert.Contains("sub-add|https://cdn.example.com/sub-fr.vtt|auto|French|fr", native.Commands);
-        Assert.Contains("sub-add|https://cdn.example.com/sub-en-auto.vtt|auto|English (auto)|en", native.Commands);
-        Assert.Contains("sub-add|https://cdn.example.com/sub-en.vtt|select|English|en", native.Commands);
+        Assert.Contains("async|sub-add|https://cdn.example.com/sub-fr.vtt|auto|French|fr", native.Commands);
+        Assert.Contains("async|sub-add|https://cdn.example.com/sub-en-auto.vtt|auto|English (auto)|en", native.Commands);
+        Assert.Contains("async|sub-add|https://cdn.example.com/sub-en.vtt|select|English|en", native.Commands);
+        Assert.DoesNotContain(native.Commands, c => c.StartsWith("audio-add|", StringComparison.Ordinal));
+
+        player.SetPaused(true);
+        player.SeekAbsolute(10);
+        player.SetPaused(false);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("seek|10|absolute+exact") && native.FlagProperties.Count == 3,
+            TimeSpan.FromSeconds(2)));
+        Assert.Equal([("pause", false), ("pause", true), ("pause", false)], native.FlagProperties.ToArray());
     }
 
     [Fact]
@@ -123,8 +133,7 @@ public sealed class LibMpvPlayerTests
         Assert.Contains(("ytdl", "no"), native.OptionStrings);
         Assert.Contains(("user-agent", "libmpv"), native.StringProperties);
         Assert.Contains("change-list|audio-files|clr|", native.Commands);
-        Assert.DoesNotContain(native.StringProperties, p => p.Name == "audio-files");
-        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|set|", StringComparison.Ordinal));
+        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|append|", StringComparison.Ordinal));
 
         player.HandleFileLoaded();
         Assert.True(SpinWait.SpinUntil(() => states.Any(s => s is { HasMedia: true, IsLive: true }),
@@ -149,7 +158,7 @@ public sealed class LibMpvPlayerTests
         Assert.Contains(("ytdl", "no"), native.OptionStrings);
         Assert.Contains(("user-agent", "libmpv"), native.StringProperties);
         Assert.Contains("change-list|audio-files|clr|", native.Commands);
-        Assert.DoesNotContain(native.StringProperties, p => p.Name == "audio-files");
+        Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|append|", StringComparison.Ordinal));
         Assert.Contains(("sid", "auto"), native.StringProperties);
     }
 
@@ -756,6 +765,39 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
+    public void SubtitleTrackAddedAfterFileLoadedAppearsWithoutReloading()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var name = Marshal.StringToCoTaskMemUTF8("track-list/count");
+        var count = Marshal.AllocCoTaskMem(sizeof(long));
+        var data = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        try
+        {
+            var states = new ConcurrentQueue<LibMpvPlaybackState>();
+            using var player = new LibMpvPlayer(native, action => action());
+            player.StateChanged += (_, state) => states.Enqueue(state);
+            player.HandleFileLoaded();
+            Assert.Empty(Assert.Single(states).SubtitleTracks);
+
+            native.ReadProperties["track-list"] = """
+                [{"id": 1, "type": "sub", "title": "English", "lang": "en", "selected": false}]
+                """;
+            Marshal.WriteInt64(count, 1);
+            Marshal.StructureToPtr(new LibMpvEventProperty(name, LibMpvFormat.Int64, count), data, false);
+            native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, data));
+            Assert.True(SpinWait.SpinUntil(
+                () => states.Any(state => state.SubtitleTracks is [{ Id: 1, IsSelected: false, Language: "en" }]),
+                TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(data);
+            Marshal.FreeCoTaskMem(count);
+            Marshal.FreeCoTaskMem(name);
+        }
+    }
+
+    [Fact]
     public void UpdatePlaylistRequest_SyncsReloadSourceSoRemovedEntryDoesNotReappearOnReload()
     {
         var native = new RecordingNative();
@@ -775,9 +817,7 @@ public sealed class LibMpvPlayerTests
 
         player.HandleFileLoaded();
 
-        while (native.Commands.TryTake(out _))
-        {
-        }
+        native.Commands.Clear();
 
         // Simulate removing vid2 from the queue and updating player's saved request
         var updatedRequest = new PlaybackRequest([video1, video3]);
@@ -1393,7 +1433,7 @@ public sealed class LibMpvPlayerTests
 
     private sealed class RecordingNative : ILibMpvNativeApi
     {
-        public ConcurrentBag<string> Commands { get; } = [];
+        public ConcurrentQueue<string> Commands { get; } = [];
         public ConcurrentQueue<(string Name, string Value)> OptionStrings { get; } = [];
         public ConcurrentQueue<(string Name, string Value)> StringProperties { get; } = [];
         public ConcurrentQueue<(string Name, bool Value)> FlagProperties { get; } = [];
@@ -1475,7 +1515,7 @@ public sealed class LibMpvPlayerTests
 
         public int Command(nint handle, params string[] arguments)
         {
-            Commands.Add(string.Join('|', arguments));
+            Commands.Enqueue(string.Join('|', arguments));
             CommandStartedEvent?.Set();
             BlockCommandEvent?.Wait();
             return 0;

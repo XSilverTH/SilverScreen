@@ -231,6 +231,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 Observe("seekable", LibMpvFormat.Flag);
                 Observe("path", LibMpvFormat.String);
                 Observe("sid", LibMpvFormat.Int64);
+                Observe("track-list/count", LibMpvFormat.Int64);
                 Observe("paused-for-cache", LibMpvFormat.Flag);
                 Observe("cache-buffering-state", LibMpvFormat.Int64);
                 Observe("hwdec-current", LibMpvFormat.String);
@@ -843,6 +844,9 @@ public sealed partial class LibMpvPlayer : IDisposable
             case "hwdec-current":
                 LogHardwareDecodingStatus();
                 return;
+            case "track-list/count":
+                RefreshSubtitleTracks();
+                return;
         }
 
         if (property.Format == LibMpvFormat.None || property.Data == 0)
@@ -929,6 +933,25 @@ public sealed partial class LibMpvPlayer : IDisposable
             PublishState();
     }
 
+    private void RefreshSubtitleTracks()
+    {
+        long generation;
+        lock (_gate)
+        {
+            if (!_state.HasMedia) return;
+            generation = _loadGeneration;
+        }
+
+        var tracks = ReadSubtitleTracks();
+        lock (_gate)
+        {
+            if (!_state.HasMedia || generation != _loadGeneration) return;
+            _state = _state with { SubtitleTracks = tracks };
+        }
+
+        PublishState();
+    }
+
     internal void HandleFileLoaded()
     {
         _lastReportedHwdec = null;
@@ -964,9 +987,8 @@ public sealed partial class LibMpvPlayer : IDisposable
             }
         }
 
-        var audioUrlToAdd = resolvedMedia?.AudioUrl;
         var subtitlesToAdd = resolvedMedia?.Subtitles;
-        if (reload is not null || !string.IsNullOrWhiteSpace(audioUrlToAdd) || subtitlesToAdd is { Count: > 0 })
+        if (reload is not null || subtitlesToAdd is { Count: > 0 })
         {
             var preferredSubLang = reload is not null
                 ? reload.SelectedSubtitleLanguage
@@ -976,11 +998,9 @@ public sealed partial class LibMpvPlayer : IDisposable
                 if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
                     return;
 
-                if (!string.IsNullOrWhiteSpace(audioUrlToAdd))
-                    Check(Native.Command(_handle, "audio-add", audioUrlToAdd, "select"));
-
                 if (subtitlesToAdd is { Count: > 0 })
                 {
+                    // mpv opens these URLs off-thread and aborts the adds when playback ends.
                     var selectedIndex = FindPreferredSubtitleIndex(subtitlesToAdd, preferredSubLang);
                     for (var i = 0; i < subtitlesToAdd.Count; i++)
                     {
@@ -990,7 +1010,8 @@ public sealed partial class LibMpvPlayer : IDisposable
                         var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
                         try
                         {
-                            Check(Native.Command(_handle, "sub-add", sub.Url, flag, title, sub.LanguageCode));
+                            Check(Native.Command(_handle, "async", "sub-add", sub.Url, flag, title,
+                                sub.LanguageCode));
                         }
                         catch (Exception ex)
                         {
@@ -998,15 +1019,6 @@ public sealed partial class LibMpvPlayer : IDisposable
                                 sub.LanguageCode, title);
                         }
                     }
-
-                    var updatedTracks = ReadSubtitleTracks();
-                    lock (_gate)
-                    {
-                        if (generation == Volatile.Read(ref _loadGeneration))
-                            _state = _state with { SubtitleTracks = updatedTracks };
-                    }
-
-                    PublishState();
                 }
 
                 if (reload is not null)
@@ -1136,6 +1148,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                     generation,
                     video.LocalFilePath,
                     null,
+                    null,
                     true,
                     autoAdvance));
                 return;
@@ -1231,6 +1244,7 @@ public sealed partial class LibMpvPlayer : IDisposable
             Enqueue(() => ApplyStreamToMpv(
                 generation,
                 resolved.VideoUrl,
+                resolved.AudioUrl,
                 resolved.UserAgent,
                 false,
                 autoAdvance));
@@ -1248,6 +1262,7 @@ public sealed partial class LibMpvPlayer : IDisposable
     private void ApplyStreamToMpv(
         long generation,
         string videoUrl,
+        string? audioUrl,
         string? userAgent,
         bool isLocal,
         bool autoAdvance)
@@ -1258,6 +1273,8 @@ public sealed partial class LibMpvPlayer : IDisposable
         Check(Native.SetPropertyString(_handle, "user-agent",
             string.IsNullOrWhiteSpace(userAgent) ? "libmpv" : userAgent));
         Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
+        if (!string.IsNullOrWhiteSpace(audioUrl))
+            Check(Native.Command(_handle, "change-list", "audio-files", "append", audioUrl));
         Check(Native.SetPropertyString(_handle, "sid", isLocal ? "auto" : "no"));
         Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
         Check(Native.SetPropertyFlag(_handle, "pause", false));

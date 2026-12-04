@@ -41,15 +41,6 @@ internal sealed class PlayerSubtitleController(
         var trackItemsChanged = !HaveSameTrackLabels(_tracks, tracks);
         _tracks = tracks;
 
-        if (trackItemsChanged)
-        {
-            var labels = new string[tracks.Count + 1];
-            labels[0] = "Off";
-            for (var index = 0; index < tracks.Count; index++)
-                labels[index + 1] = tracks[index].Label;
-            model.Splice(0, model.GetNItems(), labels);
-        }
-
         uint selected = 0;
         for (var index = 0; index < tracks.Count; index++)
         {
@@ -58,17 +49,24 @@ internal sealed class PlayerSubtitleController(
             break;
         }
 
-        if (dropdown.GetSelected() != selected)
+        // Replacing the model can itself emit notify::selected before SetSelected.
+        _suppressSelectionChanged = suppressSelectionChanged;
+        try
         {
-            _suppressSelectionChanged = suppressSelectionChanged;
-            try
+            if (trackItemsChanged)
             {
-                dropdown.SetSelected(selected);
+                var labels = new string[tracks.Count + 1];
+                labels[0] = "Off";
+                for (var index = 0; index < tracks.Count; index++)
+                    labels[index + 1] = tracks[index].Label;
+                model.Splice(0, model.GetNItems(), labels);
             }
-            finally
-            {
-                _suppressSelectionChanged = false;
-            }
+
+            if (dropdown.GetSelected() != selected) dropdown.SetSelected(selected);
+        }
+        finally
+        {
+            _suppressSelectionChanged = false;
         }
 
         UpdateButton();
