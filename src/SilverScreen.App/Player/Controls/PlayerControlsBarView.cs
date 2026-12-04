@@ -17,6 +17,9 @@ public sealed record QualitySelectionOption(string Quality, bool IsOffline);
 /// </summary>
 public partial class PlayerControlsBarView : ViewBase<Box>
 {
+    private const double SpeedStep = 0.25;
+    private const double MinSpeed = 0.25;
+    private const double MaxSpeed = 4.0;
     private static readonly string[] DefaultQualities = VideoQualities.All
         .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
         .Select(static quality => quality.ToPersistedString())
@@ -290,12 +293,36 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         if (!_suppressVolumeNotification) VolumeChanged?.Invoke(this, volume);
     }
 
+    internal static double SnapSpeed(double speed)
+    {
+        if (!double.IsFinite(speed)) return 1.0;
+        var snapped = Math.Round(speed / SpeedStep, MidpointRounding.AwayFromZero) * SpeedStep;
+        return Math.Clamp(snapped, MinSpeed, MaxSpeed);
+    }
+
     private void OnSpeedScaleValueChanged(object? sender, EventArgs args)
     {
-        var speed = player_speed_scale.GetValue();
+        var rawSpeed = player_speed_scale.GetValue();
+        if (_suppressSpeedNotification)
+        {
+            _lastSpeed = rawSpeed;
+            player_speed_label.SetText($"{rawSpeed.ToString("0.##", CultureInfo.InvariantCulture)}×");
+            return;
+        }
+
+        var previousSpeed = _lastSpeed;
+        var speed = SnapSpeed(rawSpeed);
+        if (Math.Abs(rawSpeed - speed) > 1e-6)
+        {
+            _suppressSpeedNotification = true;
+            player_speed_scale.SetValue(speed);
+            _suppressSpeedNotification = false;
+        }
+
         _lastSpeed = speed;
         player_speed_label.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
-        if (!_suppressSpeedNotification) SpeedChanged?.Invoke(this, speed);
+        if (!previousSpeed.Equals(speed))
+            SpeedChanged?.Invoke(this, speed);
     }
 
     private void OnQualityDropdownNotify(object? sender, EventArgs args)

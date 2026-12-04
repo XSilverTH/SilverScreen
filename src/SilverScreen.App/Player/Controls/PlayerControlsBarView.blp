@@ -232,6 +232,7 @@ Gtk.Box PlayerControlsBarView {
             Gtk.Scale player_speed_scale {
               value-changed => $OnSpeedScaleValueChanged();
               draw-value: false;
+              digits: 2;
 
               adjustment: Gtk.Adjustment {
                 lower: 0.25;
