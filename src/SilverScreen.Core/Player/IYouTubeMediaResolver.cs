@@ -10,6 +10,12 @@ public interface IYouTubeMediaResolver
         bool forceRefresh = false,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Fetches fresh media without the experimental request, replacing the cached manifest.</summary>
+    Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
+        string videoId,
+        string? preferredQuality = null,
+        CancellationToken cancellationToken = default);
+
     Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
         string videoId,
         bool forceRefresh = false,

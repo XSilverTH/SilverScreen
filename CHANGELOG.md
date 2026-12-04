@@ -2,6 +2,13 @@
 
 All notable changes to SilverScreen are documented in this file.
 
+## [Unreleased]
+
+### Player
+
+- **Experimental fast startup:** YouTube videos can start faster where supported. If videos have trouble starting,
+  turn on **Disable experimental fast startup** under **Preferences → Playback → Engine** to use standard startup.
+
 ## [0.4.0] - 2026-11-27
 
 ### Offline Library & Downloads

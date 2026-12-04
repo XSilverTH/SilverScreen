@@ -1044,14 +1044,16 @@ public sealed class LibMpvPlayerTests
         }
     }
 
-    [Fact]
-    public void ExpiredStream_OnHttp403Error_InvalidatesAndRefreshesOnceAndSeeksBack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExpiredStream_AfterMediaLoaded_InvalidatesAndRefreshesOnceAndSeeksBack(bool usedFastStartup)
     {
         var native = new RecordingNative { KeepEventLoopAlive = true };
         var resolver = new FakeMediaResolver();
         resolver.SetMedia("vid1_123456", new ResolvedMedia(
             "https://cdn.example.com/vid1-stale.webm", "https://cdn.example.com/aud1-stale.webm", "1080p",
-            DateTimeOffset.UtcNow.AddHours(6), null));
+            DateTimeOffset.UtcNow.AddHours(6), null) { UsedExperimentalFastStartup = usedFastStartup });
 
         var pPropName = Marshal.StringToCoTaskMemUTF8("time-pos");
         var pPropData = Marshal.AllocCoTaskMem(sizeof(double));
@@ -1101,6 +1103,7 @@ public sealed class LibMpvPlayerTests
                 TimeSpan.FromSeconds(2)));
             Assert.Contains("vid1_123456", resolver.InvalidatedIds);
             Assert.Contains(("vid1_123456", "Best", true), resolver.ResolveCalls);
+            Assert.Empty(resolver.StockResolveCalls);
             Assert.Empty(failures);
 
             player.HandleFileLoaded();
@@ -1325,6 +1328,8 @@ public sealed class LibMpvPlayerTests
                 () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-ready.webm|replace"),
                 TimeSpan.FromSeconds(2)));
             Assert.Contains("vid1_123456", resolver.InvalidatedIds);
+            Assert.Equal(("vid1_123456", "Best", true), resolver.ResolveCalls.Last());
+            Assert.Empty(resolver.StockResolveCalls);
         }
         finally
         {
@@ -1333,6 +1338,89 @@ public sealed class LibMpvPlayerTests
             Marshal.FreeCoTaskMem(pText);
             Marshal.FreeCoTaskMem(pLevel);
             Marshal.FreeCoTaskMem(pPrefix);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FastStartup_OnHttp403_ResolvesStockOnceBeforeWaitingOnItsAvailability(
+        bool hasFastAvailability)
+    {
+        const string videoId = "vid1_123456";
+        const string fastUrl = "https://cdn.example.com/fast.webm";
+        const string stockUrl = "https://cdn.example.com/stock.webm";
+        var native = new RecordingNative();
+        var now = DateTimeOffset.UtcNow;
+        var resolver = new FakeMediaResolver
+        {
+            StockMedia = new ResolvedMedia(stockUrl, null, "1080p", now.AddHours(6), null,
+                AvailableAt: now.AddHours(1))
+        };
+        resolver.SetMedia(videoId, new ResolvedMedia(fastUrl, null, "1080p", now.AddHours(6), null,
+            AvailableAt: hasFastAvailability ? now.AddHours(1) : null) { UsedExperimentalFastStartup = true });
+
+        var stockWaitStarted = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStockWait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waits = 0;
+        using var player = new LibMpvPlayer(native, action => action(), resolver,
+            streamAvailabilityWait: (delay, token) =>
+            {
+                if (hasFastAvailability && Interlocked.Increment(ref waits) == 1)
+                    return Task.CompletedTask; // Simulate completing the initial fast-path wait.
+                stockWaitStarted.TrySetResult(delay);
+                return releaseStockWait.Task.WaitAsync(token);
+            });
+        var failures = new ConcurrentQueue<string>();
+        player.PlaybackFailed += (_, detail) => failures.Enqueue(detail);
+
+        player.Load(new PlaybackRequest([Video(videoId)]), new AppPreferences());
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains($"loadfile|{fastUrl}|replace"), TimeSpan.FromSeconds(2)));
+        SendEvent(player, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        SendHttp403(player, 1, followedByGenericError: true);
+
+        Assert.Equal(TimeSpan.FromSeconds(30), await stockWaitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal((videoId, "Best"), Assert.Single(resolver.StockResolveCalls));
+        Assert.DoesNotContain($"loadfile|{stockUrl}|replace", native.Commands);
+        Assert.Empty(failures);
+
+        releaseStockWait.SetResult();
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains($"loadfile|{stockUrl}|replace"), TimeSpan.FromSeconds(2)));
+        SendEvent(player, LibMpvEventId.StartFile, new LibMpvEventStartFile(2));
+        SendHttp403(player, 2, followedByGenericError: false);
+
+        Assert.Single(failures);
+        Assert.Equal(videoId, Assert.Single(resolver.InvalidatedIds));
+        Assert.Equal((videoId, "Best", false), Assert.Single(resolver.ResolveCalls));
+        Assert.Single(resolver.StockResolveCalls);
+    }
+
+    private static void SendHttp403(LibMpvPlayer player, long entryId, bool followedByGenericError)
+    {
+        var prefix = Marshal.StringToCoTaskMemUTF8("ffmpeg");
+        var level = Marshal.StringToCoTaskMemUTF8("error");
+        var status = Marshal.StringToCoTaskMemUTF8("HTTP error 403 Forbidden\n");
+        var generic = followedByGenericError
+            ? Marshal.StringToCoTaskMemUTF8("Failed to open stream.\n")
+            : 0;
+        try
+        {
+            SendEvent(player, LibMpvEventId.LogMessage,
+                new LibMpvEventLogMessage(prefix, level, status, LibMpvLogLevel.Error));
+            if (generic != 0)
+                SendEvent(player, LibMpvEventId.LogMessage,
+                    new LibMpvEventLogMessage(prefix, level, generic, LibMpvLogLevel.Error));
+            SendEvent(player, LibMpvEventId.EndFile,
+                new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, entryId, 0, 0));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(generic);
+            Marshal.FreeCoTaskMem(status);
+            Marshal.FreeCoTaskMem(level);
+            Marshal.FreeCoTaskMem(prefix);
         }
     }
 
@@ -1546,80 +1634,6 @@ public sealed class LibMpvPlayerTests
     private static VideoSummary Video(string id)
     {
         return new VideoSummary(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
-    }
-
-    private sealed class FakeMediaResolver : IYouTubeMediaResolver
-    {
-        private readonly ConcurrentDictionary<string, ResolvedMedia> _byId = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, ResolvedMedia> _forceRefreshById = new(StringComparer.Ordinal);
-        public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh)> ResolveCalls { get; } = [];
-        public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
-        public ConcurrentQueue<string> InvalidatedIds { get; } = [];
-        public TaskCompletionSource? ResolutionStarted { get; init; }
-        public TaskCompletionSource<YouTubeMediaResolutionResult>? ResolutionGate { get; init; }
-
-        public void SetMedia(string videoId, ResolvedMedia media)
-        {
-            _byId[videoId] = media;
-        }
-
-        public void SetForceRefreshMedia(string videoId, ResolvedMedia media)
-        {
-            _forceRefreshById[videoId] = media;
-        }
-
-        public async Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
-            string videoId,
-            string? preferredQuality = null,
-            bool forceRefresh = false,
-            CancellationToken cancellationToken = default)
-        {
-            ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh));
-            if (ResolutionGate is not null)
-            {
-                ResolutionStarted!.TrySetResult();
-                return await ResolutionGate.Task.WaitAsync(cancellationToken);
-            }
-
-            if (forceRefresh && _forceRefreshById.TryGetValue(videoId, out var forced))
-                return new YouTubeMediaResolutionResult.Success(forced);
-
-            if (_byId.TryGetValue(videoId, out var media))
-                return new YouTubeMediaResolutionResult.Success(media);
-
-            var fallback = new ResolvedMedia(
-                $"https://cdn.example.com/{videoId}.webm",
-                null,
-                preferredQuality ?? "Best",
-                DateTimeOffset.UtcNow.AddHours(6),
-                null);
-            return new YouTubeMediaResolutionResult.Success(fallback);
-        }
-
-        public Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
-            string videoId,
-            bool forceRefresh = false,
-            CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(new YouTubeVideoDetailsResult(null, false, "Unavailable"));
-        }
-
-        public Task<IReadOnlyList<string>> GetQualityTracksAsync(
-            string videoId,
-            CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult<IReadOnlyList<string>>(["1080p", "720p"]);
-        }
-
-        public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
-        {
-            PreloadCalls.Enqueue([.. videoIds.Take(maxCount)]);
-        }
-
-        public void Invalidate(string videoId)
-        {
-            InvalidatedIds.Enqueue(videoId);
-        }
     }
 
     private sealed class RecordingNative : ILibMpvNativeApi

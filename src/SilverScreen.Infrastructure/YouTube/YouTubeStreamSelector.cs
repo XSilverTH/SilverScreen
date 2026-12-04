@@ -78,7 +78,11 @@ public static class YouTubeStreamSelector
                     IsLive: true,
                     UserAgent: manifest.UserAgent,
                     Subtitles: subtitles,
-                    AvailableAt: manifest.AvailableAt);
+                    AvailableAt: manifest.AvailableAt)
+                {
+                    ClientProfile = manifest.ClientProfile,
+                    UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
+                };
         }
 
         var maxTargetHeight = MpvCommandBuilder.ParseTargetHeight(normalizedQuality);
@@ -151,7 +155,11 @@ public static class YouTubeStreamSelector
             IsLive: manifest.IsLive,
             UserAgent: manifest.UserAgent,
             Subtitles: subtitles,
-            AvailableAt: manifest.AvailableAt);
+            AvailableAt: manifest.AvailableAt)
+        {
+            ClientProfile = manifest.ClientProfile,
+            UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
+        };
     }
 
     private static ResolvedMedia BuildSingleStreamResult(
@@ -170,7 +178,11 @@ public static class YouTubeStreamSelector
             IsLive: manifest.IsLive,
             UserAgent: manifest.UserAgent,
             Subtitles: subtitles,
-            AvailableAt: manifest.AvailableAt);
+            AvailableAt: manifest.AvailableAt)
+        {
+            ClientProfile = manifest.ClientProfile,
+            UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
+        };
     }
 
     private static List<T> FilterValidStreams<T>(IReadOnlyList<T> streams) where T : IStreamInfo

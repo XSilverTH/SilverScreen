@@ -110,6 +110,25 @@ public sealed class PreferencesTests : IDisposable
     }
 
     [Fact]
+    public void DisableExperimentalFastStartup_UpgradesExistingPreferencesAndPersistsBothChoices()
+    {
+        File.WriteAllText(_tempFilePath, "{}");
+        var service = new FilePreferencesService(_tempFilePath);
+        var preferences = service.GetPreferences();
+        Assert.False(preferences.DisableExperimentalFastStartup);
+
+        service.SavePreferences(preferences with { DisableExperimentalFastStartup = true });
+
+        var reopened = new FilePreferencesService(_tempFilePath);
+        var loaded = reopened.GetPreferences();
+        Assert.True(loaded.DisableExperimentalFastStartup);
+
+        reopened.SavePreferences(loaded with { DisableExperimentalFastStartup = false });
+
+        Assert.False(new FilePreferencesService(_tempFilePath).GetPreferences().DisableExperimentalFastStartup);
+    }
+
+    [Fact]
     public void SavePreferences_PersistsConflictingFlags_WithoutSilentlyMutatingThem()
     {
         var service = new FilePreferencesService(_tempFilePath);

@@ -62,6 +62,7 @@ public sealed partial class LibMpvPlayer : IDisposable
     private Task? _eventPump;
     private string? _ffmpegVersion;
     private nint _handle;
+    private bool _fastStartupForbidden;
     private bool _hasRetriedExpiredCurrentItem;
     private bool _initialized;
     private bool _isAvailable = true;
@@ -281,7 +282,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
             if (!_resumeAfterRenderer) return;
             _resumeAfterRenderer = false;
-            StartLoadCurrentItem(false);
+            StartLoadCurrentItem();
         }
         catch (Exception exception)
         {
@@ -339,7 +340,7 @@ public sealed partial class LibMpvPlayer : IDisposable
             request.Videos.Length, startIndex, _quality);
         PublishState(generation);
 
-        StartLoadCurrentItem(false, expectedGeneration: generation);
+        StartLoadCurrentItem(expectedGeneration: generation);
     }
 
     public void SetPaused(bool paused)
@@ -425,7 +426,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
 
         PublishState(generation);
-        StartLoadCurrentItem(false, expectedGeneration: generation);
+        StartLoadCurrentItem(expectedGeneration: generation);
     }
 
     /// <summary>
@@ -582,7 +583,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
 
         PublishState(generation);
-        StartLoadCurrentItem(false, expectedGeneration: generation);
+        StartLoadCurrentItem(expectedGeneration: generation);
     }
 
     public void UpdatePreferences(AppPreferences preferences)
@@ -764,6 +765,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                     _playingEntryId = mpvEvent.Data == 0
                         ? null
                         : ((LibMpvEventStartFile*)mpvEvent.Data)->PlaylistEntryId;
+                    _fastStartupForbidden = false;
                 }
 
                 break;
@@ -799,6 +801,11 @@ public sealed partial class LibMpvPlayer : IDisposable
     [GeneratedRegex(@"Waiting\s+(?<seconds>\d+(?:[.,]\d+)?)\s+seconds\s+for\s+the\s+stream\s+to\s+become\s+available",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex StreamWaitRegex();
+
+    // libmpv/ffmpeg report stream status as "HTTP error NNN ..." or "HTTP NNN ...".
+    [GeneratedRegex(@"\A\s*HTTP(?:\s+error)?\s+(?<status>\d{3})(?:\b|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HttpStreamErrorRegex();
 
     internal static bool TryParseStreamDelay(string prefix, string text, out TimeSpan delay)
     {
@@ -842,7 +849,14 @@ public sealed partial class LibMpvPlayer : IDisposable
             lock (_gate)
             {
                 if (IsCurrentNativeFileLocked())
+                {
                     _lastErrorMessage = text;
+                    // A later generic error from mpv can obscure the CDN status before EndFile.
+                    if (!_fastStartupForbidden && !_state.HasMedia &&
+                        _currentResolvedMedia is { UsedExperimentalFastStartup: true } &&
+                        GetHttpStreamErrorStatus(text) == 403)
+                        _fastStartupForbidden = true;
+                }
             }
         }
         switch (message.LogLevel)
@@ -1130,7 +1144,9 @@ public sealed partial class LibMpvPlayer : IDisposable
     }
 
     private void StartLoadCurrentItem(
-        bool forceRefresh, TimeSpan? initialDelay = null, long? expectedGeneration = null)
+        MediaResolutionMode mode = MediaResolutionMode.Standard,
+        TimeSpan? initialDelay = null,
+        long? expectedGeneration = null)
     {
         PlaybackRequest request;
         int targetIndex;
@@ -1160,7 +1176,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         PreloadUpcomingVideos(request, targetIndex);
         _ = Task.Run(() => ResolveAndLoadItemAsync(
-            request, targetIndex, quality, preferences, forceRefresh, initialDelay, generation, token));
+            request, targetIndex, quality, preferences, mode, initialDelay, generation, token));
     }
 
     private async Task ResolveAndLoadItemAsync(
@@ -1168,7 +1184,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         int targetIndex,
         string quality,
         AppPreferences preferences,
-        bool forceRefresh,
+        MediaResolutionMode mode,
         TimeSpan? initialDelay,
         long generation,
         CancellationToken cancellationToken)
@@ -1221,8 +1237,10 @@ public sealed partial class LibMpvPlayer : IDisposable
                 return;
             }
 
-            var result = await _mediaResolver
-                .ResolveMediaAsync(video.Id, quality, forceRefresh, cancellationToken)
+            var result = await (mode == MediaResolutionMode.Stock
+                    ? _mediaResolver.ResolveStockMediaAsync(video.Id, quality, cancellationToken)
+                    : _mediaResolver.ResolveMediaAsync(
+                        video.Id, quality, mode == MediaResolutionMode.Refresh, cancellationToken))
                 .ConfigureAwait(false);
 
             if (cancellationToken.IsCancellationRequested ||
@@ -1231,7 +1249,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 return;
 
             if (result is YouTubeMediaResolutionResult.Success(var media) &&
-                !forceRefresh &&
+                mode == MediaResolutionMode.Standard &&
                 IsExpiringSoon(media.ExpiresAt))
             {
                 var refreshed = await _mediaResolver
@@ -1295,6 +1313,10 @@ public sealed partial class LibMpvPlayer : IDisposable
                         return;
                 }
             }
+
+            Logger.Debug(
+                "Loading YouTube stream {VideoId}; ClientProfile: {ClientProfile}; ExperimentalFastStartup: {ExperimentalFastStartup}",
+                video.Id, resolved.ClientProfile, resolved.UsedExperimentalFastStartup);
 
             Enqueue(() => ApplyStreamToMpv(
                 generation,
@@ -1381,6 +1403,7 @@ public sealed partial class LibMpvPlayer : IDisposable
     private bool TryRecoverExpiredStream(string detail, long generation)
     {
         string videoId;
+        MediaResolutionMode mode;
         TimeSpan? retryDelay = null;
         lock (_gate)
         {
@@ -1397,10 +1420,14 @@ public sealed partial class LibMpvPlayer : IDisposable
             if (!CanAttemptExpiredRecoveryLocked())
                 return false;
 
-            if (!IsRecoverableStreamError(detail, _currentResolvedMedia))
+            mode = !_state.HasMedia && _currentResolvedMedia is { UsedExperimentalFastStartup: true } &&
+                   (_fastStartupForbidden || GetHttpStreamErrorStatus(detail) == 403)
+                ? MediaResolutionMode.Stock
+                : MediaResolutionMode.Refresh;
+            if (mode == MediaResolutionMode.Refresh && !IsRecoverableStreamError(detail, _currentResolvedMedia))
                 return false;
 
-            if (!IsExpiringSoon(_currentResolvedMedia?.ExpiresAt))
+            if (mode == MediaResolutionMode.Refresh && !IsExpiringSoon(_currentResolvedMedia?.ExpiresAt))
             {
                 if (_currentResolvedMedia?.AvailableAt is { } availableAt &&
                     availableAt > DateTimeOffset.UtcNow)
@@ -1431,11 +1458,13 @@ public sealed partial class LibMpvPlayer : IDisposable
             };
         }
 
-        Logger.Warning("Stream playback failed ({Detail}); refreshing resolved URLs for {VideoId} (delay: {DelayMs}ms)",
-            DiagnosticSanitizer.Sanitize(detail), videoId, (int)(retryDelay?.TotalMilliseconds ?? 0));
+        Logger.Warning(
+            "Stream playback failed ({Detail}); resolving {Mode} URLs for {VideoId} (delay: {DelayMs}ms)",
+            DiagnosticSanitizer.Sanitize(detail), mode, videoId, (int)(retryDelay?.TotalMilliseconds ?? 0));
+        // Stock resolution bypasses the cache; also discard the rejected manifest for future normal loads.
         _mediaResolver!.Invalidate(videoId);
         PublishState(generation);
-        StartLoadCurrentItem(true, retryDelay, generation);
+        StartLoadCurrentItem(mode, retryDelay, generation);
         return true;
     }
 
@@ -1467,24 +1496,18 @@ public sealed partial class LibMpvPlayer : IDisposable
                Stopwatch.GetElapsedTime(_lastRecoveryTimestamp).TotalSeconds >= 10;
     }
 
-    internal static bool IsRecoverableStreamError(string? detail, ResolvedMedia? media)
+    internal static bool IsRecoverableStreamError(string? detail, ResolvedMedia? media) =>
+        IsExpiringSoon(media?.ExpiresAt) || GetHttpStreamErrorStatus(detail) is 403 or 404 or 410;
+
+    private static int? GetHttpStreamErrorStatus(string? detail)
     {
-        if (IsExpiringSoon(media?.ExpiresAt))
-            return true;
-
         if (string.IsNullOrWhiteSpace(detail))
-            return false;
+            return null;
 
-        // Only treat an actual HTTP status as evidence of an expired signed URL.
-        // libmpv/ffmpeg report these as "HTTP error NNN ..." or "HTTP NNN ...".
-        var match = System.Text.RegularExpressions.Regex.Match(
-            detail, @"\A\s*HTTP(?:\s+error)?\s+(?<status>\d{3})(?:\b|$)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        if (!match.Success || !int.TryParse(match.Groups["status"].Value, out var status))
-            return false;
-
-        return status is 403 or 404 or 410;
+        var match = HttpStreamErrorRegex().Match(detail);
+        return match.Success && int.TryParse(match.Groups["status"].ValueSpan, out var status)
+            ? status
+            : null;
     }
 
     private static bool IsExpiringSoon(DateTimeOffset? expiresAt)
@@ -2132,6 +2155,13 @@ public sealed partial class LibMpvPlayer : IDisposable
         catch
         {
         }
+    }
+
+    private enum MediaResolutionMode
+    {
+        Standard,
+        Refresh,
+        Stock
     }
 
     private sealed record ReloadSnapshot(

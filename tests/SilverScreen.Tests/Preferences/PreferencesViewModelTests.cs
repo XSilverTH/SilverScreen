@@ -94,6 +94,27 @@ public sealed class PreferencesViewModelTests
         Assert.Equal(PreferredVideoCodec.Av1, service.Saved.PreferredCodec);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Save_TogglingExperimentalFastStartup_PersistsTheNewChoice(bool initiallyDisabled)
+    {
+        var service = new FakePreferencesService(new AppPreferences
+        {
+            DisableExperimentalFastStartup = initiallyDisabled
+        });
+        var viewModel = new PreferencesViewModel(service);
+        Assert.Equal(initiallyDisabled, viewModel.EditorState.DisableExperimentalFastStartup);
+
+        var result = viewModel.Save(viewModel.EditorState with
+        {
+            DisableExperimentalFastStartup = !initiallyDisabled
+        });
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(!initiallyDisabled, service.GetPreferences().DisableExperimentalFastStartup);
+    }
+
     [Fact]
     public void Save_LeavesCaptionToggleChangedSinceOpeningPreferencesIntact()
     {

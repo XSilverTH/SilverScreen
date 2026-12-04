@@ -110,6 +110,12 @@ Adw.PreferencesDialog PreferencesDialog {
         notify => $OnRowNotify();
         title: "Automatically play next video in queue";
       }
+
+      Adw.SwitchRow disable_experimental_fast_startup_row {
+        notify => $OnRowNotify();
+        title: "Disable experimental fast startup";
+        subtitle: "Use standard YouTube playback startup if videos have trouble starting";
+      }
     }
 
     Adw.PreferencesGroup {

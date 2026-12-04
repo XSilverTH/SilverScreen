@@ -221,7 +221,7 @@ public sealed class YoutubeApiMediaResolverTests
         var calls = 0;
         using var resolver = new YoutubeApiMediaResolver(
             new FakePreferencesService(new AppPreferences()),
-            async (_, cancellationToken) =>
+            async (_, _, cancellationToken) =>
             {
                 var call = Interlocked.Increment(ref calls);
                 if (call == 1)
@@ -393,6 +393,47 @@ public sealed class YoutubeApiMediaResolverTests
         Assert.Equal(availableAt, success.Media.AvailableAt);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StockResolutionReplacesPreloadedFastManifest(bool disableInPreferences)
+    {
+        const string videoId = "dQw4w9WgXcQ";
+        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1757000000));
+        var expiresAt = clock.GetUtcNow() + TimeSpan.FromHours(6);
+        var preferences = new FakePreferencesService(new AppPreferences());
+        var requests = new List<bool>();
+        using var resolver = new YoutubeApiMediaResolver(
+            preferences,
+            (_, allowExperimental, _) =>
+            {
+                requests.Add(allowExperimental);
+                return Task.FromResult(CreateManifest(expiresAt, version: requests.Count,
+                    experimental: allowExperimental));
+            },
+            (_, _) => throw new InvalidOperationException("No details needed."),
+            timeProvider: clock);
+
+        await resolver.PreloadUpcomingAsync([videoId]);
+        var fast = Assert.IsType<YouTubeMediaResolutionResult.Success>((await resolver.ResolveMediaAsync(videoId)).Value);
+        Assert.True(fast.Media.UsedExperimentalFastStartup);
+        Assert.Equal("TVHTML5", fast.Media.ClientProfile);
+        Assert.Contains("v=1", fast.Media.VideoUrl);
+
+        if (disableInPreferences)
+            preferences.Current = preferences.Current with { DisableExperimentalFastStartup = true };
+        var result = disableInPreferences
+            ? await resolver.ResolveMediaAsync(videoId)
+            : await resolver.ResolveStockMediaAsync(videoId);
+        var stock = Assert.IsType<YouTubeMediaResolutionResult.Success>(result.Value);
+        Assert.False(stock.Media.UsedExperimentalFastStartup);
+        Assert.Contains("v=2", stock.Media.VideoUrl);
+
+        var cached = Assert.IsType<YouTubeMediaResolutionResult.Success>((await resolver.ResolveMediaAsync(videoId)).Value);
+        Assert.Equal(stock.Media.VideoUrl, cached.Media.VideoUrl);
+        Assert.Equal([true, false], requests);
+    }
+
     private static YoutubeApiMediaResolver CreateResolver(
         Func<VideoId, CancellationToken, Task<StreamManifest>> fetchManifest,
         Func<VideoId, CancellationToken, Task<Video>>? fetchVideo = null,
@@ -401,7 +442,7 @@ public sealed class YoutubeApiMediaResolverTests
     {
         return new YoutubeApiMediaResolver(
             preferences ?? new FakePreferencesService(new AppPreferences { Quality = VideoQuality.P1080 }),
-            fetchManifest,
+            (id, _, ct) => fetchManifest(id, ct),
             fetchVideo ?? ((id, _) => Task.FromResult(CreateVideo(id, "Title", "Channel", "Description"))),
             timeProvider: timeProvider);
     }
@@ -409,7 +450,8 @@ public sealed class YoutubeApiMediaResolverTests
     private static StreamManifest CreateManifest(
         DateTimeOffset expiresAt,
         int version = 1,
-        DateTimeOffset? availableAt = null)
+        DateTimeOffset? availableAt = null,
+        bool experimental = false)
     {
         var unix = expiresAt.ToUnixTimeSeconds();
         return new StreamManifest(
@@ -476,7 +518,11 @@ public sealed class YoutubeApiMediaResolverTests
             TimeSpan.FromMinutes(3),
             expiresAt,
             "Mozilla/5.0 Test",
-            availableAt: availableAt);
+            availableAt: availableAt)
+        {
+            ClientProfile = "TVHTML5",
+            UsedExperimentalFastStartup = experimental
+        };
     }
 
     private static Video CreateVideo(VideoId id, string title, string channelName, string description)

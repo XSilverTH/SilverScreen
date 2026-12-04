@@ -113,6 +113,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
                 state.PlaybackBackend == PlaybackBackendKind.Embedded ? 1u : 0u);
             SetSwitchActiveIfChanged(fullscreen_row, state.OpenInFullscreen);
             SetSwitchActiveIfChanged(auto_advance_next_video_row, state.AutoAdvanceNextVideo);
+            SetSwitchActiveIfChanged(disable_experimental_fast_startup_row, state.DisableExperimentalFastStartup);
             SetEntryTextIfChanged(ytdlp_path_row, state.YtDlpExecutablePath);
             SetEntryTextIfChanged(mpv_path_row, state.MpvExecutablePath);
             SetEntryTextIfChanged(subtitle_language_row, state.PreferredSubtitleLanguage);
@@ -398,6 +399,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             PreferredSubtitleLanguage = ((Editable)subtitle_language_row).GetText(),
             YouTubeLanguage = ((Editable)youtube_language_row).GetText(),
             AutoAdvanceNextVideo = auto_advance_next_video_row.Active,
+            DisableExperimentalFastStartup = disable_experimental_fast_startup_row.Active,
             YouTubePlaybackTelemetryEnabled = youtube_playback_telemetry_row.Active,
             DiscordRichPresenceEnabled = discord_rich_presence_row.Active,
             RydEnabled = ryd_enabled_row.Active,

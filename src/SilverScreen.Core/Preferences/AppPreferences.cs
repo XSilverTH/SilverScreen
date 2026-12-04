@@ -25,6 +25,7 @@ public sealed record AppPreferences
 
     public bool OpenInFullscreen { get; set; } = true;
     public bool AutoAdvanceNextVideo { get; set; } = true;
+    public bool DisableExperimentalFastStartup { get; set; }
     public string MpvExecutablePath { get; set; } = DefaultMpvExecutablePath;
 
     [JsonPropertyName("VideoQuality")]

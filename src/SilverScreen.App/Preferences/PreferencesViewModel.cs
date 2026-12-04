@@ -19,6 +19,7 @@ public sealed record PreferencesEditorState
     public PlaybackBackendKind PlaybackBackend { get; init; } = Defaults.PlaybackBackendKind;
     public bool OpenInFullscreen { get; init; } = Defaults.OpenInFullscreen;
     public bool AutoAdvanceNextVideo { get; init; } = Defaults.AutoAdvanceNextVideo;
+    public bool DisableExperimentalFastStartup { get; init; } = Defaults.DisableExperimentalFastStartup;
     public bool YouTubePlaybackTelemetryEnabled { get; init; } = Defaults.YouTubePlaybackTelemetryEnabled;
     public bool DiscordRichPresenceEnabled { get; init; } = Defaults.DiscordRichPresenceEnabled;
     public bool RydEnabled { get; init; } = Defaults.RydEnabled;
@@ -126,6 +127,7 @@ public sealed class PreferencesViewModel
             PlaybackBackend = preferences.PlaybackBackendKind,
             OpenInFullscreen = preferences.OpenInFullscreen,
             AutoAdvanceNextVideo = preferences.AutoAdvanceNextVideo,
+            DisableExperimentalFastStartup = preferences.DisableExperimentalFastStartup,
             YouTubePlaybackTelemetryEnabled = preferences.YouTubePlaybackTelemetryEnabled,
             DiscordRichPresenceEnabled = preferences.DiscordRichPresenceEnabled,
             RydEnabled = preferences.RydEnabled,
@@ -164,6 +166,7 @@ public sealed class PreferencesViewModel
             PlaybackBackendKind = state.PlaybackBackend,
             OpenInFullscreen = state.OpenInFullscreen,
             AutoAdvanceNextVideo = state.AutoAdvanceNextVideo,
+            DisableExperimentalFastStartup = state.DisableExperimentalFastStartup,
             YouTubePlaybackTelemetryEnabled = state.YouTubePlaybackTelemetryEnabled,
             DiscordRichPresenceEnabled = state.DiscordRichPresenceEnabled,
             RydEnabled = state.RydEnabled,

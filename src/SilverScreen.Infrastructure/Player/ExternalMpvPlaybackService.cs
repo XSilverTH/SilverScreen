@@ -62,7 +62,7 @@ public sealed class ExternalMpvPlaybackService(
     ///     Launches external mpv with the FULL queue snapshot as watch URLs plus cookie lease,
     ///     ytdl-format, and IPC endpoint. mpv+yt-dlp fetch formats and advance the playlist.
     ///     If mpv exits fast with a non-zero code (ytdl_hook extraction failure), the current
-    ///     video is resolved once via <see cref="IYouTubeMediaResolver.ResolveMediaAsync" />
+    ///     video is resolved once via <see cref="IYouTubeMediaResolver.ResolveStockMediaAsync" />
     ///     and mpv is relaunched a single time with the direct media URLs. Returns a status
     ///     string, never throws for empty requests or temporary-file failures (only
     ///     ArgumentNullException for a null request).
@@ -294,7 +294,7 @@ public sealed class ExternalMpvPlaybackService(
     /// <summary>
     ///     Single-shot recovery for mpv ytdl_hook extraction failures: a fast non-zero exit means
     ///     mpv never started playing, so the current video is resolved once via
-    ///     <see cref="IYouTubeMediaResolver.ResolveMediaAsync" /> and mpv is relaunched with
+    ///     <see cref="IYouTubeMediaResolver.ResolveStockMediaAsync" /> and mpv is relaunched with
     ///     the direct media URLs through the same launch path (fresh cookie lease and IPC
     ///     directory, cleaned up exactly like the initial launch). The retry never retries itself.
     ///     Never throws.
@@ -331,7 +331,7 @@ public sealed class ExternalMpvPlaybackService(
         YouTubeMediaResolutionResult fallback;
         try
         {
-            fallback = await mediaResolver.ResolveMediaAsync(videoId).ConfigureAwait(false);
+            fallback = await mediaResolver.ResolveStockMediaAsync(videoId).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

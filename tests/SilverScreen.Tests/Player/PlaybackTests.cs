@@ -9,6 +9,56 @@ namespace SilverScreen.Tests.Player;
 public sealed class PlaybackTests
 {
     [Fact]
+    public async Task ExternalMpv_FastExtractionFailure_RelaunchesUsingFreshStockMedia()
+    {
+        const string videoId = "dQw4w9WgXcQ";
+        const string directUrl = "https://cdn.example.com/stock.webm";
+        const string audioUrl = "https://cdn.example.com/stock-audio.webm";
+        const string userAgent = "StockPlayer";
+        var directory = Directory.CreateTempSubdirectory("silverscreen-mpv-test-");
+        try
+        {
+            var executable = Path.Combine(directory.FullName, "fake-mpv");
+            var launchLog = Path.Combine(directory.FullName, "stock-arguments");
+            File.WriteAllText(executable, $$"""
+                #!/bin/sh
+                for arg in "$@"; do
+                    if [ "$arg" = "{{directUrl}}" ]; then
+                        printf '%s\n' "$@" > "${0%/*}/arguments.tmp"
+                        mv "${0%/*}/arguments.tmp" "${0%/*}/stock-arguments"
+                        exit 0
+                    fi
+                done
+                exit 1
+                """);
+            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var resolver = new FakeMediaResolver
+            {
+                StockMedia = new ResolvedMedia(directUrl, audioUrl, "Best", null, null, UserAgent: userAgent)
+            };
+            using var service = new ExternalMpvPlaybackService(
+                new TestPreferences(new AppPreferences { MpvExecutablePath = executable }), mediaResolver: resolver);
+
+            Assert.Equal("Opening in MPV.", await service.PlayAsync(new PlaybackRequest([CreateVideo(videoId)])));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!File.Exists(launchLog))
+                await Task.Delay(10, timeout.Token);
+
+            var arguments = File.ReadAllLines(launchLog);
+            Assert.Contains(directUrl, arguments);
+            Assert.Contains($"--audio-file={audioUrl}", arguments);
+            Assert.Contains($"--user-agent={userAgent}", arguments);
+            Assert.DoesNotContain(PlaybackRequest.BuildWatchUrl(videoId), arguments);
+            Assert.Equal((videoId, (string?)null), Assert.Single(resolver.StockResolveCalls));
+            Assert.Empty(resolver.ResolveCalls);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task FallbackAvailabilityWait_CappedWaitReturnsUnavailableUntilDue()
     {
         var start = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000);

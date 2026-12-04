@@ -21,6 +21,8 @@ public sealed record ResolvedMedia(
     DateTimeOffset? AvailableAt = null)
 {
     public IReadOnlyList<ResolvedSubtitleTrack> Subtitles { get; init; } = Subtitles ?? [];
+    public string? ClientProfile { get; init; }
+    public bool UsedExperimentalFastStartup { get; init; }
 }
 
 public union YouTubeMediaResolutionResult(
