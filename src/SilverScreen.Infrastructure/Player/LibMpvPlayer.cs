@@ -1133,7 +1133,6 @@ public sealed partial class LibMpvPlayer : IDisposable
         AppPreferences preferences;
         CancellationToken token;
         long generation;
-        bool hasNext;
 
         lock (_gate)
         {
@@ -1152,12 +1151,11 @@ public sealed partial class LibMpvPlayer : IDisposable
             targetIndex = _playlistIndex;
             quality = _quality;
             preferences = _preferences;
-            hasNext = targetIndex + 1 < request.Videos.Length;
         }
 
         PreloadUpcomingVideos(request, targetIndex);
         _ = Task.Run(() => ResolveAndLoadItemAsync(
-            request, targetIndex, quality, preferences, hasNext, forceRefresh, initialDelay, generation, token));
+            request, targetIndex, quality, preferences, forceRefresh, initialDelay, generation, token));
     }
 
     private async Task ResolveAndLoadItemAsync(
@@ -1165,7 +1163,6 @@ public sealed partial class LibMpvPlayer : IDisposable
         int targetIndex,
         string quality,
         AppPreferences preferences,
-        bool hasNext,
         bool forceRefresh,
         TimeSpan? initialDelay,
         long generation,
@@ -1189,7 +1186,6 @@ public sealed partial class LibMpvPlayer : IDisposable
             }
 
             var video = request.Videos[targetIndex];
-            var autoAdvance = preferences.AutoAdvanceNextVideo && hasNext;
 
             if (!string.IsNullOrWhiteSpace(video.LocalFilePath))
             {
@@ -1204,8 +1200,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                     video.LocalFilePath,
                     null,
                     null,
-                    preferences.SubtitlesEnabled,
-                    autoAdvance));
+                    preferences.SubtitlesEnabled));
                 return;
             }
 
@@ -1301,8 +1296,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 resolved.VideoUrl,
                 resolved.AudioUrl,
                 resolved.UserAgent,
-                false,
-                autoAdvance));
+                false));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1319,8 +1313,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         string videoUrl,
         string? audioUrl,
         string? userAgent,
-        bool autoSelectSubtitles,
-        bool autoAdvance)
+        bool autoSelectSubtitles)
     {
         if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
             return;
@@ -1331,11 +1324,14 @@ public sealed partial class LibMpvPlayer : IDisposable
         if (!string.IsNullOrWhiteSpace(audioUrl))
             Check(Native.Command(_handle, "change-list", "audio-files", "append", audioUrl));
         Check(Native.SetPropertyString(_handle, "sid", autoSelectSubtitles ? "auto" : "no"));
-        Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
         Check(Native.SetPropertyFlag(_handle, "pause", false));
         lock (_gate)
         {
             if (IsDisposing || generation != _loadGeneration) return;
+            var autoAdvance = _preferences is { AutoAdvanceNextVideo: true } &&
+                              _request is not null && _playlistIndex >= 0 &&
+                              _playlistIndex + 1 < _request.Videos.Length;
+            Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
 
             // loadfile replace updates the playlist synchronously. StartFile tells us when
             // mpv actually switches to that entry; older events may still be queued.

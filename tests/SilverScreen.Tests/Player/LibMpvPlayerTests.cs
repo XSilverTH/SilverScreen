@@ -505,6 +505,37 @@ public sealed class LibMpvPlayerTests
             TimeSpan.FromSeconds(2)));
     }
 
+    [Theory]
+    [InlineData(false, "always")]
+    [InlineData(true, "no")]
+    public async Task StreamSubmission_UsesUpdatedQueueForKeepOpen(bool addNext, string expectedKeepOpen)
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        var resolver = new FakeMediaResolver
+        {
+            ResolutionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            ResolutionGate = new TaskCompletionSource<YouTubeMediaResolutionResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var current = Video("vid1_123456");
+        var next = Video("vid2_123456");
+        player.Load(new PlaybackRequest(addNext ? [current] : [current, next]),
+            new AppPreferences { AutoAdvanceNextVideo = true });
+        await resolver.ResolutionStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        player.UpdatePlaylistRequest(new PlaybackRequest(addNext
+            ? [current, next]
+            : [current]));
+        resolver.ResolutionGate.SetResult(new YouTubeMediaResolutionResult.Success(new ResolvedMedia(
+            "https://cdn.example.com/vid1.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null)));
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1.webm|replace"),
+            TimeSpan.FromSeconds(2)));
+        Assert.True(SpinWait.SpinUntil(
+            () => native.StringProperties.LastOrDefault(p => p.Name == "keep-open").Value == expectedKeepOpen,
+            TimeSpan.FromSeconds(2)));
+    }
+
     [Fact]
     public void ShutdownRenderer_CapturesPlaybackPositionAndState_AndRestoresUponReinitialization()
     {
@@ -1445,6 +1476,8 @@ public sealed class LibMpvPlayerTests
         public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh)> ResolveCalls { get; } = [];
         public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
         public ConcurrentQueue<string> InvalidatedIds { get; } = [];
+        public TaskCompletionSource? ResolutionStarted { get; init; }
+        public TaskCompletionSource<YouTubeMediaResolutionResult>? ResolutionGate { get; init; }
 
         public void SetMedia(string videoId, ResolvedMedia media)
         {
@@ -1456,18 +1489,24 @@ public sealed class LibMpvPlayerTests
             _forceRefreshById[videoId] = media;
         }
 
-        public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
+        public async Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
             string videoId,
             string? preferredQuality = null,
             bool forceRefresh = false,
             CancellationToken cancellationToken = default)
         {
             ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh));
+            if (ResolutionGate is not null)
+            {
+                ResolutionStarted!.TrySetResult();
+                return await ResolutionGate.Task.WaitAsync(cancellationToken);
+            }
+
             if (forceRefresh && _forceRefreshById.TryGetValue(videoId, out var forced))
-                return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(forced));
+                return new YouTubeMediaResolutionResult.Success(forced);
 
             if (_byId.TryGetValue(videoId, out var media))
-                return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(media));
+                return new YouTubeMediaResolutionResult.Success(media);
 
             var fallback = new ResolvedMedia(
                 $"https://cdn.example.com/{videoId}.webm",
@@ -1475,7 +1514,7 @@ public sealed class LibMpvPlayerTests
                 preferredQuality ?? "Best",
                 DateTimeOffset.UtcNow.AddHours(6),
                 null);
-            return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(fallback));
+            return new YouTubeMediaResolutionResult.Success(fallback);
         }
 
         public Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
