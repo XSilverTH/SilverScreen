@@ -180,8 +180,8 @@ internal sealed class PlayerOverlayComposer : IDisposable
         LastState = state;
         var chromeVisible = Chrome.ControlsVisible;
         CenterControls.SetPlaybackState(state is { HasMedia: true, IsPaused: false });
-        if (state.IsLive && state.HasMedia)
-            Timeline.SetExpectedMedia(state.Duration, true);
+        if (state.HasMedia)
+            Timeline.SetExpectedMedia(state.Duration, state.IsLive);
         Timeline.UpdatePosition(state, chromeVisible);
         Timeline.UpdateChapters(state.Chapters, state.Duration, chromeVisible);
         ControlsBar.SetVolume(state.Volume);

@@ -366,5 +366,12 @@ public class PlayerTimelineStateTests
         state.SetExpectedMedia(null, true);
         Assert.True(state.IsLive);
         Assert.Null(state.ExpectedDuration);
+        Assert.Equal("Live", PlayerTimelineState.FormatDurationLabel(state.Duration, state.IsLive));
+
+        state.SetExpectedMedia(TimeSpan.FromMinutes(7), false);
+        Assert.False(state.IsLive);
+        Assert.Equal(TimeSpan.FromMinutes(7), state.ExpectedDuration);
+        Assert.Equal(TimeSpan.FromMinutes(7), state.Duration);
+        Assert.Equal("7:00", PlayerTimelineState.FormatDurationLabel(state.Duration, state.IsLive));
     }
 }
