@@ -146,6 +146,8 @@ internal interface ILibMpvNativeApi : IDisposable
 
 internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
 {
+    private const nuint MinimumClientApiVersion = ((nuint)1 << 16) | 108u;
+    private const string MinimumVersionError = "libmpv client API 1.108 or newer is required.";
     private static readonly string[] MpvLibraryNames = ["libmpv.so.2", "libmpv.so.1", "libmpv.so"];
     private static readonly string[] EpoxyLibraryNames = ["libepoxy.so.0", "libepoxy.so"];
     private static readonly Lock AvailabilityCacheLock = new();
@@ -192,6 +194,13 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         if (!TryLoad(MpvLibraryNames, out _mpvLibrary))
         {
             AvailabilityError = "libmpv could not be loaded.";
+            return;
+        }
+
+        if (!HasMinimumClientApiVersion(_mpvLibrary))
+        {
+            AvailabilityError = MinimumVersionError;
+            Dispose();
             return;
         }
 
@@ -549,11 +558,11 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
                 return _cachedAvailabilityResult.Value;
         }
 
-        var available = ProbeLibraryFileExists(MpvLibraryNames, ldPath);
-        if (!available && TryLoad(MpvLibraryNames, out var library))
+        var available = TryLoad(MpvLibraryNames, out var library);
+        if (available)
         {
+            available = HasMinimumClientApiVersion(library);
             NativeLibrary.Free(library);
-            available = true;
         }
 
         lock (AvailabilityCacheLock)
@@ -563,6 +572,13 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         }
 
         return available;
+    }
+
+    private static bool HasMinimumClientApiVersion(nint library)
+    {
+        if (!NativeLibrary.TryGetExport(library, "mpv_client_api_version", out var export)) return false;
+        var getVersion = (delegate* unmanaged[Cdecl]<nuint>)export;
+        return getVersion() >= MinimumClientApiVersion;
     }
 
     private static bool ProbeLibraryFileExists(string[] names, string ldPath)
