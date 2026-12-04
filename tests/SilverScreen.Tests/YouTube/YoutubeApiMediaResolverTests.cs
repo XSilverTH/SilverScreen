@@ -357,16 +357,24 @@ public sealed class YoutubeApiMediaResolverTests
         });
 
         var preloadTask = resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"], maxCount: 1);
-        await fetchStarted.Task;
+        try
+        {
+            await fetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var resolveTask = resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
-        allowFinish.SetResult();
+            var resolveTask = resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
+            allowFinish.SetResult();
 
-        await preloadTask;
-        var resolved = await resolveTask;
+            await preloadTask;
+            var resolved = await resolveTask;
 
-        Assert.Equal(1, calls);
-        Assert.IsType<YouTubeMediaResolutionResult.Success>(resolved.Value);
+            Assert.Equal(1, calls);
+            Assert.IsType<YouTubeMediaResolutionResult.Success>(resolved.Value);
+        }
+        finally
+        {
+            allowFinish.TrySetResult();
+        }
+
     }
 
     [Fact]
