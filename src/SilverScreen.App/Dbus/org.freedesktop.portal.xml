@@ -10,5 +10,9 @@
     </interface>
     <interface name="org.freedesktop.portal.Request">
         <method name="Close"/>
+        <signal name="Response">
+            <arg name="response" type="u"/>
+            <arg name="results" type="a{sv}"/>
+        </signal>
     </interface>
 </node>

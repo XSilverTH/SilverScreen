@@ -6,6 +6,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.DBus;
 using SilverScreen.Infrastructure.Player;
+using SilverScreen.Player;
 using Tmds.DBus.Protocol;
 using TimeSpan = System.TimeSpan;
 
@@ -18,27 +19,31 @@ internal sealed class DesktopMediaIntegration : IDisposable
     private const string MprisServiceName = "org.mpris.MediaPlayer2.SilverScreen";
     private const string PortalObjectPath = "/org/freedesktop/portal/desktop";
     private const string PortalServiceName = "org.freedesktop.portal.Desktop";
-    private const uint PortalSuspendInhibitFlag = 4;
-    private const uint PortalIdleInhibitFlag = 8;
-    private const uint PortalPlaybackInhibitFlags = PortalSuspendInhibitFlag | PortalIdleInhibitFlag;
+    private const string ScreenSaverObjectPath = "/org/freedesktop/ScreenSaver";
+    private const string ScreenSaverServiceName = "org.freedesktop.ScreenSaver";
+    private const string InhibitReason = "Playing video";
+    internal const uint PortalIdleInhibitFlag = 8;
+    private static readonly TimeSpan PortalResponseTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly ILogger Logger = Log.ForContext<DesktopMediaIntegration>();
     private readonly Lock _gate = new();
-    private readonly SemaphoreSlim _inhibitGate = new(1, 1);
+    private readonly DesktopIdleInhibitor _idleInhibitor;
     private readonly LibMpvPlayer _player;
     private readonly Action _raiseRequested;
     private DBusConnection? _connection;
     private bool _connectionStarted;
     private bool _disposed;
     private MprisHandler? _mprisHandler;
-    private bool _portalAvailable = true;
-    private ObjectPath? _portalInhibitRequest;
     private DesktopPlaybackSnapshot _snapshot = DesktopPlaybackSnapshot.Stopped;
 
-    public DesktopMediaIntegration(LibMpvPlayer player, Action raiseRequested)
+    public DesktopMediaIntegration(
+        LibMpvPlayer player,
+        Action raiseRequested,
+        Func<Gtk.Window?>? windowProvider = null)
     {
         _player = player;
         _raiseRequested = raiseRequested;
+        _idleInhibitor = new DesktopIdleInhibitor(windowProvider);
     }
 
     public void Dispose()
@@ -55,6 +60,8 @@ internal sealed class DesktopMediaIntegration : IDisposable
             _mprisHandler = null;
         }
 
+        _idleInhibitor.Dispose();
+
         try
         {
             connection?.Dispose();
@@ -68,6 +75,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
     public void UpdatePlayback(PlaybackRequest? request, LibMpvPlaybackState state)
     {
         var startConnection = false;
+        bool isPlaying;
         lock (_gate)
         {
             if (_disposed) return;
@@ -75,6 +83,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
             var previous = _snapshot;
             var current = DesktopPlaybackSnapshot.Create(request, state);
             _snapshot = current;
+            isPlaying = current.IsPlaying;
             if (!_connectionStarted && current.HasMedia)
             {
                 _connectionStarted = true;
@@ -87,7 +96,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
         if (startConnection)
             ConnectAsync().FireAndForget(Logger);
 
-        UpdateInhibition();
+        _idleInhibitor.SetPlaying(isPlaying);
     }
 
     public void ClearPlayback()
@@ -127,7 +136,8 @@ internal sealed class DesktopMediaIntegration : IDisposable
             }
 
             handler.PublishInitialState();
-            await UpdateInhibitionAsync();
+            _idleInhibitor.AttachDBusConnection(connection);
+            await _idleInhibitor.SyncDbusAsync().ConfigureAwait(false);
 
             var disconnectReason = await connection.DisconnectedAsync().ConfigureAwait(false);
             if (disconnectReason is not null)
@@ -139,12 +149,12 @@ internal sealed class DesktopMediaIntegration : IDisposable
         }
         finally
         {
+            _idleInhibitor.DetachDBusConnection();
             lock (_gate)
             {
                 _connection = null;
                 _mprisHandler?.Dispose();
                 _mprisHandler = null;
-                _portalInhibitRequest = null;
             }
         }
     }
@@ -171,98 +181,16 @@ internal sealed class DesktopMediaIntegration : IDisposable
         });
     }
 
-    private void UpdateInhibition()
+    internal static ObjectPath? TryBuildPortalRequestPath(string? uniqueName, string token)
     {
-        UpdateInhibitionAsync().FireAndForget(Logger);
-    }
+        if (string.IsNullOrWhiteSpace(uniqueName) || string.IsNullOrWhiteSpace(token))
+            return null;
 
-    private async Task UpdateInhibitionAsync()
-    {
-        try
-        {
-            await _inhibitGate.WaitAsync().ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            return;
-        }
+        var sender = uniqueName.TrimStart(':').Replace('.', '_');
+        if (string.IsNullOrEmpty(sender))
+            return null;
 
-        try
-        {
-            DBusConnection? connection;
-            ObjectPath? request;
-            bool shouldInhibit;
-            lock (_gate)
-            {
-                if (_disposed || !_portalAvailable) return;
-
-                connection = _connection;
-                request = _portalInhibitRequest;
-                shouldInhibit = _snapshot.IsPlaying;
-            }
-
-            if (connection is null || shouldInhibit == request is not null) return;
-
-            if (shouldInhibit)
-            {
-                try
-                {
-                    var portal = new DBusService(connection, PortalServiceName).CreateInhibit(PortalObjectPath);
-                    var handle = await portal.InhibitAsync(string.Empty, PortalPlaybackInhibitFlags,
-                        new Dictionary<string, VariantValue> { ["reason"] = "Playing video" }).ConfigureAwait(false);
-                    var releaseImmediately = false;
-                    lock (_gate)
-                    {
-                        if (_disposed || _connection != connection || !_snapshot.IsPlaying)
-                            releaseImmediately = true;
-                        else
-                            _portalInhibitRequest = handle;
-                    }
-
-                    if (releaseImmediately)
-                        await ClosePortalRequestAsync(connection, handle).ConfigureAwait(false);
-                }
-                catch (Exception exception)
-                {
-                    lock (_gate)
-                    {
-                        _portalAvailable = false;
-                    }
-
-                    Logger.Warning(exception, "Could not inhibit desktop idle lock through the portal");
-                }
-            }
-            else if (request is { } handle)
-            {
-                lock (_gate)
-                {
-                    _portalInhibitRequest = null;
-                }
-
-                await ClosePortalRequestAsync(connection, handle).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            _inhibitGate.Release();
-        }
-    }
-
-    private static async Task ClosePortalRequestAsync(DBusConnection connection, ObjectPath request)
-    {
-        try
-        {
-            var portalRequest = new DBusService(connection, PortalServiceName).CreateRequest(request);
-            await portalRequest.CloseAsync().ConfigureAwait(false);
-        }
-        catch (DBusErrorReplyException exception) when (IsObjectNotFound(exception))
-        {
-            Logger.Debug("Portal idle-inhibit request at {Path} was already released or removed", request);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Could not release the portal idle-inhibit request");
-        }
+        return new ObjectPath($"/org/freedesktop/portal/desktop/request/{sender}/{token}");
     }
 
     private static bool IsObjectNotFound(DBusErrorReplyException exception)
@@ -271,6 +199,495 @@ internal sealed class DesktopMediaIntegration : IDisposable
                || string.Equals(exception.ErrorName, "org.freedesktop.DBus.Error.UnknownObject",
                    StringComparison.Ordinal)
                || exception.Message.Contains("Object does not exist", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal readonly record struct PortalInhibitAttemptResult(bool Accepted, ObjectPath Handle);
+
+    internal sealed class DesktopIdleInhibitor : IDisposable
+    {
+        private readonly SemaphoreSlim _dbusGate = new(1, 1);
+        private readonly Lock _gate = new();
+        private readonly Func<Gtk.Window?>? _windowProvider;
+        private readonly Action<bool>? _overrideGtkSync;
+        private long _dbusGeneration;
+        private bool _dbusConnected;
+        private bool _disposed;
+        private Gtk.Application? _gtkInhibitApp;
+        private bool _gtkInhibitAttempted;
+        private uint _gtkInhibitCookie;
+        private Func<ObjectPath, Task>? _closePortalRequestAsync;
+        private Func<string, uint, string, Task<PortalInhibitAttemptResult>>? _inhibitPortalAsync;
+        private Func<string, string, Task<uint>>? _inhibitScreenSaverAsync;
+        private Func<uint, Task>? _unInhibitScreenSaverAsync;
+        private bool _isPlaying;
+        private bool _portalAvailable = true;
+        private ObjectPath? _portalInhibitRequest;
+        private long _requestTokenCounter;
+        private bool _screenSaverAvailable = true;
+        private uint? _screenSaverCookie;
+
+        public DesktopIdleInhibitor(Func<Gtk.Window?>? windowProvider = null)
+        {
+            _windowProvider = windowProvider;
+        }
+
+        internal DesktopIdleInhibitor(
+            Func<string, uint, string, Task<PortalInhibitAttemptResult>> inhibitPortalAsync,
+            Func<ObjectPath, Task> closePortalRequestAsync,
+            Func<string, string, Task<uint>> inhibitScreenSaverAsync,
+            Func<uint, Task> unInhibitScreenSaverAsync,
+            Action<bool>? overrideGtkSync = null)
+        {
+            _overrideGtkSync = overrideGtkSync;
+            AttachDBusHandlers(inhibitPortalAsync, closePortalRequestAsync, inhibitScreenSaverAsync,
+                unInhibitScreenSaverAsync);
+        }
+
+        public void SetPlaying(bool isPlaying)
+        {
+            bool runGtkSync;
+            bool runDbusSync;
+            lock (_gate)
+            {
+                if (_disposed) return;
+
+                var changed = _isPlaying != isPlaying;
+                _isPlaying = isPlaying;
+                if (!isPlaying)
+                    _gtkInhibitAttempted = false;
+
+                runGtkSync = changed || (isPlaying && !_gtkInhibitAttempted);
+                var hasDbusInhibit = _portalInhibitRequest is not null || _screenSaverCookie is not null;
+                var canAcquireDbus = _portalAvailable || _screenSaverAvailable;
+                runDbusSync = _dbusConnected &&
+                              (changed || (isPlaying && !hasDbusInhibit && canAcquireDbus) ||
+                               (!isPlaying && hasDbusInhibit));
+            }
+
+            if (runGtkSync)
+                SyncGtkInhibit(isPlaying);
+            if (runDbusSync)
+                SyncDbusAsync().FireAndForget(Logger);
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _isPlaying = false;
+                _dbusGeneration++;
+                _dbusConnected = false;
+                _portalInhibitRequest = null;
+                _screenSaverCookie = null;
+            }
+
+            SyncGtkInhibit(false);
+        }
+
+        public void AttachDBusConnection(DBusConnection connection)
+        {
+            AttachDBusHandlers(
+                (token, flags, reason) => InhibitViaPortalAsync(connection, token, flags, reason),
+                request => ClosePortalRequestAsync(connection, request),
+                (appName, reason) => InhibitViaScreenSaverAsync(connection, appName, reason),
+                cookie => UnInhibitViaScreenSaverAsync(connection, cookie));
+        }
+
+        public void DetachDBusConnection()
+        {
+            lock (_gate)
+            {
+                _dbusGeneration++;
+                _dbusConnected = false;
+                _inhibitPortalAsync = null;
+                _closePortalRequestAsync = null;
+                _inhibitScreenSaverAsync = null;
+                _unInhibitScreenSaverAsync = null;
+                _portalInhibitRequest = null;
+                _screenSaverCookie = null;
+            }
+        }
+
+        private void AttachDBusHandlers(
+            Func<string, uint, string, Task<PortalInhibitAttemptResult>> inhibitPortalAsync,
+            Func<ObjectPath, Task> closePortalRequestAsync,
+            Func<string, string, Task<uint>> inhibitScreenSaverAsync,
+            Func<uint, Task> unInhibitScreenSaverAsync)
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _dbusGeneration++;
+                _dbusConnected = true;
+                _portalAvailable = true;
+                _screenSaverAvailable = true;
+                _portalInhibitRequest = null;
+                _screenSaverCookie = null;
+                _inhibitPortalAsync = inhibitPortalAsync;
+                _closePortalRequestAsync = closePortalRequestAsync;
+                _inhibitScreenSaverAsync = inhibitScreenSaverAsync;
+                _unInhibitScreenSaverAsync = unInhibitScreenSaverAsync;
+            }
+        }
+
+        public async Task SyncDbusAsync()
+        {
+            await _dbusGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                long generation;
+                bool connected;
+                bool shouldInhibit;
+                ObjectPath? request;
+                uint? cookie;
+                bool portalAvailable;
+                bool screenSaverAvailable;
+                Func<string, uint, string, Task<PortalInhibitAttemptResult>>? inhibitPortalAsync;
+                Func<ObjectPath, Task>? closePortalRequestAsync;
+                Func<string, string, Task<uint>>? inhibitScreenSaverAsync;
+                Func<uint, Task>? unInhibitScreenSaverAsync;
+
+                lock (_gate)
+                {
+                    if (_disposed) return;
+
+                    generation = _dbusGeneration;
+                    connected = _dbusConnected;
+                    shouldInhibit = _isPlaying;
+                    request = _portalInhibitRequest;
+                    cookie = _screenSaverCookie;
+                    portalAvailable = _portalAvailable;
+                    screenSaverAvailable = _screenSaverAvailable;
+                    inhibitPortalAsync = _inhibitPortalAsync;
+                    closePortalRequestAsync = _closePortalRequestAsync;
+                    inhibitScreenSaverAsync = _inhibitScreenSaverAsync;
+                    unInhibitScreenSaverAsync = _unInhibitScreenSaverAsync;
+                }
+
+                if (!connected || inhibitPortalAsync is null || closePortalRequestAsync is null ||
+                    inhibitScreenSaverAsync is null || unInhibitScreenSaverAsync is null)
+                    return;
+
+                var hasActiveDbusInhibit = request is not null || cookie is not null;
+                if (shouldInhibit == hasActiveDbusInhibit)
+                    return;
+
+                if (shouldInhibit)
+                {
+                    if (portalAvailable)
+                    {
+                        try
+                        {
+                            var token = $"silverscreen_{Interlocked.Increment(ref _requestTokenCounter)}";
+                            var result = await inhibitPortalAsync(token, PortalIdleInhibitFlag, InhibitReason)
+                                .ConfigureAwait(false);
+                            if (result.Accepted)
+                            {
+                                var releaseImmediately = false;
+                                lock (_gate)
+                                {
+                                    if (_disposed || _dbusGeneration != generation || !_isPlaying)
+                                        releaseImmediately = true;
+                                    else
+                                        _portalInhibitRequest = result.Handle;
+                                }
+
+                                if (releaseImmediately)
+                                {
+                                    bool sameGeneration;
+                                    lock (_gate)
+                                    {
+                                        sameGeneration = _dbusGeneration == generation;
+                                    }
+
+                                    if (sameGeneration)
+                                        await closePortalRequestAsync(result.Handle).ConfigureAwait(false);
+                                }
+
+                                return;
+                            }
+
+                            lock (_gate)
+                            {
+                                if (_dbusGeneration == generation)
+                                    _portalAvailable = false;
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            lock (_gate)
+                            {
+                                if (_dbusGeneration == generation)
+                                    _portalAvailable = false;
+                            }
+
+                            Logger.Warning(exception, "Could not inhibit desktop idle lock through the portal");
+                        }
+                    }
+
+                    lock (_gate)
+                    {
+                        if (_disposed || _dbusGeneration != generation || !_isPlaying || !_screenSaverAvailable)
+                            return;
+                    }
+
+                    try
+                    {
+                        var newCookie = await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
+                            .ConfigureAwait(false);
+                        var releaseImmediately = false;
+                        lock (_gate)
+                        {
+                            if (_disposed || _dbusGeneration != generation || !_isPlaying)
+                                releaseImmediately = true;
+                            else
+                                _screenSaverCookie = newCookie;
+                        }
+
+                        if (releaseImmediately)
+                        {
+                            bool sameGeneration;
+                            lock (_gate)
+                            {
+                                sameGeneration = _dbusGeneration == generation;
+                            }
+
+                            if (sameGeneration)
+                                await unInhibitScreenSaverAsync(newCookie).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        lock (_gate)
+                        {
+                            if (_dbusGeneration == generation)
+                                _screenSaverAvailable = false;
+                        }
+
+                        Logger.Warning(exception, "Could not inhibit desktop idle lock through ScreenSaver D-Bus");
+                    }
+                }
+                else
+                {
+                    if (request is { } activeHandle)
+                    {
+                        lock (_gate)
+                        {
+                            if (_dbusGeneration == generation)
+                                _portalInhibitRequest = null;
+                        }
+
+                        await closePortalRequestAsync(activeHandle).ConfigureAwait(false);
+                    }
+
+                    if (cookie is { } activeCookie)
+                    {
+                        lock (_gate)
+                        {
+                            if (_dbusGeneration == generation)
+                                _screenSaverCookie = null;
+                        }
+
+                        await unInhibitScreenSaverAsync(activeCookie).ConfigureAwait(false);
+                    }
+                }
+            }
+            finally
+            {
+                _dbusGate.Release();
+            }
+        }
+
+        private void SyncGtkInhibit(bool shouldInhibit)
+        {
+            if (_overrideGtkSync is not null)
+            {
+                _overrideGtkSync(shouldInhibit);
+                return;
+            }
+
+            if (_windowProvider is null)
+                return;
+
+            GtkUiDispatch.Run(() =>
+            {
+                bool desired;
+                lock (_gate)
+                {
+                    desired = !_disposed && _isPlaying;
+                    if (!desired)
+                        _gtkInhibitAttempted = false;
+                }
+
+                if (desired)
+                {
+                    if (_gtkInhibitCookie != 0)
+                        return;
+
+                    lock (_gate)
+                    {
+                        if (_gtkInhibitAttempted)
+                            return;
+                    }
+
+                    var window = _windowProvider();
+                    if (window?.Application is not { } app)
+                        return;
+
+                    lock (_gate)
+                    {
+                        if (_disposed || !_isPlaying)
+                            return;
+                        _gtkInhibitAttempted = true;
+                    }
+
+                    try
+                    {
+                        var cookie = app.Inhibit(window, Gtk.ApplicationInhibitFlags.Idle, InhibitReason);
+                        if (cookie == 0)
+                        {
+                            Logger.Debug("GTK idle inhibition returned cookie 0");
+                            return;
+                        }
+
+                        bool keepCookie;
+                        lock (_gate)
+                        {
+                            keepCookie = !_disposed && _isPlaying;
+                        }
+
+                        if (keepCookie)
+                        {
+                            _gtkInhibitCookie = cookie;
+                            _gtkInhibitApp = app;
+                        }
+                        else
+                        {
+                            app.Uninhibit(cookie);
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        Logger.Warning(exception, "Could not inhibit desktop idle lock through GTK Application");
+                    }
+                }
+                else if (_gtkInhibitCookie != 0)
+                {
+                    var cookie = _gtkInhibitCookie;
+                    var app = _gtkInhibitApp;
+                    _gtkInhibitCookie = 0;
+                    _gtkInhibitApp = null;
+                    try
+                    {
+                        app?.Uninhibit(cookie);
+                    }
+                    catch (Exception exception)
+                    {
+                        Logger.Warning(exception, "Could not release GTK Application idle inhibition");
+                    }
+                }
+            });
+        }
+
+        private static async Task<PortalInhibitAttemptResult> InhibitViaPortalAsync(
+            DBusConnection connection,
+            string token,
+            uint flags,
+            string reason)
+        {
+            var portalService = new DBusService(connection, PortalServiceName);
+            var options = new Dictionary<string, VariantValue>
+            {
+                ["reason"] = reason,
+                ["handle_token"] = token
+            };
+
+            var expectedPath = TryBuildPortalRequestPath(connection.UniqueName, token);
+            TaskCompletionSource<uint>? responseTcs = null;
+            IDisposable? responseSubscription = null;
+
+            if (expectedPath is { } requestPath)
+            {
+                responseTcs = new TaskCompletionSource<uint>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var requestProxy = portalService.CreateRequest(requestPath);
+                responseSubscription = await requestProxy.WatchResponseAsync(
+                    args => responseTcs.TrySetResult(args.Response),
+                    emitOnCapturedContext: false).ConfigureAwait(false);
+            }
+
+            try
+            {
+                var portal = portalService.CreateInhibit(PortalObjectPath);
+                var handle = await portal.InhibitAsync(string.Empty, flags, options).ConfigureAwait(false);
+
+                if (responseTcs is not null && handle == expectedPath)
+                {
+                    using var timeoutCts = new CancellationTokenSource(PortalResponseTimeout);
+                    try
+                    {
+                        var responseCode = await responseTcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                        if (responseCode != 0)
+                        {
+                            Logger.Warning(
+                                "Portal idle-inhibit request was rejected with response code {ResponseCode}; falling back to ScreenSaver",
+                                responseCode);
+                            return new PortalInhibitAttemptResult(false, default);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Logger.Debug(
+                            "Timed out waiting for portal idle-inhibit response at {Path}; assuming request handle is active",
+                            handle);
+                    }
+                }
+
+                return new PortalInhibitAttemptResult(true, handle);
+            }
+            finally
+            {
+                responseSubscription?.Dispose();
+            }
+        }
+
+        private static async Task ClosePortalRequestAsync(DBusConnection connection, ObjectPath request)
+        {
+            try
+            {
+                var portalRequest = new DBusService(connection, PortalServiceName).CreateRequest(request);
+                await portalRequest.CloseAsync().ConfigureAwait(false);
+            }
+            catch (DBusErrorReplyException exception) when (IsObjectNotFound(exception))
+            {
+                Logger.Debug("Portal idle-inhibit request at {Path} was already released or removed", request);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warning(exception, "Could not release the portal idle-inhibit request");
+            }
+        }
+
+        private static Task<uint> InhibitViaScreenSaverAsync(DBusConnection connection, string appName, string reason)
+        {
+            var screenSaver = new DBusService(connection, ScreenSaverServiceName).CreateScreenSaver(ScreenSaverObjectPath);
+            return screenSaver.InhibitAsync(appName, reason);
+        }
+
+        private static async Task UnInhibitViaScreenSaverAsync(DBusConnection connection, uint cookie)
+        {
+            try
+            {
+                var screenSaver = new DBusService(connection, ScreenSaverServiceName)
+                    .CreateScreenSaver(ScreenSaverObjectPath);
+                await screenSaver.UnInhibitAsync(cookie).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warning(exception, "Could not release the ScreenSaver idle-inhibit cookie");
+            }
+        }
     }
 
     internal static bool TryGetSeekedPosition(DesktopPlaybackSnapshot previous, DesktopPlaybackSnapshot current,

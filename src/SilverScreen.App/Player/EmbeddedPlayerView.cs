@@ -67,7 +67,8 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
         _notifications = notifications;
 
         _player = Lifetime.Own(new LibMpvPlayer(a => GtkUiDispatch.Run(() => !IsDisposed, a), _mediaResolver));
-        var desktopMedia = Lifetime.Own(new DesktopMediaIntegration(_player, PresentPlayer));
+        var desktopMedia = Lifetime.Own(new DesktopMediaIntegration(_player, PresentPlayer,
+            () => Widget.GetRoot() as Window));
         _session = Lifetime.Own(new PlaybackSession(dependencies, desktopMedia));
         var linkRouter = new PlayerLinkRouter(pos => _player.SeekAbsolute(pos),
             v => PresentAsync(new PlaybackRequest([v])).FireAndForget(Logger),
