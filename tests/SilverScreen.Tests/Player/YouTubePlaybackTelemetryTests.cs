@@ -68,6 +68,44 @@ public sealed class YouTubePlaybackTelemetryTests
 
 
     [Fact]
+    public async Task FailedStartDoesNotReportPauseAndRetriesPlayingAfterCadence()
+    {
+        const string videoId = "vid1_123456";
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        var clock = new Clock();
+        var startAttempted = NewSignal();
+        var release = NewSignal();
+        var retryStarted = NewSignal();
+        var attempts = 0;
+        using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), clock,
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, async token =>
+                {
+                    if (Interlocked.Increment(ref attempts) == 1)
+                    {
+                        startAttempted.SetResult();
+                        await release.Task.WaitAsync(token);
+                        throw new InvalidOperationException("start failed");
+                    }
+                    retryStarted.SetResult();
+                })));
+        using var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
+
+        telemetry.UpdateState(State(0, 1));
+        await startAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        telemetry.UpdateState(State(0, 2) with { IsPaused = true });
+        clock.Advance(TimeSpan.FromSeconds(15));
+        release.SetResult();
+        telemetry.UpdateState(State(0, 3));
+
+        await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var report = await reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(report.State.IsPaused);
+        Assert.Equal(TimeSpan.FromSeconds(3), report.State.Position);
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
     public async Task SlowReportCoalescesUpdatesAndPlayingProgressRespectsTheCadence()
     {
         const string videoId = "vid1_123456";

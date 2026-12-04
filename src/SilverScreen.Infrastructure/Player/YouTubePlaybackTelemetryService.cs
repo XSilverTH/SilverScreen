@@ -199,11 +199,14 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         }
 
         private bool ShouldReport(Item item, PlaybackPresenceState state) =>
-            item.LastReport is not { } last
-                ? !state.IsPaused
-                : item.LastPaused != state.IsPaused ||
-                  (!state.IsPaused && owner.clock.GetElapsedTime(last) >= ProgressInterval);
-
+            !item.Started
+                ? !state.IsPaused &&
+                  (item.LastReport is not { } last ||
+                   owner.clock.GetElapsedTime(last) >= ProgressInterval)
+                : item.LastReport is not { } lastReport
+                    ? !state.IsPaused
+                    : item.LastPaused != state.IsPaused ||
+                      (!state.IsPaused && owner.clock.GetElapsedTime(lastReport) >= ProgressInterval);
         private async Task ReportPendingAsync(Item item, CancellationToken token)
         {
             while (true)
@@ -230,13 +233,19 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     if (!CanReport(item, token)) continue;
                     item.Reporter ??= await owner.createReporter!(item.VideoId, token).ConfigureAwait(false);
                     if (!CanReport(item, token)) continue;
-                    if (!item.Started && !state.IsPaused)
+                    if (!item.Started)
                     {
+                        if (state.IsPaused) continue;
                         await item.Reporter.StartAsync(token).ConfigureAwait(false);
-                        item.Started = true;
+                        lock (_lock)
+                        {
+                            if (token.IsCancellationRequested || !ReferenceEquals(_item, item) ||
+                                !owner.IsEnabled())
+                                continue;
+                            item.Started = true;
+                        }
                     }
-
-                    if (CanReport(item, token))
+                    if (item.Started && CanReport(item, token))
                         await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
