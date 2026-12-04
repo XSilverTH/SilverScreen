@@ -106,6 +106,44 @@ public sealed class YouTubePlaybackTelemetryTests
     }
 
     [Fact]
+    public async Task ProgressCadenceStartsAtDispatchAfterSlowStart()
+    {
+        const string videoId = "vid1_123456";
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        var clock = new Clock();
+        var startEntered = NewSignal();
+        var releaseStart = NewSignal();
+        using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), clock,
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, async token =>
+                {
+                    startEntered.TrySetResult();
+                    await releaseStart.Task.WaitAsync(token);
+                })));
+        using var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
+
+        telemetry.UpdateState(State(0, 0));
+        await startEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        releaseStart.SetResult();
+        Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
+
+        clock.Advance(TimeSpan.FromSeconds(14));
+        var cadenceEvaluation = clock.ArmNextRead();
+        telemetry.UpdateState(State(0, 1));
+        await cadenceEvaluation.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(reports.Reader.TryRead(out _));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        telemetry.UpdateState(State(0, 2));
+        Assert.Equal(TimeSpan.FromSeconds(2), (await NextReport()).State.Position);
+
+        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
+            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+
+    [Fact]
     public async Task SlowReportCoalescesUpdatesAndPlayingProgressRespectsTheCadence()
     {
         const string videoId = "vid1_123456";

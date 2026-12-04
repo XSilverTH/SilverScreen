@@ -245,8 +245,14 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                             item.Started = true;
                         }
                     }
-                    if (item.Started && CanReport(item, token))
-                        await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);
+                    lock (_lock)
+                    {
+                        if (token.IsCancellationRequested || !ReferenceEquals(_item, item) ||
+                            !item.Started || !owner.IsEnabled())
+                            continue;
+                        item.LastReport = owner.clock.GetTimestamp();
+                    }
+                    await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception exception)
