@@ -483,14 +483,14 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
         try
         {
-            var (summary, description, _, _, _) = await _fetchVideoAsync(VideoId.Parse(videoId), timeoutCts.Token)
+            var video = await _fetchVideoAsync(VideoId.Parse(videoId), timeoutCts.Token)
                 .ConfigureAwait(false);
             return (true, new YouTubeVideoDetails(
-                description,
-                summary.Statistics.ViewCount,
-                summary.PublishedAt,
-                summary.Title,
-                summary.Channel.Title), null);
+                video.Description,
+                video.Statistics.ViewCount,
+                video.PublishedAt,
+                video.Title,
+                video.Channel.Title), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

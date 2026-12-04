@@ -11,9 +11,8 @@ public sealed record YouTubeComment(
     bool HasMoreReplies = false,
     string? AuthorAvatarUrl = null,
     bool IsLiked = false,
-    string? LikeAction = null,
-    string? UnlikeAction = null,
-    string? UpdateAction = null,
-    string? DeleteAction = null,
-    bool IsEdited = false,
-    string? ReplyAction = null);
+    bool CanLike = false,
+    bool CanEdit = false,
+    bool CanDelete = false,
+    bool CanReply = false,
+    bool IsEdited = false);

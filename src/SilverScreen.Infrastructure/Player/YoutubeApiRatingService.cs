@@ -30,8 +30,8 @@ public sealed class YoutubeApiRatingService(
 
         try
         {
-            var rating = await _clientProvider.GetAuthenticatedClient().Ratings
-                .GetAsync(parsedVideoId, cancellationToken)
+            var rating = await _clientProvider.GetAuthenticatedClient().Videos
+                .GetRatingAsync(parsedVideoId, cancellationToken)
                 .ConfigureAwait(false);
             if (!HasAuthenticatedSession())
                 return YouTubeRatingState.None;
@@ -95,8 +95,8 @@ public sealed class YoutubeApiRatingService(
 
         try
         {
-            await _clientProvider.GetAuthenticatedClient().Ratings
-                .SetAsync(parsedVideoId, rating, cancellationToken)
+            await _clientProvider.GetAuthenticatedClient().Videos
+                .RateAsync(parsedVideoId, rating, cancellationToken)
                 .ConfigureAwait(false);
             return HasAuthenticatedSession();
         }

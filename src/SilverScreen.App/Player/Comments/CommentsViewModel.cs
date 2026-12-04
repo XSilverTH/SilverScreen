@@ -258,7 +258,7 @@ public sealed class CommentsViewModel(
             if (_disposed ||
                 string.IsNullOrWhiteSpace(commentId) ||
                 !_commentsById.TryGetValue(commentId, out var comment) ||
-                string.IsNullOrWhiteSpace(comment.ReplyAction) ||
+                !comment.CanReply ||
                 _deletingIds.Contains(commentId))
                 return;
 
@@ -316,7 +316,6 @@ public sealed class CommentsViewModel(
             return false;
 
         YouTubeComment target;
-        string replyAction;
         long generation;
         string? videoId;
         var trimmedText = text.Trim();
@@ -327,10 +326,8 @@ public sealed class CommentsViewModel(
                 _postingReplyIds.Contains(commentId) ||
                 _deletingIds.Contains(commentId) ||
                 !_commentsById.TryGetValue(commentId, out target!) ||
-                string.IsNullOrWhiteSpace(target.ReplyAction))
+                !target.CanReply)
                 return false;
-
-            replyAction = target.ReplyAction;
             _postingReplyIds.Add(commentId);
             _replyErrors.Remove(commentId);
             _replyDrafts[commentId] = trimmedText;
@@ -342,7 +339,7 @@ public sealed class CommentsViewModel(
         YouTubeCommentPostResult result;
         try
         {
-            result = await _comments.PostReplyAsync(commentId, trimmedText, replyAction).ConfigureAwait(false);
+            result = await _comments.PostReplyAsync(commentId, trimmedText).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -423,7 +420,7 @@ public sealed class CommentsViewModel(
             if (_disposed ||
                 string.IsNullOrWhiteSpace(commentId) ||
                 !_commentsById.TryGetValue(commentId, out var comment) ||
-                string.IsNullOrWhiteSpace(comment.UpdateAction) ||
+                !comment.CanEdit ||
                 _deletingIds.Contains(commentId))
                 return;
 
@@ -451,7 +448,6 @@ public sealed class CommentsViewModel(
             return false;
 
         YouTubeComment original;
-        string updateAction;
         long generation;
         string? videoId;
         var trimmedText = newText.Trim();
@@ -462,10 +458,8 @@ public sealed class CommentsViewModel(
                 _savingEditIds.Contains(commentId) ||
                 _deletingIds.Contains(commentId) ||
                 !_commentsById.TryGetValue(commentId, out original!) ||
-                string.IsNullOrWhiteSpace(original.UpdateAction))
+                !original.CanEdit)
                 return false;
-
-            updateAction = original.UpdateAction;
             _savingEditIds.Add(commentId);
             _editErrors.Remove(commentId);
             generation = _loadGeneration;
@@ -476,7 +470,7 @@ public sealed class CommentsViewModel(
         YouTubeCommentPostResult result;
         try
         {
-            result = await _comments.UpdateCommentAsync(commentId, trimmedText, updateAction).ConfigureAwait(false);
+            result = await _comments.UpdateCommentAsync(commentId, trimmedText).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -519,8 +513,6 @@ public sealed class CommentsViewModel(
                         ParentId = current.ParentId,
                         ReplyCount = current.ReplyCount,
                         HasMoreReplies = current.HasMoreReplies,
-                        UpdateAction = updated.UpdateAction ?? current.UpdateAction,
-                        DeleteAction = updated.DeleteAction ?? current.DeleteAction,
                         IsEdited = true
                     };
                 }
@@ -547,7 +539,6 @@ public sealed class CommentsViewModel(
         if (string.IsNullOrWhiteSpace(commentId))
             return false;
 
-        string deleteAction;
         long generation;
         string? videoId;
 
@@ -556,10 +547,9 @@ public sealed class CommentsViewModel(
             if (_disposed ||
                 _deletingIds.Contains(commentId) ||
                 !_commentsById.TryGetValue(commentId, out var comment) ||
-                string.IsNullOrWhiteSpace(comment.DeleteAction))
+                !comment.CanDelete)
                 return false;
 
-            deleteAction = comment.DeleteAction;
             _deletingIds.Add(commentId);
             _deleteErrors.Remove(commentId);
             PublishVisibleState();
@@ -570,7 +560,7 @@ public sealed class CommentsViewModel(
         YouTubeCommentActionResult result;
         try
         {
-            result = await _comments.DeleteCommentAsync(commentId, deleteAction).ConfigureAwait(false);
+            result = await _comments.DeleteCommentAsync(commentId).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -862,7 +852,6 @@ public sealed class CommentsViewModel(
 
         YouTubeComment original;
         bool targetLiked;
-        string? actionToken;
         long generation;
         string? videoId;
 
@@ -875,8 +864,7 @@ public sealed class CommentsViewModel(
                 return;
 
             targetLiked = !original.IsLiked;
-            actionToken = targetLiked ? original.LikeAction : original.UnlikeAction;
-            if (string.IsNullOrWhiteSpace(actionToken))
+            if (!original.CanLike)
                 return;
 
             _likingIds.Add(commentId);
@@ -896,7 +884,7 @@ public sealed class CommentsViewModel(
         try
         {
             success = await _comments
-                .SetCommentLikeAsync(commentId, targetLiked, actionToken)
+                .SetCommentLikeAsync(commentId, targetLiked)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -1231,15 +1219,15 @@ public sealed class CommentsViewModel(
                 node.IsFirstSibling,
                 isLastInThread,
                 currentRootId,
-                !string.IsNullOrWhiteSpace(comment.UpdateAction),
-                !string.IsNullOrWhiteSpace(comment.DeleteAction),
+                comment.CanEdit,
+                comment.CanDelete,
                 _editingIds.Contains(commentId),
                 _savingEditIds.Contains(commentId),
                 editError,
                 _deletingIds.Contains(commentId),
                 deleteError,
                 _expandedTextCommentIds.Contains(commentId),
-                !string.IsNullOrWhiteSpace(comment.ReplyAction),
+                comment.CanReply,
                 _replyingIds.Contains(commentId),
                 _postingReplyIds.Contains(commentId),
                 replyDraft,

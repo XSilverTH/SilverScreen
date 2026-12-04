@@ -407,18 +407,21 @@ public sealed class YoutubeApiMediaResolverTests
             [],
             false,
             null);
-        var summary = new YoutubeAPI.Models.Videos.VideoSummary(
+        return new Video(
             id,
             title,
             channel,
             TimeSpan.FromMinutes(3),
-            new Uri($"https://www.youtube.com/watch?v={id}"),
+            new Uri($"https://www.youtube.com/watch?v={id.Value}"),
             [],
             null,
-            DateTimeOffset.FromUnixTimeSeconds(1600000000),
+            null,
             false,
-            new VideoStatistics(12345, null, null));
-        return new Video(summary, description, [], null, LiveBroadcastState.None);
+            new VideoStatistics(null, null, null),
+            description,
+            [],
+            null,
+            LiveBroadcastState.None);
     }
 
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService

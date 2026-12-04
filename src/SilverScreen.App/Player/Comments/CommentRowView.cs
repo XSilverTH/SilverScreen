@@ -841,7 +841,7 @@ public partial class CommentRowView : ViewBase<Box>
     {
         comment_header_likes_label.SetText(PresentationFormatting.FormatCount(comment.LikeCount));
         var canToggle = _likeRequested is not null &&
-                        !string.IsNullOrWhiteSpace(comment.IsLiked ? comment.UnlikeAction : comment.LikeAction);
+                        comment.CanLike;
         comment_like_button.SetSensitive(canToggle);
         comment_like_button.SetTooltipText(comment.IsLiked ? "Unlike comment" : "Like comment");
         comment_like_icon.SetFromResource(comment.IsLiked

@@ -128,14 +128,14 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
                 cancellationToken.ThrowIfCancellationRequested();
                 var currentToken = currentContinuation?.Export();
                 var page = currentContinuation is null
-                    ? await _clientProvider.GetAuthenticatedClient().Feeds.GetHomePageAsync(cancellationToken)
+                    ? await _clientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(cancellationToken)
                         .ConfigureAwait(false)
-                    : await _clientProvider.GetAuthenticatedClient().Feeds
-                        .GetHomePageAsync(currentContinuation, cancellationToken)
+                    : await _clientProvider.GetAuthenticatedClient().Account
+                        .GetHomeFeedPageAsync(currentContinuation, cancellationToken)
                         .ConfigureAwait(false);
 
                 videos.AddRange(page.Items.OfType<VideoFeedItem>().Where(item => !item.Video.IsShort)
-                    .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video, item.PlaybackProgress))
+                    .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
                     .Where(video => knownVideoIds.Add(video.Id)));
 
                 nextToken = page.Next?.Export();

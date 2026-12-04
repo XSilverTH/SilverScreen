@@ -108,16 +108,16 @@ public sealed class YoutubeApiHistoryService : IAuthenticatedHistoryService, IDi
         try
         {
             var page = continuation is null
-                ? await _clientProvider.GetAuthenticatedClient().Feeds.GetHistoryPageAsync(cancellationToken)
+                ? await _clientProvider.GetAuthenticatedClient().Account.GetHistoryPageAsync(cancellationToken)
                     .ConfigureAwait(false)
-                : await _clientProvider.GetAuthenticatedClient().Feeds
+                : await _clientProvider.GetAuthenticatedClient().Account
                     .GetHistoryPageAsync(continuation, cancellationToken)
                     .ConfigureAwait(false);
             var videos = page.Items
                 .Select(entry => entry.Item)
                 .OfType<VideoFeedItem>()
                 .Where(item => !item.Video.IsShort)
-                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video, item.PlaybackProgress))
+                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
                 .ToArray();
             var nextToken = page.Next?.Export();
 

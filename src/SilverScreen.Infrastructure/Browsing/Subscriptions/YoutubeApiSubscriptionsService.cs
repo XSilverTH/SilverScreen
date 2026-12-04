@@ -117,7 +117,7 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         {
             // Channel pages have their own typed continuation protocol. The first page is the complete
             // channel-page request exposed by the Core contract; unlike the video feed it is not accumulated.
-            var page = await _clientProvider.GetAuthenticatedClient().Feeds
+            var page = await _clientProvider.GetAuthenticatedClient().Account
                 .GetSubscribedChannelsPageAsync(cancellationToken)
                 .ConfigureAwait(false);
             var channels = page.Items.Select(MapChannel).ToArray();
@@ -171,15 +171,15 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         try
         {
             var page = continuation is null
-                ? await _clientProvider.GetAuthenticatedClient().Feeds.GetSubscriptionsPageAsync(cancellationToken)
+                ? await _clientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(cancellationToken)
                     .ConfigureAwait(false)
-                : await _clientProvider.GetAuthenticatedClient().Feeds
-                    .GetSubscriptionsPageAsync(continuation, cancellationToken)
+                : await _clientProvider.GetAuthenticatedClient().Account
+                    .GetSubscriptionsFeedPageAsync(continuation, cancellationToken)
                     .ConfigureAwait(false);
             var videos = page.Items
                 .OfType<VideoFeedItem>()
                 .Where(item => !item.Video.IsShort)
-                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video, item.PlaybackProgress))
+                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
                 .ToArray();
             var nextToken = page.Next?.Export();
 

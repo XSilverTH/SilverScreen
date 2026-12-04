@@ -1,7 +1,6 @@
-using System.Collections.Generic;
+
 using SilverScreen.Core.Domain;
 using YoutubeAPI.Exceptions;
-using VideoPlaybackProgress = YoutubeAPI.Models.Videos.VideoPlaybackProgress;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
 
 namespace SilverScreen.Infrastructure.YouTube;
@@ -29,9 +28,7 @@ internal static class YoutubeApiFeedHelpers
             or PermissionDeniedException;
     }
 
-    public static VideoSummary MapVideo(
-        ApiVideoSummary video,
-        VideoPlaybackProgress? playbackProgress)
+    public static VideoSummary MapVideo(ApiVideoSummary video)
     {
         var thumbnail = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
         var channel = video.Channel;
@@ -46,6 +43,6 @@ internal static class YoutubeApiFeedHelpers
             video.PublishedAt is { } publishedAt ? DateOnly.FromDateTime(publishedAt.UtcDateTime) : null,
             video.PublishedAt,
             channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress));
+            YouTubePlaybackProgressMapper.Map(video.PlaybackProgress));
     }
 }

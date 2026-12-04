@@ -41,7 +41,7 @@ public sealed class YoutubeApiSearchService(IYouTubeClientProvider clientProvide
             var videos = page.Items
                 .OfType<VideoSearchResult>()
                 .Where(result => !result.Video.IsShort)
-                .Select(result => MapVideo(result.Video, result.PlaybackProgress))
+                .Select(result => MapVideo(result.Video, result.Video.PlaybackProgress))
                 .ToArray();
             var continuationToken = page.Next?.Export();
 

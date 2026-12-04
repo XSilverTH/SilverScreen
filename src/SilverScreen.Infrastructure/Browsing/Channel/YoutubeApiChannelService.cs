@@ -170,15 +170,19 @@ public sealed class YoutubeApiChannelService(
         try
         {
             var client = _clientProvider.GetAuthenticatedClient();
-            var resolvedChannelId = ChannelId.TryParse(channelIdOrUrl, out var parsedId)
-                ? parsedId
-                : (await client.Channels.GetAsync(ChannelReference.Parse(channelIdOrUrl), cancellationToken)
-                    .ConfigureAwait(false)).Summary.Id;
+            var parsed = ChannelId.TryParse(channelIdOrUrl, out var parsedId);
+            var channel = parsed
+                ? ChannelReference.FromId(parsedId)
+                : ChannelReference.Parse(channelIdOrUrl);
 
             if (subscribe)
-                await client.Account.SubscribeAsync(resolvedChannelId, cancellationToken).ConfigureAwait(false);
+                await client.Channels.SubscribeAsync(channel, cancellationToken).ConfigureAwait(false);
             else
-                await client.Account.UnsubscribeAsync(resolvedChannelId, cancellationToken).ConfigureAwait(false);
+                await client.Channels.UnsubscribeAsync(channel, cancellationToken).ConfigureAwait(false);
+
+            var resolvedChannelId = parsed
+                ? parsedId
+                : (await client.Channels.GetAsync(channel, cancellationToken).ConfigureAwait(false)).Id;
 
             UpdateSubscribedChannelsCache(client, resolvedChannelId.Value, subscribe);
             _firstPageCache.Clear();
@@ -269,11 +273,11 @@ public sealed class YoutubeApiChannelService(
 
                 metadata = new CachedChannelMetadata(
                     client,
-                    apiMetadata.Summary.Id.Value,
-                    apiMetadata.Summary.Title,
+                    apiMetadata.Id.Value,
+                    apiMetadata.Title,
                     string.IsNullOrWhiteSpace(apiMetadata.Description) ? null : apiMetadata.Description,
-                    ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Summary.Thumbnails),
-                    apiMetadata.Summary.SubscriberCount);
+                    ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Thumbnails),
+                    apiMetadata.SubscriberCount);
                 _metadataCache.Set(channelKey, metadata, MetadataCacheTtl);
 
                 var isSubscribed = subscribedChannelIds?.Contains(metadata.ChannelId);
@@ -340,7 +344,7 @@ public sealed class YoutubeApiChannelService(
                 return cached.ChannelIds;
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            var page = await client.Feeds.GetSubscribedChannelsPageAsync(CancellationToken.None).ConfigureAwait(false);
+            var page = await client.Account.GetSubscribedChannelsPageAsync(CancellationToken.None).ConfigureAwait(false);
             foreach (var item in page.Items)
                 ids.Add(item.Id.Value);
 
@@ -348,7 +352,7 @@ public sealed class YoutubeApiChannelService(
             var pageCount = 1;
             while (next is not null && pageCount < MaxSubscribedChannelPages)
             {
-                page = await client.Feeds.GetSubscribedChannelsPageAsync(next, CancellationToken.None)
+                page = await client.Account.GetSubscribedChannelsPageAsync(next, CancellationToken.None)
                     .ConfigureAwait(false);
                 foreach (var item in page.Items)
                     ids.Add(item.Id.Value);
@@ -407,10 +411,7 @@ public sealed class YoutubeApiChannelService(
         var videos = videosPage.Items
             .Where(video => !video.IsShort)
             .DistinctBy(video => video.Id)
-            .Select(video => MapVideo(
-                video,
-                channelName,
-                videosPage.PlaybackProgress?.GetValueOrDefault(video.Id)))
+            .Select(video => MapVideo(video, channelName, video.PlaybackProgress))
             .ToArray();
         var nextContinuationToken = videosPage.Next?.Export();
         var resultSort = ToCoreSort(apiSort);

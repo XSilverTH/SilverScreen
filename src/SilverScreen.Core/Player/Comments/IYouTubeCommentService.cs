@@ -35,11 +35,10 @@ public interface IYouTubeCommentService
             ErrorMessage: "Comment translation is not supported."));
     }
 
-    /// <summary>Likes or unlikes a comment using its InnerTube action token.</summary>
+    /// <summary>Likes or unlikes a comment.</summary>
     Task<bool> SetCommentLikeAsync(
         string commentId,
         bool like,
-        string? actionToken,
         CancellationToken cancellationToken = default)
     {
         return Task.FromResult(false);
@@ -56,11 +55,10 @@ public interface IYouTubeCommentService
             ErrorMessage: "Posting comments is not supported."));
     }
 
-    /// <summary>Posts a reply to an existing comment using its InnerTube reply token.</summary>
+    /// <summary>Posts a reply to an existing comment.</summary>
     Task<YouTubeCommentPostResult> PostReplyAsync(
         string parentCommentId,
         string text,
-        string? replyAction,
         CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new YouTubeCommentPostResult(
@@ -68,11 +66,10 @@ public interface IYouTubeCommentService
             ErrorMessage: "Replying to comments is not supported."));
     }
 
-    /// <summary>Updates the text of an existing comment using its InnerTube update token.</summary>
+    /// <summary>Updates the text of an existing comment.</summary>
     Task<YouTubeCommentPostResult> UpdateCommentAsync(
         string commentId,
         string text,
-        string? updateAction,
         CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new YouTubeCommentPostResult(
@@ -80,10 +77,9 @@ public interface IYouTubeCommentService
             ErrorMessage: "Editing comments is not supported."));
     }
 
-    /// <summary>Deletes a comment using its InnerTube delete action token.</summary>
+    /// <summary>Deletes a comment.</summary>
     Task<YouTubeCommentActionResult> DeleteCommentAsync(
         string commentId,
-        string? deleteAction,
         CancellationToken cancellationToken = default)
     {
         return Task.FromResult(new YouTubeCommentActionResult(

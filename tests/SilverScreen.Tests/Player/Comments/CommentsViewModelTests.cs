@@ -402,8 +402,8 @@ public sealed class CommentsViewModelTests
         viewModel.EnsureLoaded();
         var firstRequest = Assert.Single(service.Requests);
         firstRequest.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Author", "Nice!", "1h ago", 5, LikeAction: "like-tok", UnlikeAction: "unlike-tok")],
-            false,
+            [new YouTubeComment("c1", "Author", "Nice!", "1h ago", 5, CanLike: true)],
+            true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
 
@@ -412,14 +412,14 @@ public sealed class CommentsViewModelTests
         var likedRow = Assert.Single(viewModel.State.VisibleComments);
         Assert.True(likedRow.Comment.IsLiked);
         Assert.Equal(6, likedRow.Comment.LikeCount);
-        Assert.Equal(("c1", true, "like-tok"), Assert.Single(service.LikeCalls));
+        Assert.Equal(("c1", true), Assert.Single(service.LikeCalls));
 
         await viewModel.ToggleLikeAsync("c1");
 
         var unlikedRow = Assert.Single(viewModel.State.VisibleComments);
         Assert.False(unlikedRow.Comment.IsLiked);
         Assert.Equal(5, unlikedRow.Comment.LikeCount);
-        Assert.Equal(("c1", false, "unlike-tok"), service.LikeCalls[^1]);
+        Assert.Equal(("c1", false), service.LikeCalls[^1]);
     }
 
     [Fact]
@@ -431,8 +431,8 @@ public sealed class CommentsViewModelTests
         viewModel.EnsureLoaded();
         var firstRequest = Assert.Single(service.Requests);
         firstRequest.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Author", "Nice!", "1h ago", 5, LikeAction: "like-tok", UnlikeAction: "unlike-tok")],
-            false,
+            [new YouTubeComment("c1", "Author", "Nice!", "1h ago", 5, CanLike: true)],
+            true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
 
@@ -538,15 +538,15 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            UpdateCommentHandler = (id, text, token) => Task.FromResult(new YouTubeCommentPostResult(
+            UpdateCommentHandler = (id, text) => Task.FromResult(new YouTubeCommentPostResult(
                 true,
-                new YouTubeComment(id, "Alice", text, "1m ago", 2, UpdateAction: token, DeleteAction: "del-tok", IsEdited: true)))
+                new YouTubeComment(id, "Alice", text, "1m ago", 2, CanEdit: true, CanDelete: true, IsEdited: true)))
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
         viewModel.EnsureLoaded();
         service.Requests[0].Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Alice", "Original", "1m ago", 2, UpdateAction: "upd-tok", DeleteAction: "del-tok")],
+            [new YouTubeComment("c1", "Alice", "Original", "1m ago", 2, CanEdit: true, CanDelete: true)],
             true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
@@ -568,7 +568,7 @@ public sealed class CommentsViewModelTests
         Assert.Null(updatedRow.EditError);
         Assert.Equal("Edited text", updatedRow.Comment.Text);
         Assert.True(updatedRow.Comment.IsEdited);
-        Assert.Equal(("c1", "Edited text", "upd-tok"), Assert.Single(service.UpdateCalls));
+        Assert.Equal(("c1", "Edited text"), Assert.Single(service.UpdateCalls));
     }
 
     [Fact]
@@ -576,14 +576,14 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            UpdateCommentHandler = (_, _, _) => Task.FromResult(
+            UpdateCommentHandler = (_, _) => Task.FromResult(
                 new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment."))
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
         viewModel.EnsureLoaded();
         service.Requests[0].Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Alice", "Original", "1m ago", 0, UpdateAction: "upd-tok")],
+            [new YouTubeComment("c1", "Alice", "Original", "1m ago", 0, CanEdit: true)],
             true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
@@ -608,13 +608,13 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            DeleteCommentHandler = (_, _) => Task.FromResult(new YouTubeCommentActionResult(true))
+            DeleteCommentHandler = _ => Task.FromResult(new YouTubeCommentActionResult(true))
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
         viewModel.EnsureLoaded();
         service.Requests[0].Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Alice", "Mine", "1m ago", 0, DeleteAction: "del-tok")],
+            [new YouTubeComment("c1", "Alice", "Mine", "1m ago", 0, CanDelete: true)],
             true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
@@ -624,7 +624,7 @@ public sealed class CommentsViewModelTests
         Assert.True(deleted);
         Assert.Equal(CommentsViewStatus.Empty, viewModel.State.Status);
         Assert.Empty(viewModel.State.VisibleComments);
-        Assert.Equal(("c1", "del-tok"), Assert.Single(service.DeleteCalls));
+        Assert.Equal("c1", Assert.Single(service.DeleteCalls));
     }
 
     [Fact]
@@ -632,14 +632,14 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            DeleteCommentHandler = (_, _) => Task.FromResult(
+            DeleteCommentHandler = _ => Task.FromResult(
                 new YouTubeCommentActionResult(false, "Could not delete comment."))
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
         viewModel.EnsureLoaded();
         service.Requests[0].Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Alice", "Mine", "1m ago", 0, DeleteAction: "del-tok")],
+            [new YouTubeComment("c1", "Alice", "Mine", "1m ago", 0, CanDelete: true)],
             true,
             "Comments loaded."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
@@ -658,7 +658,7 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            PostReplyHandler = (parentId, text, replyAction) =>
+            PostReplyHandler = (parentId, text) =>
                 Task.FromResult(new YouTubeCommentPostResult(
                     true,
                     new YouTubeComment("reply-1", "Alice", text, "Just now", 0, parentId)))
@@ -667,7 +667,7 @@ public sealed class CommentsViewModelTests
         viewModel.SetVideo("aaaaaaaaaaa");
         var request = Assert.Single(service.Requests);
         request.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Bob", "Parent comment", "1h ago", 2, ReplyAction: "reply-token-1")],
+            [new YouTubeComment("c1", "Bob", "Parent comment", "1h ago", 2, CanReply: true)],
             true,
             "Loaded"));
 
@@ -680,7 +680,7 @@ public sealed class CommentsViewModelTests
         var posted = await viewModel.PostReplyAsync("c1", "  Hello Bob!  ", "Alice");
         Assert.True(posted);
         Assert.Single(service.ReplyPostCalls);
-        Assert.Equal(("c1", "Hello Bob!", "reply-token-1"), service.ReplyPostCalls[0]);
+        Assert.Equal(("c1", "Hello Bob!"), service.ReplyPostCalls[0]);
 
         Assert.Equal(["c1", "reply-1"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
         Assert.False(viewModel.State.VisibleComments[0].IsReplying);
@@ -698,8 +698,8 @@ public sealed class CommentsViewModelTests
         var request = Assert.Single(service.Requests);
         request.Completion.SetResult(new YouTubeCommentsResult(
             [
-                new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyCount: 1, ReplyAction: "tok-1"),
-                new YouTubeComment("r1", "@Alice", "First reply", "30m ago", 0, ParentId: "c1", ReplyAction: "tok-2")
+                new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyCount: 1, CanReply: true),
+                new YouTubeComment("r1", "@Alice", "First reply", "30m ago", 0, ParentId: "c1", CanReply: true)
             ],
             true,
             "Loaded"));
@@ -727,14 +727,14 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            PostReplyHandler = (_, _, _) =>
+            PostReplyHandler = (_, _) =>
                 Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Rate limited"))
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
         var request = Assert.Single(service.Requests);
         request.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyAction: "tok-1")],
+            [new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, CanReply: true)],
             true,
             "Loaded"));
 
@@ -753,25 +753,24 @@ public sealed class CommentsViewModelTests
     private sealed class ControlledCommentService : IYouTubeCommentService
     {
         public bool SetCommentLikeResult { get; set; } = true;
-        public List<(string CommentId, bool Like, string? ActionToken)> LikeCalls { get; } = [];
+        public List<(string CommentId, bool Like)> LikeCalls { get; } = [];
 
         public Task<bool> SetCommentLikeAsync(
             string commentId,
             bool like,
-            string? actionToken,
             CancellationToken cancellationToken = default)
         {
-            LikeCalls.Add((commentId, like, actionToken));
+            LikeCalls.Add((commentId, like));
             return Task.FromResult(SetCommentLikeResult);
         }
         public List<(string VideoId, string Text)> PostCalls { get; } = [];
-        public List<(string ParentCommentId, string Text, string? ReplyAction)> ReplyPostCalls { get; } = [];
-        public List<(string CommentId, string Text, string? UpdateAction)> UpdateCalls { get; } = [];
-        public List<(string CommentId, string? DeleteAction)> DeleteCalls { get; } = [];
+        public List<(string ParentCommentId, string Text)> ReplyPostCalls { get; } = [];
+        public List<(string CommentId, string Text)> UpdateCalls { get; } = [];
+        public List<string> DeleteCalls { get; } = [];
         public Func<string, string, Task<YouTubeCommentPostResult>>? PostCommentHandler { get; init; }
-        public Func<string, string, string?, Task<YouTubeCommentPostResult>>? PostReplyHandler { get; init; }
-        public Func<string, string, string?, Task<YouTubeCommentPostResult>>? UpdateCommentHandler { get; init; }
-        public Func<string, string?, Task<YouTubeCommentActionResult>>? DeleteCommentHandler { get; init; }
+        public Func<string, string, Task<YouTubeCommentPostResult>>? PostReplyHandler { get; init; }
+        public Func<string, string, Task<YouTubeCommentPostResult>>? UpdateCommentHandler { get; init; }
+        public Func<string, Task<YouTubeCommentActionResult>>? DeleteCommentHandler { get; init; }
 
         public Task<YouTubeCommentPostResult> PostCommentAsync(
             string videoId,
@@ -787,35 +786,32 @@ public sealed class CommentsViewModelTests
         public Task<YouTubeCommentPostResult> PostReplyAsync(
             string parentCommentId,
             string text,
-            string? replyAction,
             CancellationToken cancellationToken = default)
         {
-            ReplyPostCalls.Add((parentCommentId, text, replyAction));
+            ReplyPostCalls.Add((parentCommentId, text));
             return PostReplyHandler is not null
-                ? PostReplyHandler(parentCommentId, text, replyAction)
+                ? PostReplyHandler(parentCommentId, text)
                 : Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Not configured"));
         }
 
         public Task<YouTubeCommentPostResult> UpdateCommentAsync(
             string commentId,
             string text,
-            string? updateAction,
             CancellationToken cancellationToken = default)
         {
-            UpdateCalls.Add((commentId, text, updateAction));
+            UpdateCalls.Add((commentId, text));
             return UpdateCommentHandler is not null
-                ? UpdateCommentHandler(commentId, text, updateAction)
+                ? UpdateCommentHandler(commentId, text)
                 : Task.FromResult(new YouTubeCommentPostResult(false, ErrorMessage: "Not configured"));
         }
 
         public Task<YouTubeCommentActionResult> DeleteCommentAsync(
             string commentId,
-            string? deleteAction,
             CancellationToken cancellationToken = default)
         {
-            DeleteCalls.Add((commentId, deleteAction));
+            DeleteCalls.Add(commentId);
             return DeleteCommentHandler is not null
-                ? DeleteCommentHandler(commentId, deleteAction)
+                ? DeleteCommentHandler(commentId)
                 : Task.FromResult(new YouTubeCommentActionResult(false, "Not configured"));
         }
 

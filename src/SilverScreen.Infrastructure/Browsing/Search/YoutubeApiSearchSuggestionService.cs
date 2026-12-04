@@ -21,8 +21,8 @@ public sealed class YoutubeApiSearchSuggestionService(
 
         try
         {
-            return await _clientProvider.GetClient().Suggestions
-                .GetAsync(query.Trim(), cancellationToken)
+            return await _clientProvider.GetClient().Search
+                .GetSuggestionsAsync(query.Trim(), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
