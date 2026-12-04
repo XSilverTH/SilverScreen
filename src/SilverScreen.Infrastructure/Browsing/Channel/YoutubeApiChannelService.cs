@@ -4,6 +4,7 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.YouTube;
+using YoutubeAPI.Clients;
 using YoutubeAPI;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
@@ -170,19 +171,11 @@ public sealed class YoutubeApiChannelService(
         try
         {
             var client = _clientProvider.GetAuthenticatedClient();
-            var parsed = ChannelId.TryParse(channelIdOrUrl, out var parsedId);
-            var channel = parsed
-                ? ChannelReference.FromId(parsedId)
-                : ChannelReference.Parse(channelIdOrUrl);
-
-            if (subscribe)
-                await client.Channels.SubscribeAsync(channel, cancellationToken).ConfigureAwait(false);
-            else
-                await client.Channels.UnsubscribeAsync(channel, cancellationToken).ConfigureAwait(false);
-
-            var resolvedChannelId = parsed
-                ? parsedId
-                : (await client.Channels.GetAsync(channel, cancellationToken).ConfigureAwait(false)).Id;
+            var resolvedChannelId = await MutateSubscriptionAsync(
+                client.Channels,
+                channelIdOrUrl,
+                subscribe,
+                cancellationToken).ConfigureAwait(false);
 
             UpdateSubscribedChannelsCache(client, resolvedChannelId.Value, subscribe);
             _firstPageCache.Clear();
@@ -206,6 +199,27 @@ public sealed class YoutubeApiChannelService(
             return new ChannelSubscriptionResult(false, !subscribe,
                 subscribe ? "Could not subscribe to channel." : "Could not unsubscribe from channel.");
         }
+    }
+
+    internal static async Task<ChannelId> MutateSubscriptionAsync(
+        IChannelsClient channels,
+        string channelIdOrUrl,
+        bool subscribe,
+        CancellationToken cancellationToken)
+    {
+        var resolvedChannelId = ChannelId.TryParse(channelIdOrUrl, out var parsedId)
+            ? parsedId
+            : (await channels.GetAsync(
+                ChannelReference.Parse(channelIdOrUrl),
+                cancellationToken).ConfigureAwait(false)).Id;
+        var canonicalReference = ChannelReference.FromId(resolvedChannelId);
+
+        if (subscribe)
+            await channels.SubscribeAsync(canonicalReference, cancellationToken).ConfigureAwait(false);
+        else
+            await channels.UnsubscribeAsync(canonicalReference, cancellationToken).ConfigureAwait(false);
+
+        return resolvedChannelId;
     }
 
     private async Task<ChannelPage> LoadFirstPageCoalescedAsync(
