@@ -11,9 +11,9 @@ namespace SilverScreen.Tests.Player;
 public sealed class LibMpvPlayerTests
 {
     [Fact]
-    public void LoadAssumesPlaybackStartsUnpausedUntilMpvReportsOtherwise()
+    public void LoadKeepsShowingLoadingUntilMpvStartsPlayback()
     {
-        var native = new RecordingNative();
+        var native = new RecordingNative { KeepEventLoopAlive = true };
         var resolver = new FakeMediaResolver();
         using var player = new LibMpvPlayer(native, action => action(), resolver);
         var states = new ConcurrentQueue<LibMpvPlaybackState>();
@@ -23,6 +23,15 @@ public sealed class LibMpvPlayerTests
 
         Assert.True(SpinWait.SpinUntil(
             () => states.Any(state => state is { IsLoading: true, IsPaused: false }), TimeSpan.FromSeconds(2)));
+
+        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        Assert.True(SpinWait.SpinUntil(
+            () => states.Any(state => state is { HasMedia: true, IsLoading: true }), TimeSpan.FromSeconds(2)));
+        Assert.DoesNotContain(states, state => state is { HasMedia: true, IsLoading: false });
+
+        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+        Assert.True(SpinWait.SpinUntil(
+            () => states.Any(state => state is { HasMedia: true, IsLoading: false }), TimeSpan.FromSeconds(2)));
     }
 
     [Fact]

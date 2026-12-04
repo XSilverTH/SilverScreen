@@ -23,6 +23,7 @@ internal enum LibMpvEventId
     EndFile = 7,
     FileLoaded = 8,
     VideoReconfig = 17,
+    PlaybackRestart = 21,
     PropertyChange = 22
 }
 

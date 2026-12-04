@@ -742,6 +742,15 @@ public sealed partial class LibMpvPlayer : IDisposable
                 HandleFileLoaded();
                 LogHardwareDecodingStatus();
                 break;
+            case LibMpvEventId.PlaybackRestart:
+                lock (_gate)
+                {
+                    if (!_state.HasMedia || !_state.IsLoading) break;
+                    _state = _state with { IsLoading = false };
+                }
+
+                PublishState();
+                break;
             case LibMpvEventId.VideoReconfig:
                 LogHardwareDecodingStatus();
                 break;
@@ -937,7 +946,6 @@ public sealed partial class LibMpvPlayer : IDisposable
             _state = _state with
             {
                 HasMedia = true,
-                IsLoading = false,
                 IsLive = resolvedMedia?.IsLive ?? false,
                 SubtitleTracks = subtitleTracks,
                 Chapters = chapters

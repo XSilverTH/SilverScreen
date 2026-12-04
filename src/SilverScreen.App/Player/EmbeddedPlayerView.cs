@@ -152,6 +152,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             _overlay.Timeline.Reset();
             _overlay.Timeline.SetExpectedMedia(first.Duration, first.Duration <= TimeSpan.Zero);
             _overlay.InfoPanel.SetVideo(first);
+            _overlay.SetLoading(true);
             _overlay.Chrome.RegisterActivity();
             _overlay.ControlsBar.SetVolume(100);
             _overlay.ControlsBar.SetSpeed(1);
@@ -160,7 +161,6 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
                 _preferences.GetPreferences().Quality.ToPersistedString(),
                 firstLocalEntry, !string.IsNullOrWhiteSpace(first.LocalFilePath));
             _overlay.HeaderBar.UpdateCurrentVideo(first);
-            _overlay.Loading.SetLoading(true);
             _overlay.ControlsBar.SetQueueControls(request.Videos.Length > 1, startIndex > 0,
                 startIndex < request.Videos.Length - 1, player_queue_split_view.ShowSidebar);
             PresentPlayer();
@@ -271,9 +271,14 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
 
     private void OnStateChanged(object? sender, LibMpvPlaybackState state)
     {
+        var isIdle = state is { PlaylistIndex: < 0, HasMedia: false, IsLoading: false };
+        // A queued idle snapshot from before Load does not belong to the active request.
+        if (isIdle && _session.Request is not null)
+            return;
+
         IsPaused = state.IsPaused;
         _session.UpdatePlayback(state);
-        var count = _queueService.Items.Count;
+        var count = isIdle ? 0 : _queueService.Items.Count;
         _overlay.SyncState(state, count > 1, state.PlaylistIndex > 0, state.PlaylistIndex < count - 1,
             player_queue_split_view.ShowSidebar);
         PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
@@ -353,8 +358,9 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
 
     private void EndSession(bool stop)
     {
-        if (stop) _player.Stop();
+        // Stop publishes an idle state; release the active request first.
         _session.EndSession();
+        if (stop) _player.Stop();
         PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

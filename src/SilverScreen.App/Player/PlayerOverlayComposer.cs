@@ -149,7 +149,7 @@ internal sealed class PlayerOverlayComposer : IDisposable
     }
 
     public PlayerSurfaceView Surface { get; }
-    public PlayerLoadingView Loading { get; }
+    private PlayerLoadingView Loading { get; }
     public PlayerErrorView Error { get; }
     public PlayerHeaderBarView HeaderBar { get; }
     private PlayerCenterControlsView CenterControls { get; }
@@ -180,7 +180,6 @@ internal sealed class PlayerOverlayComposer : IDisposable
         LastState = state;
         var chromeVisible = Chrome.ControlsVisible;
         CenterControls.SetPlaybackState(state is { HasMedia: true, IsPaused: false });
-        CenterControls.SetLoading(state.IsLoading);
         if (state.IsLive && state.HasMedia)
             Timeline.SetExpectedMedia(state.Duration, true);
         Timeline.UpdatePosition(state, chromeVisible);
@@ -188,10 +187,16 @@ internal sealed class PlayerOverlayComposer : IDisposable
         ControlsBar.SetVolume(state.Volume);
         ControlsBar.SetSpeed(state.Speed);
         ControlsBar.UpdateSubtitleTracks(state.SubtitleTracks, true);
-        if (state.IsLoading) Loading.SetLoading(true);
-        else if (state.IsBuffering) Loading.SetBuffering(true, state.BufferingPercent);
-        else Loading.Reset();
+        SetLoading(state.IsLoading, state.IsBuffering, state.BufferingPercent);
         ControlsBar.SetQueueControls(hasQueue, canPrev, canNext, isQueueOpen);
+    }
+
+    public void SetLoading(bool isLoading, bool isBuffering = false, int bufferingPercent = 0)
+    {
+        CenterControls.SetLoading(isLoading);
+        if (isLoading) Loading.SetLoading(true);
+        else if (isBuffering) Loading.SetBuffering(true, bufferingPercent);
+        else Loading.Reset();
     }
 
     public void SyncSessionVideo(VideoSummary video, string targetQuality)
@@ -206,8 +211,7 @@ internal sealed class PlayerOverlayComposer : IDisposable
 
     public void SyncSessionFailed(string detail, VideoSummary? failedVideo)
     {
-        Loading.Reset();
-        CenterControls.SetLoading(false);
+        SetLoading(false);
         Error.ShowError(detail, failedVideo);
         ControlsBar.SetMetadata(Error.CurrentErrorInfo?.Title ?? "Playback Error",
             Error.CurrentErrorInfo?.Message ?? detail, null);
@@ -219,8 +223,7 @@ internal sealed class PlayerOverlayComposer : IDisposable
         Osd.HideImmediate();
         Stats.Close();
         Error.ClearError();
-        Loading.Reset();
-        CenterControls.SetLoading(false);
+        SetLoading(false);
         InfoPanel.SetVideo(null);
         ControlsBar.SetQueueControls(false, false, false, false);
         CommentsCue.Hide();
