@@ -1,3 +1,6 @@
+using YoutubeAPI;
+using System.Runtime.CompilerServices;
+
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.YouTube;
@@ -201,6 +204,77 @@ public sealed class YoutubeApiMediaResolverTests
         var failure = Assert.IsType<YouTubeMediaResolutionResult.Failure>(result.Value);
         Assert.DoesNotContain(secret, failure.StatusMessage, StringComparison.Ordinal);
         Assert.Contains("[REDACTED]", failure.StatusMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resolver_AccountSwitchDoesNotPublishLateManifestIntoNewAccountCache(bool preload)
+    {
+        var baseTime = DateTimeOffset.FromUnixTimeSeconds(1_757_000_000);
+        var clock = new FakeTimeProvider(baseTime);
+        var clientA = (YouTubeClient)RuntimeHelpers.GetUninitializedObject(typeof(YouTubeClient));
+        var clientB = (YouTubeClient)RuntimeHelpers.GetUninitializedObject(typeof(YouTubeClient));
+        var provider = new FakeYouTubeClientProvider(clientA);
+        var firstFetchEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var resolver = new YoutubeApiMediaResolver(
+            new FakePreferencesService(new AppPreferences()),
+            async (_, cancellationToken) =>
+            {
+                var call = Interlocked.Increment(ref calls);
+                if (call == 1)
+                {
+                    firstFetchEntered.TrySetResult();
+                    await releaseFirstFetch.Task.WaitAsync(cancellationToken);
+                }
+                return CreateManifest(baseTime + TimeSpan.FromHours(6), version: call);
+            },
+            (_, _) => throw new InvalidOperationException("Details fetch should not run."),
+            timeProvider: clock,
+            clientProvider: provider);
+
+        Task<YouTubeMediaResolutionResult>? oldResolve = null;
+        Task? oldPreload = null;
+        if (preload)
+            oldPreload = resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"]);
+        else
+            oldResolve = resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
+
+        try
+        {
+            await firstFetchEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            provider.Current = clientB;
+            var accountBResult = await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p")
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            var accountBMedia = Assert.IsType<YouTubeMediaResolutionResult.Success>(accountBResult.Value).Media;
+            Assert.Contains("v=2", accountBMedia.VideoUrl);
+
+            releaseFirstFetch.TrySetResult();
+            if (preload)
+                await oldPreload!.WaitAsync(TimeSpan.FromSeconds(5));
+            else
+            {
+                var accountAResult = await oldResolve!.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.IsType<YouTubeMediaResolutionResult.Failure>(accountAResult.Value);
+            }
+
+            var cachedBResult = await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
+            var cachedBMedia = Assert.IsType<YouTubeMediaResolutionResult.Success>(cachedBResult.Value).Media;
+            Assert.Equal(accountBMedia.VideoUrl, cachedBMedia.VideoUrl);
+            Assert.Equal(2, calls);
+
+            provider.Current = clientA;
+            var refreshedAResult = await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
+            var refreshedAMedia = Assert.IsType<YouTubeMediaResolutionResult.Success>(refreshedAResult.Value).Media;
+            Assert.Contains("v=3", refreshedAMedia.VideoUrl);
+            Assert.Equal(3, calls);
+        }
+        finally
+        {
+            releaseFirstFetch.TrySetResult();
+        }
     }
 
     [Fact]
@@ -422,6 +496,15 @@ public sealed class YoutubeApiMediaResolverTests
             [],
             null,
             LiveBroadcastState.None);
+    }
+
+    private sealed class FakeYouTubeClientProvider(YouTubeClient initial) : IYouTubeClientProvider
+    {
+        public YouTubeClient Current { get; set; } = initial;
+
+        public YouTubeClient GetClient() => Current;
+
+        public YouTubeClient GetAuthenticatedClient() => Current;
     }
 
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService
