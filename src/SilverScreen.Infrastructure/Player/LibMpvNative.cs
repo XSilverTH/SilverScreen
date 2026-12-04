@@ -146,7 +146,7 @@ internal interface ILibMpvNativeApi : IDisposable
 
 internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
 {
-    private const nuint MinimumClientApiVersion = ((nuint)1 << 16) | 108u;
+    private const nuint MinimumClientApiVersion = 0x1006C;
     private const string MinimumVersionError = "libmpv client API 1.108 or newer is required.";
     private static readonly string[] MpvLibraryNames = ["libmpv.so.2", "libmpv.so.1", "libmpv.so"];
     private static readonly string[] EpoxyLibraryNames = ["libepoxy.so.0", "libepoxy.so"];
