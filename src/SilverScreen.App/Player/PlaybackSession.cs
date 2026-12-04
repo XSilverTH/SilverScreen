@@ -175,7 +175,7 @@ internal sealed class PlaybackSession : IDisposable
             return;
         }
 
-        var firstVideo = PlaybackCoordinator.GetVideoAt(request, 0);
+        var firstVideo = PlaybackCoordinator.GetVideoAt(request, request.EffectiveStartIndex);
         if (firstVideo is null || string.IsNullOrWhiteSpace(firstVideo.Id))
         {
             Fail("That video is missing its id, so playback cannot start.");
@@ -184,14 +184,14 @@ internal sealed class PlaybackSession : IDisposable
 
         Reset();
         Request = request;
-        CurrentPlaylistIndex = 0;
+        CurrentPlaylistIndex = request.EffectiveStartIndex;
         CurrentVideo = firstVideo;
         HasMedia = false;
         _playbackId = _coordinator.RegisterActivePlayback(request);
         _cookieFile = _coordinator.AcquireCookieFileLease();
 
         LoadVideo(firstVideo);
-        VideoChanged?.Invoke(firstVideo, 0);
+        VideoChanged?.Invoke(firstVideo, request.EffectiveStartIndex);
     }
 
     public void UpdatePlayback(LibMpvPlaybackState state)

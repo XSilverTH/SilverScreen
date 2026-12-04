@@ -70,6 +70,30 @@ public sealed class PlaybackSessionTests : IDisposable
     }
 
     [Fact]
+    public void Start_InitializesSessionAtEffectiveStartIndex()
+    {
+        var v1 = CreateVideo("dQw4w9WgXcQ", "First Video");
+        var v2 = CreateVideo("abc123_X-yZ", "Second Video");
+        var request = new PlaybackRequest([v1, v2], 1);
+        VideoSummary? changedVideo = null;
+        var changedIndex = -1;
+        _session.VideoChanged += (video, index) =>
+        {
+            changedVideo = video;
+            changedIndex = index;
+        };
+
+        _session.Start(request);
+
+        Assert.Same(request, _session.Request);
+        Assert.Equal(v2, _session.CurrentVideo);
+        Assert.Equal(1, _session.CurrentPlaylistIndex);
+        Assert.Equal(v2, changedVideo);
+        Assert.Equal(1, changedIndex);
+    }
+
+
+    [Fact]
     public void Start_WithCookieProvider_LeasesCookieFileAndExposesCookieFilePath()
     {
         const string cookiePath = "/tmp/test-cookies.txt";

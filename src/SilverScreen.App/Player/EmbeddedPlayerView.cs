@@ -132,6 +132,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
 
             EndSession(true);
             _loadedRequest = null;
+            _lastPlaybackRequest = request;
             _session.Start(request);
             _syncingQueue = true;
             try
@@ -302,7 +303,7 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
     {
         Logger.Error("Embedded playback failed: {Detail}", detail);
         _failedVideo = _session.CurrentVideo ??
-                       _loadedRequest?.Videos.FirstOrDefault() ?? _lastPlaybackRequest?.Videos.FirstOrDefault();
+                       GetSelectedVideo(_loadedRequest) ?? GetSelectedVideo(_lastPlaybackRequest);
         _overlay.SyncSessionFailed(detail, _failedVideo);
         PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -449,6 +450,12 @@ public partial class EmbeddedPlayerView : ViewBase<OverlaySplitView>, IEmbeddedP
             _library?.TryGetPlayableEntry(current.Id),
             option.IsOffline);
         _player.SetQuality(option.Quality);
+    }
+
+    private static VideoSummary? GetSelectedVideo(PlaybackRequest? request)
+    {
+        if (request is null || request.Videos.IsDefaultOrEmpty) return null;
+        return request.Videos[request.EffectiveStartIndex];
     }
 
     private static string? ValidatePlaybackRequest(PlaybackRequest request)
