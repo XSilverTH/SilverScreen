@@ -48,6 +48,7 @@ public sealed partial class LibMpvPlayer : IDisposable
     });
 
     private readonly Action<Action> _dispatch;
+    private readonly Func<TimeSpan, CancellationToken, Task>? _streamAvailabilityWait;
     private readonly TimeSpan _freshStreamRetryDelay;
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
@@ -100,8 +101,10 @@ public sealed partial class LibMpvPlayer : IDisposable
         ILibMpvNativeApi native,
         Action<Action> dispatch,
         IYouTubeMediaResolver? mediaResolver = null,
-        TimeSpan? freshStreamRetryDelay = null)
-        : this(new Lazy<ILibMpvNativeApi>(() => native), dispatch, mediaResolver, freshStreamRetryDelay)
+        TimeSpan? freshStreamRetryDelay = null,
+        Func<TimeSpan, CancellationToken, Task>? streamAvailabilityWait = null)
+        : this(new Lazy<ILibMpvNativeApi>(() => native), dispatch, mediaResolver, freshStreamRetryDelay,
+            false, streamAvailabilityWait)
     {
     }
 
@@ -110,12 +113,14 @@ public sealed partial class LibMpvPlayer : IDisposable
         Action<Action> dispatch,
         IYouTubeMediaResolver? mediaResolver = null,
         TimeSpan? freshStreamRetryDelay = null,
-        bool lazy = false)
+        bool lazy = false,
+        Func<TimeSpan, CancellationToken, Task>? streamAvailabilityWait = null)
     {
         _lazyNative = lazyNative ?? throw new ArgumentNullException(nameof(lazyNative));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _mediaResolver = mediaResolver;
         _freshStreamRetryDelay = freshStreamRetryDelay ?? DefaultFreshStreamRetryDelay;
+        _streamAvailabilityWait = streamAvailabilityWait;
         if (!lazy) EnsureInitialized();
     }
 
@@ -1447,7 +1452,9 @@ public sealed partial class LibMpvPlayer : IDisposable
             return;
 
         Dispatch(() => StreamDelayDetected?.Invoke(this, boundedDelay));
-        await Task.Delay(boundedDelay, cancellationToken).ConfigureAwait(false);
+
+        await (_streamAvailabilityWait?.Invoke(boundedDelay, cancellationToken) ??
+               Task.Delay(boundedDelay, cancellationToken)).ConfigureAwait(false);
     }
 
     private bool CanAttemptExpiredRecoveryLocked()

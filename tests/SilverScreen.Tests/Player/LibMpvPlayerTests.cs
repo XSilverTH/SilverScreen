@@ -1236,7 +1236,7 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
-    public void Load_WithFutureAvailableAt_RaisesStreamDelayDetectedAndWaitsBeforeLoadfile()
+    public async Task Load_WithFutureAvailableAt_RaisesStreamDelayDetectedAndWaitsBeforeLoadfile()
     {
         var native = new RecordingNative();
         var resolver = new FakeMediaResolver();
@@ -1246,18 +1246,30 @@ public sealed class LibMpvPlayerTests
             "1080p",
             DateTimeOffset.UtcNow.AddHours(6),
             null,
-            AvailableAt: DateTimeOffset.UtcNow.AddMilliseconds(300)));
+            AvailableAt: DateTimeOffset.UtcNow.AddHours(1)));
+        var delayDetected = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseWait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        using var player = new LibMpvPlayer(native, action => action(), resolver);
-        var detectedDelays = new ConcurrentQueue<TimeSpan>();
-        player.StreamDelayDetected += (_, d) => detectedDelays.Enqueue(d);
+        using var player = new LibMpvPlayer(
+            native,
+            action => action(),
+            resolver,
+            streamAvailabilityWait: (_, _) =>
+            {
+                waitStarted.TrySetResult();
+                return releaseWait.Task;
+            });
+        player.StreamDelayDetected += (_, delay) => delayDetected.TrySetResult(delay);
 
         player.Load(new PlaybackRequest([Video("vid1_123456")]), new AppPreferences());
 
-        Assert.True(SpinWait.SpinUntil(() => !detectedDelays.IsEmpty, TimeSpan.FromSeconds(2)));
-        Assert.True(detectedDelays.TryPeek(out var delay) && delay > TimeSpan.Zero);
+        var delay = await delayDetected.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(delay > TimeSpan.Zero);
         Assert.DoesNotContain("loadfile|https://cdn.example.com/vid1-delayed.webm|replace", native.Commands);
 
+        releaseWait.SetResult();
         Assert.True(SpinWait.SpinUntil(
             () => native.Commands.Contains("loadfile|https://cdn.example.com/vid1-delayed.webm|replace"),
             TimeSpan.FromSeconds(2)));
