@@ -60,6 +60,7 @@ public sealed class PreferencesTests : IDisposable
             YtDlpExecutablePath = "/custom/yt-dlp",
             Quality = VideoQuality.P1080,
             PreferredSubtitleLanguage = "en",
+            SubtitlesEnabled = false,
             YouTubeLanguage = "es",
             PlaybackBackendKind = PlaybackBackendKind.Embedded,
             OpenInFullscreen = false,
@@ -92,6 +93,7 @@ public sealed class PreferencesTests : IDisposable
         Assert.Equal("/custom/yt-dlp", loaded.YtDlpExecutablePath);
         Assert.Equal(VideoQuality.P1080, loaded.Quality);
         Assert.Equal("en", loaded.PreferredSubtitleLanguage);
+        Assert.False(loaded.SubtitlesEnabled);
         Assert.Equal("es", loaded.YouTubeLanguage);
         Assert.Equal("es", loaded.GetEffectiveYouTubeLanguage());
         Assert.Equal(PlaybackBackendKind.Embedded, loaded.PlaybackBackendKind);

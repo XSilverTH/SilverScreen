@@ -49,8 +49,11 @@ public sealed class LibMpvPlayerTests
         Assert.Contains(("pause", false), native.FlagProperties);
     }
 
-    [Fact]
-    public void Load_DirectAdaptiveStream_OpensAudioWithVideoAndAddsCaptionsAsynchronously()
+    [Theory]
+    [InlineData(true, "select")]
+    [InlineData(false, "auto")]
+    public void Load_DirectAdaptiveStream_OpensAudioWithVideoAndAddsCaptionsAsynchronously(
+        bool subtitlesEnabled, string preferredTrackFlag)
     {
         var native = new RecordingNative();
         var resolver = new FakeMediaResolver();
@@ -69,7 +72,7 @@ public sealed class LibMpvPlayerTests
                 new ResolvedSubtitleTrack("https://cdn.example.com/sub-en.vtt", "en", "English", false)
             ]));
         using var player = new LibMpvPlayer(native, action => action(), resolver);
-        var prefs = new AppPreferences { PreferredSubtitleLanguage = "en" };
+        var prefs = new AppPreferences { PreferredSubtitleLanguage = "en", SubtitlesEnabled = subtitlesEnabled };
 
         player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), prefs);
 
@@ -96,7 +99,8 @@ public sealed class LibMpvPlayerTests
             TimeSpan.FromSeconds(2)));
         Assert.Contains("async|sub-add|https://cdn.example.com/sub-fr.vtt|auto|French|fr", native.Commands);
         Assert.Contains("async|sub-add|https://cdn.example.com/sub-en-auto.vtt|auto|English (auto)|en", native.Commands);
-        Assert.Contains("async|sub-add|https://cdn.example.com/sub-en.vtt|select|English|en", native.Commands);
+        Assert.Contains($"async|sub-add|https://cdn.example.com/sub-en.vtt|{preferredTrackFlag}|English|en",
+            native.Commands);
         Assert.DoesNotContain(native.Commands, c => c.StartsWith("audio-add|", StringComparison.Ordinal));
 
         player.SetPaused(true);
@@ -140,8 +144,10 @@ public sealed class LibMpvPlayerTests
             TimeSpan.FromSeconds(2)));
     }
 
-    [Fact]
-    public void Load_LocalFile_BypassesResolverAndLoadsDirectly()
+    [Theory]
+    [InlineData(true, "auto")]
+    [InlineData(false, "no")]
+    public void Load_LocalFile_BypassesResolverAndHonorsSubtitleSetting(bool subtitlesEnabled, string expectedSid)
     {
         var native = new RecordingNative();
         var resolver = new FakeMediaResolver();
@@ -149,7 +155,7 @@ public sealed class LibMpvPlayerTests
         var localVideo = new VideoSummary("local-1", "Local Video", "Local", TimeSpan.FromMinutes(2), "", false,
             LocalFilePath: "/tmp/test-video.mkv");
 
-        player.Load(new PlaybackRequest([localVideo]), new AppPreferences());
+        player.Load(new PlaybackRequest([localVideo]), new AppPreferences { SubtitlesEnabled = subtitlesEnabled });
 
         Assert.True(SpinWait.SpinUntil(
             () => native.Commands.Contains("loadfile|/tmp/test-video.mkv|replace"),
@@ -159,7 +165,7 @@ public sealed class LibMpvPlayerTests
         Assert.Contains(("user-agent", "libmpv"), native.StringProperties);
         Assert.Contains("change-list|audio-files|clr|", native.Commands);
         Assert.DoesNotContain(native.Commands, c => c.StartsWith("change-list|audio-files|append|", StringComparison.Ordinal));
-        Assert.Contains(("sid", "auto"), native.StringProperties);
+        Assert.Contains(("sid", expectedSid), native.StringProperties);
     }
 
     [Fact]

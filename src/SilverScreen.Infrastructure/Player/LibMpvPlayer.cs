@@ -990,9 +990,9 @@ public sealed partial class LibMpvPlayer : IDisposable
         var subtitlesToAdd = resolvedMedia?.Subtitles;
         if (reload is not null || subtitlesToAdd is { Count: > 0 })
         {
-            var preferredSubLang = reload is not null
-                ? reload.SelectedSubtitleLanguage
-                : preferences?.PreferredSubtitleLanguage;
+            var preferredSubLang = preferences is { SubtitlesEnabled: true }
+                ? reload?.SelectedSubtitleLanguage ?? preferences.PreferredSubtitleLanguage
+                : null;
             Enqueue(() =>
             {
                 if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
@@ -1149,7 +1149,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                     video.LocalFilePath,
                     null,
                     null,
-                    true,
+                    preferences.SubtitlesEnabled,
                     autoAdvance));
                 return;
             }
@@ -1264,7 +1264,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         string videoUrl,
         string? audioUrl,
         string? userAgent,
-        bool isLocal,
+        bool autoSelectSubtitles,
         bool autoAdvance)
     {
         if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
@@ -1275,7 +1275,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
         if (!string.IsNullOrWhiteSpace(audioUrl))
             Check(Native.Command(_handle, "change-list", "audio-files", "append", audioUrl));
-        Check(Native.SetPropertyString(_handle, "sid", isLocal ? "auto" : "no"));
+        Check(Native.SetPropertyString(_handle, "sid", autoSelectSubtitles ? "auto" : "no"));
         Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
         Check(Native.SetPropertyFlag(_handle, "pause", false));
         Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));

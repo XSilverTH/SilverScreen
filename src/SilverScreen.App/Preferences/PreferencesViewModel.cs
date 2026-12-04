@@ -82,7 +82,7 @@ public sealed class PreferencesViewModel
 
         var normalizedState = Normalize(editorState, changedOption);
         _preferences = _preferencesService.GetPreferences();
-        var preferences = ToPreferences(normalizedState);
+        var preferences = ToPreferences(normalizedState, _preferences);
 
         try
         {
@@ -156,9 +156,9 @@ public sealed class PreferencesViewModel
         };
     }
 
-    private static AppPreferences ToPreferences(PreferencesEditorState state)
+    private static AppPreferences ToPreferences(PreferencesEditorState state, AppPreferences current)
     {
-        return new AppPreferences
+        return current with
         {
             ThemeMode = state.Theme,
             Quality = state.VideoQuality,

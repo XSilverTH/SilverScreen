@@ -36,6 +36,7 @@ public sealed record AppPreferences
     public PreferredVideoCodec PreferredCodec { get; set; } = PreferredVideoCodec.Any;
 
     public string PreferredSubtitleLanguage { get; set; } = string.Empty;
+    public bool SubtitlesEnabled { get; set; } = true;
     public string YouTubeLanguage { get; set; } = DefaultYouTubeLanguage;
     public const string DefaultYouTubeLanguage = "en";
 

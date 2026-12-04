@@ -133,6 +133,20 @@ public sealed class PreferencesViewModelTests
     }
 
     [Fact]
+    public void Save_LeavesCaptionToggleChangedSinceOpeningPreferencesIntact()
+    {
+        var service = new FakePreferencesService(new AppPreferences { PreferredSubtitleLanguage = "en" });
+        var viewModel = new PreferencesViewModel(service);
+        service.SavePreferences(service.GetPreferences() with { SubtitlesEnabled = false });
+
+        var result = viewModel.Save(viewModel.EditorState with { VideoQuality = VideoQuality.P1080 });
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(VideoQuality.P1080, service.Saved!.Quality);
+        Assert.False(service.Saved.SubtitlesEnabled);
+    }
+
+    [Fact]
     public void Save_WithEmptyExecutablePaths_PersistsDefaultsWhilePreservingEditorText()
     {
         var service = new FakePreferencesService(new AppPreferences());
