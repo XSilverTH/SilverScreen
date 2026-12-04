@@ -1006,6 +1006,11 @@ public sealed class LibMpvPlayerTests
         try
         {
             using var player = new LibMpvPlayer(native, action => action(), resolver);
+            var positionUpdated = false;
+            player.StateChanged += (_, state) =>
+            {
+                if (state.Position == TimeSpan.FromSeconds(42.5d)) positionUpdated = true;
+            };
             player.Load(new PlaybackRequest([Video("vid1_123456")]),
                 new AppPreferences { PreferredCodec = PreferredVideoCodec.Vp9 });
             Assert.True(SpinWait.SpinUntil(
@@ -1014,7 +1019,7 @@ public sealed class LibMpvPlayerTests
 
             native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, pProp));
             player.HandleFileLoaded();
-            Assert.True(SpinWait.SpinUntil(() => native.EventsToYield.IsEmpty, TimeSpan.FromSeconds(2)));
+            Assert.True(SpinWait.SpinUntil(() => positionUpdated, TimeSpan.FromSeconds(2)));
 
             resolver.SetMedia("vid1_123456", new ResolvedMedia(
                 "https://cdn.example.com/vid1-720p.webm", "https://cdn.example.com/aud1.webm", "720p",
