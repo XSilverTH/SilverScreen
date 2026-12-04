@@ -1318,31 +1318,39 @@ public sealed partial class LibMpvPlayer : IDisposable
         if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
             return;
 
-        Check(Native.SetPropertyString(_handle, "user-agent",
-            string.IsNullOrWhiteSpace(userAgent) ? "libmpv" : userAgent));
-        Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
-        if (!string.IsNullOrWhiteSpace(audioUrl))
-            Check(Native.Command(_handle, "change-list", "audio-files", "append", audioUrl));
-        Check(Native.SetPropertyString(_handle, "sid", autoSelectSubtitles ? "auto" : "no"));
-        Check(Native.SetPropertyFlag(_handle, "pause", false));
-        lock (_gate)
+        try
         {
-            if (IsDisposing || generation != _loadGeneration) return;
-            var autoAdvance = _preferences is { AutoAdvanceNextVideo: true } &&
-                              _request is not null && _playlistIndex >= 0 &&
-                              _playlistIndex + 1 < _request.Videos.Length;
-            Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
-
-            // loadfile replace updates the playlist synchronously. StartFile tells us when
-            // mpv actually switches to that entry; older events may still be queued.
-            Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));
-            if (long.TryParse(Native.GetPropertyString(_handle, "playlist/0/id"),
-                    NumberStyles.Integer, CultureInfo.InvariantCulture, out var entryId))
+            Check(Native.SetPropertyString(_handle, "user-agent",
+                string.IsNullOrWhiteSpace(userAgent) ? "libmpv" : userAgent));
+            Check(Native.Command(_handle, "change-list", "audio-files", "clr", string.Empty));
+            if (!string.IsNullOrWhiteSpace(audioUrl))
+                Check(Native.Command(_handle, "change-list", "audio-files", "append", audioUrl));
+            Check(Native.SetPropertyString(_handle, "sid", autoSelectSubtitles ? "auto" : "no"));
+            Check(Native.SetPropertyFlag(_handle, "pause", false));
+            lock (_gate)
             {
-                _submittedEntryId = entryId;
-                _submittedGeneration = generation;
-                return;
+                if (IsDisposing || generation != _loadGeneration) return;
+                var autoAdvance = _preferences is { AutoAdvanceNextVideo: true } &&
+                                  _request is not null && _playlistIndex >= 0 &&
+                                  _playlistIndex + 1 < _request.Videos.Length;
+                Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
+
+                // loadfile replace updates the playlist synchronously. StartFile tells us when
+                // mpv actually switches to that entry; older events may still be queued.
+                Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));
+                if (long.TryParse(Native.GetPropertyString(_handle, "playlist/0/id"),
+                        NumberStyles.Integer, CultureInfo.InvariantCulture, out var entryId))
+                {
+                    _submittedEntryId = entryId;
+                    _submittedGeneration = generation;
+                    return;
+                }
             }
+        }
+        catch (Exception exception)
+        {
+            FailLoadGeneration(generation, exception.Message);
+            return;
         }
 
         FailLoadGeneration(generation, "Could not identify the embedded player playlist entry.");

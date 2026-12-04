@@ -38,6 +38,53 @@ public sealed class LibMpvPlayerTests
     }
 
     [Fact]
+    public void LoadfileRejectionClearsLoadingAndRaisesPlaybackFailure()
+    {
+        var native = new RecordingNative { RejectedCommand = "loadfile" };
+        using var player = new LibMpvPlayer(native, action => action(), new FakeMediaResolver());
+        var states = new ConcurrentQueue<LibMpvPlaybackState>();
+        var failures = new ConcurrentQueue<string>();
+        player.StateChanged += (_, state) => states.Enqueue(state);
+        player.PlaybackFailed += (_, message) => failures.Enqueue(message);
+
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
+
+        Assert.True(SpinWait.SpinUntil(() => failures.TryPeek(out _), TimeSpan.FromSeconds(2)));
+        Assert.Single(failures);
+        Assert.Contains("error -1", failures.Single());
+        Assert.Contains(states, state => !state.IsLoading && !state.HasMedia);
+        Assert.DoesNotContain(states, state => state is { IsLoading: true, HasMedia: true });
+    }
+
+    [Fact]
+    public void RejectedLoadfileCannotFailReplacementGeneration()
+    {
+        var native = new RecordingNative { RejectedCommand = "loadfile" };
+        var resolver = new FakeMediaResolver();
+        resolver.SetMedia("vid2_123456", new ResolvedMedia(
+            "https://cdn.example.com/replacement.webm", null, "Best", null, null));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var states = new ConcurrentQueue<LibMpvPlaybackState>();
+        var failures = new ConcurrentQueue<string>();
+        player.StateChanged += (_, state) => states.Enqueue(state);
+        player.PlaybackFailed += (_, message) => failures.Enqueue(message);
+        native.OnRejectedCommand = () =>
+        {
+            native.RejectedCommand = null;
+            player.Load(new PlaybackRequest([Video("vid2_123456")]), new AppPreferences());
+        };
+
+        player.Load(new PlaybackRequest([Video("abc123_X-yZ")]), new AppPreferences());
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/replacement.webm|replace"),
+            TimeSpan.FromSeconds(5)));
+        Assert.Empty(failures);
+        Assert.Contains(states, state => state is { PlaylistIndex: 0, IsLoading: true });
+    }
+
+
+    [Fact]
     public void LateMpvEventsCannotMarkOrAdvanceAReplacementItem()
     {
         var native = new RecordingNative();
@@ -1545,6 +1592,8 @@ public sealed class LibMpvPlayerTests
 
     private sealed class RecordingNative : ILibMpvNativeApi
     {
+        public string? RejectedCommand { get; set; }
+        public Action? OnRejectedCommand { get; set; }
         public ConcurrentQueue<string> Commands { get; } = [];
         public ConcurrentQueue<(string Name, string Value)> OptionStrings { get; } = [];
         public ConcurrentQueue<(string Name, string Value)> StringProperties { get; } = [];
@@ -1633,6 +1682,11 @@ public sealed class LibMpvPlayerTests
 
         public int Command(nint handle, params string[] arguments)
         {
+            if (arguments[0] == RejectedCommand)
+            {
+                OnRejectedCommand?.Invoke();
+                return -1;
+            }
             if (arguments[0] == "loadfile")
             {
                 var entryId = _entryId + 1;
