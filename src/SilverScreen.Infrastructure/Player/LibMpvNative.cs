@@ -66,6 +66,12 @@ internal readonly struct LibMpvEventProperty(nint name, LibMpvFormat format, nin
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal readonly struct LibMpvEventStartFile(long playlistEntryId)
+{
+    public readonly long PlaylistEntryId = playlistEntryId;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal readonly struct LibMpvEventEndFile(
     LibMpvEndFileReason reason,
     int error,

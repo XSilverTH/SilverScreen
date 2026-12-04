@@ -24,6 +24,9 @@ public sealed class LibMpvPlayerTests
         Assert.True(SpinWait.SpinUntil(
             () => states.Any(state => state is { IsLoading: true, IsPaused: false }), TimeSpan.FromSeconds(2)));
 
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Any(command => command.StartsWith("loadfile|", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(2)));
         native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
         Assert.True(SpinWait.SpinUntil(
             () => states.Any(state => state is { HasMedia: true, IsLoading: true }), TimeSpan.FromSeconds(2)));
@@ -32,6 +35,58 @@ public sealed class LibMpvPlayerTests
         native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
         Assert.True(SpinWait.SpinUntil(
             () => states.Any(state => state is { HasMedia: true, IsLoading: false }), TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void LateMpvEventsCannotMarkOrAdvanceAReplacementItem()
+    {
+        var native = new RecordingNative();
+        var resolver = new FakeMediaResolver();
+        const string subtitle = "https://cdn.example.com/second.vtt";
+        resolver.SetMedia("vid2_123456", new ResolvedMedia("https://cdn.example.com/second.webm",
+            null, "Best", null, null, Subtitles: [new ResolvedSubtitleTrack(subtitle, "en", "English")]));
+        using var player = new LibMpvPlayer(native, action => action(), resolver);
+        var states = new ConcurrentQueue<LibMpvPlaybackState>();
+        var failures = new ConcurrentQueue<string>();
+        player.StateChanged += (_, state) => states.Enqueue(state);
+        player.PlaybackFailed += (_, message) => failures.Enqueue(message);
+
+        player.Load(new PlaybackRequest([Video("vid1_123456"), Video("vid2_123456"), Video("vid3_123456")]),
+            new AppPreferences { AutoAdvanceNextVideo = true });
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(player, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+
+        player.PlayPlaylistIndex(1);
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 2, TimeSpan.FromSeconds(2)));
+        player.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        player.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+        SendEvent(player, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 1, 0, 0));
+        SendEvent(player, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0));
+        Assert.Contains(states, state => state is { PlaylistIndex: 1, HasMedia: false, IsLoading: true });
+        Assert.DoesNotContain(states, state => state.HasMedia || state.PlaylistIndex == 2);
+        Assert.Empty(failures);
+
+        SendEvent(player, LibMpvEventId.StartFile, new LibMpvEventStartFile(2));
+        player.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        player.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+        Assert.Contains(states, state => state is { PlaylistIndex: 1, HasMedia: true, IsLoading: false });
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Any(command => command.StartsWith($"async|sub-add|{subtitle}|", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(2)));
+    }
+
+    private static void SendEvent<T>(LibMpvPlayer player, LibMpvEventId eventId, T data) where T : struct
+    {
+        var pointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<T>());
+        try
+        {
+            Marshal.StructureToPtr(data, pointer, false);
+            player.HandleEvent(new LibMpvEvent((int)eventId, 0, 0, pointer));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
+        }
     }
 
     [Fact]
@@ -258,7 +313,7 @@ public sealed class LibMpvPlayerTests
         Assert.Contains(resolver.PreloadCalls, ids => ids.SequenceEqual(["vid2_123456"]));
 
         // Simulate EOF on vid1 -> auto-advances to vid2 (index 1)
-        var endFile = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 0, 0, 0);
+        var endFile = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 1, 0, 0);
         var pEndFile = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
         Marshal.StructureToPtr(endFile, pEndFile, false);
         try
@@ -914,7 +969,7 @@ public sealed class LibMpvPlayerTests
         var pLog = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
         Marshal.StructureToPtr(logMsg, pLog, false);
 
-        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0);
         var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
         Marshal.StructureToPtr(endErr, pEndErr, false);
 
@@ -977,7 +1032,7 @@ public sealed class LibMpvPlayerTests
             "https://cdn.example.com/vid1-stale.webm", null, "1080p",
             DateTimeOffset.UtcNow.AddMinutes(-5), null));
 
-        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0);
         var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
         Marshal.StructureToPtr(endErr, pEndErr, false);
 
@@ -1014,11 +1069,23 @@ public sealed class LibMpvPlayerTests
                 Assert.True(SpinWait.SpinUntil(
                     () => resolver.ResolveCalls.Count(c => c.ForceRefresh) >= 2,
                     TimeSpan.FromSeconds(2)));
+                Assert.True(SpinWait.SpinUntil(
+                    () => native.EntryId == 2, TimeSpan.FromSeconds(2)));
 
                 // Second immediate error without FileLoaded must publish failure and NOT retry a third time
                 native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, pLog));
-                native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, pEndErr));
-                Assert.True(SpinWait.SpinUntil(() => !failures.IsEmpty, TimeSpan.FromSeconds(2)));
+                var secondError = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
+                try
+                {
+                    Marshal.StructureToPtr(new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 2, 0, 0),
+                        secondError, false);
+                    native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.EndFile, 0, 0, secondError));
+                    Assert.True(SpinWait.SpinUntil(() => !failures.IsEmpty, TimeSpan.FromSeconds(2)));
+                }
+                finally
+                {
+                    Marshal.FreeCoTaskMem(secondError);
+                }
                 Assert.Equal(2, resolver.ResolveCalls.Count(c => c.ForceRefresh));
             }
             finally
@@ -1045,7 +1112,7 @@ public sealed class LibMpvPlayerTests
         resolver.SetMedia("vid2_123456", new ResolvedMedia(
             "https://cdn.example.com/vid2.webm", null, "1080p", DateTimeOffset.UtcNow.AddHours(6), null));
 
-        var endEof = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 0, 0, 0);
+        var endEof = new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 1, 0, 0);
         var pEndEof = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
         Marshal.StructureToPtr(endEof, pEndEof, false);
         try
@@ -1123,7 +1190,7 @@ public sealed class LibMpvPlayerTests
         var pLog = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
         Marshal.StructureToPtr(logMsg, pLog, false);
 
-        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 0, 0, 0);
+        var endErr = new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0);
         var pEndErr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventEndFile>());
         Marshal.StructureToPtr(endErr, pEndErr, false);
 
@@ -1455,6 +1522,10 @@ public sealed class LibMpvPlayerTests
         public bool IsAvailable => true;
         public string? AvailabilityError => null;
 
+        private readonly ConcurrentQueue<nint> _startEvents = [];
+        private long _entryId;
+        public long EntryId => Volatile.Read(ref _entryId);
+
         public nint Create()
         {
             return 1;
@@ -1516,11 +1587,27 @@ public sealed class LibMpvPlayerTests
         public string? GetPropertyString(nint handle, string name)
         {
             QueriedProperties.Enqueue(name);
+            if (name == "playlist/0/id")
+                return EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return ReadProperties.GetValueOrDefault(name);
         }
 
         public int Command(nint handle, params string[] arguments)
         {
+            if (arguments[0] == "loadfile")
+            {
+                var entryId = _entryId + 1;
+                if (KeepEventLoopAlive)
+                {
+                    var pointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventStartFile>());
+                    Marshal.StructureToPtr(new LibMpvEventStartFile(entryId), pointer, false);
+                    _startEvents.Enqueue(pointer);
+                    EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.StartFile, 0, 0, pointer));
+                }
+
+                Volatile.Write(ref _entryId, entryId);
+            }
+
             Commands.Enqueue(string.Join('|', arguments));
             CommandStartedEvent?.Set();
             BlockCommandEvent?.Wait();
@@ -1567,6 +1654,8 @@ public sealed class LibMpvPlayerTests
 
         public void Dispose()
         {
+            while (_startEvents.TryDequeue(out var pointer))
+                Marshal.FreeCoTaskMem(pointer);
         }
     }
 }

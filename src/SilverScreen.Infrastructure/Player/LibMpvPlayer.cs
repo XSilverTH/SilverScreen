@@ -71,6 +71,9 @@ public sealed partial class LibMpvPlayer : IDisposable
     private long _lastTimePosEmitTimestamp;
     private CancellationTokenSource? _loadCts;
     private long _loadGeneration;
+    private long _submittedGeneration;
+    private long? _submittedEntryId;
+    private long? _playingEntryId;
     private string? _mpvVersion;
     private (double Seconds, bool Exact)? _pendingSeek;
     private int _playlistIndex = -1;
@@ -293,9 +296,11 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         EnsureInitialized();
         var startIndex = request.EffectiveStartIndex;
+        long generation;
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
+            generation = InvalidateLoadLocked();
             _request = request;
             _preferences = preferences;
             _quality = preferences.Quality.ToPersistedString();
@@ -327,9 +332,9 @@ public sealed partial class LibMpvPlayer : IDisposable
         Logger.Information(
             "Loading playback request with {Count} item(s) at index {Index} and quality {Quality}",
             request.Videos.Length, startIndex, _quality);
-        PublishState();
+        PublishState(generation);
 
-        StartLoadCurrentItem(false);
+        StartLoadCurrentItem(false, expectedGeneration: generation);
     }
 
     public void SetPaused(bool paused)
@@ -375,14 +380,20 @@ public sealed partial class LibMpvPlayer : IDisposable
     }
 
     public void PlayPlaylistIndex(int index)
+        => PlayPlaylistIndex(index, null);
+
+    private void PlayPlaylistIndex(int index, long? expectedGeneration)
     {
         EnsureInitialized();
+        long generation;
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable || _request is null ||
-                index < 0 || index >= _request.Videos.Length)
+                index < 0 || index >= _request.Videos.Length ||
+                (expectedGeneration.HasValue && expectedGeneration != _loadGeneration))
                 return;
 
+            generation = InvalidateLoadLocked();
             _playlistIndex = index;
             _currentVideoId = _request.Videos[index].Id;
             _currentResolvedMedia = null;
@@ -408,8 +419,8 @@ public sealed partial class LibMpvPlayer : IDisposable
             };
         }
 
-        PublishState();
-        StartLoadCurrentItem(false);
+        PublishState(generation);
+        StartLoadCurrentItem(false, expectedGeneration: generation);
     }
 
     /// <summary>
@@ -537,11 +548,13 @@ public sealed partial class LibMpvPlayer : IDisposable
         if (string.IsNullOrWhiteSpace(quality))
             throw new ArgumentException("Quality cannot be null or whitespace.", nameof(quality));
         EnsureInitialized();
+        long generation;
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
             _quality = quality;
             if (_request is null || _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length) return;
+            generation = InvalidateLoadLocked();
             if (_state.HasMedia)
             {
                 var selectedSubLang = _state.SubtitleTracks.FirstOrDefault(t => t.IsSelected)?.Language ?? string.Empty;
@@ -563,8 +576,8 @@ public sealed partial class LibMpvPlayer : IDisposable
             };
         }
 
-        PublishState();
-        StartLoadCurrentItem(false);
+        PublishState(generation);
+        StartLoadCurrentItem(false, expectedGeneration: generation);
     }
 
     public void UpdatePreferences(AppPreferences preferences)
@@ -643,7 +656,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable) return;
-            Volatile.Write(ref _loadGeneration, Volatile.Read(ref _loadGeneration) + 1);
+            InvalidateLoadLocked();
             loadCts = _loadCts;
             _loadCts = null;
             _reload = null;
@@ -728,8 +741,9 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
     }
 
-    private unsafe void HandleEvent(LibMpvEvent mpvEvent)
+    internal unsafe void HandleEvent(LibMpvEvent mpvEvent)
     {
+        long generation;
         // ReSharper disable once SwitchStatementMissingSomeEnumCasesNoDefault
         switch ((LibMpvEventId)mpvEvent.EventId)
         {
@@ -739,18 +753,33 @@ public sealed partial class LibMpvPlayer : IDisposable
             case LibMpvEventId.PropertyChange:
                 HandlePropertyChange(mpvEvent.Data);
                 break;
+            case LibMpvEventId.StartFile:
+                lock (_gate)
+                {
+                    _playingEntryId = mpvEvent.Data == 0
+                        ? null
+                        : ((LibMpvEventStartFile*)mpvEvent.Data)->PlaylistEntryId;
+                }
+
+                break;
             case LibMpvEventId.FileLoaded:
-                HandleFileLoaded();
-                LogHardwareDecodingStatus();
+                lock (_gate)
+                {
+                    if (!IsCurrentNativeFileLocked()) break;
+                    generation = _loadGeneration;
+                }
+
+                HandleFileLoaded(generation);
                 break;
             case LibMpvEventId.PlaybackRestart:
                 lock (_gate)
                 {
-                    if (!_state.HasMedia || !_state.IsLoading) break;
+                    if (!IsCurrentNativeFileLocked() || !_state.HasMedia || !_state.IsLoading) break;
                     _state = _state with { IsLoading = false };
+                    generation = _loadGeneration;
                 }
 
-                PublishState();
+                PublishState(generation);
                 break;
             case LibMpvEventId.VideoReconfig:
                 LogHardwareDecodingStatus();
@@ -804,7 +833,13 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         if (message.LogLevel <= LibMpvLogLevel.Error ||
             (message.LogLevel <= LibMpvLogLevel.Warn && text.Contains("ERROR", StringComparison.OrdinalIgnoreCase)))
-            _lastErrorMessage = text;
+        {
+            lock (_gate)
+            {
+                if (IsCurrentNativeFileLocked())
+                    _lastErrorMessage = text;
+            }
+        }
         switch (message.LogLevel)
         {
             case LibMpvLogLevel.Fatal:
@@ -952,7 +987,7 @@ public sealed partial class LibMpvPlayer : IDisposable
         PublishState();
     }
 
-    internal void HandleFileLoaded()
+    internal void HandleFileLoaded(long? expectedGeneration = null)
     {
         _lastReportedHwdec = null;
         var subtitleTracks = ReadSubtitleTracks();
@@ -963,6 +998,9 @@ public sealed partial class LibMpvPlayer : IDisposable
         long generation;
         lock (_gate)
         {
+            if (expectedGeneration.HasValue && expectedGeneration != _loadGeneration)
+                return;
+
             resolvedMedia = _currentResolvedMedia;
             preferences = _preferences;
             generation = Volatile.Read(ref _loadGeneration);
@@ -1032,66 +1070,83 @@ public sealed partial class LibMpvPlayer : IDisposable
             });
         }
 
-        PublishState();
+        PublishState(generation);
         LogHardwareDecodingStatus();
     }
 
     private void HandleEndFile(LibMpvEventEndFile endFile)
     {
-        if (endFile.Reason == LibMpvEndFileReason.Eof)
+        int? nextIndex = null;
+        string? detail = null;
+        long generation;
+        lock (_gate)
         {
-            int? nextIndex = null;
-            lock (_gate)
-            {
-                if (!IsDisposing &&
-                    _request is { } req &&
-                    _preferences is { AutoAdvanceNextVideo: true } &&
-                    _playlistIndex >= 0 &&
-                    _playlistIndex + 1 < req.Videos.Length)
-                {
-                    nextIndex = _playlistIndex + 1;
-                }
-            }
+            if (IsDisposing || !IsCurrentNativeFileLocked() || _playingEntryId != endFile.PlaylistEntryId)
+                return;
 
-            if (nextIndex is { } idx)
-                PlayPlaylistIndex(idx);
-            return;
+            _playingEntryId = null;
+            generation = _loadGeneration;
+            switch (endFile.Reason)
+            {
+                case LibMpvEndFileReason.Redirect when endFile.PlaylistInsertEntries > 0:
+                    _submittedEntryId = endFile.PlaylistInsertId;
+                    break;
+                case LibMpvEndFileReason.Eof when _request is { } req &&
+                                                   _preferences is { AutoAdvanceNextVideo: true } &&
+                                                   _playlistIndex >= 0 &&
+                                                   _playlistIndex + 1 < req.Videos.Length:
+                    nextIndex = _playlistIndex + 1;
+                    break;
+                case LibMpvEndFileReason.Error:
+                    detail = _lastErrorMessage;
+                    break;
+            }
         }
 
+        if (nextIndex is { } idx)
+            PlayPlaylistIndex(idx, generation);
         if (endFile.Reason != LibMpvEndFileReason.Error) return;
 
-        var detail = !string.IsNullOrWhiteSpace(_lastErrorMessage)
-            ? _lastErrorMessage
-            : Native.ErrorString(endFile.Error);
-
-        if (TryRecoverExpiredStream(detail))
-            return;
-
-        PublishFailure(detail);
+        if (string.IsNullOrWhiteSpace(detail))
+            detail = Native.ErrorString(endFile.Error);
+        if (!TryRecoverExpiredStream(detail, generation))
+            FailLoadGeneration(generation, detail);
     }
 
-    private void StartLoadCurrentItem(bool forceRefresh, TimeSpan? initialDelay = null)
+    private bool IsCurrentNativeFileLocked() =>
+        _playingEntryId.HasValue && _playingEntryId == _submittedEntryId &&
+        _submittedGeneration == _loadGeneration;
+
+    private long InvalidateLoadLocked()
+    {
+        var generation = _loadGeneration + 1;
+        Volatile.Write(ref _loadGeneration, generation);
+        return generation;
+    }
+
+    private void StartLoadCurrentItem(
+        bool forceRefresh, TimeSpan? initialDelay = null, long? expectedGeneration = null)
     {
         PlaybackRequest request;
         int targetIndex;
         string quality;
         AppPreferences preferences;
-        CancellationTokenSource cts;
+        CancellationToken token;
         long generation;
         bool hasNext;
 
         lock (_gate)
         {
             if (IsDisposing || !IsAvailable || _request is null || _preferences is null ||
-                _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length)
+                _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length ||
+                (expectedGeneration.HasValue && expectedGeneration != _loadGeneration))
                 return;
 
             _loadCts?.Cancel();
             _loadCts?.Dispose();
-            cts = new CancellationTokenSource();
-            _loadCts = cts;
-            generation = Volatile.Read(ref _loadGeneration) + 1;
-            Volatile.Write(ref _loadGeneration, generation);
+            _loadCts = new CancellationTokenSource();
+            token = _loadCts.Token;
+            generation = expectedGeneration ?? InvalidateLoadLocked();
 
             request = _request;
             targetIndex = _playlistIndex;
@@ -1102,7 +1157,7 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         PreloadUpcomingVideos(request, targetIndex);
         _ = Task.Run(() => ResolveAndLoadItemAsync(
-            request, targetIndex, quality, preferences, hasNext, forceRefresh, initialDelay, generation, cts.Token));
+            request, targetIndex, quality, preferences, hasNext, forceRefresh, initialDelay, generation, token));
     }
 
     private async Task ResolveAndLoadItemAsync(
@@ -1278,7 +1333,23 @@ public sealed partial class LibMpvPlayer : IDisposable
         Check(Native.SetPropertyString(_handle, "sid", autoSelectSubtitles ? "auto" : "no"));
         Check(Native.SetPropertyString(_handle, "keep-open", autoAdvance ? "no" : "always"));
         Check(Native.SetPropertyFlag(_handle, "pause", false));
-        Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));
+        lock (_gate)
+        {
+            if (IsDisposing || generation != _loadGeneration) return;
+
+            // loadfile replace updates the playlist synchronously. StartFile tells us when
+            // mpv actually switches to that entry; older events may still be queued.
+            Check(Native.Command(_handle, "loadfile", videoUrl, "replace"));
+            if (long.TryParse(Native.GetPropertyString(_handle, "playlist/0/id"),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out var entryId))
+            {
+                _submittedEntryId = entryId;
+                _submittedGeneration = generation;
+                return;
+            }
+        }
+
+        FailLoadGeneration(generation, "Could not identify the embedded player playlist entry.");
     }
 
     private void FailLoadGeneration(long generation, string detail)
@@ -1294,17 +1365,18 @@ public sealed partial class LibMpvPlayer : IDisposable
         }
 
         if (!shouldPublish) return;
-        PublishState();
-        PublishFailure(detail);
+        PublishState(generation);
+        PublishFailure(detail, generation);
     }
 
-    private bool TryRecoverExpiredStream(string detail)
+    private bool TryRecoverExpiredStream(string detail, long generation)
     {
         string videoId;
         TimeSpan? retryDelay = null;
         lock (_gate)
         {
-            if (IsDisposing || !IsAvailable || _mediaResolver is null || _request is null ||
+            if (IsDisposing || generation != _loadGeneration ||
+                !IsAvailable || _mediaResolver is null || _request is null ||
                 _playlistIndex < 0 || _playlistIndex >= _request.Videos.Length)
                 return false;
 
@@ -1332,6 +1404,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                 }
             }
 
+            generation = InvalidateLoadLocked();
             _hasRetriedExpiredCurrentItem = true;
             _lastRecoveryTimestamp = Stopwatch.GetTimestamp();
             _lastErrorMessage = null;
@@ -1352,8 +1425,8 @@ public sealed partial class LibMpvPlayer : IDisposable
         Logger.Warning("Stream playback failed ({Detail}); refreshing resolved URLs for {VideoId} (delay: {DelayMs}ms)",
             DiagnosticSanitizer.Sanitize(detail), videoId, (int)(retryDelay?.TotalMilliseconds ?? 0));
         _mediaResolver!.Invalidate(videoId);
-        PublishState();
-        StartLoadCurrentItem(true, retryDelay);
+        PublishState(generation);
+        StartLoadCurrentItem(true, retryDelay, generation);
         return true;
     }
 
@@ -1985,22 +2058,31 @@ public sealed partial class LibMpvPlayer : IDisposable
         if (!IsDisposing && !_commands.Writer.TryWrite(action)) PublishFailure("The embedded player is shutting down.");
     }
 
-    private void PublishState()
+    private void PublishState(long? generation = null)
     {
         LibMpvPlaybackState snapshot;
         lock (_gate)
         {
+            if (generation.HasValue && generation != _loadGeneration) return;
             snapshot = _state;
         }
 
-        Dispatch(() => StateChanged?.Invoke(this, snapshot));
+        Dispatch(() =>
+        {
+            if (!generation.HasValue || generation == Volatile.Read(ref _loadGeneration))
+                StateChanged?.Invoke(this, snapshot);
+        });
     }
 
-    private void PublishFailure(string detail)
+    private void PublishFailure(string detail, long? generation = null)
     {
         var sanitized = DiagnosticSanitizer.Sanitize(detail);
         Logger.Error("LibMpv playback failure: {Detail}", sanitized);
-        Dispatch(() => PlaybackFailed?.Invoke(this, sanitized));
+        Dispatch(() =>
+        {
+            if (!generation.HasValue || generation == Volatile.Read(ref _loadGeneration))
+                PlaybackFailed?.Invoke(this, sanitized);
+        });
     }
 
     private void Dispatch(Action action)
