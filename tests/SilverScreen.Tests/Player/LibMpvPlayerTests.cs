@@ -10,6 +10,21 @@ namespace SilverScreen.Tests.Player;
 
 public sealed class LibMpvPlayerTests
 {
+    [Theory]
+    [InlineData("HTTP error 403 Forbidden", true)]
+    [InlineData("HTTP error 404 Not Found", true)]
+    [InlineData("HTTP error 410 Gone", true)]
+    [InlineData("HTTP 403 Forbidden", true)]
+    [InlineData("HTTP error 503 Service Unavailable (stream expired)", false)]
+    [InlineData("HTTP error 500: upstream returned 403", false)]
+    [InlineData("Decoder mentioned HTTP 403 in unrelated text", false)]
+    [InlineData("stream expired", false)]
+    public void IsRecoverableStreamError_RequiresExpiredHttpStatus(string detail, bool expected)
+    {
+        Assert.Equal(expected, LibMpvPlayer.IsRecoverableStreamError(detail, null));
+    }
+
+
     [Fact]
     public void LoadKeepsShowingLoadingUntilMpvStartsPlayback()
     {

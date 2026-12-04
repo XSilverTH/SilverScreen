@@ -1468,12 +1468,16 @@ public sealed partial class LibMpvPlayer : IDisposable
         if (string.IsNullOrWhiteSpace(detail))
             return false;
 
-        return detail.Contains("403", StringComparison.OrdinalIgnoreCase) ||
-               detail.Contains("410", StringComparison.OrdinalIgnoreCase) ||
-               detail.Contains("404", StringComparison.OrdinalIgnoreCase) ||
-               detail.Contains("forbidden", StringComparison.OrdinalIgnoreCase) ||
-               detail.Contains("expired", StringComparison.OrdinalIgnoreCase) ||
-               detail.Contains("gone", StringComparison.OrdinalIgnoreCase);
+        // Only treat an actual HTTP status as evidence of an expired signed URL.
+        // libmpv/ffmpeg report these as "HTTP error NNN ..." or "HTTP NNN ...".
+        var match = System.Text.RegularExpressions.Regex.Match(
+            detail, @"\A\s*HTTP(?:\s+error)?\s+(?<status>\d{3})(?:\b|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!match.Success || !int.TryParse(match.Groups["status"].Value, out var status))
+            return false;
+
+        return status is 403 or 404 or 410;
     }
 
     private static bool IsExpiringSoon(DateTimeOffset? expiresAt)
