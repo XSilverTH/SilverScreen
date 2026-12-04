@@ -9,6 +9,37 @@ namespace SilverScreen.Tests.Player;
 public sealed class PlaybackTests
 {
     [Fact]
+    public async Task FallbackAvailabilityWait_CappedWaitReturnsUnavailableUntilDue()
+    {
+        var start = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000);
+        var clock = new ManualTimeProvider(start);
+        var result = ExternalMpvPlaybackService.WaitForFallbackAvailabilityAsync(
+            start + TimeSpan.FromSeconds(45), clock);
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+
+        Assert.False(await result);
+        Assert.Equal(start + TimeSpan.FromSeconds(30), clock.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task FallbackAvailabilityWait_WithinCapReturnsReadyOnlyWhenDue()
+    {
+        var start = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000);
+        var clock = new ManualTimeProvider(start);
+        var result = ExternalMpvPlaybackService.WaitForFallbackAvailabilityAsync(
+            start + TimeSpan.FromSeconds(20), clock);
+
+        clock.Advance(TimeSpan.FromSeconds(19));
+        Assert.False(result.IsCompleted);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.True(await result);
+        Assert.Equal(start + TimeSpan.FromSeconds(20), clock.GetUtcNow());
+    }
+
+    [Fact]
     public void ActivePlaybackLifecycleRestoresTheMostRecentRemainingSession()
     {
         var presence = new TrackingPresence();
@@ -449,6 +480,59 @@ public sealed class PlaybackTests
 
         public void SavePreferences(AppPreferences preferences)
         {
+        }
+    }
+    private sealed class ManualTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = initialUtcNow;
+        private ManualTimer? _timer;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _timer = new ManualTimer(callback, state, dueTime);
+            return _timer;
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            _utcNow += delta;
+            _timer?.Advance(delta);
+        }
+    }
+
+    private sealed class ManualTimer(TimerCallback callback, object? state, TimeSpan dueTime) : ITimer
+    {
+        private TimeSpan _remaining = dueTime;
+        private bool _disposed;
+
+        public bool Change(TimeSpan newDueTime, TimeSpan period)
+        {
+            _remaining = newDueTime;
+            return !_disposed;
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            if (_disposed)
+                return;
+            if (delta < _remaining)
+            {
+                _remaining -= delta;
+                return;
+            }
+
+            _disposed = true;
+            callback(state);
+        }
+
+        public void Dispose() => _disposed = true;
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
         }
     }
 }

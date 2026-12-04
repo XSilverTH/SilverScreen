@@ -352,18 +352,12 @@ public sealed class ExternalMpvPlaybackService(
             return;
         }
 
-        if (media.AvailableAt is { } availableAt)
+
+        if (media.AvailableAt is { } availableAt &&
+            !await WaitForFallbackAvailabilityAsync(availableAt, TimeProvider.System).ConfigureAwait(false))
         {
-            var availabilityDelay = availableAt - DateTimeOffset.UtcNow;
-            if (availabilityDelay > TimeSpan.Zero)
-            {
-                var boundedDelay = availabilityDelay > TimeSpan.FromSeconds(30)
-                    ? TimeSpan.FromSeconds(30)
-                    : availabilityDelay;
-                Logger.Debug("Waiting {DelaySeconds:0.0}s for MPV fallback stream availability",
-                    boundedDelay.TotalSeconds);
-                await Task.Delay(boundedDelay).ConfigureAwait(false);
-            }
+            Logger.Warning("MPV fallback stream is still unavailable; skipping fallback relaunch");
+            return;
         }
 
         Logger.Information("MPV fallback resolved direct media; relaunching once");
@@ -388,6 +382,21 @@ public sealed class ExternalMpvPlaybackService(
                 retryPlaybackUrls)
             .ConfigureAwait(false);
         Logger.Information("MPV fallback relaunch finished: {Status}", status);
+    }
+    internal static async Task<bool> WaitForFallbackAvailabilityAsync(
+        DateTimeOffset availableAt,
+        TimeProvider timeProvider)
+    {
+        var availabilityDelay = availableAt - timeProvider.GetUtcNow();
+        if (availabilityDelay > TimeSpan.Zero)
+        {
+            var boundedDelay = availabilityDelay > TimeSpan.FromSeconds(30)
+                ? TimeSpan.FromSeconds(30)
+                : availabilityDelay;
+            await Task.Delay(boundedDelay, timeProvider).ConfigureAwait(false);
+        }
+
+        return timeProvider.GetUtcNow() >= availableAt;
     }
 
     private static string? NormalizeToVideoId(string? videoIdOrUrl)
