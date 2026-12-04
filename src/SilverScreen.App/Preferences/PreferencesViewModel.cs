@@ -19,7 +19,6 @@ public sealed record PreferencesEditorState
     public PlaybackBackendKind PlaybackBackend { get; init; } = Defaults.PlaybackBackendKind;
     public bool OpenInFullscreen { get; init; } = Defaults.OpenInFullscreen;
     public bool AutoAdvanceNextVideo { get; init; } = Defaults.AutoAdvanceNextVideo;
-    public bool MarkWatchedVideos { get; init; } = Defaults.MarkWatchedVideos;
     public bool YouTubePlaybackTelemetryEnabled { get; init; } = Defaults.YouTubePlaybackTelemetryEnabled;
     public bool DiscordRichPresenceEnabled { get; init; } = Defaults.DiscordRichPresenceEnabled;
     public bool RydEnabled { get; init; } = Defaults.RydEnabled;
@@ -51,7 +50,6 @@ public sealed record PreferencesSaveResult(
 
 public enum PreferencesMutuallyExclusiveOption
 {
-    MarkWatchedVideos,
     YouTubePlaybackTelemetry,
     ResumePlaybackAutomatically,
     ResumePlaybackOnDemand
@@ -105,17 +103,12 @@ public sealed class PreferencesViewModel
     {
         return changedOption switch
         {
-            PreferencesMutuallyExclusiveOption.MarkWatchedVideos when state.MarkWatchedVideos =>
-                state with { YouTubePlaybackTelemetryEnabled = false },
-            PreferencesMutuallyExclusiveOption.YouTubePlaybackTelemetry when state.YouTubePlaybackTelemetryEnabled =>
-                state with { MarkWatchedVideos = false },
             PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically when state.ResumePlaybackAutomatically =>
                 state with { ResumePlaybackOnDemand = false },
             PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand when state.ResumePlaybackOnDemand =>
                 state with { ResumePlaybackAutomatically = false },
             _ => state with
             {
-                MarkWatchedVideos = state is { MarkWatchedVideos: true, YouTubePlaybackTelemetryEnabled: false },
                 ResumePlaybackOnDemand = state is { ResumePlaybackAutomatically: false, ResumePlaybackOnDemand: true }
             }
         };
@@ -133,7 +126,6 @@ public sealed class PreferencesViewModel
             PlaybackBackend = preferences.PlaybackBackendKind,
             OpenInFullscreen = preferences.OpenInFullscreen,
             AutoAdvanceNextVideo = preferences.AutoAdvanceNextVideo,
-            MarkWatchedVideos = preferences.MarkWatchedVideos,
             YouTubePlaybackTelemetryEnabled = preferences.YouTubePlaybackTelemetryEnabled,
             DiscordRichPresenceEnabled = preferences.DiscordRichPresenceEnabled,
             RydEnabled = preferences.RydEnabled,
@@ -172,7 +164,6 @@ public sealed class PreferencesViewModel
             PlaybackBackendKind = state.PlaybackBackend,
             OpenInFullscreen = state.OpenInFullscreen,
             AutoAdvanceNextVideo = state.AutoAdvanceNextVideo,
-            MarkWatchedVideos = state.MarkWatchedVideos,
             YouTubePlaybackTelemetryEnabled = state.YouTubePlaybackTelemetryEnabled,
             DiscordRichPresenceEnabled = state.DiscordRichPresenceEnabled,
             RydEnabled = state.RydEnabled,

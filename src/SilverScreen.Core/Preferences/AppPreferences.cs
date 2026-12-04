@@ -45,7 +45,6 @@ public sealed record AppPreferences
         return string.IsNullOrWhiteSpace(YouTubeLanguage) ? DefaultYouTubeLanguage : YouTubeLanguage.Trim();
     }
     public string YtDlpExecutablePath { get; set; } = DefaultYtDlpExecutablePath;
-    public bool MarkWatchedVideos { get; set; }
     public bool YouTubePlaybackTelemetryEnabled { get; set; }
     public bool DiscordRichPresenceEnabled { get; set; }
     public bool RydEnabled { get; set; } = true;

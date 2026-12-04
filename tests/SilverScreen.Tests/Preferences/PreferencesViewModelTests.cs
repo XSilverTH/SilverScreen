@@ -5,39 +5,6 @@ namespace SilverScreen.Tests.Preferences;
 
 public sealed class PreferencesViewModelTests
 {
-    [Fact]
-    public void Save_WhenMarkWatchedIsEnabled_DisablesTelemetry()
-    {
-        var service = new FakePreferencesService(new AppPreferences
-        {
-            YouTubePlaybackTelemetryEnabled = true
-        });
-        var viewModel = new PreferencesViewModel(service);
-
-        var result = viewModel.Save(viewModel.EditorState with { MarkWatchedVideos = true },
-            PreferencesMutuallyExclusiveOption.MarkWatchedVideos);
-
-        Assert.True(result.Succeeded);
-        Assert.True(service.Saved!.MarkWatchedVideos);
-        Assert.False(service.Saved.YouTubePlaybackTelemetryEnabled);
-    }
-
-    [Fact]
-    public void Save_WhenTelemetryIsEnabled_DisablesMarkWatched()
-    {
-        var service = new FakePreferencesService(new AppPreferences
-        {
-            MarkWatchedVideos = true
-        });
-        var viewModel = new PreferencesViewModel(service);
-
-        var result = viewModel.Save(viewModel.EditorState with { YouTubePlaybackTelemetryEnabled = true },
-            PreferencesMutuallyExclusiveOption.YouTubePlaybackTelemetry);
-
-        Assert.True(result.Succeeded);
-        Assert.True(service.Saved!.YouTubePlaybackTelemetryEnabled);
-        Assert.False(service.Saved.MarkWatchedVideos);
-    }
 
     [Fact]
     public void Save_WhenResumeAutomaticallyIsEnabled_DisablesResumeOnDemand()
@@ -81,17 +48,12 @@ public sealed class PreferencesViewModelTests
 
         var result = viewModel.Save(viewModel.EditorState with
         {
-            MarkWatchedVideos = true,
-            YouTubePlaybackTelemetryEnabled = true,
             ResumePlaybackAutomatically = true,
             ResumePlaybackOnDemand = true
         });
 
         Assert.True(result.Succeeded);
-        // Fallback rule: MarkWatchedVideos is false if telemetry is enabled; ResumePlaybackOnDemand is false if auto-resume is true
-        Assert.False(service.Saved!.MarkWatchedVideos);
-        Assert.True(service.Saved.YouTubePlaybackTelemetryEnabled);
-        Assert.True(service.Saved.ResumePlaybackAutomatically);
+        Assert.True(service.Saved!.ResumePlaybackAutomatically);
         Assert.False(service.Saved.ResumePlaybackOnDemand);
     }
 

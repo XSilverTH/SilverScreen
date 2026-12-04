@@ -65,7 +65,6 @@ public sealed class PreferencesTests : IDisposable
             PlaybackBackendKind = PlaybackBackendKind.Embedded,
             OpenInFullscreen = false,
             AutoAdvanceNextVideo = false,
-            MarkWatchedVideos = true,
             DiscordRichPresenceEnabled = true,
             SponsorBlockAutoSkipEnabled = true,
             SponsorBlockSegmentDisplayEnabled = false,
@@ -99,7 +98,6 @@ public sealed class PreferencesTests : IDisposable
         Assert.Equal(PlaybackBackendKind.Embedded, loaded.PlaybackBackendKind);
         Assert.False(loaded.OpenInFullscreen);
         Assert.False(loaded.AutoAdvanceNextVideo);
-        Assert.True(loaded.MarkWatchedVideos);
         Assert.True(loaded.DiscordRichPresenceEnabled);
         Assert.True(loaded.SponsorBlockAutoSkipEnabled);
         Assert.Equal(["Pause"], loaded.Shortcuts.TogglePause);
@@ -117,7 +115,6 @@ public sealed class PreferencesTests : IDisposable
         var service = new FilePreferencesService(_tempFilePath);
         var conflicting = new AppPreferences
         {
-            MarkWatchedVideos = true,
             YouTubePlaybackTelemetryEnabled = true,
             ResumePlaybackAutomatically = true,
             ResumePlaybackOnDemand = true
@@ -126,14 +123,12 @@ public sealed class PreferencesTests : IDisposable
         service.SavePreferences(conflicting);
 
         var inMemory = service.GetPreferences();
-        Assert.True(inMemory.MarkWatchedVideos);
         Assert.True(inMemory.YouTubePlaybackTelemetryEnabled);
         Assert.True(inMemory.ResumePlaybackAutomatically);
         Assert.True(inMemory.ResumePlaybackOnDemand);
 
         var secondService = new FilePreferencesService(_tempFilePath);
         var loaded = secondService.GetPreferences();
-        Assert.True(loaded.MarkWatchedVideos);
         Assert.True(loaded.YouTubePlaybackTelemetryEnabled);
         Assert.True(loaded.ResumePlaybackAutomatically);
         Assert.True(loaded.ResumePlaybackOnDemand);

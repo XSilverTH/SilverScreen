@@ -79,21 +79,6 @@ public sealed class MpvCommandBuilderTests
         Assert.Contains(expectedFlag, command.Arguments);
     }
 
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void Build_MarkWatchedVideos_TogglesMarkWatchedRawOption(bool markWatched, bool shouldContain)
-    {
-        var request = new PlaybackRequest([CreateVideo("abc12345678")]);
-        var options = new PlaybackOptions { MarkWatchedVideos = markWatched };
-
-        var command = MpvCommandBuilder.Build(request, options);
-
-        if (shouldContain)
-            Assert.Contains("--ytdl-raw-options=mark-watched=", command.Arguments);
-        else
-            Assert.DoesNotContain("--ytdl-raw-options=mark-watched=", command.Arguments);
-    }
 
     [Theory]
     [InlineData("4320p", "--ytdl-format=bestvideo[height<=4320]+bestaudio/best[height<=4320]")]
@@ -159,19 +144,6 @@ public sealed class MpvCommandBuilderTests
         Assert.Contains($"--ytdl-raw-options=cookies={cookiePath}", command.Arguments);
     }
 
-    [Fact]
-    public void Build_WithCookieFilePathAndMarkWatched_CombinesYtdlRawOptions()
-    {
-        const string cookiePath = "/tmp/silverscreen/cookies.txt";
-        var request = new PlaybackRequest([CreateVideo("abc12345678")]);
-        var options = new PlaybackOptions { MarkWatchedVideos = true };
-
-        var command = MpvCommandBuilder.Build(request, options, cookiePath);
-
-        Assert.Contains("--cookies", command.Arguments);
-        Assert.Contains($"--cookies-file={cookiePath}", command.Arguments);
-        Assert.Contains($"--ytdl-raw-options=cookies={cookiePath},mark-watched=", command.Arguments);
-    }
 
     [Fact]
     public void Build_WithInputIpcServerPath_IncludesIpcServerArgument()

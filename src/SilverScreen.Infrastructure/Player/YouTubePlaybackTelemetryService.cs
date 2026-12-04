@@ -75,11 +75,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
     }
 
     private bool IsEnabled() =>
-        preferences.GetPreferences() is { YouTubePlaybackTelemetryEnabled: true, MarkWatchedVideos: false };
+        preferences.GetPreferences().YouTubePlaybackTelemetryEnabled;
 
     private void OnPreferencesChanged(object? sender, AppPreferences value)
     {
-        if (value is { YouTubePlaybackTelemetryEnabled: true, MarkWatchedVideos: false }) return;
+        if (value.YouTubePlaybackTelemetryEnabled) return;
         TelemetrySession[] sessions;
         lock (_lock) sessions = [.. _sessions];
         foreach (var session in sessions) session.DisableConsent();

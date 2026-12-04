@@ -117,7 +117,6 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             SetEntryTextIfChanged(mpv_path_row, state.MpvExecutablePath);
             SetEntryTextIfChanged(subtitle_language_row, state.PreferredSubtitleLanguage);
             SetEntryTextIfChanged(youtube_language_row, state.YouTubeLanguage);
-            SetSwitchActiveIfChanged(mark_watched_row, state.MarkWatchedVideos);
             SetSwitchActiveIfChanged(youtube_playback_telemetry_row, state.YouTubePlaybackTelemetryEnabled);
             SetSwitchActiveIfChanged(discord_rich_presence_row, state.DiscordRichPresenceEnabled);
             SetSwitchActiveIfChanged(ryd_enabled_row, state.RydEnabled);
@@ -279,15 +278,11 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             notifyArgs.Pspec.GetName() is not ("selected" or "active" or "value"))
             return;
 
-        var changedOption = ReferenceEquals(sender, mark_watched_row)
-            ? PreferencesMutuallyExclusiveOption.MarkWatchedVideos
-            : ReferenceEquals(sender, youtube_playback_telemetry_row)
-                ? PreferencesMutuallyExclusiveOption.YouTubePlaybackTelemetry
-                : ReferenceEquals(sender, resume_playback_automatically_row)
-                    ? PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically
-                    : ReferenceEquals(sender, resume_playback_on_demand_row)
-                        ? PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand
-                        : (PreferencesMutuallyExclusiveOption?)null;
+        var changedOption = ReferenceEquals(sender, resume_playback_automatically_row)
+            ? PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically
+            : ReferenceEquals(sender, resume_playback_on_demand_row)
+                ? PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand
+                : (PreferencesMutuallyExclusiveOption?)null;
 
         Save(changedOption);
     }
@@ -403,7 +398,6 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             PreferredSubtitleLanguage = ((Editable)subtitle_language_row).GetText(),
             YouTubeLanguage = ((Editable)youtube_language_row).GetText(),
             AutoAdvanceNextVideo = auto_advance_next_video_row.Active,
-            MarkWatchedVideos = mark_watched_row.Active,
             YouTubePlaybackTelemetryEnabled = youtube_playback_telemetry_row.Active,
             DiscordRichPresenceEnabled = discord_rich_presence_row.Active,
             RydEnabled = ryd_enabled_row.Active,

@@ -50,8 +50,6 @@ public static partial class MpvCommandBuilder
                 ytdlRawOptions.Add($"cookies={cookieFilePath}");
             }
 
-            if (options.MarkWatchedVideos)
-                ytdlRawOptions.Add("mark-watched=");
 
             if (ytdlRawOptions.Count > 0)
                 arguments.Add($"--ytdl-raw-options={string.Join(',', ytdlRawOptions)}");
