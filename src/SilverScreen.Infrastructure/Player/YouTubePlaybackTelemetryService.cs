@@ -1,5 +1,6 @@
 using Serilog;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.YouTube;
@@ -12,9 +13,11 @@ namespace SilverScreen.Infrastructure.Player;
 public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryService
 {
     private static readonly ILogger Logger = Log.ForContext<YouTubePlaybackTelemetryService>();
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(15);
     private readonly IPreferencesService preferences;
     private readonly ISessionService sessionService;
-    private readonly IYouTubeClientProvider? clientProvider;
+    private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter;
+    private readonly TimeProvider clock;
     private readonly Lock _lock = new();
     private readonly HashSet<TelemetrySession> _sessions = [];
     private bool _disposed;
@@ -23,10 +26,22 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         IPreferencesService preferences,
         ISessionService sessionService,
         IYouTubeClientProvider? clientProvider = null)
+        : this(preferences, sessionService, TimeProvider.System,
+            clientProvider is null ? null : async (id, token) =>
+                new PlaybackReporter(await clientProvider.GetClient().Videos.GetAsync(id, token).ConfigureAwait(false)))
+    {
+    }
+
+    internal YouTubePlaybackTelemetryService(
+        IPreferencesService preferences,
+        ISessionService sessionService,
+        TimeProvider clock,
+        Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter)
     {
         this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         this.sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
-        this.clientProvider = clientProvider;
+        this.clock = clock;
+        this.createReporter = createReporter;
         preferences.PreferencesChanged += OnPreferencesChanged;
         sessionService.SessionChanged += OnSessionChanged;
     }
@@ -86,19 +101,47 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         lock (_lock) _sessions.Remove(session);
     }
 
+    internal interface IPlaybackReporter
+    {
+        Task StartAsync(CancellationToken token);
+        Task ReportAsync(PlaybackPresenceState state, CancellationToken token);
+    }
+
+    private sealed class PlaybackReporter(Video video) : IPlaybackReporter
+    {
+        private readonly PlaybackTracker tracker = video.CreatePlaybackTracker();
+
+        public Task StartAsync(CancellationToken token) => tracker.ReportPlaybackStartAsync(token);
+
+        public Task ReportAsync(PlaybackPresenceState state, CancellationToken token) =>
+            tracker.ReportProgressAsync(
+                state.Position < TimeSpan.Zero ? TimeSpan.Zero : state.Position,
+                state.Duration > TimeSpan.Zero ? state.Duration : video.Duration,
+                !state.IsPaused, token);
+    }
+
     private sealed class TelemetrySession(
         YouTubePlaybackTelemetryService owner,
         PlaybackRequest request) : IYouTubePlaybackTelemetrySession
     {
         private readonly Lock _lock = new();
-        private readonly CancellationTokenSource _cancellation = new();
+        private CancellationTokenSource _consent = new();
         private PlaybackRequest _request = request;
         private int _currentIndex = -1;
-        private Video? _video;
-        private PlaybackTracker? _tracker;
-        private Task _tail = Task.CompletedTask;
-        private bool _started;
+        private Item? _item;
+        private PlaybackPresenceState? _pending;
+        private bool _workerRunning;
         private bool _disposed;
+
+        // Only the reporting worker touches the reporter and its start state.
+        private sealed class Item(VideoId videoId)
+        {
+            public VideoId VideoId { get; } = videoId;
+            public IPlaybackReporter? Reporter;
+            public bool Started;
+            public long? LastReport;
+            public bool LastPaused;
+        }
 
         public void UpdateQueue(PlaybackRequest updated, int currentIndex)
         {
@@ -107,76 +150,123 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             {
                 if (_disposed || currentIndex < 0 || currentIndex >= updated.Videos.Length) return;
                 _request = updated;
-                if (_currentIndex != currentIndex)
-                {
-                    _currentIndex = currentIndex;
-                    _video = null;
-                    _tracker = null;
-                    _started = false;
-                }
+                _currentIndex = currentIndex;
+                if (_item is not null &&
+                    (!VideoId.TryParse(updated.Videos[currentIndex].Id, out var videoId) ||
+                     !_item.VideoId.Equals(videoId)))
+                    ForgetItem();
             }
         }
 
         public void UpdateState(PlaybackPresenceState state)
         {
-            if (!owner.IsEnabled() || !VideoId.TryParse(GetVideoId(state.PlaylistIndex), out var videoId)) return;
+            if (owner.createReporter is null || !owner.IsEnabled()) return;
             lock (_lock)
             {
-                if (_disposed) return;
+                if (_disposed || !owner.IsEnabled() ||
+                    state.PlaylistIndex < 0 || state.PlaylistIndex >= _request.Videos.Length)
+                    return;
+
                 if (_currentIndex != state.PlaylistIndex)
                 {
                     _currentIndex = state.PlaylistIndex;
-                    _video = null;
-                    _tracker = null;
-                    _started = false;
+                    ForgetItem();
                 }
-                _tail = ReportAsync(_tail, videoId, state, _cancellation.Token);
+
+                if (!VideoId.TryParse(_request.Videos[_currentIndex].Id, out var videoId))
+                    return;
+
+                var item = _item ??= new Item(videoId);
+                if (_workerRunning)
+                {
+                    _pending = state;
+                    return;
+                }
+
+                if (!ShouldReport(item, state)) return;
+                _workerRunning = true;
+                _pending = state;
+                _ = Task.Run(ReportPendingAsync);
             }
         }
 
-        private string? GetVideoId(int index)
+        private bool ShouldReport(Item item, PlaybackPresenceState state) =>
+            item.LastReport is not { } last
+                ? !state.IsPaused
+                : item.LastPaused != state.IsPaused ||
+                  (!state.IsPaused && owner.clock.GetElapsedTime(last) >= ProgressInterval);
+
+        private async Task ReportPendingAsync()
+        {
+            while (true)
+            {
+                Item item;
+                PlaybackPresenceState state;
+                CancellationToken token;
+                lock (_lock)
+                {
+                    if (_disposed || _item is not { } current || _pending is not { } pending ||
+                        !ShouldReport(current, pending))
+                    {
+                        _pending = null;
+                        _workerRunning = false;
+                        return;
+                    }
+
+                    item = current;
+                    state = pending;
+                    _pending = null;
+                    token = _consent.Token;
+                    item.LastReport = owner.clock.GetTimestamp();
+                    item.LastPaused = state.IsPaused;
+                }
+
+                try
+                {
+                    if (!CanReport(item, token)) continue;
+                    item.Reporter ??= await owner.createReporter!(item.VideoId, token).ConfigureAwait(false);
+                    if (!CanReport(item, token)) continue;
+                    if (!item.Started && !state.IsPaused)
+                    {
+                        await item.Reporter.StartAsync(token).ConfigureAwait(false);
+                        item.Started = true;
+                    }
+
+                    if (CanReport(item, token))
+                        await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (Exception exception)
+                {
+                    Logger.Debug(exception, "Could not report YouTube playback progress");
+                }
+            }
+        }
+
+        private bool CanReport(Item item, CancellationToken token)
         {
             lock (_lock)
-                return index >= 0 && index < _request.Videos.Length ? _request.Videos[index].Id : null;
+                return !token.IsCancellationRequested && ReferenceEquals(_item, item) && owner.IsEnabled();
         }
 
-        private async Task ReportAsync(Task previous, VideoId videoId, PlaybackPresenceState state, CancellationToken token)
+        private void ForgetItem()
         {
-            try
-            {
-                await previous.ConfigureAwait(false);
-                if (token.IsCancellationRequested || !owner.IsEnabled() || owner.clientProvider is null) return;
-                if (_tracker is null)
-                {
-                    _video = await owner.clientProvider.GetClient().Videos.GetAsync(videoId, token).ConfigureAwait(false);
-                    _tracker = _video.CreatePlaybackTracker();
-                }
-
-                var position = state.Position < TimeSpan.Zero ? TimeSpan.Zero : state.Position;
-                var duration = state.Duration > TimeSpan.Zero ? state.Duration : _video?.Duration;
-                if (!_started && !state.IsPaused)
-                {
-                    await _tracker.ReportPlaybackStartAsync(token).ConfigureAwait(false);
-                    _started = true;
-                }
-                await _tracker.ReportProgressAsync(position, duration, !state.IsPaused, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception exception)
-            {
-                Logger.Debug(exception, "Could not report YouTube playback progress");
-            }
+            _item = null;
+            _pending = null;
         }
 
         public void DisableConsent()
         {
+            CancellationTokenSource previous;
             lock (_lock)
             {
                 if (_disposed) return;
-                _cancellation.Cancel();
-                _video = null;
-                _tracker = null;
+                previous = _consent;
+                _consent = new CancellationTokenSource();
+                ForgetItem();
             }
+
+            CancelAndDisposeAsync(previous).FireAndForget(Logger);
         }
 
         public void Dispose()
@@ -185,10 +275,17 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             {
                 if (_disposed) return;
                 _disposed = true;
-                _cancellation.Cancel();
+                ForgetItem();
             }
-            _cancellation.Dispose();
+
+            CancelAndDisposeAsync(_consent).FireAndForget(Logger);
             owner.Remove(this);
+        }
+
+        private static async Task CancelAndDisposeAsync(CancellationTokenSource source)
+        {
+            using (source)
+                await source.CancelAsync().ConfigureAwait(false);
         }
     }
 

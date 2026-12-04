@@ -1,5 +1,10 @@
+using System.Net;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
+using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Infrastructure.YouTube;
 
@@ -21,5 +26,133 @@ public sealed class YouTubePlaybackTelemetryTests
 
         var telemetry = provider.GetRequiredService<IYouTubePlaybackTelemetryService>();
         Assert.IsType<YouTubePlaybackTelemetryService>(telemetry);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowStartDoesNotReportOldProgressAfterChangingVideos(bool replaceAtSameIndex)
+    {
+        const string firstId = "vid1_123456";
+        const string secondId = "vid2_123456";
+        var started = NewSignal();
+        var release = NewSignal();
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), new Clock(),
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, id.ToString() == firstId
+                    ? async token =>
+                    {
+                        started.SetResult();
+                        await release.Task.WaitAsync(token);
+                    }
+                    : null)));
+        using var telemetry = service.Start(new PlaybackRequest([Video(firstId), Video(secondId)]));
+
+        telemetry.UpdateState(State(0, 1));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        telemetry.UpdateState(State(0, 12));
+        if (replaceAtSameIndex)
+            telemetry.UpdateQueue(new PlaybackRequest([Video(secondId)]), 0);
+        telemetry.UpdateState(State(replaceAtSameIndex ? 0 : 1, 3));
+        release.SetResult();
+
+        var report = await reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(secondId, report.Id);
+        Assert.Equal(TimeSpan.FromSeconds(3), report.State.Position);
+        Assert.False(reports.Reader.TryRead(out _));
+    }
+
+    [Fact]
+    public async Task SlowReportCoalescesUpdatesAndPlayingProgressRespectsTheCadence()
+    {
+        const string videoId = "vid1_123456";
+        var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
+        var clock = new Clock();
+        var release = NewSignal();
+        using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), clock,
+            (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
+                new Reporter(id.ToString(), reports.Writer, afterReport: (state, token) =>
+                    state.Position == TimeSpan.Zero ? release.Task.WaitAsync(token) : Task.CompletedTask)));
+        using var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
+
+        telemetry.UpdateState(State(0, 0));
+        Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
+        for (var i = 1; i <= 14; i++)
+            telemetry.UpdateState(State(0, i));
+        clock.Advance(TimeSpan.FromSeconds(15));
+        telemetry.UpdateState(State(0, 15));
+        telemetry.UpdateState(State(0, 16));
+        release.SetResult();
+        Assert.Equal(TimeSpan.FromSeconds(16), (await NextReport()).State.Position);
+
+        clock.Advance(TimeSpan.FromSeconds(14));
+        telemetry.UpdateState(State(0, 29));
+        // A pause transition reports immediately and provides an ordered marker: there
+        // must not be a periodic update queued ahead of the pause.
+        telemetry.UpdateState(State(0, 30) with { IsPaused = true });
+        var paused = (await NextReport()).State;
+        Assert.True(paused.IsPaused);
+        Assert.Equal(TimeSpan.FromSeconds(30), paused.Position);
+
+        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
+            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    private static VideoSummary Video(string id) =>
+        new(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
+
+    private static PlaybackPresenceState State(int index, int position) =>
+        new(index, TimeSpan.FromSeconds(position), TimeSpan.FromMinutes(3), false, 1, DateTimeOffset.UnixEpoch);
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private sealed class Clock : TimeProvider
+    {
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _timestamp);
+        public void Advance(TimeSpan time) => Interlocked.Add(ref _timestamp, time.Ticks);
+    }
+
+    private sealed class Reporter(
+        string id,
+        ChannelWriter<(string Id, PlaybackPresenceState State)> reports,
+        Func<CancellationToken, Task>? start = null,
+        Func<PlaybackPresenceState, CancellationToken, Task>? afterReport = null)
+        : YouTubePlaybackTelemetryService.IPlaybackReporter
+    {
+        public Task StartAsync(CancellationToken token) => start?.Invoke(token) ?? Task.CompletedTask;
+
+        public async Task ReportAsync(PlaybackPresenceState state, CancellationToken token)
+        {
+            await reports.WriteAsync((id, state), token);
+            if (afterReport is not null)
+                await afterReport(state, token);
+        }
+    }
+
+    private sealed class Preferences : IPreferencesService
+    {
+        private AppPreferences _current = new() { YouTubePlaybackTelemetryEnabled = true };
+        public event EventHandler<AppPreferences>? PreferencesChanged;
+        public AppPreferences GetPreferences() => _current;
+        public void SavePreferences(AppPreferences preferences)
+        {
+            _current = preferences;
+            PreferencesChanged?.Invoke(this, preferences);
+        }
+    }
+
+    private sealed class Session : ISessionService
+    {
+        public event EventHandler? SessionChanged;
+        public AccountSession GetCurrentSession() => AccountSession.SignedOut;
+        public ManualSessionCookies? GetManualSessionCookies() => null;
+        public void SetManualSession(string cookieContent, SessionCookieFormat format) =>
+            throw new NotSupportedException();
+        public void ClearSession() => SessionChanged?.Invoke(this, EventArgs.Empty);
+        public CookieFileLease? AcquireCookieFileLease() => null;
+        public CookieContainer? CreateCookieContainer() => null;
     }
 }
