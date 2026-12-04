@@ -73,32 +73,47 @@ public sealed class YouTubePlaybackTelemetryTests
         const string videoId = "vid1_123456";
         var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
         var clock = new Clock();
-        var release = NewSignal();
+        var releaseFirst = NewSignal();
+        var releaseSecond = NewSignal();
         using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), clock,
             (id, _) => Task.FromResult<YouTubePlaybackTelemetryService.IPlaybackReporter>(
                 new Reporter(id.ToString(), reports.Writer, afterReport: (state, token) =>
-                    state.Position == TimeSpan.Zero ? release.Task.WaitAsync(token) : Task.CompletedTask)));
+                    state.Position == TimeSpan.Zero
+                        ? releaseFirst.Task.WaitAsync(token)
+                        : state.Position == TimeSpan.FromSeconds(16)
+                            ? releaseSecond.Task.WaitAsync(token)
+                            : Task.CompletedTask)));
         using var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
 
-        telemetry.UpdateState(State(0, 0));
-        Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
-        for (var i = 1; i <= 14; i++)
-            telemetry.UpdateState(State(0, i));
-        clock.Advance(TimeSpan.FromSeconds(15));
-        telemetry.UpdateState(State(0, 15));
-        telemetry.UpdateState(State(0, 16));
-        release.SetResult();
-        Assert.Equal(TimeSpan.FromSeconds(16), (await NextReport()).State.Position);
+        try
+        {
+            telemetry.UpdateState(State(0, 0));
+            Assert.Equal(TimeSpan.Zero, (await NextReport()).State.Position);
+            for (var i = 1; i <= 14; i++)
+                telemetry.UpdateState(State(0, i));
+            clock.Advance(TimeSpan.FromSeconds(15));
+            telemetry.UpdateState(State(0, 15));
+            telemetry.UpdateState(State(0, 16));
+            releaseFirst.SetResult();
+            Assert.Equal(TimeSpan.FromSeconds(16), (await NextReport()).State.Position);
 
-        clock.Advance(TimeSpan.FromSeconds(14));
-        telemetry.UpdateState(State(0, 29));
-        // A pause transition reports immediately and provides an ordered marker: there
-        // must not be a periodic update queued ahead of the pause.
-        telemetry.UpdateState(State(0, 30) with { IsPaused = true });
-        var paused = (await NextReport()).State;
-        Assert.True(paused.IsPaused);
-        Assert.Equal(TimeSpan.FromSeconds(30), paused.Position);
+            clock.Advance(TimeSpan.FromSeconds(14));
+            var cadenceEvaluation = clock.ArmNextRead();
+            telemetry.UpdateState(State(0, 29));
+            releaseSecond.SetResult();
+            await cadenceEvaluation.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(reports.Reader.TryRead(out _));
 
+            telemetry.UpdateState(State(0, 30) with { IsPaused = true });
+            var paused = (await NextReport()).State;
+            Assert.True(paused.IsPaused);
+            Assert.Equal(TimeSpan.FromSeconds(30), paused.Position);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+        }
         Task<(string Id, PlaybackPresenceState State)> NextReport() =>
             reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
     }
@@ -114,8 +129,19 @@ public sealed class YouTubePlaybackTelemetryTests
     private sealed class Clock : TimeProvider
     {
         private long _timestamp;
+        private TaskCompletionSource? _nextRead;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _timestamp);
+        public override long GetTimestamp()
+        {
+            Interlocked.Exchange(ref _nextRead, null)?.TrySetResult();
+            return Interlocked.Read(ref _timestamp);
+        }
+        public Task ArmNextRead()
+        {
+            var signal = NewSignal();
+            Interlocked.Exchange(ref _nextRead, signal);
+            return signal.Task;
+        }
         public void Advance(TimeSpan time) => Interlocked.Add(ref _timestamp, time.Ticks);
     }
 
