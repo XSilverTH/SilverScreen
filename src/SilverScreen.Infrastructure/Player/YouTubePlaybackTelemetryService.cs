@@ -129,14 +129,22 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         private PlaybackRequest _request = request;
         private int _currentIndex = -1;
         private Item? _item;
-        private PlaybackPresenceState? _pending;
-        private bool _workerRunning;
         private bool _disposed;
 
-        // Only the reporting worker touches the reporter and its start state.
-        private sealed class Item(VideoId videoId)
+        private sealed class Item
         {
-            public VideoId VideoId { get; } = videoId;
+            public Item(VideoId videoId, CancellationToken consentToken)
+            {
+                VideoId = videoId;
+                Cancellation = CancellationTokenSource.CreateLinkedTokenSource(consentToken);
+                Token = Cancellation.Token;
+            }
+
+            public VideoId VideoId { get; }
+            public CancellationTokenSource Cancellation { get; }
+            public CancellationToken Token { get; }
+            public PlaybackPresenceState? Pending;
+            public bool WorkerRunning;
             public IPlaybackReporter? Reporter;
             public bool Started;
             public long? LastReport;
@@ -176,17 +184,17 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                 if (!VideoId.TryParse(_request.Videos[_currentIndex].Id, out var videoId))
                     return;
 
-                var item = _item ??= new Item(videoId);
-                if (_workerRunning)
+                var item = _item ??= new Item(videoId, _consent.Token);
+                if (item.WorkerRunning)
                 {
-                    _pending = state;
+                    item.Pending = state;
                     return;
                 }
 
                 if (!ShouldReport(item, state)) return;
-                _workerRunning = true;
-                _pending = state;
-                _ = Task.Run(ReportPendingAsync);
+                item.WorkerRunning = true;
+                item.Pending = state;
+                _ = Task.Run(() => ReportPendingAsync(item, item.Token));
             }
         }
 
@@ -196,27 +204,23 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                 : item.LastPaused != state.IsPaused ||
                   (!state.IsPaused && owner.clock.GetElapsedTime(last) >= ProgressInterval);
 
-        private async Task ReportPendingAsync()
+        private async Task ReportPendingAsync(Item item, CancellationToken token)
         {
             while (true)
             {
-                Item item;
                 PlaybackPresenceState state;
-                CancellationToken token;
                 lock (_lock)
                 {
-                    if (_disposed || _item is not { } current || _pending is not { } pending ||
-                        !ShouldReport(current, pending))
+                    if (_disposed || !ReferenceEquals(_item, item) ||
+                        item.Pending is not { } pending || !ShouldReport(item, pending))
                     {
-                        _pending = null;
-                        _workerRunning = false;
+                        item.Pending = null;
+                        item.WorkerRunning = false;
                         return;
                     }
 
-                    item = current;
                     state = pending;
-                    _pending = null;
-                    token = _consent.Token;
+                    item.Pending = null;
                     item.LastReport = owner.clock.GetTimestamp();
                     item.LastPaused = state.IsPaused;
                 }
@@ -251,8 +255,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 
         private void ForgetItem()
         {
+            var previous = _item;
             _item = null;
-            _pending = null;
+            if (previous is null) return;
+            previous.Pending = null;
+            CancelAndDisposeAsync(previous.Cancellation).FireAndForget(Logger);
         }
 
         public void DisableConsent()

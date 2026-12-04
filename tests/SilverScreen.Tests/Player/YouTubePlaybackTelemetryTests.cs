@@ -36,6 +36,7 @@ public sealed class YouTubePlaybackTelemetryTests
         const string firstId = "vid1_123456";
         const string secondId = "vid2_123456";
         var started = NewSignal();
+        var canceled = NewSignal();
         var release = NewSignal();
         var reports = Channel.CreateUnbounded<(string Id, PlaybackPresenceState State)>();
         using var service = new YouTubePlaybackTelemetryService(new Preferences(), new Session(), new Clock(),
@@ -44,7 +45,8 @@ public sealed class YouTubePlaybackTelemetryTests
                     ? async token =>
                     {
                         started.SetResult();
-                        await release.Task.WaitAsync(token);
+                        using var registration = token.Register(canceled.SetResult);
+                        await release.Task;
                     }
                     : null)));
         using var telemetry = service.Start(new PlaybackRequest([Video(firstId), Video(secondId)]));
@@ -55,13 +57,15 @@ public sealed class YouTubePlaybackTelemetryTests
         if (replaceAtSameIndex)
             telemetry.UpdateQueue(new PlaybackRequest([Video(secondId)]), 0);
         telemetry.UpdateState(State(replaceAtSameIndex ? 0 : 1, 3));
-        release.SetResult();
 
+        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(2));
         var report = await reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(secondId, report.Id);
         Assert.Equal(TimeSpan.FromSeconds(3), report.State.Position);
         Assert.False(reports.Reader.TryRead(out _));
+        release.SetResult();
     }
+
 
     [Fact]
     public async Task SlowReportCoalescesUpdatesAndPlayingProgressRespectsTheCadence()
