@@ -113,13 +113,14 @@ internal sealed class PlayerEngagementController : IDisposable
 
     private void UpdateEngagementLabels(VideoEngagement? engagement)
     {
-        var showCounts = _session.RydEnabled;
-        _likesLabel.SetVisible(showCounts);
-        _dislikesLabel.SetVisible(showCounts);
-        if (!showCounts) return;
+        _likesLabel.SetVisible(true);
+        _likesLabel.SetText(engagement?.Likes is { } likes ? PresentationFormatting.FormatCount(likes) : "—");
 
-        _likesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Likes));
-        _dislikesLabel.SetText(engagement is null ? "—" : PresentationFormatting.FormatCount(engagement.Dislikes));
+        var showDislikes = _session.RydEnabled;
+        _dislikesLabel.SetVisible(showDislikes);
+        if (!showDislikes) return;
+
+        _dislikesLabel.SetText(engagement?.Dislikes is { } dislikes ? PresentationFormatting.FormatCount(dislikes) : "—");
     }
 
     private void SetReactionSensitive(bool sensitive)

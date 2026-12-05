@@ -37,7 +37,8 @@ internal sealed class PlaybackSession : IDisposable
         IYouTubeRatingService youtubeRating,
         ISessionService session,
         DesktopMediaIntegration? desktopMedia = null,
-        ILibraryService? library = null)
+        ILibraryService? library = null,
+        IYouTubeMediaResolver? mediaResolver = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
@@ -48,6 +49,7 @@ internal sealed class PlaybackSession : IDisposable
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _desktopMedia = desktopMedia;
         _library = library;
+        _mediaResolver = mediaResolver;
 
         RydEnabled = _preferences.GetPreferences().RydEnabled;
         _preferences.PreferencesChanged += OnPreferencesChanged;
@@ -65,7 +67,8 @@ internal sealed class PlaybackSession : IDisposable
             dependencies.YouTubeRating,
             dependencies.Session,
             desktopMedia,
-            dependencies.Library)
+            dependencies.Library,
+            dependencies.MediaResolver)
     {
     }
 
@@ -152,6 +155,7 @@ internal sealed class PlaybackSession : IDisposable
     private readonly IVideoEngagementService _videoEngagement;
     private readonly IYouTubeRatingService _youtubeRating;
     private readonly ILibraryService? _library;
+    private readonly IYouTubeMediaResolver? _mediaResolver;
     private bool _hadSeek;
     private bool _handledResumeForCurrentVideo;
     private bool _playbackProgressLoaded;
@@ -394,7 +398,9 @@ internal sealed class PlaybackSession : IDisposable
                 : YouTubeRatingState.Dislike;
 
         RatingStateChanged?.Invoke(RatingState);
-        FetchEngagementAsync(video.Id, version, CancellationToken.None).FireAndForget(Logger);
+        FetchLikesAsync(video.Id, version, true, CancellationToken.None).FireAndForget(Logger);
+        if (RydEnabled)
+            FetchDislikesAsync(video.Id, version, CancellationToken.None).FireAndForget(Logger);
 
         return true;
     }
@@ -473,8 +479,9 @@ internal sealed class PlaybackSession : IDisposable
             }
         }
 
+        FetchLikesAsync(video.Id, version, false, cts.Token).FireAndForget(Logger);
         if (prefs.RydEnabled)
-            FetchEngagementAsync(video.Id, version, cts.Token).FireAndForget(Logger);
+            FetchDislikesAsync(video.Id, version, cts.Token).FireAndForget(Logger);
         FetchRatingAsync(video.Id, version, cts.Token).FireAndForget(Logger);
     }
 
@@ -654,7 +661,40 @@ internal sealed class PlaybackSession : IDisposable
             EvaluateSponsorBlock(state);
     }
 
-    private async Task FetchEngagementAsync(string videoId, long version, CancellationToken cancellationToken)
+    private async Task FetchLikesAsync(
+        string videoId,
+        long version,
+        bool forceRefresh,
+        CancellationToken cancellationToken)
+    {
+        if (_mediaResolver is null) return;
+
+        YouTubeVideoDetailsResult result;
+        try
+        {
+            result = await _mediaResolver.GetVideoDetailsAsync(videoId, forceRefresh, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Unable to load like count from YoutubeAPI");
+            return;
+        }
+
+        if (_disposed || cancellationToken.IsCancellationRequested || version != _loadVersion ||
+            !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
+            return;
+
+        if (!result.IsSuccess || result.Details is null) return;
+
+        MergeEngagement(result.Details.LikeCount, hasLikes: true, dislikes: null, hasDislikes: false);
+    }
+
+    private async Task FetchDislikesAsync(string videoId, long version, CancellationToken cancellationToken)
     {
         VideoEngagement? engagement;
         try
@@ -667,7 +707,7 @@ internal sealed class PlaybackSession : IDisposable
         }
         catch (Exception ex)
         {
-            Logger.Debug(ex, "Unable to load engagement");
+            Logger.Debug(ex, "Unable to load dislike engagement");
             return;
         }
 
@@ -675,8 +715,19 @@ internal sealed class PlaybackSession : IDisposable
             !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
             return;
 
-        Engagement = engagement;
-        EngagementChanged?.Invoke(engagement);
+        MergeEngagement(likes: null, hasLikes: false, engagement?.Dislikes, hasDislikes: true);
+    }
+
+    private void MergeEngagement(long? likes, bool hasLikes, long? dislikes, bool hasDislikes)
+    {
+        var current = Engagement;
+        var nextLikes = hasLikes ? likes : current?.Likes;
+        var nextDislikes = hasDislikes ? dislikes : current?.Dislikes;
+        var next = nextLikes is null && nextDislikes is null
+            ? null
+            : new VideoEngagement(nextLikes, nextDislikes);
+        Engagement = next;
+        EngagementChanged?.Invoke(next);
     }
 
     private async Task FetchRatingAsync(string videoId, long version, CancellationToken cancellationToken)
@@ -715,8 +766,7 @@ internal sealed class PlaybackSession : IDisposable
             RydEnabled = preferences.RydEnabled;
             if (!RydEnabled)
             {
-                Engagement = null;
-                EngagementChanged?.Invoke(null);
+                MergeEngagement(likes: null, hasLikes: false, dislikes: null, hasDislikes: true);
                 RydEnabledChanged?.Invoke(false);
             }
             else
@@ -725,7 +775,7 @@ internal sealed class PlaybackSession : IDisposable
                 if (CurrentVideo is { } video &&
                     PlaybackRequest.LooksLikeYouTubeVideoId(video.Id) &&
                     _loadCts is { } engagementCts)
-                    FetchEngagementAsync(video.Id, _loadVersion, engagementCts.Token).FireAndForget(Logger);
+                    FetchDislikesAsync(video.Id, _loadVersion, engagementCts.Token).FireAndForget(Logger);
             }
         }
 

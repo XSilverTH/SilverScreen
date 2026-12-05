@@ -5,4 +5,5 @@ public sealed record YouTubeVideoDetails(
     long? ViewCount,
     DateTimeOffset? PublishedAt,
     string Title,
-    string ChannelName);
+    string ChannelName,
+    long? LikeCount = null);

@@ -153,10 +153,10 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
                     ReturnYouTubeDislikeJsonContext.Default.ReturnYouTubeDislikeResponse, cancellationToken)
                 .ConfigureAwait(false);
             if (payload is null || !string.Equals(payload.Id, videoId, StringComparison.Ordinal)
-                                || payload.Likes < 0 || payload.Dislikes < 0)
+                                || payload.Dislikes < 0)
                 return null;
 
-            var engagement = new VideoEngagement(payload.Likes, payload.Dislikes);
+            var engagement = new VideoEngagement(null, payload.Dislikes);
             if (IsEnabled())
                 _cache.Set(videoId, engagement);
             return engagement;
@@ -189,7 +189,7 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
 
 }
 
-internal sealed record ReturnYouTubeDislikeResponse(string Id, long Likes, long Dislikes);
+internal sealed record ReturnYouTubeDislikeResponse(string Id, long Dislikes);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ReturnYouTubeDislikeResponse))]

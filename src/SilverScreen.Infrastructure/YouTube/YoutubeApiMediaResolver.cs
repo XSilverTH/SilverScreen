@@ -471,7 +471,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Statistics.ViewCount,
                 video.PublishedAt,
                 video.Title,
-                video.Channel.Title), null);
+                video.Channel.Title,
+                video.Statistics.LikeCount), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

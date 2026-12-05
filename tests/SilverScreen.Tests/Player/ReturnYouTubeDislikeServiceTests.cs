@@ -25,7 +25,7 @@ public sealed class ReturnYouTubeDislikeServiceTests
         var first = await service.GetEngagementAsync("dQw4w9WgXcQ");
         var cached = await service.GetEngagementAsync("dQw4w9WgXcQ");
 
-        Assert.Equal(19_270_043, first?.Likes);
+        Assert.Null(first?.Likes);
         Assert.Equal(515_621, first?.Dislikes);
         Assert.Equal(first, cached);
         Assert.Equal(1, handler.CallCount);
@@ -78,7 +78,7 @@ public sealed class ReturnYouTubeDislikeServiceTests
 
         var engagement = await service.GetEngagementAsync("dQw4w9WgXcQ");
 
-        Assert.Equal(10, engagement?.Likes);
+        Assert.Null(engagement?.Likes);
         Assert.Equal(3, engagement?.Dislikes);
         Assert.Equal(1, handler.CallCount);
     }
@@ -173,7 +173,11 @@ public sealed class ReturnYouTubeDislikeServiceTests
             .ToArray();
         var results = await Task.WhenAll(tasks);
 
-        Assert.All(results, r => Assert.Equal(100, r?.Likes));
+        Assert.All(results, r =>
+        {
+            Assert.Null(r?.Likes);
+            Assert.Equal(5, r?.Dislikes);
+        });
         Assert.Equal(1, handler.CallCount);
     }
 

@@ -10,6 +10,7 @@ namespace SilverScreen.Tests.Player;
 public sealed class PlaybackSessionTests : IDisposable
 {
     private readonly TrackingCoordinator _coordinator;
+    private readonly FakeYouTubeMediaResolver _mediaResolver;
     private readonly FakeYouTubePlaybackProgressService _playbackProgress;
     private readonly FakePreferencesService _preferences;
     private readonly PlaybackSession _session;
@@ -27,6 +28,7 @@ public sealed class PlaybackSessionTests : IDisposable
         _videoEngagement = new FakeVideoEngagementService();
         _youtubeRating = new FakeYouTubeRatingService();
         _sessionService = new FakeSessionService(new AccountSession(true, "Test User", "https://avatar", true));
+        _mediaResolver = new FakeYouTubeMediaResolver();
 
         _session = new PlaybackSession(
             _coordinator.Coordinator,
@@ -35,7 +37,8 @@ public sealed class PlaybackSessionTests : IDisposable
             _playbackProgress,
             _videoEngagement,
             _youtubeRating,
-            _sessionService);
+            _sessionService,
+            mediaResolver: _mediaResolver);
     }
 
     public void Dispose()
@@ -471,22 +474,25 @@ public sealed class PlaybackSessionTests : IDisposable
     {
         var video = CreateVideo("dQw4w9WgXcQ", "Video");
         _preferences.UpdatePreferences(_preferences.Current with { RydEnabled = true });
-        _videoEngagement.Engagements[video.Id] = new VideoEngagement(5000, 120);
+        _mediaResolver.LikeCounts[video.Id] = 5000;
+        _videoEngagement.Engagements[video.Id] = new VideoEngagement(null, 120);
         _youtubeRating.Ratings[video.Id] = YouTubeRatingState.None;
 
         _session.Start(new PlaybackRequest([video]));
 
-        await WaitForAsync(() => _session.Engagement is not null);
+        await WaitForAsync(() => _session.Engagement is { Likes: not null, Dislikes: not null });
 
         Assert.True(_session.CanVote);
         Assert.Equal(5000, _session.Engagement?.Likes);
         Assert.Equal(120, _session.Engagement?.Dislikes);
+        Assert.False(_mediaResolver.LastForceRefresh);
         Assert.Equal(YouTubeRatingState.None, _session.RatingState);
 
         var likeResult = await _session.SubmitVoteAsync(VideoVote.Like);
         Assert.True(likeResult);
         Assert.Equal(YouTubeRatingState.Like, _session.RatingState);
         Assert.Equal(YouTubeRatingState.Like, _youtubeRating.Ratings[video.Id]);
+        await WaitForAsync(() => _mediaResolver.LastForceRefresh);
 
         var removeResult = await _session.SubmitVoteAsync(VideoVote.Like);
         Assert.True(removeResult);
@@ -514,34 +520,38 @@ public sealed class PlaybackSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task Engagement_WhenRydDisabled_SkipsFetchAndClearsOnToggle()
+    public async Task Engagement_WhenRydDisabled_LoadsLikesFromYoutubeApiAndClearsOnlyDislikesOnToggle()
     {
         var video = CreateVideo("dQw4w9WgXcQ", "Video");
-        _videoEngagement.Engagements[video.Id] = new VideoEngagement(5000, 120);
+        _mediaResolver.LikeCounts[video.Id] = 5000;
+        _videoEngagement.Engagements[video.Id] = new VideoEngagement(null, 120);
         _preferences.UpdatePreferences(new AppPreferences { RydEnabled = false });
 
         Assert.False(_session.RydEnabled);
         _session.Start(new PlaybackRequest([video]));
-        await Task.Delay(50);
+        await WaitForAsync(() => _session.Engagement?.Likes == 5000);
 
         Assert.Equal(0, _videoEngagement.CallCount);
-        Assert.Null(_session.Engagement);
+        Assert.Equal(5000, _session.Engagement?.Likes);
+        Assert.Null(_session.Engagement?.Dislikes);
 
         var rydEvents = new List<bool>();
         _session.RydEnabledChanged += rydEvents.Add;
 
         _preferences.UpdatePreferences(new AppPreferences { RydEnabled = true });
-        await WaitForAsync(() => _session.Engagement is not null);
+        await WaitForAsync(() => _session.Engagement?.Dislikes == 120);
 
         Assert.True(_session.RydEnabled);
         Assert.Equal([true], rydEvents);
         Assert.Equal(1, _videoEngagement.CallCount);
         Assert.Equal(5000, _session.Engagement?.Likes);
+        Assert.Equal(120, _session.Engagement?.Dislikes);
 
         _preferences.UpdatePreferences(new AppPreferences { RydEnabled = false });
 
         Assert.False(_session.RydEnabled);
-        Assert.Null(_session.Engagement);
+        Assert.Equal(5000, _session.Engagement?.Likes);
+        Assert.Null(_session.Engagement?.Dislikes);
         Assert.Equal([true, false], rydEvents);
     }
 
@@ -644,8 +654,10 @@ public sealed class PlaybackSessionTests : IDisposable
         var v1 = CreateVideo("dQw4w9WgXcQ", "Video 1");
         var v2 = CreateVideo("abc123_X-yZ", "Video 2");
 
-        _videoEngagement.Engagements[v1.Id] = new VideoEngagement(100, 1);
-        _videoEngagement.Engagements[v2.Id] = new VideoEngagement(200, 2);
+        _mediaResolver.LikeCounts[v1.Id] = 100;
+        _mediaResolver.LikeCounts[v2.Id] = 200;
+        _videoEngagement.Engagements[v1.Id] = new VideoEngagement(null, 1);
+        _videoEngagement.Engagements[v2.Id] = new VideoEngagement(null, 2);
 
         _sponsorBlock.Segments[v1.Id] =
         [
@@ -853,6 +865,49 @@ public sealed class PlaybackSessionTests : IDisposable
         }
         public TaskCompletionSource<VideoEngagement?>? Pending { get; set; }
 
+    }
+
+    private sealed class FakeYouTubeMediaResolver : IYouTubeMediaResolver
+    {
+        public Dictionary<string, long?> LikeCounts { get; } = new(StringComparer.Ordinal);
+        public bool LastForceRefresh { get; private set; }
+
+        public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(string videoId, string? preferredQuality = null,
+            bool forceRefresh = false, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(string videoId,
+            string? preferredQuality = null, CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
+        }
+
+        public Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(string videoId, bool forceRefresh = false,
+            CancellationToken cancellationToken = default)
+        {
+            LastForceRefresh = forceRefresh;
+            LikeCounts.TryGetValue(videoId, out var likeCount);
+            return Task.FromResult(new YouTubeVideoDetailsResult(
+                new YouTubeVideoDetails("Desc", 100, null, "Title", "Channel", likeCount),
+                true,
+                "Loaded"));
+        }
+
+        public Task<IReadOnlyList<string>> GetQualityTracksAsync(string videoId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
+
+        public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
+        {
+        }
+
+        public void Invalidate(string videoId)
+        {
+        }
     }
 
     private sealed class FakeYouTubeRatingService : IYouTubeRatingService
