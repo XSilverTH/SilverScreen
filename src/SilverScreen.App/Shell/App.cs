@@ -108,7 +108,6 @@ public partial class App
             _serviceProvider.GetRequiredService<RuntimeDependencyDiagnostics>(),
             _serviceProvider.GetRequiredService<INavigationService>(),
             _serviceProvider.GetRequiredService<INotificationService>(),
-            _serviceProvider.GetRequiredService<SearchViewModel>(),
             _serviceProvider.GetRequiredService<AccountViewModel>(),
             _serviceProvider.GetRequiredService<IShellRefreshCoordinator>(),
             () =>

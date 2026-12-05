@@ -136,7 +136,6 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ShellRefreshCoordinator>();
         services.AddSingleton<IShellRefreshCoordinator>(static provider =>
             provider.GetRequiredService<ShellRefreshCoordinator>());
-        services.AddSingleton<SearchViewModel>();
         services.AddSingleton(static provider => new AccountViewModel(
             provider.GetRequiredService<IAccountProfileService>(),
             provider.GetRequiredService<ISessionService>(),

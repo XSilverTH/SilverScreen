@@ -33,6 +33,7 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
     private readonly Lazy<PlayerDependencies> _playerDependencies;
     private readonly QueueView _queueView;
     private readonly QueueViewModel _queueViewModel;
+    private readonly SearchViewModel _searchViewModel;
     private readonly ShellHeaderBarView _shellHeaderBar;
     private bool _closed;
     private EmbeddedPlayerView? _embeddedPlayer;
@@ -41,7 +42,7 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
         BrowsingServices browsing, AccountServices account, IPlaybackService playback,
         PlayerDependencies player, RuntimeDependencyDiagnostics diagnostics,
         INavigationService navigationService, INotificationService notificationService,
-        SearchViewModel searchViewModel, AccountViewModel accountViewModel,
+        AccountViewModel accountViewModel,
         IShellRefreshCoordinator refreshCoordinator, Action disposeApplicationServices,
         string? initialQuery = null,
         ILibraryService? library = null,
@@ -54,7 +55,6 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
             diagnostics,
             navigationService,
             notificationService,
-            searchViewModel,
             accountViewModel,
             refreshCoordinator,
             disposeApplicationServices,
@@ -68,7 +68,7 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
         BrowsingServices browsing, AccountServices account, Lazy<IPlaybackService> playback,
         Lazy<PlayerDependencies> player, RuntimeDependencyDiagnostics diagnostics,
         INavigationService navigationService, INotificationService notificationService,
-        SearchViewModel searchViewModel, AccountViewModel accountViewModel,
+        AccountViewModel accountViewModel,
         IShellRefreshCoordinator refreshCoordinator, Action disposeApplicationServices,
         string? initialQuery = null,
         ILibraryService? library = null,
@@ -94,19 +94,20 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
 
         _queueViewModel = new QueueViewModel(account.Queue, playback1, account.Preferences, downloads,
             _notificationService);
+        _searchViewModel = new SearchViewModel(browsing.Search, playback1, browsing.SearchSuggestions);
         _queueView = new QueueView(_queueViewModel, browsing.Thumbnails);
         _queueView.CloseRequested += (_, _) => queue_split_view.ShowSidebar = false;
         _queueView.PlayFailed += (_, err) => _notificationService.ShowToast(err);
         queue_sidebar_host.Append(_queueView.Widget);
 
         _shellHeaderBar = new ShellHeaderBarView(_navigationService, playback1, account, accountViewModel,
-            searchViewModel, refreshCoordinator, diagnostics, _notificationService, _queueViewModel,
+            _searchViewModel, refreshCoordinator, diagnostics, _notificationService, _queueViewModel,
             browsing.Thumbnails);
         toolbar_view.AddTopBar(_shellHeaderBar.Widget);
         _shellHeaderBar.QueueButton.BindToSplitView(queue_split_view);
 
         _navigationHost = new ShellNavigationHostView(browsing, account, _navigationService, playback1,
-            _notificationService, searchViewModel, refreshCoordinator, initialQuery, library, downloads);
+            _notificationService, _searchViewModel, refreshCoordinator, initialQuery, library, downloads);
         navigation_host.Append(_navigationHost.Widget);
 
         if (downloads is DownloadCoordinatorService coordinator)
@@ -251,6 +252,7 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
             _navigationHost.Dispose();
             _queueView.Dispose();
             _queueViewModel.Dispose();
+            _searchViewModel.Dispose();
             _embeddedPlayerPresenter.Detach();
             _embeddedPlayer?.Dispose();
             _embeddedPlayer = null;
