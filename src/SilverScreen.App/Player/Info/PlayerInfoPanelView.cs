@@ -28,6 +28,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
     private readonly INavigationService _navigation;
     private readonly IThumbnailService _thumbnails;
     private readonly List<Texture> _loadedTextures = [];
+    private readonly RichTextViewController _descriptionController;
     private CancellationTokenSource? _metadataCts;
     private bool _bottomEdgeActive;
     private VideoSummary? _currentVideo;
@@ -52,6 +53,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         player_info_cue_revealer.RevealChild = false;
         Widget.RemoveOverlay(player_info_cue_revealer);
         Widget.CanTarget = false;
+        _descriptionController = new RichTextViewController(player_info_description, _linkActivated);
         Lifetime.Track(() => { }, CancelAndClearMetadataAssets);
 
         SetInfoContent(null);
@@ -163,9 +165,6 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         if (_currentVideo is { } v) Show(v);
     }
 
-    private bool OnDescriptionLinkActivated(Label sender, Label.ActivateLinkSignalArgs args)
-        => _linkActivated(args.Uri);
-
     private void OnChannelButtonClicked(object? sender, EventArgs args)
     {
         var channelUrl = _loader.LoadedDetails?.ChannelUrl ?? _currentVideo?.ChannelUrl;
@@ -222,12 +221,12 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             var description = details.Description!;
             try
             {
-                player_info_description.SetMarkup(PlayerVideoInfoLoader.FormatMarkup(description));
+                _descriptionController.SetText(description);
             }
             catch (Exception ex)
             {
-                Logger.Warning(ex, "Failed to render video description markup; falling back to plain text");
-                player_info_description.SetText(description);
+                Logger.Warning(ex, "Failed to render video description rich text; falling back to plain text");
+                player_info_description.Buffer?.SetText(description, -1);
             }
         }
 

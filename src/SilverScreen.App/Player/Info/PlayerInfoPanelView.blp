@@ -134,19 +134,18 @@ Gtk.Overlay PlayerInfoPanelView {
               hscrollbar-policy: never;
               vscrollbar-policy: automatic;
 
-              child: Gtk.Label player_info_description {
-                xalign: 0;
-                yalign: 0;
-                wrap: true;
+              child: Gtk.TextView player_info_description {
+                editable: false;
+                cursor-visible: false;
                 wrap-mode: word_char;
-                selectable: true;
-                use-markup: true;
+                accepts-tab: false;
                 hexpand: true;
-                margin-top: 16;
-                margin-bottom: 16;
-                margin-start: 18;
-                margin-end: 18;
-                activate-link => $OnDescriptionLinkActivated();
+                top-margin: 16;
+                bottom-margin: 16;
+                left-margin: 18;
+                right-margin: 18;
+                pixels-above-lines: 2;
+                pixels-below-lines: 2;
 
                 styles [
                   "player-info-description",
