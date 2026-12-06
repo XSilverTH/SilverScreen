@@ -55,6 +55,7 @@ internal sealed class PlayerOverlayComposer : IDisposable
 
         InfoPanel = _lifetime.Own(new PlayerInfoPanelView(
             dependencies.MediaResolver,
+            dependencies.Thumbnails,
             navigation,
             linkRouter.Activate,
             () =>

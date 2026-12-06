@@ -575,25 +575,143 @@ button.player-info-cue-button:focus-visible .player-info-cue-icon,
 }
 
 .player-info-panel {
-    background-color: alpha(#1e1e1e, 0.96);
-    border: 1px solid alpha(#ffffff, 0.12);
-    border-radius: 16px;
-    color: #ffffff;
-    padding: 16px;
+    background-color: @window_bg_color;
+    border-top: 1px solid @borders;
+    border-radius: 0;
+    color: @window_fg_color;
+    padding: 20px 24px 24px;
 }
 
 .player-info-panel button {
-    color: #ffffff;
+    color: @window_fg_color;
+}
+
+button.player-info-close-button {
+    background-color: alpha(@window_fg_color, 0.08);
+    border: none;
+    border-radius: 9999px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    transition: background-color 150ms ease;
+}
+
+button.player-info-close-button:hover,
+button.player-info-close-button:focus-visible {
+    background-color: alpha(@window_fg_color, 0.16);
+}
+
+button.player-info-close-button:active {
+    background-color: alpha(@window_fg_color, 0.22);
+}
+
+.player-info-description-card {
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
+    border-radius: 12px;
 }
 
 .player-info-description {
     background-color: transparent;
-    color: alpha(#ffffff, 0.88);
-    font-size: 1.05em;
+    color: alpha(@window_fg_color, 0.90);
+    font-size: 1.0em;
+    line-height: 1.45;
 }
 
 .player-info-description link {
     color: @accent_color;
+}
+
+.player-info-section-title {
+    color: @window_fg_color;
+    font-size: 0.94em;
+    font-weight: 700;
+    margin-start: 2px;
+}
+
+list.player-info-boxed-list {
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
+    border-radius: 12px;
+}
+
+list.player-info-boxed-list > row {
+    background-color: transparent;
+    padding: 0;
+    border-bottom: 1px solid @borders;
+}
+
+list.player-info-boxed-list > row:last-child {
+    border-bottom: none;
+}
+
+.player-info-detail-row {
+    padding: 11px 14px;
+    min-height: 22px;
+}
+
+.player-info-detail-key {
+    color: alpha(@window_fg_color, 0.88);
+    font-weight: 500;
+}
+
+.player-info-detail-value {
+    color: @window_fg_color;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+}
+
+.player-info-attr-row {
+    padding: 10px 12px;
+}
+
+button.player-info-attr-button {
+    padding: 0;
+    margin: 0;
+    border-radius: 11px;
+    background-color: transparent;
+    transition: background-color 150ms ease;
+}
+
+button.player-info-attr-button:hover,
+button.player-info-attr-button:focus-visible {
+    background-color: alpha(@window_fg_color, 0.06);
+}
+
+.player-info-attr-title {
+    color: @window_fg_color;
+    font-weight: 600;
+}
+
+frame.player-info-art-frame {
+    border: none;
+    border-radius: 8px;
+    background-color: alpha(@window_fg_color, 0.08);
+}
+
+frame.player-info-art-frame > border {
+    border: none;
+    border-radius: 8px;
+}
+
+button.player-info-tag-chip {
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
+    border-radius: 9999px;
+    padding: 4px 12px;
+    min-height: 0;
+    min-width: 0;
+    font-size: 0.86em;
+    font-weight: 500;
+    color: alpha(@window_fg_color, 0.90);
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button.player-info-tag-chip:hover,
+button.player-info-tag-chip:focus-visible {
+    background-color: alpha(@window_fg_color, 0.12);
+    border-color: alpha(@window_fg_color, 0.20);
+    color: @window_fg_color;
 }
 
 .player-channel-button {

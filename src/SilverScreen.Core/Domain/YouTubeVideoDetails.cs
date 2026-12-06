@@ -1,9 +1,29 @@
 namespace SilverScreen.Core.Domain;
 
+public sealed record YouTubeVideoAttribute(
+    string Title,
+    string? Subtitle,
+    string? SecondarySubtitle,
+    string? ImageUrl,
+    string? TargetUrl,
+    bool IsPortrait);
+
 public sealed record YouTubeVideoDetails(
     string? Description,
     long? ViewCount,
     DateTimeOffset? PublishedAt,
     string Title,
     string ChannelName,
-    long? LikeCount = null);
+    long? LikeCount = null,
+    long? CommentCount = null,
+    string? Category = null,
+    TimeSpan? Duration = null,
+    bool IsLive = false,
+    IReadOnlyList<string>? Tags = null,
+    IReadOnlyList<string>? Hashtags = null,
+    IReadOnlyList<YouTubeVideoAttribute>? Games = null,
+    IReadOnlyList<YouTubeVideoAttribute>? Music = null,
+    string? ChannelHandle = null,
+    string? ChannelUrl = null,
+    long? SubscriberCount = null,
+    bool IsChannelVerified = false);

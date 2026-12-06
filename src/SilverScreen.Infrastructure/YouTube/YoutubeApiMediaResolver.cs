@@ -466,13 +466,45 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                     ? _fetchVideoAsync(VideoId.Parse(videoId), timeoutCts.Token)
                     : key.Client!.Videos.GetAsync(VideoId.Parse(videoId), timeoutCts.Token))
                 .ConfigureAwait(false);
+            var structured = video.StructuredMetadata;
+            var games = structured?.Games
+                .Select(g => new YouTubeVideoAttribute(
+                    g.Title,
+                    g.Subtitle,
+                    g.SecondarySubtitle,
+                    g.ImageUrl?.ToString(),
+                    g.TargetUrl?.ToString(),
+                    g.IsPortrait))
+                .ToArray() ?? [];
+            var music = structured?.Music
+                .Select(m => new YouTubeVideoAttribute(
+                    m.Title,
+                    m.Subtitle,
+                    m.SecondarySubtitle,
+                    m.ImageUrl?.ToString(),
+                    m.TargetUrl?.ToString(),
+                    m.IsPortrait))
+                .ToArray() ?? [];
+
             return (true, new YouTubeVideoDetails(
                 video.Description,
                 video.Statistics.ViewCount,
                 video.PublishedAt,
                 video.Title,
                 video.Channel.Title,
-                video.Statistics.LikeCount), null);
+                video.Statistics.LikeCount,
+                video.Statistics.CommentCount,
+                structured?.Category,
+                video.Duration,
+                video.LiveState == YoutubeAPI.Models.Enums.LiveBroadcastState.Live,
+                video.Keywords,
+                structured?.Hashtags,
+                games,
+                music,
+                video.Channel.Handle,
+                video.Channel.Url.ToString(),
+                video.Channel.SubscriberCount,
+                video.Channel.IsVerified), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
