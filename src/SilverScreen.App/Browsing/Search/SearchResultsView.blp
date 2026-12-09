@@ -1,0 +1,10 @@
+using Gtk 4.0;
+using Adw 1;
+using SilverScreen 1.0;
+
+Adw.Bin SearchResultsView {
+  hexpand: true;
+  vexpand: true;
+
+  child: SilverScreen.VideoListView video_list_host {};
+}

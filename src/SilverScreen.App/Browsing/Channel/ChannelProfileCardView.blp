@@ -5,23 +5,40 @@ Gtk.Box ChannelProfileCardView {
   spacing: 20;
   valign: start;
 
-  Gtk.Overlay channel_avatar_overlay {
+  Gtk.Stack channel_avatar_stack {
     width-request: 80;
     height-request: 80;
     halign: start;
     valign: start;
+    transition-type: none;
 
     styles [
       "channel-avatar",
     ]
 
-    child: Gtk.Image channel_avatar_placeholder {
-      icon-name: "avatar-default-symbolic";
-      pixel-size: 48;
-      halign: center;
-      valign: center;
-      accessible-role: presentation;
-    };
+    Gtk.StackPage {
+      name: "placeholder";
+
+      child: Gtk.Image channel_avatar_placeholder {
+        icon-name: "avatar-default-symbolic";
+        pixel-size: 48;
+        halign: center;
+        valign: center;
+        accessible-role: presentation;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "picture";
+
+      child: Gtk.Picture channel_avatar_picture {
+        content-fit: cover;
+        width-request: 80;
+        height-request: 80;
+        can-shrink: true;
+        alternative-text: "Channel avatar";
+      };
+    }
   }
 
   Gtk.Box channel_meta_details {

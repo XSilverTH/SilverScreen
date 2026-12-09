@@ -1,155 +1,86 @@
 using Gdk;
-using GdkPixbuf;
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Browsing.Channel;
 
-public partial class ChannelProfileCardView(IThumbnailService thumbnails) : ViewBase<Box, ChannelViewModel>
+[View(Composable = true)]
+public sealed partial class ChannelProfileCardView(
+    ChannelViewModel viewModel,
+    IThumbnailService thumbnails)
+    : View<Box, ChannelViewModel>(viewModel)
 {
     private const int AvatarSize = 80;
     private static readonly ILogger Logger = Log.ForContext<ChannelProfileCardView>();
-    private readonly NativeMemoryPressure _avatarPressure = new();
-    private readonly IThumbnailService _thumbnails = thumbnails ?? throw new ArgumentNullException(nameof(thumbnails));
-    private CancellationTokenSource? _avatarCancellation;
-    private Picture? _boundPicture;
-    private Texture? _boundTexture;
-    private string? _loadedAvatarUrl;
 
-    protected override void BindViewModel(ChannelViewModel viewModel, BindingScope<ChannelViewModel> bindings)
+    protected override void OnViewModelBound()
     {
-        bindings.Bind(nameof(ChannelViewModel.State), this, static vm => vm.State,
-            static (view, state) => view.Render(state));
+        Observe(static vm => vm.State, Render);
+
+        Bind(ChannelAvatarPicture, p => p.Paintable)
+            .FromAsync(static vm => vm.State.AvatarUrl, LoadAvatarAsync)
+            .LatestWins()
+            .Owned()
+            .PendingValue(null)
+            .OnStateChanged(_ =>
+            {
+                if (!IsRetired)
+                    ChannelAvatarStack.VisibleChildName = ChannelAvatarPicture.Paintable is not null
+                        ? "picture"
+                        : "placeholder";
+            });
     }
 
     private void Render(ChannelViewState state)
     {
-        channel_name.SetText(state.Name);
+        ChannelName.SetText(state.Name);
+
         var handle = ChannelFormatter.ExtractHandle(state.Url);
-        channel_handle.Visible = !string.IsNullOrWhiteSpace(handle);
-        if (!string.IsNullOrWhiteSpace(handle)) channel_handle.SetText(handle);
-        channel_subscribers.Visible = state.SubscriberCount is not null;
-        if (state.SubscriberCount is { } subs) channel_subscribers.SetText(ChannelFormatter.FormatSubscribers(subs));
-        channel_meta_dot1.Visible = channel_handle.Visible && channel_subscribers.Visible;
+        var hasHandle = !string.IsNullOrWhiteSpace(handle);
+        ChannelHandle.Visible = hasHandle;
+        if (hasHandle)
+            ChannelHandle.SetText(handle!);
+
+        ChannelSubscribers.Visible = state.SubscriberCount is not null;
+        if (state.SubscriberCount is { } subs)
+            ChannelSubscribers.SetText(ChannelFormatter.FormatSubscribers(subs));
+
+        ChannelMetaDot1.Visible = ChannelHandle.Visible && ChannelSubscribers.Visible;
+
         var hasDescription = !string.IsNullOrWhiteSpace(state.Description);
-        channel_description_scroller.Visible = hasDescription;
-        channel_description.Buffer?.SetText(state.Description ?? string.Empty, -1);
-        if (!string.IsNullOrWhiteSpace(state.AvatarUrl)) LoadAvatarAsync(state.AvatarUrl).FireAndForget(Logger);
-        else ClearAvatar();
+        ChannelDescriptionScroller.Visible = hasDescription;
+        ChannelDescription.Buffer?.SetText(state.Description ?? string.Empty, -1);
     }
 
-    private async Task LoadAvatarAsync(string avatarUrl)
+    private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
     {
-        if (IsDisposed) return;
-        if (string.Equals(_loadedAvatarUrl, avatarUrl, StringComparison.Ordinal) &&
-            (_boundTexture is not null || _avatarCancellation is not null))
-            return;
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+            return null;
 
-        if (_avatarCancellation is { } previousCancellation)
-        {
-            try
-            {
-                await previousCancellation.CancelAsync();
-            }
-            catch (Exception)
-            {
-            }
-
-            previousCancellation.Dispose();
-            _avatarCancellation = null;
-        }
-
-        if (IsDisposed) return;
-        _loadedAvatarUrl = avatarUrl;
-        var ct = (_avatarCancellation = new CancellationTokenSource()).Token;
-
-        Pixbuf? pixbuf;
         try
         {
-            var result = await _thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (result is null) return;
-            pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
+            var result = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
+            if (result is null)
+                return null;
+
+            using var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
                 .ConfigureAwait(false);
+            if (pixbuf is null)
+                return null;
+
+            return Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {
-            return;
+            return null;
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to load channel avatar");
-            return;
+            return null;
         }
-
-        var decodedPixbuf = pixbuf ?? throw new InvalidOperationException("Avatar decode returned no pixbuf.");
-        GtkUiDispatch.Run(() =>
-        {
-            try
-            {
-                if (IsDisposed || ct.IsCancellationRequested) return;
-                var texture = Texture.NewForPixbuf(decodedPixbuf);
-                if (_boundPicture is null)
-                {
-                    _boundPicture = Picture.NewForPaintable(texture);
-                    _boundPicture.AlternativeText = "Channel avatar";
-                    _boundPicture.ContentFit = ContentFit.Cover;
-                    _boundPicture.HeightRequest = _boundPicture.WidthRequest = AvatarSize;
-                    _boundPicture.CanShrink = true;
-                }
-                else
-                {
-                    _boundPicture.Paintable = texture;
-                }
-
-                channel_avatar_overlay.Child = _boundPicture;
-                _boundTexture?.Dispose();
-                _boundTexture = texture;
-                _avatarPressure.Track((long)AvatarSize * AvatarSize * 4);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning(ex, "Failed to render channel avatar texture");
-            }
-            finally
-            {
-                decodedPixbuf.Dispose();
-            }
-        });
-    }
-
-    private void ClearAvatar()
-    {
-        _loadedAvatarUrl = null;
-        try
-        {
-            _avatarCancellation?.Cancel();
-        }
-        catch (Exception)
-        {
-        }
-
-        _avatarCancellation?.Dispose();
-        _avatarCancellation = null;
-        var texture = _boundTexture;
-        _boundTexture = null;
-        _avatarPressure.Release();
-        channel_avatar_overlay.Child = channel_avatar_placeholder;
-        _boundPicture?.Paintable = null!;
-        texture?.Dispose();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            ClearAvatar();
-            _avatarPressure.Dispose();
-        }
-
-        base.Dispose(disposing);
     }
 }

@@ -1,48 +1,50 @@
+using Giral;
 using GObject;
 using Gtk;
-using SilverScreen.Core.Domain;
-using XSTH.Blueprint.Helpers;
+using SilverScreen.Browsing.Components;
 
 namespace SilverScreen.Browsing.Channel;
 
-public partial class ChannelHeaderView : ViewBase<Revealer, ChannelViewModel>
+[View(Composable = true)]
+public sealed partial class ChannelHeaderView : View<Revealer>
 {
     private const double CollapseThreshold = 50.0, TopRevealThreshold = 1.0, TopHoverZoneThreshold = 40.0;
     private const long LayoutStabilizationMs = 350;
-    private readonly ChannelControlsBarView _controlsBar;
-
-    private readonly ChannelProfileCardView _profileCard;
     private bool _isHeaderCollapsed, _isUserScrollingUp;
     private long _lastHeaderStateChangeTicks, _lastScrollDownTicks, _lastUserScrollTicks;
     private double _lastScrollY;
     private Adjustment? _vadjustment;
 
-    public ChannelHeaderView(IThumbnailService thumbnails, Func<int>? getBatchSize = null)
+    public void AttachVideoList(VideoListView videoList)
     {
-        _profileCard = Lifetime.Own(new ChannelProfileCardView(thumbnails));
-        _controlsBar = Lifetime.Own(new ChannelControlsBarView(getBatchSize));
-        profile_host.Append(_profileCard.Widget);
-        controls_host.Append(_controlsBar.Widget);
-    }
+        ArgumentNullException.ThrowIfNull(videoList);
 
-    protected override void BindViewModel(ChannelViewModel viewModel, BindingScope<ChannelViewModel> bindings)
-    {
-        _profileCard.ViewModel = _controlsBar.ViewModel = viewModel;
+        if (ControlsHost.MountedView is ChannelControlsBarView controlsBar)
+            controlsBar.SetBatchSizeProvider(videoList.GetBatchSize);
+
+        AttachScrollTracking(videoList.ScrolledWindow, videoList.Vadjustment);
     }
 
     public void AttachScrollTracking(ScrolledWindow scrolledWindow, Adjustment? vadjustment)
     {
         _vadjustment = vadjustment;
         if (vadjustment is not null)
-            Lifetime.Track(
-                () => vadjustment.OnValueChanged += OnScrollValueChanged,
-                () => vadjustment.OnValueChanged -= OnScrollValueChanged);
+        {
+            SignalHandler<Adjustment> onChanged = OnScrollValueChanged;
+            vadjustment.OnValueChanged += onChanged;
+            Lifetime.OnRetire(() => vadjustment.OnValueChanged -= onChanged);
+        }
 
         var scrollController = EventControllerScroll.New(EventControllerScrollFlags.Vertical);
         scrollController.SetPropagationPhase(PropagationPhase.Capture);
-        Lifetime.Attach(scrolledWindow, scrollController,
-            c => c.OnScroll += OnScrollEvent,
-            c => c.OnScroll -= OnScrollEvent);
+        ReturningSignalHandler<EventControllerScroll, EventControllerScroll.ScrollSignalArgs, bool> onScroll = OnScrollEvent;
+        scrollController.OnScroll += onScroll;
+        scrolledWindow.AddController(scrollController);
+        Lifetime.OnRetire(() =>
+        {
+            scrollController.OnScroll -= onScroll;
+            scrolledWindow.RemoveController(scrollController);
+        });
 
         var motionController = EventControllerMotion.New();
         motionController.SetPropagationPhase(PropagationPhase.Capture);
@@ -50,30 +52,34 @@ public partial class ChannelHeaderView : ViewBase<Revealer, ChannelViewModel>
             (_, e) => CheckHoverReveal(e.Y);
         SignalHandler<EventControllerMotion, EventControllerMotion.MotionSignalArgs> motionHandler =
             (_, e) => CheckHoverReveal(e.Y);
-        Lifetime.Attach(scrolledWindow, motionController,
-            c =>
-            {
-                c.OnEnter += enterHandler;
-                c.OnMotion += motionHandler;
-            },
-            c =>
-            {
-                c.OnEnter -= enterHandler;
-                c.OnMotion -= motionHandler;
-            });
+        motionController.OnEnter += enterHandler;
+        motionController.OnMotion += motionHandler;
+        scrolledWindow.AddController(motionController);
+        Lifetime.OnRetire(() =>
+        {
+            motionController.OnEnter -= enterHandler;
+            motionController.OnMotion -= motionHandler;
+            scrolledWindow.RemoveController(motionController);
+        });
     }
 
     public void SetHeaderCollapsed(bool collapsed)
     {
+        if (IsRetired)
+            return;
+
         _isHeaderCollapsed = collapsed;
-        Widget.RevealChild = !collapsed;
+        Root.RevealChild = !collapsed;
         _lastHeaderStateChangeTicks = Environment.TickCount64;
-        if (_vadjustment is not null) _lastScrollY = _vadjustment.Value;
+        if (_vadjustment is not null)
+            _lastScrollY = _vadjustment.Value;
     }
 
     private bool OnScrollEvent(EventControllerScroll sender, EventControllerScroll.ScrollSignalArgs args)
     {
-        if (IsDisposed) return false;
+        if (IsRetired)
+            return false;
+
         switch (args.Dy)
         {
             case < -0.01:
@@ -91,7 +97,9 @@ public partial class ChannelHeaderView : ViewBase<Revealer, ChannelViewModel>
 
     private void OnScrollValueChanged(object? sender, EventArgs args)
     {
-        if (IsDisposed || _vadjustment is null) return;
+        if (IsRetired || _vadjustment is null)
+            return;
+
         var currentY = _vadjustment.Value;
         var now = Environment.TickCount64;
         if (now - _lastHeaderStateChangeTicks < LayoutStabilizationMs)
@@ -102,13 +110,15 @@ public partial class ChannelHeaderView : ViewBase<Revealer, ChannelViewModel>
 
         if (!_isHeaderCollapsed)
         {
-            if (currentY > CollapseThreshold && currentY > _lastScrollY) SetHeaderCollapsed(true);
+            if (currentY > CollapseThreshold && currentY > _lastScrollY)
+                SetHeaderCollapsed(true);
         }
         else
         {
             var reachesTop = currentY <= TopRevealThreshold;
             var userMovingUp = currentY < _lastScrollY || (_isUserScrollingUp && now - _lastUserScrollTicks < 500);
-            if (reachesTop && userMovingUp) SetHeaderCollapsed(false);
+            if (reachesTop && userMovingUp)
+                SetHeaderCollapsed(false);
         }
 
         _lastScrollY = currentY;
@@ -116,9 +126,14 @@ public partial class ChannelHeaderView : ViewBase<Revealer, ChannelViewModel>
 
     private void CheckHoverReveal(double y)
     {
-        if (IsDisposed || !_isHeaderCollapsed) return;
+        if (IsRetired || !_isHeaderCollapsed)
+            return;
+
         var now = Environment.TickCount64;
-        if (now - _lastHeaderStateChangeTicks < LayoutStabilizationMs || now - _lastScrollDownTicks < 300) return;
-        if (y is >= 0 and <= TopHoverZoneThreshold) SetHeaderCollapsed(false);
+        if (now - _lastHeaderStateChangeTicks < LayoutStabilizationMs || now - _lastScrollDownTicks < 300)
+            return;
+
+        if (y is >= 0 and <= TopHoverZoneThreshold)
+            SetHeaderCollapsed(false);
     }
 }

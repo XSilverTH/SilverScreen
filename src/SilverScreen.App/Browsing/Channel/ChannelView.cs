@@ -1,65 +1,102 @@
+using Giral;
 using Gtk;
+using Microsoft.Extensions.DependencyInjection;
+using Serilog;
 using SilverScreen.Browsing.Components;
-using XSTH.Blueprint.Helpers;
+using SilverScreen.Core.Browsing;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Browsing.Channel;
 
-public partial class ChannelView : ViewBase<Box, ChannelViewModel>
+/// <summary>
+///     Pushed navigation destination displaying a channel header and its video uploads.
+///     Provides feature-scoped <see cref="ChannelViewModel" /> and <see cref="IVideoListSource" />
+///     to its declaratively composed child views via <see cref="IFeatureScope" />.
+/// </summary>
+[View]
+public sealed partial class ChannelView(
+    ChannelNavigationArgs args,
+    ChannelViewModel viewModel,
+    IShellRefreshCoordinator refreshCoordinator)
+    : View<Box>, IFeatureScope, INavigationParticipant
 {
-    private readonly ChannelHeaderView _header;
-    private readonly VideoListView _videoList;
+    private static readonly ILogger Logger = Log.ForContext<ChannelView>();
+    private bool _loaded;
 
-    public ChannelView(
-        ChannelViewModel viewModel,
-        VideoCardServices cardServices)
+    public static void ConfigureServices(IServiceCollection services)
     {
-        ArgumentNullException.ThrowIfNull(viewModel);
-        ArgumentNullException.ThrowIfNull(cardServices);
-
-        _videoList = Lifetime.Own(new VideoListView(viewModel, cardServices));
-        channel_video_list_host.Append(_videoList.Widget);
-
-        _header = Lifetime.Own(new ChannelHeaderView(cardServices.Thumbnails, () => _videoList.GetBatchSize()));
-        channel_header_host.Append(_header.Widget);
-
-        _header.AttachScrollTracking(_videoList.ScrolledWindow, _videoList.Vadjustment);
-
-        Lifetime.Track(
-            () => _videoList.RefreshLoadingChanged += OnVideoListRefreshLoadingChanged,
-            () => _videoList.RefreshLoadingChanged -= OnVideoListRefreshLoadingChanged);
-
-        ViewModel = viewModel;
+        services.AddScoped<ChannelViewModel>();
+        services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<ChannelViewModel>());
     }
 
-    public bool IsLoading => _videoList.IsLoading;
-    public Adjustment? Vadjustment => _videoList.Vadjustment;
+    public bool IsLoading => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
 
-    protected override void BindViewModel(ChannelViewModel viewModel, BindingScope<ChannelViewModel> bindings)
+    protected override void OnInitialized()
     {
-        _header.ViewModel = viewModel;
+        if (ChannelVideoListHost.MountedView is VideoListView videoList)
+        {
+            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
+                header.AttachVideoList(videoList);
+
+            videoList.RefreshLoadingChanged += OnLoadingChanged;
+            Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
+        }
     }
 
-    public event EventHandler<bool>? RefreshLoadingChanged;
-
-    public int GetBatchSize()
+    protected override void OnActivated()
     {
-        return _videoList.GetBatchSize();
+        if (ActivationLifetime is { } active)
+        {
+            var reg = refreshCoordinator.RegisterActivePage(RefreshAsync, () => IsLoading);
+            active.OnRetire(reg.Dispose);
+        }
+
+        if (!_loaded && !string.IsNullOrWhiteSpace(args.Url))
+        {
+            _loaded = true;
+            var batchSize = (ChannelVideoListHost.MountedView as VideoListView)?.GetBatchSize()
+                            ?? VideoFeedConstants.DefaultPageSize;
+            viewModel.OpenChannelAsync(args.Url, args.Name ?? string.Empty, batchSize).FireAndForget(Logger);
+        }
     }
 
     public async Task RefreshAsync()
     {
+        if (ChannelVideoListHost.MountedView is not VideoListView videoList)
+            return;
+
         try
         {
-            await _videoList.RefreshAsync().ConfigureAwait(false);
+            await videoList.RefreshAsync().ConfigureAwait(false);
         }
         finally
         {
-            GtkUiDispatch.Run(() => !IsDisposed, () => _header.SetHeaderCollapsed(false));
+            ViewAsync.Post(() =>
+            {
+                if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
+                    header.SetHeaderCollapsed(false);
+            });
         }
     }
 
-    private void OnVideoListRefreshLoadingChanged(object? sender, bool isLoading)
+    public object? SaveState() =>
+        new ChannelPageState(
+            viewModel.CaptureNavigationState(),
+            (ChannelVideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0);
+
+    public void RestoreState(object? state)
     {
-        RefreshLoadingChanged?.Invoke(this, isLoading);
+        if (state is not ChannelPageState saved)
+            return;
+
+        _loaded = true;
+        viewModel.RestoreNavigationState(saved.ViewModel);
+        if (ChannelVideoListHost.MountedView is VideoListView videoList)
+            videoList.RestoreScrollValue(saved.ScrollValue);
     }
+
+    private void OnLoadingChanged(object? sender, bool _) =>
+        refreshCoordinator.NotifyLoadingChanged();
+
+    private sealed record ChannelPageState(ChannelNavigationState ViewModel, double ScrollValue);
 }
