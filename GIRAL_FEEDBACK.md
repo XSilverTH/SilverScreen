@@ -4,8 +4,8 @@ This document records verified defects, missing framework capabilities, API ergo
 
 ## Evaluated Giral Snapshot
 
-- **Package IDs & Version:** `Giral` `0.1.0-alpha.2`, `Giral.Adwaita` `0.1.0-alpha.2` (upgraded from `0.1.0-alpha.1` @ `3633e175`)
-- **Source Commit:** `db2d3d475934f29b8f9eca57b82b800a7dd2c9fa` (`Bump preview package version to 0.1.0-alpha.2 and update docs`)
+- **Package IDs & Version:** `Giral` `0.1.0-alpha.5`, `Giral.Adwaita` `0.1.0-alpha.5` (evaluated across `0.1.0-alpha.1` → `0.1.0-alpha.2` → `0.1.0-alpha.3` → `0.1.0-alpha.4` → `0.1.0-alpha.5`)
+- **Source Commit:** `6f1cbde42e8a80fd88aece960f06d146b81259a3` (`Bump preview package version to 0.1.0-alpha.5`, following `e66b7c0` `Fix multi-source BindingGenerator interception on generated widgets (GIRAL-013)`)
 - **Working Tree Note:** `../Giral` retained the two pre-existing unstaged modifications (`build/Giral.Blueprint.targets`, `tests/ide-smoke.sh`); the Giral repository was treated strictly as read-only and packages were copied into `./artifacts/giral-feed`.
 - **Consumer Stack:** .NET SDK `11.0.100` (with `10.0.114` installed), `TargetFramework` `net11.0` (`runtime-async=on`, `PublishAot=true`, `TreatWarningsAsErrors=true`), GTK `4.24.2`, Libadwaita `1.10.0`, Blueprint `0.22.2`, `g-ir-compiler` `1.86.0`, Gir.Core `0.8.1`.
 
@@ -24,6 +24,10 @@ This document records verified defects, missing framework capabilities, API ergo
 | [GIRAL-007](#giral-007) | Packaging / Tooling | Medium | Resolved (`0.1.0-alpha.2`) | Packing `Giral` from outside the Giral repo fails under .NET 11 SDK (`CS1705` in `Giral.Build`) unless invoked with Giral's `global.json` SDK 10 |
 | [GIRAL-008](#giral-008) | API Design | Medium | Resolved (`0.1.0-alpha.2`) | `FilePicker` lacks `initialFolder` and `Gtk.FileFilter` support |
 | [GIRAL-009](#giral-009) | API Design | Low | Resolved (`0.1.0-alpha.2`) | `WindowStateTracking` unconditionally persists and restores `Fullscreen` state |
+| [GIRAL-010](#giral-010) | Packaging / Build System | Critical | Resolved (`0.1.0-alpha.3`) | `PrepareBlueprint` emits `*.blp.giral.xml` into `AdditionalFiles`, breaking every project using `Tmds.DBus.Generator` (`DBUS1001` / `DBUS1011`) |
+| [GIRAL-011](#giral-011) | API Design | Low | Resolved (`0.1.0-alpha.3`) | No concise `Observe` / callback shorthand for reacting to `INotifyPropertyChanged` properties outside widget-property targets |
+| [GIRAL-012](#giral-012) | Bug / Source Generator Regression | Critical | Resolved (`0.1.0-alpha.4`) | `BindingGenerator` `CandidateSymbols` fallback falsely matches wrong `AddToggle<TSource>` / `Observe` overload whenever a callback references a Blueprint-generated widget property (`GIRAL032` / `GIRAL033`) |
+| [GIRAL-013](#giral-013) | Bug / Source Generator | Critical | Resolved (`0.1.0-alpha.5`) | Multi-source `.From(...)` chained onto `Bind(BlueprintGeneratedWidget, ...)` silently skipped interception for 3-source `.From` and block-bodied combine lambdas (runtime `NotSupportedException`), and degraded 2-source expression `.From` to `observeWholeRoot: true` |
 
 ---
 
@@ -357,3 +361,246 @@ This document records verified defects, missing framework capabilities, API ergo
   TrackWindowState(windowStateStore, "main", new WindowStateOptions(TrackFullscreen: false));
   ```
 - **Migration impact:** Non-blocking; SilverScreen's `PreferencesWindowStateStore : IWindowStateStore` can cleanly omit `Fullscreen` when mapping to/from `AppPreferences`.
+
+---
+
+### GIRAL-010
+
+- **ID:** `GIRAL-010`
+- **Category:** Packaging / Build System (Source Generator Ecosystem Interoperability)
+- **Priority:** Critical
+- **Status:** Resolved in `0.1.0-alpha.3` (verified in standalone repro and SilverScreen in-place upgrade without deleting `obj/`)
+- **Affected functionality:** Compiling `SilverScreen.App` (and any Linux GTK4/Libadwaita application that uses `Tmds.DBus.Generator` for MPRIS, Freedesktop Portals, ScreenSaver inhibition, etc.).
+- **Expected behavior:**
+  Giral's intermediate compiled Blueprint metadata files added to MSBuild `AdditionalFiles` should use a Giral-specific non-`.xml` extension (or otherwise avoid colliding with generic `.xml` conventions used by standard .NET Linux Roslyn generators) so Giral coexists cleanly with `Tmds.DBus.Generator` and other source generators in the same project.
+- **Actual behavior:**
+  `Giral.Build`'s `PrepareBlueprint` task writes every Blueprint's intermediate metadata file with suffix `.giral.xml` (e.g., `obj/Debug/net11.0/giral/blueprint/Shell/MainWindow.blp.giral.xml`) and `build/Giral.targets` adds all of them to MSBuild `AdditionalFiles`.
+  `Tmds.DBus.Generator` (`0.95.3`, the standard AOT-compatible D-Bus source generator on .NET Linux) scans **all `AdditionalFiles` ending in `.xml`** and fails compilation for every single Blueprint file in the project with:
+  - `warning DBUS1011`: `DBusInterface` item not used (becomes an error under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`), and
+  - `error DBUS1001`: `The AdditionalFile '...blp.giral.xml' is missing the required 'Namespace' metadata.` (unconditional hard compiler error even without `TreatWarningsAsErrors`).
+  In SilverScreen (50 Blueprint files), this produces **100 hard compiler errors** (`50 × DBUS1001` + `50 × DBUS1011`), while SilverScreen's C#, Blueprint, and Giral source generation itself has **0 errors and 0 warnings**.
+- **Reproduction:**
+  Verified in an independent minimal project with **zero** D-Bus XML files (`Repro.csproj` + a single 5-line `MainWindow.blp`):
+  ```xml
+  <!-- Repro.csproj -->
+  <Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+      <OutputType>Exe</OutputType>
+      <TargetFramework>net11.0</TargetFramework>
+      <Nullable>enable</Nullable>
+      <ImplicitUsings>enable</ImplicitUsings>
+    </PropertyGroup>
+    <ItemGroup>
+      <PackageReference Include="Giral" Version="0.1.0-alpha.2" />
+      <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+      <PackageReference Include="Tmds.DBus.Generator" Version="0.95.3" PrivateAssets="all" />
+    </ItemGroup>
+  </Project>
+  ```
+  ```blueprint
+  /* MainWindow.blp */
+  using Gtk 4.0;
+  Gtk.ApplicationWindow root { title: "Repro"; }
+  ```
+  Running `dotnet build Repro.csproj` immediately fails with:
+  ```
+  CSC : warning DBUS1011: The AdditionalFile '.../obj/Debug/net11.0/giral/blueprint/MainWindow.blp.giral.xml' is not a DBusInterface item...
+  CSC : error DBUS1001: The AdditionalFile '.../obj/Debug/net11.0/giral/blueprint/MainWindow.blp.giral.xml' is missing the required 'Namespace' metadata.
+  ```
+- **Evidence:**
+  - `../Giral/src/Giral.Build/PrepareBlueprint.cs:52` emits `relativeSource + ".giral.xml"`
+  - `../Giral/build/Giral.targets:165` adds `@(_GiralPreparedMetadata)` to `<AdditionalFiles Include="..." />`
+  - `../Giral/src/Giral.Generator/` filters on `.EndsWith(".giral.xml", StringComparison.OrdinalIgnoreCase)` in 6 files:
+    - `ViewGenerator.cs:35`
+    - `ComponentGeneration.cs:34`
+    - `BindingGenerator.cs:68`
+    - `LocalizationGenerator.cs:62`
+    - `NativeTypesGenerator.cs:32,148`
+    - `BlueprintSourceLoader.cs:54,57`
+  - Confirmed in `SilverScreen.App`: `dotnet build src/SilverScreen.App/SilverScreen.App.csproj --no-restore -v minimal 2>&1 | grep -E ": error |: warning " | grep -v "DBUS10"` returns **zero lines** (all 50 migrated views, controllers, and Blueprint files compile cleanly).
+- **Framework responsibility:**
+  D-Bus integration (MPRIS media controls, Freedesktop Desktop Portals, ScreenSaver inhibition, Power/Session status) is ubiquitous in Linux GTK4/Libadwaita desktop applications, and `Tmds.DBus.Generator` is the standard NativeAOT-compatible .NET D-Bus generator. Consumers should not have to isolate D-Bus types into a separate assembly or write fragile MSBuild workarounds just because Giral's private intermediate Blueprint metadata happens to end in `.xml`.
+- **Suggested resolution:**
+  Change Giral's intermediate prepared Blueprint metadata suffix from `.giral.xml` to a non-`.xml` extension such as `.giral.ui` or `.giralbp` (still containing the exact same XML payload internally) in `PrepareBlueprint.cs:52` and the 6 `Giral.Generator` `.EndsWith(...)` checks listed above.
+- **Desired consumer experience:**
+  Referencing `Giral` / `Giral.Adwaita` alongside `Tmds.DBus.Generator` in the same desktop application `.csproj` builds cleanly with zero warnings or errors and requires no MSBuild workarounds.
+- **Migration impact:** **Blocks** compiling `SilverScreen.App`, running `dotnet test SilverScreen.slnx`, executing runtime verification under Broadway, and publishing/verifying NativeAOT. Migration of all 50 views and services is complete and waiting on a fixed Giral package (no workaround has been added per the escalation policy).
+
+---
+
+### GIRAL-011
+
+- **ID:** `GIRAL-011`
+- **Category:** API Design / Ergonomics
+- **Priority:** Low
+- **Status:** Resolved in `0.1.0-alpha.3` (adopted across all 13 SilverScreen views; exposed `GIRAL-012` on `BindingScope<T>.Observe(other, selector, callback)` when callback touches a generated Blueprint widget)
+- **Affected functionality:** Views that receive a DI-injected `INotifyPropertyChanged` ViewModel or service (e.g., `ShellNavigator`, `ChannelViewModel`, `SubscriptionsViewModel`, `QueueViewModel`, `CommentsViewModel`) and run a C# render/update callback when a property changes.
+- **Expected behavior:**
+  Subscribing a view-lifetime-scoped callback to a property on an `INotifyPropertyChanged` object (without targeting a GTK widget property) should have a concise, discoverable API on `View` / `BindingScope<TSource>` (e.g., `ViewBindings.Observe(navigator, static n => n.CanGoBack, UpdateBackButton)` or `ViewBindings.For(vm).Observe(static v => v.State, Render)`).
+- **Actual behavior:**
+  Currently, reacting to a property change on a secondary/DI-injected `INotifyPropertyChanged` object via Giral's binding system requires constructing a `BindingEndpoint<T>.WriteOnly(...)` manually:
+  ```csharp
+  ViewBindings.For(vm)
+      .Bind(BindingEndpoint<ChannelState>.WriteOnly(Render))
+      .From(static v => v.State);
+  ```
+  Additionally, `View<TRoot, TViewModel>.ViewModel` is read-only (designed exclusively for `BindItem` / `IViewModelHost`), which caused initial confusion (`CS0200`) when authoring views whose ViewModel comes from constructor DI rather than a parent item template.
+- **Evidence:**
+  Repeated across `ChannelAboutPopoverView`, `ChannelControlsBarView`, `ChannelProfileCardView`, `SubscriptionsView`, `SubscriptionsChannelBarView`, `QueueView`, `CommentsView`, `NavigationBackButtonView`, and `PreferencesDialog`.
+- **Framework responsibility:**
+  Reactive UI state observation tied to `ViewBindings` (`LifetimeScope`) / `Bindings` (`ActivationScope`) is a core presentation primitive that Giral's binding engine already supports under the hood via `BindingEndpoint<T>.WriteOnly`. Exposing a one-line `Observe` / `OnChanged` helper removes boilerplate and makes the API significantly more discoverable.
+- **Suggested resolution:**
+  Add `Observe<TValue>(Expression<Func<TSource, TValue>> property, Action<TValue> onChanged)` on `BindingScope<TSource>` (and `Observe<TSource, TValue>(TSource source, Expression<Func<TSource, TValue>> property, Action<TValue> onChanged)` on `BindingScope`), delegating to `Bind(BindingEndpoint<TValue>.WriteOnly(onChanged)).From(property)`.
+- **Desired consumer experience:**
+  ```csharp
+  ViewBindings.For(vm).Observe(static v => v.State, Render);
+  // or:
+  ViewBindings.Observe(navigator, static n => n.ShowShellBackButton, v => Root.Visible = v);
+  ```
+- **Migration impact:** Non-blocking; `BindingEndpoint<T>.WriteOnly(...)` works cleanly today.
+
+---
+
+### GIRAL-012
+
+- **ID:** `GIRAL-012`
+- **Category:** Bug / Source Generator Regression (introduced in `0.1.0-alpha.3`)
+- **Priority:** Critical
+- **Status:** Resolved in `0.1.0-alpha.4` (verified in standalone repro and full SilverScreen solution build + 790/790 unit tests passing)
+- **Affected functionality:**
+  1. `Actions.AddToggle(string name, bool initialState, Action<bool> execute, ...)` in `MainWindow.cs:167` (and any `[View]` calling callback-based `Actions.AddToggle` whose callback references a Blueprint-generated widget property).
+  2. `BindingScope<TViewModel>.Observe(otherSource, selector, onChanged)` in `CommentRowView.cs:110` (and any `View<TRoot, TViewModel>` observing a secondary `INotifyPropertyChanged` source whose `onChanged` callback references a Blueprint-generated widget property).
+- **Expected behavior:**
+  1. Calling the non-intercepted callback overload `Actions.AddToggle("toggle-queue", initialState: false, active => { QueueSplitView.ShowSidebar = active; }, shortcut: ..., metadata: ...)` inside a `[View]` should not be intercepted as `AddToggle<TSource>(string, TSource, Func<TSource, bool>, ...)` and should compile cleanly.
+  2. Calling `Bindings.Observe(secondarySource, static ctx => ctx.Prop, value => GeneratedWidget.Prop = value)` inside a `View<TRoot, TViewModel>` should resolve to the 4-parameter explicit-source `BindingScope<T>.Observe<TOther, TValue>(TOther, Func<TOther, TValue>, Action<TValue>, bool = true)` overload rather than the 3-parameter implicit-source `Observe<TValue>(Func<TSource, TValue>, Action<TValue>, bool = true)` overload.
+- **Actual behavior:**
+  In `0.1.0-alpha.3`, `BindingGenerator.Transform` (`../Giral/src/Giral.Generator/BindingGenerator.cs:132-155`) widened its `symbolInfo.CandidateSymbols` fallback from `candidate.Parameters.Length != argCount` to `argCount < minArgs || argCount > candidate.Parameters.Length` to support optional parameters (such as `Observe(..., invokeImmediately = true)`).
+  Because `ViewGenerator` and `BindingGenerator` execute in the same Roslyn generator pass, any invocation whose callback lambda references a Blueprint-generated widget property (e.g. `QueueSplitView`, `CommentReplyAvatar`, `SplitView`) has `symbolInfo.Symbol == null` and lists all overloads in `symbolInfo.CandidateSymbols`. The fallback loop then:
+  1. **For `Actions.AddToggle(...)`:** skips the actual target overload `AddToggle(string, bool, Action<bool>, ...)` (since `ClassifyMethod` returns `InvocationKind.None` for it), then blindly matches `AddToggle<TSource>(string, TSource, Func<TSource, bool>, ...)` purely because `argCount` is in `[3, 6]` — ignoring named arguments (`initialState:`, `metadata:` which don't exist on `AddToggle<TSource>`), parameter types (`bool` vs `where TSource : class`), and lambda kind (`Action<bool>` vs `Func<TSource, bool>`). This produces hard error **`GIRAL032`** (for block lambdas) or **`GIRAL033`** (for expression lambdas).
+  2. **For `BindingScope<TViewModel>.Observe(secondary, selector, callback)`:** sees `argCount == 3`, encounters the 3-parameter implicit-source `Observe(Func<TViewModel, TValue>, Action<TValue>, bool = true)` (`minArgs = 2, maxArgs = 3`) BEFORE the 4-parameter explicit-source `Observe(TOther, Func<TOther, TValue>, Action<TValue>, bool = true)` (`minArgs = 3, maxArgs = 4`), treats `arg[0]` (`secondary`) as the selector lambda, and emits false **`GIRAL032: Observe selector must be an inline lambda expression`**.
+- **Reproduction:**
+  Verified in an independent 50-line standalone project (`Repro.csproj` referencing `Giral 0.1.0-alpha.3` + `Giral.Adwaita 0.1.0-alpha.3` + a 7-line `MainWindow.blp` defining `Adw.OverlaySplitView split_view`):
+  ```csharp
+  [View]
+  public sealed partial class MainWindow(PrimaryVm vm, SecondaryService secondary)
+      : Window<Adw.ApplicationWindow, PrimaryVm>(vm)
+  {
+      protected override void BindActions()
+      {
+          // Case 1: fails with GIRAL033
+          Actions.AddToggle("toggle-sidebar", false, active => SplitView.ShowSidebar = active);
+
+          // Case 1b: fails with GIRAL032 (even with named args initialState:/metadata:)
+          Actions.AddToggle(
+              "toggle-sidebar-named",
+              initialState: false,
+              active => { SplitView.ShowSidebar = active; },
+              shortcut: "<Control><Shift>q",
+              metadata: new CommandMetadata { Id = "win.toggle", Title = "Toggle" });
+      }
+
+      protected override void OnViewModelBound()
+      {
+          // Case 2: fails with GIRAL032 despite passing an inline lambda selector
+          Bindings.Observe(secondary, static s => s.Status, status =>
+          {
+              SplitView.ShowSidebar = status.Length > 0;
+          });
+      }
+  }
+  ```
+- **Evidence:**
+  - Standalone `dotnet build` output (`0.1.0-alpha.3`):
+    ```
+    MainWindow.cs(26,9): error GIRAL033: Computed or multi-value source expressions are read-only and cannot be used with TwoWay or OneWayToSource.
+    MainWindow.cs(29,9): error GIRAL032: Toggle property selector must be an inline lambda expression (for example model => model.Enabled) so two-way updates and notifications work without reflection.
+    MainWindow.cs(45,9): error GIRAL032: Observe selector must be an inline lambda expression (such as vm => vm.State).
+    ```
+  - SilverScreen `dotnet build` output (`0.1.0-alpha.3`):
+    ```
+    CommentRowView.cs(110,9): error GIRAL032: Observe selector must be an inline lambda expression (such as vm => vm.State).
+    MainWindow.cs(167,9): error GIRAL032: Toggle property selector must be an inline lambda expression (for example model => model.Enabled) so two-way updates and notifications work without reflection.
+    ```
+  - Source location: `../Giral/src/Giral.Generator/BindingGenerator.cs:132-155` (`CandidateSymbols` fallback loop introduced in commit `2ae7a25f`).
+- **Framework responsibility:**
+  Referencing Blueprint-generated widget properties inside `Actions.AddToggle` callbacks and `Bindings.Observe` callbacks is core, everyday Giral `[View]` usage. `BindingGenerator`'s overload disambiguation when `symbolInfo.Symbol` is null due to sibling-generator symbols must accurately match parameter names, argument kinds (lambda vs non-lambda selector position), and non-intercepted overloads.
+- **Suggested resolution:**
+  In `BindingGenerator.cs:132-155`, when resolving `symbolInfo.CandidateSymbols`:
+  1. Reject any candidate where a named argument in `invocation.ArgumentList.Arguments` does not match a parameter name on `candidate` (immediately eliminates `AddToggle<TSource>` when `initialState:` or `metadata:` is passed).
+  2. For `ActionToggleSource` (`AddToggle<TSource>`): verify `arg[1]` is NOT a `bool` / value type (`TSource : class`) and that a non-intercepted `AddToggle(string, bool, Action<bool>, ...)` or `AddToggle(string, BindingEndpoint<bool>, ...)` overload isn't the actual match (e.g., if `arg[1]` has type `bool` or `BindingEndpoint<bool>`, bail out and return `null` instead of intercepting).
+  3. For `ObserveSource` on `BindingScope<TSource>`: check argument shapes when disambiguating the 3-parameter implicit-source vs 4-parameter explicit-source overload — specifically, if `arg[0]` is NOT a lambda and `arg[1]` IS a lambda (or `arg[2]` is a lambda rather than a `bool`), select the 4-parameter explicit-source overload! Similarly, if `arg[0]` has type `BindingEndpoint<T>`, bail out to the non-intercepted `Observe(BindingEndpoint<T>, Action<T>, bool = true)` overload.
+- **Desired consumer experience:**
+  Both `Actions.AddToggle("toggle-queue", initialState: false, active => { QueueSplitView.ShowSidebar = active; }, ...)` and `Bindings.Observe(rowContext, static ctx => ctx.ComposerAvatarTexture, texture => { CommentReplyAvatar.CustomImage = texture!; })` compile cleanly with zero diagnostics.
+- **Migration impact:** **Blocks** compiling `SilverScreen.App` (only these 2 errors remain across all 50 views and 0 warnings), running `dotnet test SilverScreen.slnx`, Broadway runtime verification, and NativeAOT publish/verification. No workaround has been added per the escalation policy.
+
+---
+
+### GIRAL-013
+
+- **ID:** `GIRAL-013`
+- **Category:** Bug / Source Generator (Silent Runtime Failure)
+- **Priority:** Critical
+- **Status:** Resolved in `0.1.0-alpha.5` (`e66b7c0`, verified in `Giral.Gallery` `hosting-smoke.sh`, standalone `repro-giral-013`, SilverScreen Broadway runtime harness, and Linux x64 NativeAOT publish + `--smoke`)
+- **Affected functionality:** Runtime startup of `SilverScreen.App` (`AccountHeaderButtonView.cs:25-60` — multi-source bindings targeting Blueprint-generated widgets `AccountStatusStack` and `AccountAvatar`).
+- **Expected behavior:**
+  Multi-source `.From(...)` bindings chained onto `Bind(BlueprintGeneratedWidget, ...)` should behave identically to bindings targeting non-generated widgets like `Root`:
+  1. 2-source `.From(s1, s2, (a, b) => { ... })` with a block-bodied combine lambda should be intercepted at compile time.
+  2. 3-source `.From(s1, s2, s3, (a, b, c) => ...)` (and explicit-source 2/3-source overloads) should be intercepted at compile time.
+  3. Simple property selectors (`vm => vm.HasManualSession`, `vm => vm.ProfileStatus`) in multi-source `.From(...)` targeting a Blueprint-generated widget should generate targeted `CreatePropertyEndpoint` subscriptions rather than degrading to `observeWholeRoot: true`.
+- **Actual behavior:**
+  When `Bind(BlueprintGeneratedWidget, w => w.Prop)` is chained with multi-source `.From(...)`, the call enters `BindingGenerator.TryTransformUnresolvedChainCall` (because `BlueprintGeneratedWidget` comes from sibling `ViewGenerator`), where three defects occur with **zero compiler warnings or errors**:
+  1. **Block-bodied combine lambda silently un-intercepted (`BindingGenerator.cs:1182`):** `TryBindCombineSpeculatively` rejects `BlockSyntax` (`paren.Body is not ExpressionSyntax body`), returning `false` and leaving `.From(...)` un-intercepted — causing an unhandled runtime `NotSupportedException: Multi-value source selector for '...' was not intercepted at compile time` when the view initializes (`AccountHeaderButtonView.cs:26`).
+  2. **3-source `.From(s1, s2, s3, combine)` silently un-intercepted (`BindingGenerator.cs:510-523`):** `TryTransformUnresolvedChainCall` only handles `args.Count == 3` (2-source implicit) and completely omits `args.Count == 4` (3-source implicit, e.g. `AccountHeaderButtonView.cs:54`) as well as explicit-source multi-value overloads (`TargetBinding<TTarget>.From(source, s1, s2, ...)` / `From(source, s1, s2, s3, ...)`). Compiles with 0 diagnostics, crashes at runtime with `NotSupportedException`.
+  3. **2-source expression `.From(s1, s2, (a, b) => expr)` degrades to `observeWholeRoot: true` (`BindingGenerator.cs:2122`):** `BuildMultiSourceSite` calls `AnalyzeLambdaSource(paramSymbol!, lambdaBody!, ...)` against the original `SemanticModel` (where `paramSymbol` is an `ErrorType` on unresolved chains) instead of the speculative semantic model, generating `CreateComputedEndpoint(..., new PathChain[] { }, observeWholeRoot: true)` even for simple property selectors (`AccountHeaderButtonView.cs:59`, `Giral.Bindings.g.cs:166`).
+- **Reproduction:**
+  Verified in an independent 45-line standalone project (`Repro.csproj` referencing `Giral 0.1.0-alpha.4` + `Giral.Adwaita 0.1.0-alpha.4`, `MainWindow.blp` with `Gtk.Label block_label`, `three_source_label`, `two_source_expr_label`):
+  ```csharp
+  [View]
+  public sealed partial class MainWindow(SampleVm vm) : Window<Adw.ApplicationWindow, SampleVm>(vm)
+  {
+      protected override void OnViewModelBound()
+      {
+          // Case 1: 2-source .From with block-bodied combine lambda -> silently un-intercepted, crashes at runtime!
+          Bind(BlockLabel, l => l.Label_)
+              .From(v => v.Active, v => v.Status, static (a, s) =>
+              {
+                  var label = a ? $"on:{s}" : "off";
+                  return label;
+              });
+
+          // Case 2: 3-source .From -> silently un-intercepted, crashes at runtime!
+          Bind(ThreeSourceLabel, l => l.Label_)
+              .From(v => v.Active, v => v.Status, v => v.Name,
+                  static (a, s, n) => a ? $"{n} ({s})" : string.Empty);
+
+          // Case 3: 2-source expression .From -> intercepted, but degrades to observeWholeRoot: true!
+          Bind(TwoSourceExprLabel, l => l.Label_)
+              .From(v => v.Active, v => v.Status, static (a, s) => a ? s.ToString() : "off");
+      }
+  }
+  ```
+- **Evidence:**
+  - Standalone `dotnet build` succeeds with 0 errors, then fails immediately on launch under Broadway:
+    ```
+    ERROR [Host/Execution:CommandLine] System.NotSupportedException: Multi-value source selector for 'SampleVm' was not intercepted at compile time. Pass inline lambda expressions with Giral.Generator enabled, or use BindingEndpoint<T>.Combine.
+       at Giral.TargetBinding`2.From[T1,T2,TSourceValue](Func`2 first, Func`2 second, Func`3 combine)
+       at Repro.MainWindow.OnViewModelBound() in .../repro-giral-013/MainWindow.cs:line 22
+    ```
+  - SilverScreen `--smoke` under Broadway fails identically at `AccountHeaderButtonView.cs:line 25`, and `SilverScreen.App`'s generated `Giral.Bindings.g.cs:152-170` confirms:
+    - `Bind(Root, ...).From(3 args)` → properly intercepted (`Intercept_41`) with `CreatePropertyEndpoint` for all 3 properties.
+    - `Bind(AccountStatusStack, ...).From(2 args, block body)` → missing from `Giral.Bindings.g.cs`.
+    - `Bind(AccountAvatar, a => a.Text).From(3 args)` → missing from `Giral.Bindings.g.cs`.
+    - `Bind(AccountAvatar, a => a.ShowInitials).From(2 args, expr)` → generated `Intercept_44` with `observeWholeRoot: true`.
+  - Source locations in `../Giral/src/Giral.Generator/BindingGenerator.cs`:
+    - Lines `510-523`: `TryTransformUnresolvedChainCall` missing `args.Count == 4` (3-source implicit) and explicit-source multi-value overloads.
+    - Lines `1171-1202`: `TryBindCombineSpeculatively` rejects `BlockSyntax` combine lambdas (`paren.Body is not ExpressionSyntax`).
+    - Lines `2102-2122`: `BuildMultiSourceSite` analyzes selectors against the non-speculative `SemanticModel` instead of speculative binding when `paramSymbol.Type` is unresolved.
+- **Framework responsibility:**
+  Multi-source `.From(...)` is a flagship declarative binding API in Giral and works when targeting `Root`, so failing silently at compile time and crashing at runtime solely because the target widget was declared in Blueprint is a serious correctness trap for ordinary consumers.
+- **Suggested resolution:**
+  1. In `TryTransformUnresolvedChainCall` (`BindingGenerator.cs:510-523`), add support for `args.Count == 4` (3-source implicit `TargetBinding<TSource, TTarget>.From(s1, s2, s3, combine)`) as well as explicit-source multi-value overloads (`args.Count == 4` / `args.Count == 5` when `args[0]` is a non-lambda source object).
+  2. In `TryBindCombineSpeculatively` (`BindingGenerator.cs:1171-1202`), support both expression-bodied AND block-bodied `ParenthesizedLambdaExpressionSyntax` (e.g., parse `var _giral_spec = ({paramList}) => {paren.Body.ToFullString()};` and read `((IMethodSymbol)specModel.GetSymbolInfo(specLambda).Symbol).ReturnType`, falling back to `return` statement expression types if needed).
+  3. In `BuildMultiSourceSite` (`BindingGenerator.cs:2102-2122`), fall back to `TryBindLambdaSpeculatively` when `paramSymbol` is an error type / unresolved (matching `BuildSingleSourceSite`), so selectors targeting Blueprint-generated widgets emit exact `CreatePropertyEndpoint` / `PathChain` subscriptions rather than `observeWholeRoot: true`.
+- **Desired consumer experience:**
+  Multi-source `.From(...)` (2 or 3 selectors, expression or block combine lambda) works identically whether targeting `Root` or any Blueprint-generated widget property, with targeted property subscriptions and zero runtime `NotSupportedException`.
+- **Migration impact:** **Blocks** running `SilverScreen.App` at runtime (`--smoke` Broadway verification, interactive runtime verification, and NativeAOT runtime verification). Compilation and all 790 unit tests already pass on `0.1.0-alpha.4`; no workaround has been added per the escalation policy.
