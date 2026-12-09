@@ -7,9 +7,9 @@ This document summarizes the completed architectural migration of SilverScreen (
 ## 1. Evaluated Giral Provenance & Package Consumption
 
 - **Branch:** `experimental/giral` (branched from `master` at `e603cd4`)
-- **Final Giral Packages Consumed:** `Giral` `0.1.0-alpha.5` and `Giral.Adwaita` `0.1.0-alpha.5` via standard NuGet `<PackageReference>`s (`Directory.Packages.props` + `./artifacts/giral-feed` configured in `nuget.config`).
-- **Giral Source Commit:** `6f1cbde42e8a80fd88aece960f06d146b81259a3` (`Bump preview package version to 0.1.0-alpha.5`, following `e66b7c0` `Fix multi-source BindingGenerator interception on generated widgets (GIRAL-013)`).
-- **Iterative Progression:** Evaluated across five preview releases (`0.1.0-alpha.1` → `0.1.0-alpha.2` → `0.1.0-alpha.3` → `0.1.0-alpha.4` → `0.1.0-alpha.5`). All **13 framework issues** (`GIRAL-001` through `GIRAL-013`) discovered during this migration were logged in [GIRAL_FEEDBACK.md](GIRAL_FEEDBACK.md) and resolved in the framework packages rather than worked around inside SilverScreen.
+- **Final Giral Packages Consumed:** `Giral` `0.1.0-alpha.6` and `Giral.Adwaita` `0.1.0-alpha.6` via standard NuGet `<PackageReference>`s (`Directory.Packages.props` + `./artifacts/giral-feed` configured in `nuget.config`).
+- **Giral Source Commit:** `745c52cc222fac01fc7f951b406c74973f395194` (`Bump preview package version to 0.1.0-alpha.6`, following `1a3e190` `Make View.ViewAsync/Async thread-safe after context attachment (GIRAL-014)`).
+- **Iterative Progression:** Evaluated across six preview releases (`0.1.0-alpha.1` → `0.1.0-alpha.6`). All **14 framework issues** (`GIRAL-001` through `GIRAL-014`) discovered during this migration were logged in [GIRAL_FEEDBACK.md](GIRAL_FEEDBACK.md) and resolved in the framework packages rather than worked around inside SilverScreen.
 - **Zero Packaging Shortcuts:** SilverScreen does not use `ProjectReference` to Giral, does not import Giral internal `.targets`, does not reference generator DLLs by path, and builds cleanly with no dependency on the `../Giral` source checkout.
 - **Net Presentation Code Reduction:** Across the 7 migration commits in `src/SilverScreen.App`, presentation code shrank by **~2,122 net lines** (`+7,206 / -9,328`) while gaining a native `Adw.ShortcutsDialog`, unified `CommandRegistry` with live conflict detection, multi-window scope isolation, and declarative Blueprint composition.
 
@@ -183,6 +183,24 @@ public sealed partial class AccountHeaderButtonView(AccountViewModel viewModel, 
 | Unit Tests (`dotnet test SilverScreen.slnx`) | 792 passed, 0 failed (`545 ms`) | **790 passed, 0 failed, 0 skipped** (`586 ms`; removed 2 deleted-infra suites, added `PreferencesGiralStoresTests` & `RegisterActivePage` tests) |
 | Linux x64 NativeAOT Publish (`-c Release -r linux-x64 -p:PublishAot=true`) | Supported | **PASS** — `25.3 s`, `20 MB` native binary, **0 trim/AOT warnings** |
 | NativeAOT Runtime `--smoke` (`gtk4-broadwayd`, `G_DEBUG=fatal-criticals`) | — | **PASS** — `silverscreen: smoke ok`, `EXIT_CODE=0`, **`642 ms` total** (includes `350 ms` smoke delay → **~292 ms** cold startup + window init + teardown), 0 errors, 0 GTK criticals |
+
+### Steady-State Memory & Binary Size Comparison (`master` vs. `experimental/giral`)
+
+Measured identically across **3 cold runs each** under isolated `XDG_*` directories + `gtk4-broadwayd` + `dbus-run-session` after `2.5 s` steady-state startup (median of 3 trials):
+
+| Metric | `master` (`XSTH.Blueprint.Helpers`) | `experimental/giral` (`Giral 0.1.0-alpha.6`) | Delta |
+|---|---|---|---|
+| **Debug JIT — `VmRSS`** | `144.3 MiB` (`147,800 KiB`) | `149.1 MiB` (`152,704 KiB`) | `+4.8 MiB` (`+3.3%`) |
+| **Debug JIT — `VmHWM` (Peak RSS)** | `171.0 MiB` (`175,108 KiB`) | `176.6 MiB` (`180,808 KiB`) | `+5.6 MiB` (`+3.3%`) |
+| **Debug JIT — `RssAnon` (Private Heap)** | `27.6 MiB` (`28,244 KiB`) | `28.7 MiB` (`29,412 KiB`) | `+1.1 MiB` (`+4.1%`) |
+| **Debug JIT — `PSS`** | `76.2 MiB` (`78,012 KiB`) | `80.7 MiB` (`82,588 KiB`) | `+4.5 MiB` (`+5.9%`) |
+| **Release NativeAOT — Binary Size** | `17.88 MiB` (`18,748,184 B`) | `19.98 MiB` (`20,947,288 B`) | `+2.10 MiB` (`+11.7%`) |
+| **Release NativeAOT — `VmRSS`** | `105.4 MiB` (`107,960 KiB`) | `109.3 MiB` (`111,912 KiB`) | `+3.9 MiB` (`+3.7%`) |
+| **Release NativeAOT — `VmHWM` (Peak RSS)** | `132.5 MiB` (`135,696 KiB`) | `136.2 MiB` (`139,452 KiB`) | `+3.7 MiB` (`+2.8%`) |
+| **Release NativeAOT — `RssAnon` / `Private_Dirty`** | `30.3 MiB` (`31,040 KiB`) | `32.5 MiB` (`33,244 KiB`) | `+2.2 MiB` (`+7.1%`) |
+| **Release NativeAOT — `PSS`** | `63.9 MiB` (`65,483 KiB`) | `67.6 MiB` (`69,252 KiB`) | `+3.7 MiB` (`+5.8%`) |
+
+The ~3.9–4.8 MiB total RSS (+1.1–2.2 MiB private heap) overhead comes directly from mapped Giral framework code pages (`RssFile` +1.8 MiB in NativeAOT) plus the new pre-registered `CommandRegistry` (29 commands), `Adw.NavigationView`, `DestinationSelector`, and `LifetimeScope`/`AsyncScope` infrastructure.
 
 ### Headless Broadway Runtime Verification (`G_DEBUG=fatal-criticals`)
 

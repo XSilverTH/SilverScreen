@@ -4,8 +4,8 @@ This document records verified defects, missing framework capabilities, API ergo
 
 ## Evaluated Giral Snapshot
 
-- **Package IDs & Version:** `Giral` `0.1.0-alpha.5`, `Giral.Adwaita` `0.1.0-alpha.5` (evaluated across `0.1.0-alpha.1` → `0.1.0-alpha.2` → `0.1.0-alpha.3` → `0.1.0-alpha.4` → `0.1.0-alpha.5`)
-- **Source Commit:** `6f1cbde42e8a80fd88aece960f06d146b81259a3` (`Bump preview package version to 0.1.0-alpha.5`, following `e66b7c0` `Fix multi-source BindingGenerator interception on generated widgets (GIRAL-013)`)
+- **Package IDs & Version:** `Giral` `0.1.0-alpha.6`, `Giral.Adwaita` `0.1.0-alpha.6` (evaluated across `0.1.0-alpha.1` → `0.1.0-alpha.6`)
+- **Source Commit:** `745c52cc222fac01fc7f951b406c74973f395194` (`Bump preview package version to 0.1.0-alpha.6`, following `1a3e190` `Make View.ViewAsync/Async thread-safe after context attachment (GIRAL-014)`)
 - **Working Tree Note:** `../Giral` retained the two pre-existing unstaged modifications (`build/Giral.Blueprint.targets`, `tests/ide-smoke.sh`); the Giral repository was treated strictly as read-only and packages were copied into `./artifacts/giral-feed`.
 - **Consumer Stack:** .NET SDK `11.0.100` (with `10.0.114` installed), `TargetFramework` `net11.0` (`runtime-async=on`, `PublishAot=true`, `TreatWarningsAsErrors=true`), GTK `4.24.2`, Libadwaita `1.10.0`, Blueprint `0.22.2`, `g-ir-compiler` `1.86.0`, Gir.Core `0.8.1`.
 
@@ -28,6 +28,7 @@ This document records verified defects, missing framework capabilities, API ergo
 | [GIRAL-011](#giral-011) | API Design | Low | Resolved (`0.1.0-alpha.3`) | No concise `Observe` / callback shorthand for reacting to `INotifyPropertyChanged` properties outside widget-property targets |
 | [GIRAL-012](#giral-012) | Bug / Source Generator Regression | Critical | Resolved (`0.1.0-alpha.4`) | `BindingGenerator` `CandidateSymbols` fallback falsely matches wrong `AddToggle<TSource>` / `Observe` overload whenever a callback references a Blueprint-generated widget property (`GIRAL032` / `GIRAL033`) |
 | [GIRAL-013](#giral-013) | Bug / Source Generator | Critical | Resolved (`0.1.0-alpha.5`) | Multi-source `.From(...)` chained onto `Bind(BlueprintGeneratedWidget, ...)` silently skipped interception for 3-source `.From` and block-bodied combine lambdas (runtime `NotSupportedException`), and degraded 2-source expression `.From` to `observeWholeRoot: true` |
+| [GIRAL-014](#giral-014) | Bug / Threading | Critical | Resolved (`0.1.0-alpha.6`) | Accessing `View<TRoot>.ViewAsync` / `Async` from a background thread (e.g. `ViewAsync.Post(...)`) threw `InvalidOperationException` via lazy `EnsureLifetime()` / `EnsureThread()` |
 
 ---
 
@@ -604,3 +605,29 @@ This document records verified defects, missing framework capabilities, API ergo
 - **Desired consumer experience:**
   Multi-source `.From(...)` (2 or 3 selectors, expression or block combine lambda) works identically whether targeting `Root` or any Blueprint-generated widget property, with targeted property subscriptions and zero runtime `NotSupportedException`.
 - **Migration impact:** **Blocks** running `SilverScreen.App` at runtime (`--smoke` Broadway verification, interactive runtime verification, and NativeAOT runtime verification). Compilation and all 790 unit tests already pass on `0.1.0-alpha.4`; no workaround has been added per the escalation policy.
+
+---
+
+### GIRAL-014
+
+- **ID:** `GIRAL-014`
+- **Category:** Bug / Threading
+- **Priority:** Critical
+- **Status:** Resolved in `0.1.0-alpha.6` (`1a3e190`, verified in `Giral.Gallery` `hosting-smoke.sh` and SilverScreen runtime)
+- **Affected functionality:** Home feed (`VideoListView.OnStateChanged`), `LibraryView`, `NowPlayingHeaderBarView`, and any Giral `View<TRoot>` calling `ViewAsync.Post(...)` / `Async.Post(...)` from a background thread (such as a `ConfigureAwait(false)` service callback or background event).
+- **Expected behavior:**
+  Once a `View<TRoot>` has its `ViewContext` attached on the UI thread, `ViewAsync.Post(...)` and `Async.Post(...)` should be safely callable from any background thread (even if `ViewAsync` / `Async` were never previously accessed on the UI thread, and even after view retirement where late posts should cleanly no-op).
+- **Actual behavior:**
+  `View<TRoot>.ViewAsync` (`../Giral/src/Giral/Views/View.cs:52`) lazily constructed `viewAsyncScope` by calling `Lifetime` → `EnsureLifetime()` → `EnsureThread()`, which threw `System.InvalidOperationException: A view must be initialized and released on its creation thread.` on the first background-thread `ViewAsync.Post(...)` call. `ReleaseOwnedResources()` also cleared `viewAsyncScope = null`, causing late background posts after retirement to throw the same error.
+- **Evidence:**
+  Live SilverScreen run stack trace when `PagedFeedEngine.ExecuteFetchAsync` published feed results from a worker thread:
+  ```
+  System.InvalidOperationException: A view must be initialized and released on its creation thread.
+     at Giral.View`1.EnsureThread()
+     at Giral.View`1.EnsureLifetime()
+     at Giral.View`1.get_Lifetime()
+     at Giral.View`1.get_ViewAsync()
+     at SilverScreen.Browsing.Components.VideoListView.OnStateChanged(...)
+  ```
+- **Resolution (`1a3e190` in `0.1.0-alpha.6`):**
+  Made `viewAsyncScope`, `asyncScope`, and `activationAsyncScope` `volatile`, eagerly initialized `viewAsyncScope` and `asyncScope` on the UI thread in `AttachContext` (and updated `asyncScope` on binding-lifetime replacement and `activationAsyncScope` on `Activate`), retained the retired `AsyncScope` references after `ReleaseOwnedResources()` so late background-thread posts drop cleanly via `!Lifetime.IsActive`, and guarded `AsyncScope.Post` against `UiDispatcher` stopping races during shutdown.
