@@ -1,145 +1,103 @@
 using Adw;
-using Gtk;
-using SilverScreen.Account.Auth;
-using SilverScreen.Core.Domain;
-using XSTH.Blueprint.Helpers;
+using Giral;
 
 namespace SilverScreen.Account.Profile;
 
-public partial class AccountPopoverView : ViewBase<Bin, AccountViewModel>
+[View(Composable = true)]
+public sealed partial class AccountPopoverView(AccountViewModel viewModel)
+    : View<Bin, AccountViewModel>(viewModel)
 {
-    private readonly INativeAuthService _authService;
-    private readonly INotificationService _notifications;
-    private readonly IThumbnailService _thumbnails;
     private bool _editing;
-    private AccountManualSessionEditorView? _manualEditor;
-    private AccountSignedInCardView? _signedInCard;
-    private AccountStatusPageView? _statusPage;
+    private bool _statusWired;
+    private bool _manualWired;
 
-    public AccountPopoverView(
-        IThumbnailService thumbnails,
-        INativeAuthService authService,
-        INotificationService notifications)
+    protected override void OnViewModelBound()
     {
-        _thumbnails = thumbnails ?? throw new ArgumentNullException(nameof(thumbnails));
-        _authService = authService ?? throw new ArgumentNullException(nameof(authService));
-        _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
-
-        Lifetime.Track(() => Widget.OnUnmap += OnUnmap, () => Widget.OnUnmap -= OnUnmap);
-    }
-
-    protected override void BindViewModel(AccountViewModel viewModel, BindingScope<AccountViewModel> bindings)
-    {
-        if (_statusPage is not null) _statusPage.ViewModel = viewModel;
-        if (_signedInCard is not null) _signedInCard.ViewModel = viewModel;
-        if (_manualEditor is not null) _manualEditor.ViewModel = viewModel;
-
-        bindings.Bind(nameof(AccountViewModel.PresentationStatus), this,
-            static vm => vm.PresentationStatus,
-            static (view, _) => view.UpdateStack());
+        Observe(static vm => vm.PresentationStatus, _ => UpdateStack());
     }
 
     private void UpdateStack()
     {
         if (_editing)
         {
-            EnsureManualEditor();
-            account_stack.VisibleChildName = "manual";
+            ViewAsync.Run(async ct =>
+            {
+                if (await ManualHost.LoadAsync(ct) is AccountManualSessionEditorView editor)
+                {
+                    WireManualEditor(editor);
+                    AccountStack.VisibleChildName = "manual";
+                }
+            });
             return;
         }
 
-        var isReady = ViewModel?.PresentationStatus == AccountProfilePresentationStatus.Ready;
+        var isReady = ViewModel.PresentationStatus == AccountProfilePresentationStatus.Ready;
         if (isReady)
         {
-            EnsureSignedInCard();
-            account_stack.VisibleChildName = "signed_in";
+            ViewAsync.Run(async ct =>
+            {
+                await SignedInHost.LoadAsync(ct);
+                AccountStack.VisibleChildName = "signed_in";
+            });
         }
         else
         {
-            EnsureStatusPage();
-            account_stack.VisibleChildName = "status";
+            ViewAsync.Run(async ct =>
+            {
+                if (await StatusHost.LoadAsync(ct) is AccountStatusPageView status)
+                {
+                    WireStatusPage(status);
+                    AccountStack.VisibleChildName = "status";
+                }
+            });
         }
     }
 
-    private AccountStatusPageView EnsureStatusPage()
+    private void WireStatusPage(AccountStatusPageView status)
     {
-        if (_statusPage is not null)
-            return _statusPage;
-
-        var statusPage = Lifetime.Own(new AccountStatusPageView(_authService, _notifications));
-        statusPage.OpenManualEditorRequested += OnOpenManualEditorRequested;
-        status_host.Child = statusPage.Widget;
-        statusPage.ViewModel = ViewModel;
-        _statusPage = statusPage;
-        return statusPage;
+        if (_statusWired)
+            return;
+        _statusWired = true;
+        status.OpenManualEditorRequested += OnOpenManualEditorRequested;
+        Lifetime.OnRetire(() => status.OpenManualEditorRequested -= OnOpenManualEditorRequested);
     }
 
-    private AccountSignedInCardView EnsureSignedInCard()
+    private void WireManualEditor(AccountManualSessionEditorView editor)
     {
-        if (_signedInCard is not null)
-            return _signedInCard;
-
-        var signedInCard = Lifetime.Own(new AccountSignedInCardView(_thumbnails));
-        signed_in_host.Child = signedInCard.Widget;
-        signedInCard.ViewModel = ViewModel;
-        _signedInCard = signedInCard;
-        return signedInCard;
-    }
-
-    private AccountManualSessionEditorView EnsureManualEditor()
-    {
-        if (_manualEditor is not null)
-            return _manualEditor;
-
-        var manualEditor = Lifetime.Own(new AccountManualSessionEditorView());
-        manualEditor.EditingCompleted += OnEditingCompleted;
-        manual_host.Child = manualEditor.Widget;
-        manualEditor.ViewModel = ViewModel;
-        _manualEditor = manualEditor;
-        return manualEditor;
+        if (_manualWired)
+            return;
+        _manualWired = true;
+        editor.EditingCompleted += OnEditingCompleted;
+        Lifetime.OnRetire(() => editor.EditingCompleted -= OnEditingCompleted);
     }
 
     private void OnOpenManualEditorRequested(object? sender, EventArgs e)
     {
-        ShowManualEditor();
+        _editing = true;
+        ViewAsync.Run(async ct =>
+        {
+            if (await ManualHost.LoadAsync(ct) is AccountManualSessionEditorView editor)
+            {
+                WireManualEditor(editor);
+                editor.Reset();
+                AccountStack.VisibleChildName = "manual";
+            }
+        });
     }
 
     private void OnEditingCompleted(object? sender, EventArgs e)
     {
-        ExitManualEditor();
-    }
-
-    private void ShowManualEditor()
-    {
-        _editing = true;
-        EnsureManualEditor().Reset();
-        account_stack.VisibleChildName = "manual";
-    }
-
-    private void ExitManualEditor()
-    {
         _editing = false;
         UpdateStack();
     }
 
-    private void OnUnmap(Widget sender, EventArgs args)
+    private void OnUnmap()
     {
-        if (!_editing) return;
+        if (!_editing)
+            return;
         _editing = false;
-        _manualEditor?.Reset();
+        if (ManualHost.MountedView is AccountManualSessionEditorView editor)
+            editor.Reset();
         UpdateStack();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            if (_statusPage is not null)
-                _statusPage.OpenManualEditorRequested -= OnOpenManualEditorRequested;
-            if (_manualEditor is not null)
-                _manualEditor.EditingCompleted -= OnEditingCompleted;
-        }
-
-        base.Dispose(disposing);
     }
 }

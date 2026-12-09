@@ -1,11 +1,13 @@
 using Gtk 4.0;
 using Adw 1;
+using SilverScreen 1.0;
 
 Adw.Bin AccountPopoverView {
   margin-top: 12;
   margin-bottom: 12;
   margin-start: 12;
   margin-end: 12;
+  unmap => $OnUnmap();
 
   styles [
     "account-popover",
@@ -17,17 +19,23 @@ Adw.Bin AccountPopoverView {
 
     Gtk.StackPage {
       name: "status";
-      child: Adw.Bin status_host {};
+      child: SilverScreen.AccountStatusPageView status_host {
+        lazy: true;
+      };
     }
 
     Gtk.StackPage {
       name: "signed_in";
-      child: Adw.Bin signed_in_host {};
+      child: SilverScreen.AccountSignedInCardView signed_in_host {
+        lazy: true;
+      };
     }
 
     Gtk.StackPage {
       name: "manual";
-      child: Adw.Bin manual_host {};
+      child: SilverScreen.AccountManualSessionEditorView manual_host {
+        lazy: true;
+      };
     }
   }
 }

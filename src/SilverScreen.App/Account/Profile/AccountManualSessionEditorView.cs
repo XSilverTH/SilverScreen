@@ -1,51 +1,51 @@
+using Giral;
 using Gtk;
 using Serilog;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Account.Profile;
 
-public partial class AccountManualSessionEditorView : ViewBase<Box, AccountViewModel>
+[View(Composable = true)]
+public sealed partial class AccountManualSessionEditorView(AccountViewModel viewModel)
+    : View<Box, AccountViewModel>(viewModel)
 {
     private static readonly ILogger Logger = Log.ForContext<AccountManualSessionEditorView>();
 
     public event EventHandler? EditingCompleted;
 
-    protected override void BindViewModel(AccountViewModel viewModel, BindingScope<AccountViewModel> bindings)
+    protected override void OnInitialized()
     {
-        bindings.Bind(nameof(AccountViewModel.HasManualSession), this,
-            static vm => vm.HasManualSession,
-            static (view, hasSession) => view.UpdateHeading(hasSession));
+        Lifetime.OnRetire(ClearBuffer);
+    }
+
+    protected override void OnViewModelBound()
+    {
+        Bind(ManualHeading, l => l.Label_)
+            .From(vm => vm.HasManualSession ? "Replace with manual session" : "Add manual session");
     }
 
     public void Reset()
     {
         ClearBuffer();
-        manual_error_label.SetVisible(false);
-        UpdateHeading(ViewModel?.HasManualSession ?? false);
+        ManualErrorLabel.SetVisible(false);
     }
 
-    private void UpdateHeading(bool hasSession)
-    {
-        manual_heading.SetText(hasSession ? "Replace with manual session" : "Add manual session");
-    }
-
-    private void OnCancelClicked(Button sender, EventArgs args)
+    private void OnCancelClicked()
     {
         Reset();
         EditingCompleted?.Invoke(this, EventArgs.Empty);
     }
 
-    private async void OnSaveClicked(Button sender, EventArgs args)
+    private async Task OnSaveClicked(CancellationToken cancellationToken)
     {
         try
         {
             var text = GetText();
-            if (ViewModel is null) return;
-
             if (!await ViewModel.SaveManualSessionAsync(text))
             {
-                manual_error_label.SetText(ViewModel.ManualSessionError ?? "Could not save the session. Try again.");
-                manual_error_label.SetVisible(true);
+                if (cancellationToken.IsCancellationRequested || IsRetired)
+                    return;
+                ManualErrorLabel.SetText(ViewModel.ManualSessionError ?? "Could not save the session. Try again.");
+                ManualErrorLabel.SetVisible(true);
                 return;
             }
 
@@ -60,20 +60,14 @@ public partial class AccountManualSessionEditorView : ViewBase<Box, AccountViewM
 
     private string GetText()
     {
-        var buffer = manual_editor.Buffer ?? throw new InvalidOperationException("Text buffer not initialized.");
+        var buffer = ManualEditor.Buffer ?? throw new InvalidOperationException("Text buffer not initialized.");
         buffer.GetBounds(out var start, out var end);
         return buffer.GetText(start, end, true);
     }
 
     private void ClearBuffer()
     {
-        manual_editor.Buffer?.SetText(string.Empty, 0);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-            ClearBuffer();
-        base.Dispose(disposing);
+        if (IsInitialized)
+            ManualEditor.Buffer?.SetText(string.Empty, 0);
     }
 }
