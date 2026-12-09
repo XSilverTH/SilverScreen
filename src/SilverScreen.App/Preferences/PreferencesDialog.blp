@@ -3,7 +3,7 @@ using Adw 1;
 
 Adw.PreferencesDialog PreferencesDialog {
   content-width: 600;
-  content-height: 500;
+  content-height: 540;
 
   Adw.PreferencesPage {
     title: "General";
@@ -13,7 +13,7 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Appearance";
 
       Adw.ComboRow theme_row {
-        notify => $OnRowNotify();
+        notify::selected => $OnRowNotify();
         title: "Theme";
 
         model: Gtk.StringList theme_model {
@@ -95,7 +95,7 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Engine";
 
       Adw.ComboRow playback_backend_row {
-        notify => $OnRowNotify();
+        notify::selected => $OnRowNotify();
         title: "Playback Mode";
 
         model: Gtk.StringList playback_backend_model {
@@ -107,12 +107,12 @@ Adw.PreferencesDialog PreferencesDialog {
       }
 
       Adw.SwitchRow auto_advance_next_video_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Automatically play next video in queue";
       }
 
       Adw.SwitchRow disable_experimental_fast_startup_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Disable experimental fast startup";
         subtitle: "Use standard YouTube playback startup if videos have trouble starting";
       }
@@ -122,13 +122,13 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Resume Playback";
 
       Adw.SwitchRow resume_playback_on_demand_row {
-        notify => $OnRowNotify();
+        notify::active => $OnResumeOnDemandNotify();
         title: "Offer to resume playback";
         subtitle: "Show an on-screen prompt to jump to the last saved position";
       }
 
       Adw.SwitchRow resume_playback_automatically_row {
-        notify => $OnRowNotify();
+        notify::active => $OnResumeAutomaticallyNotify();
         title: "Resume playback automatically";
       }
     }
@@ -142,7 +142,7 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Display and Quality";
 
       Adw.ComboRow quality_row {
-        notify => $OnRowNotify();
+        notify::selected => $OnRowNotify();
         title: "Default video quality";
 
         model: Gtk.StringList quality_model {
@@ -151,7 +151,7 @@ Adw.PreferencesDialog PreferencesDialog {
       }
 
       Adw.ComboRow preferred_codec_row {
-        notify => $OnRowNotify();
+        notify::selected => $OnRowNotify();
         title: "Preferred video codec";
 
         model: Gtk.StringList preferred_codec_model {
@@ -165,7 +165,7 @@ Adw.PreferencesDialog PreferencesDialog {
       }
 
       Adw.SwitchRow fullscreen_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Open Videos in Fullscreen";
       }
 
@@ -209,7 +209,7 @@ Adw.PreferencesDialog PreferencesDialog {
 
       Adw.SpinRow max_concurrent_downloads_row {
         title: "Maximum concurrent downloads";
-        notify => $OnRowNotify();
+        notify::value => $OnRowNotify();
 
         adjustment: Gtk.Adjustment {
           lower: 1;
@@ -222,7 +222,7 @@ Adw.PreferencesDialog PreferencesDialog {
       Adw.SwitchRow show_custom_download_row {
         title: "Show “Custom…” in download menus";
         subtitle: "Allow opening custom options alongside presets";
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
       }
     }
 
@@ -262,13 +262,13 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Behavior";
 
       Adw.SwitchRow sponsorblock_auto_skip_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Automatically skip segments";
         subtitle: "Fetches skip segments from sponsor.ajay.app when enabled";
       }
 
       Adw.SwitchRow sponsorblock_display_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Show Segments on Timeline";
       }
     }
@@ -277,233 +277,87 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Categories to filter";
 
       Adw.SwitchRow sponsorblock_sponsor_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Sponsors";
       }
 
       Adw.SwitchRow sponsorblock_selfpromo_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Self-promotion";
       }
 
       Adw.SwitchRow sponsorblock_interaction_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Interaction reminders";
       }
 
       Adw.SwitchRow sponsorblock_intro_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Intros and intermissions";
       }
 
       Adw.SwitchRow sponsorblock_outro_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Outros and credits";
       }
 
       Adw.SwitchRow sponsorblock_preview_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Previews and recaps";
       }
 
       Adw.SwitchRow sponsorblock_hook_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Hooks";
       }
 
       Adw.SwitchRow sponsorblock_filler_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Filler";
       }
     }
   }
 
-  Adw.PreferencesPage {
+  Adw.PreferencesPage keybinds_page {
     title: "Keybinds";
     icon-name: "input-keyboard-symbolic";
 
     Adw.PreferencesGroup {
-      title: "Playback and Navigation";
+      title: "Shortcuts";
+      description: "Customize keyboard shortcuts across the application and player";
 
-      Adw.ActionRow shortcut_toggle_pause_row {
-        title: "Play / Pause";
+      Adw.ActionRow {
+        title: "Keyboard shortcuts overview";
+        subtitle: "View all shortcuts grouped by category";
 
-        Gtk.Button shortcut_toggle_pause_button {
-          label: "Unassigned";
+        [suffix]
+        Gtk.Button open_shortcuts_dialog_button {
+          label: "Open…";
+          valign: center;
+          clicked => $OnOpenShortcutsDialogClicked();
         }
       }
-
-      Adw.ActionRow shortcut_seek_backward_row {
-        title: "Seek backward 10 s";
-
-        Gtk.Button shortcut_seek_backward_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_seek_forward_row {
-        title: "Seek forward 10 s";
-
-        Gtk.Button shortcut_seek_forward_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_next_video_row {
-        title: "Next video";
-
-        Gtk.Button shortcut_next_video_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_previous_video_row {
-        title: "Previous video";
-
-        Gtk.Button shortcut_previous_video_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_return_to_shell_row {
-        title: "Return to shell";
-
-        Gtk.Button shortcut_return_to_shell_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_resume_or_skip_row {
-        title: "Resume playback or skip segment";
-
-        Gtk.Button shortcut_resume_or_skip_button {
-          label: "Unassigned";
-        }
-      }
-    }
-
-    Adw.PreferencesGroup {
-      title: "Audio and Subtitles";
-
-      Adw.ActionRow shortcut_toggle_mute_row {
-        title: "Mute / Unmute";
-
-        Gtk.Button shortcut_toggle_mute_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_volume_up_row {
-        title: "Volume up";
-
-        Gtk.Button shortcut_volume_up_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_volume_down_row {
-        title: "Volume down";
-
-        Gtk.Button shortcut_volume_down_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_preferred_subtitle_row {
-        title: "Preferred subtitles";
-
-        Gtk.Button shortcut_preferred_subtitle_button {
-          label: "Unassigned";
-        }
-      }
-    }
-
-    Adw.PreferencesGroup {
-      title: "Frame and Speed Controls";
-
-      Adw.ActionRow shortcut_step_frame_backward_row {
-        title: "Step frame backward";
-
-        Gtk.Button shortcut_step_frame_backward_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_step_frame_forward_row {
-        title: "Step frame forward";
-
-        Gtk.Button shortcut_step_frame_forward_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_seek_to_beginning_row {
-        title: "Jump to beginning";
-
-        Gtk.Button shortcut_seek_to_beginning_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_speed_decrease_row {
-        title: "Decrease playback speed";
-
-        Gtk.Button shortcut_speed_decrease_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_speed_increase_row {
-        title: "Increase playback speed";
-
-        Gtk.Button shortcut_speed_increase_button {
-          label: "Unassigned";
-        }
-      }
-    }
-
-    Adw.PreferencesGroup {
-      title: "View and Interface";
-
-      Adw.ActionRow shortcut_toggle_stats_row {
-        title: "Playback statistics";
-
-        Gtk.Button shortcut_toggle_stats_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_toggle_video_info_row {
-        title: "Video information";
-
-        Gtk.Button shortcut_toggle_video_info_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_toggle_queue_row {
-        title: "Toggle queue";
-
-        Gtk.Button shortcut_toggle_queue_button {
-          label: "Unassigned";
-        }
-      }
-
-      Adw.ActionRow shortcut_toggle_fullscreen_row {
-        title: "Toggle fullscreen";
-
-        Gtk.Button shortcut_toggle_fullscreen_button {
-          label: "Unassigned";
-        }
-      }
-    }
-
-    Adw.PreferencesGroup {
-      title: "Feedback";
 
       Adw.SwitchRow shortcut_osd_enabled_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Shortcut On-Screen Display";
+      }
+
+      Adw.ActionRow {
+        title: "Reset all shortcuts";
+        subtitle: "Restore every command to its default accelerator";
+
+        [suffix]
+        Gtk.Button reset_all_shortcuts_button {
+          label: "Reset All";
+          valign: center;
+          sensitive: false;
+          clicked => $OnResetAllShortcutsClicked();
+
+          styles [
+            "destructive-action",
+          ]
+        }
       }
     }
   }
@@ -520,9 +374,8 @@ Adw.PreferencesDialog PreferencesDialog {
         title: "Language (hl)";
       }
 
-
       Adw.SwitchRow youtube_playback_telemetry_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Send live playback activity to YouTube";
         subtitle: "This will result in better recommendations by Youtube";
       }
@@ -532,7 +385,7 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Discord";
 
       Adw.SwitchRow discord_rich_presence_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Share playback activity on Discord";
         subtitle: "Show the currently playing video in Discord Rich Presence";
       }
@@ -542,7 +395,7 @@ Adw.PreferencesDialog PreferencesDialog {
       title: "Dislike Estimates";
 
       Adw.SwitchRow ryd_enabled_row {
-        notify => $OnRowNotify();
+        notify::active => $OnRowNotify();
         title: "Show dislike estimates";
         subtitle: "Fetches dislike estimates from returnyoutubedislike.com when enabled";
       }

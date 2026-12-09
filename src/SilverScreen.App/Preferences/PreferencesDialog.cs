@@ -1,4 +1,8 @@
 using Adw;
+using Gdk;
+using Giral;
+using Giral.Adwaita;
+using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
@@ -6,85 +10,83 @@ using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Downloads;
-using XSTH.Blueprint.Helpers;
-using Dialog = Adw.Dialog;
+using Constants = Gdk.Constants;
 using Functions = Gdk.Functions;
-using Window = Gtk.Window;
+using Task = System.Threading.Tasks.Task;
 
 namespace SilverScreen.Preferences;
 
-public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
+[View]
+public sealed partial class PreferencesDialog(
+    IPreferencesService preferencesService,
+    INotificationService? notifications = null)
+    : View<Adw.PreferencesDialog>
 {
     private static readonly ILogger Logger = Log.ForContext<PreferencesDialog>();
-    private readonly IPreferencesService _preferencesService;
+
+    private readonly PreferencesViewModel _viewModel = new(preferencesService);
     private readonly List<ActionRow> _presetRows = [];
-    private readonly IReadOnlyDictionary<string, Button> _shortcutRows;
-    private readonly Dictionary<string, string[]> _shortcutValues = new(StringComparer.Ordinal);
-    private readonly IReadOnlyDictionary<string, SwitchRow> _sponsorBlockCategoryRows;
-    private readonly PreferencesViewModel _viewModel;
-    private string? _capturingShortcut;
+    private readonly List<PreferencesGroup> _shortcutGroups = [];
+    private readonly Dictionary<string, ShortcutRowHandle> _shortcutRowHandles = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, SwitchRow> _sponsorBlockCategoryRows = null!;
+    private ScopedOperation<(string YtDlp, string Mpv), (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>? _pathValidation;
+
+    private string? _capturingCommandId;
     private string? _lastValidatedMpvPath;
     private string? _lastValidatedYtDlpPath;
     private string _libraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
     private bool _initialized;
     private bool _loading;
-    private CancellationTokenSource? _pathValidationCts;
 
-    public PreferencesDialog(IPreferencesService preferencesService)
+    protected override void OnInitialized()
     {
-        _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
-        _viewModel = new PreferencesViewModel(preferencesService);
         _sponsorBlockCategoryRows = new Dictionary<string, SwitchRow>
         {
-            [SponsorBlockCategories.Sponsor] = sponsorblock_sponsor_row,
-            [SponsorBlockCategories.SelfPromotion] = sponsorblock_selfpromo_row,
-            [SponsorBlockCategories.InteractionReminder] = sponsorblock_interaction_row,
-            [SponsorBlockCategories.Intro] = sponsorblock_intro_row,
-            [SponsorBlockCategories.Outro] = sponsorblock_outro_row,
-            [SponsorBlockCategories.Preview] = sponsorblock_preview_row,
-            [SponsorBlockCategories.Hook] = sponsorblock_hook_row,
-            [SponsorBlockCategories.Filler] = sponsorblock_filler_row
-        };
-        _shortcutRows = new Dictionary<string, Button>(StringComparer.Ordinal)
-        {
-            ["TogglePause"] = shortcut_toggle_pause_button,
-            ["SeekBackward"] = shortcut_seek_backward_button,
-            ["SeekForward"] = shortcut_seek_forward_button,
-            ["StepFrameBackward"] = shortcut_step_frame_backward_button,
-            ["StepFrameForward"] = shortcut_step_frame_forward_button,
-            ["ToggleMute"] = shortcut_toggle_mute_button,
-            ["VolumeUp"] = shortcut_volume_up_button,
-            ["VolumeDown"] = shortcut_volume_down_button,
-            ["SeekToBeginning"] = shortcut_seek_to_beginning_button,
-            ["ReturnToShell"] = shortcut_return_to_shell_button,
-            ["ToggleStats"] = shortcut_toggle_stats_button,
-            ["ToggleVideoInfo"] = shortcut_toggle_video_info_button,
-            ["ToggleQueue"] = shortcut_toggle_queue_button,
-            ["SpeedDecrease"] = shortcut_speed_decrease_button,
-            ["SpeedIncrease"] = shortcut_speed_increase_button,
-            ["NextVideo"] = shortcut_next_video_button,
-            ["PreviousVideo"] = shortcut_previous_video_button,
-            ["ToggleFullscreen"] = shortcut_toggle_fullscreen_button,
-            ["PreferredSubtitle"] = shortcut_preferred_subtitle_button,
-            ["ResumeOrSkip"] = shortcut_resume_or_skip_button
+            [SponsorBlockCategories.Sponsor] = SponsorblockSponsorRow,
+            [SponsorBlockCategories.SelfPromotion] = SponsorblockSelfpromoRow,
+            [SponsorBlockCategories.InteractionReminder] = SponsorblockInteractionRow,
+            [SponsorBlockCategories.Intro] = SponsorblockIntroRow,
+            [SponsorBlockCategories.Outro] = SponsorblockOutroRow,
+            [SponsorBlockCategories.Preview] = SponsorblockPreviewRow,
+            [SponsorBlockCategories.Hook] = SponsorblockHookRow,
+            [SponsorBlockCategories.Filler] = SponsorblockFillerRow
         };
 
-        foreach (var button in _shortcutRows.Values)
-            Lifetime.Track(() => button.OnClicked += OnShortcutButtonClicked,
-                () => button.OnClicked -= OnShortcutButtonClicked);
+        _pathValidation = ViewAsync.LatestWins<
+            (string YtDlp, string Mpv),
+            (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>(
+            static (paths, ct) => Task.Run(() => (
+                PreferencesViewModel.ValidateExecutablePath(paths.YtDlp),
+                PreferencesViewModel.ValidateExecutablePath(paths.Mpv)), ct),
+            result =>
+            {
+                if (IsRetired)
+                    return;
+                SetPathStatus(YtdlpStatusRow, YtdlpStatusLabel, result.YtDlp);
+                SetPathStatus(MpvStatusRow, MpvStatusLabel, result.Mpv);
+            },
+            debounce: TimeSpan.FromMilliseconds(150));
 
         var keyController = EventControllerKey.New();
         keyController.SetPropagationPhase(PropagationPhase.Capture);
-        Lifetime.Attach(Widget, keyController,
-            controller => controller.OnKeyPressed += OnKeyPressed,
-            controller => controller.OnKeyPressed -= OnKeyPressed);
-        Lifetime.Track(() => Widget.OnClosed += OnClosed, () => Widget.OnClosed -= OnClosed);
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKeyPressed =
+            OnKeyPressed;
+        keyController.OnKeyPressed += onKeyPressed;
+        Root.AddController(keyController);
+
+        Lifetime.OnRetire(() =>
+        {
+            keyController.OnKeyPressed -= onKeyPressed;
+            Root.RemoveController(keyController);
+        });
+
+        BuildKeybindGroups();
 
         _loading = true;
         try
         {
-            quality_model.Splice(0, quality_model.GetNItems(), VideoQualityChoices.Labels);
-            InitializeFields();
+            QualityModel.Splice(0, QualityModel.GetNItems(), VideoQualityChoices.Labels);
+            ApplyEditorState(_viewModel.EditorState);
         }
         finally
         {
@@ -93,51 +95,298 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
         }
     }
 
-    public event EventHandler<string>? SaveFailed;
-
-
-    private void InitializeFields()
+    private void BuildKeybindGroups()
     {
-        ApplyEditorState(_viewModel.EditorState);
+        if (Commands is not { } registry)
+            return;
+
+        RebuildShortcutRows(registry);
+
+        void OnRegistryChanged(object? sender, EventArgs args) =>
+            ViewAsync.Post(() =>
+            {
+                if (!IsRetired)
+                    UpdateResetAllSensitivity(registry);
+            });
+
+        registry.ShortcutChanged += OnRegistryChanged;
+        Lifetime.OnRetire(() => registry.ShortcutChanged -= OnRegistryChanged);
+        UpdateResetAllSensitivity(registry);
     }
+
+    private void RebuildShortcutRows(CommandRegistry registry)
+    {
+        foreach (var group in _shortcutGroups)
+            KeybindsPage.Remove(group);
+        _shortcutGroups.Clear();
+        _shortcutRowHandles.Clear();
+
+        var grouped = registry.Commands
+            .Where(static c => c.Remappable && !string.IsNullOrWhiteSpace(c.Title))
+            .GroupBy(static c => string.IsNullOrWhiteSpace(c.Category) ? "General" : c.Category!)
+            .OrderBy(static g => g.Min(static c => c.CategoryOrder))
+            .ThenBy(static g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var category in grouped)
+        {
+            var group = PreferencesGroup.New();
+            group.Title = category.Key;
+
+            foreach (var cmd in category.OrderBy(static c => c.Order).ThenBy(static c => c.Title, StringComparer.OrdinalIgnoreCase))
+            {
+                var row = ActionRow.New();
+                row.Title = cmd.Title!;
+                if (!string.IsNullOrWhiteSpace(cmd.Description))
+                    row.Subtitle = cmd.Description;
+
+                var suffixBox = Box.New(Orientation.Horizontal, 6);
+                suffixBox.Valign = Align.Center;
+
+                var shortcutLabel = Adw.ShortcutLabel.New(cmd.DisplayAccelerators);
+                var statusLabel = Label.New("Unassigned");
+                statusLabel.AddCssClass("dim-label");
+
+                var captureButton = Button.New();
+                captureButton.Valign = Align.Center;
+                captureButton.TooltipText = "Click and press a key combination to remap";
+                captureButton.AddCssClass("flat");
+
+                var clearButton = Button.NewFromIconName("edit-clear-symbolic");
+                clearButton.Valign = Align.Center;
+                clearButton.TooltipText = "Clear shortcut";
+                clearButton.AddCssClass("flat");
+                clearButton.AddCssClass("circular");
+
+                var resetButton = Button.NewFromIconName("edit-undo-symbolic");
+                resetButton.Valign = Align.Center;
+                resetButton.TooltipText = "Reset to default";
+                resetButton.AddCssClass("flat");
+                resetButton.AddCssClass("circular");
+
+                var handle = new ShortcutRowHandle(cmd, captureButton, shortcutLabel, statusLabel, clearButton, resetButton);
+                _shortcutRowHandles[cmd.Id] = handle;
+
+                captureButton.OnClicked += (_, _) => ToggleCapture(cmd.Id);
+                clearButton.OnClicked += (_, _) =>
+                {
+                    CancelCapture();
+                    registry.ClearShortcut(cmd.Id);
+                    UpdateShortcutHandle(handle);
+                    UpdateResetAllSensitivity(registry);
+                };
+                resetButton.OnClicked += (_, _) =>
+                {
+                    CancelCapture();
+                    registry.ResetShortcut(cmd.Id);
+                    UpdateShortcutHandle(handle);
+                    UpdateResetAllSensitivity(registry);
+                };
+
+                var cmdBindings = ViewBindings.For(cmd);
+                cmdBindings.Observe(static c => c.DisplayAccelerators, _ => UpdateShortcutHandle(handle));
+                cmdBindings.Observe(static c => c.HasOverride, _ => UpdateShortcutHandle(handle));
+
+                UpdateShortcutHandle(handle);
+
+                suffixBox.Append(captureButton);
+                suffixBox.Append(clearButton);
+                suffixBox.Append(resetButton);
+                row.AddSuffix(suffixBox);
+                group.Add(row);
+            }
+
+            KeybindsPage.Add(group);
+            _shortcutGroups.Add(group);
+        }
+    }
+
+    private void UpdateShortcutHandle(ShortcutRowHandle handle)
+    {
+        var isCapturing = string.Equals(_capturingCommandId, handle.Command.Id, StringComparison.Ordinal);
+        if (isCapturing)
+        {
+            handle.StatusLabel.SetText("Press shortcut… (click to cancel)");
+            handle.StatusLabel.RemoveCssClass("dim-label");
+            handle.CaptureButton.Child = handle.StatusLabel;
+            handle.CaptureButton.AddCssClass("suggested-action");
+            handle.CaptureButton.RemoveCssClass("flat");
+        }
+        else
+        {
+            handle.CaptureButton.RemoveCssClass("suggested-action");
+            handle.CaptureButton.AddCssClass("flat");
+            var display = handle.Command.DisplayAccelerators;
+            if (!string.IsNullOrWhiteSpace(display))
+            {
+                handle.ShortcutLabel.Accelerator = display;
+                handle.CaptureButton.Child = handle.ShortcutLabel;
+            }
+            else
+            {
+                handle.StatusLabel.SetText("Unassigned");
+                handle.StatusLabel.AddCssClass("dim-label");
+                handle.CaptureButton.Child = handle.StatusLabel;
+            }
+        }
+
+        handle.ClearButton.Sensitive = !string.IsNullOrWhiteSpace(handle.Command.EffectiveShortcut);
+        handle.ResetButton.Sensitive = handle.Command.HasOverride;
+    }
+
+    private void ToggleCapture(string commandId)
+    {
+        if (string.Equals(_capturingCommandId, commandId, StringComparison.Ordinal))
+        {
+            CancelCapture();
+            return;
+        }
+
+        CancelCapture();
+        _capturingCommandId = commandId;
+        if (_shortcutRowHandles.TryGetValue(commandId, out var handle))
+        {
+            UpdateShortcutHandle(handle);
+            handle.CaptureButton.GrabFocus();
+        }
+    }
+
+    private void CancelCapture()
+    {
+        if (_capturingCommandId is not { } previous)
+            return;
+
+        _capturingCommandId = null;
+        if (_shortcutRowHandles.TryGetValue(previous, out var handle))
+            UpdateShortcutHandle(handle);
+    }
+
+    private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
+    {
+        if (_capturingCommandId is not { } commandId || Commands is not { } registry)
+            return false;
+
+        if (IsModifierOnlyKeyval(args.Keyval))
+            return true;
+
+        var trigger = FormatCapturedTrigger(args.Keyval, args.State);
+        if (string.IsNullOrWhiteSpace(trigger))
+            return true;
+
+        var result = registry.TrySetShortcut(commandId, trigger, allowConflicts: false);
+        CancelCapture();
+
+        if (!result.Succeeded)
+        {
+            var conflictNames = result.Conflicts
+                .Select(static c => c.ConflictingCommand.Title ?? c.ConflictingCommand.Id)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var message = conflictNames.Length > 0
+                ? $"Shortcut already assigned to {string.Join(", ", conflictNames)}."
+                : result.ErrorMessage ?? "Could not assign shortcut.";
+            Root.AddToast(Toast.New(message));
+        }
+
+        UpdateResetAllSensitivity(registry);
+        return true;
+    }
+
+    private void UpdateResetAllSensitivity(CommandRegistry registry) =>
+        ResetAllShortcutsButton.Sensitive = registry.Commands.Any(static c => c.HasOverride);
+
+    private void OnOpenShortcutsDialogClicked() =>
+        Root.PresentShortcutsDialog(Context);
+
+    private void OnResetAllShortcutsClicked()
+    {
+        CancelCapture();
+        if (Commands is not { } registry)
+            return;
+
+        registry.ResetAllShortcuts();
+        foreach (var handle in _shortcutRowHandles.Values)
+            UpdateShortcutHandle(handle);
+        UpdateResetAllSensitivity(registry);
+        Root.AddToast(Toast.New("All shortcuts restored to defaults."));
+    }
+
+    private static bool IsModifierOnlyKeyval(uint keyval) => keyval is
+        Constants.KEY_Shift_L or Constants.KEY_Shift_R or
+        Constants.KEY_Control_L or Constants.KEY_Control_R or
+        Constants.KEY_Alt_L or Constants.KEY_Alt_R or
+        Constants.KEY_Meta_L or Constants.KEY_Meta_R or
+        Constants.KEY_Super_L or Constants.KEY_Super_R or
+        Constants.KEY_Hyper_L or Constants.KEY_Hyper_R or
+        Constants.KEY_ISO_Level3_Shift or Constants.KEY_ISO_Level5_Shift or
+        Constants.KEY_Caps_Lock or Constants.KEY_Num_Lock or Constants.KEY_Scroll_Lock;
+
+    private static string? FormatCapturedTrigger(uint keyval, ModifierType state)
+    {
+        var defaultModMask = Gtk.Functions.AcceleratorGetDefaultModMask();
+        var mods = state & defaultModMask;
+
+        // If Shift produced a distinct punctuation keyval (e.g. '<', '>', '?', '{', '}'),
+        // drop the redundant ShiftMask when no other modifier is held so GTK triggers match cleanly.
+        if (mods == ModifierType.ShiftMask && !IsAsciiLetter(keyval))
+        {
+            mods = 0;
+        }
+        else if ((mods & ModifierType.ShiftMask) == 0)
+        {
+            keyval = Functions.KeyvalToLower(keyval);
+        }
+
+        var accel = Gtk.Functions.AcceleratorName(keyval, mods);
+        if (!string.IsNullOrWhiteSpace(accel))
+            return accel;
+
+        var lowered = Functions.KeyvalToLower(keyval);
+        return lowered == 0 ? null : Functions.KeyvalName(lowered);
+    }
+
+    private static bool IsAsciiLetter(uint keyval) =>
+        keyval is (>= (uint)'A' and <= (uint)'Z') or (>= (uint)'a' and <= (uint)'z');
 
     private void ApplyEditorState(PreferencesEditorState state)
     {
         _loading = true;
         try
         {
-            SetComboSelectedIfChanged(theme_row, (uint)state.Theme);
-            SetComboSelectedIfChanged(quality_row, (uint)Math.Max(0, VideoQualityChoices.IndexOf(state.VideoQuality)));
-            SetComboSelectedIfChanged(preferred_codec_row, (uint)state.PreferredCodec);
-            SetComboSelectedIfChanged(playback_backend_row,
+            SetComboSelectedIfChanged(ThemeRow, (uint)state.Theme);
+            SetComboSelectedIfChanged(QualityRow, (uint)Math.Max(0, VideoQualityChoices.IndexOf(state.VideoQuality)));
+            SetComboSelectedIfChanged(PreferredCodecRow, (uint)state.PreferredCodec);
+            SetComboSelectedIfChanged(PlaybackBackendRow,
                 state.PlaybackBackend == PlaybackBackendKind.Embedded ? 1u : 0u);
-            SetSwitchActiveIfChanged(fullscreen_row, state.OpenInFullscreen);
-            SetSwitchActiveIfChanged(auto_advance_next_video_row, state.AutoAdvanceNextVideo);
-            SetSwitchActiveIfChanged(disable_experimental_fast_startup_row, state.DisableExperimentalFastStartup);
-            SetEntryTextIfChanged(ytdlp_path_row, state.YtDlpExecutablePath);
-            SetEntryTextIfChanged(mpv_path_row, state.MpvExecutablePath);
-            SetEntryTextIfChanged(subtitle_language_row, state.PreferredSubtitleLanguage);
-            SetEntryTextIfChanged(youtube_language_row, state.YouTubeLanguage);
-            SetSwitchActiveIfChanged(youtube_playback_telemetry_row, state.YouTubePlaybackTelemetryEnabled);
-            SetSwitchActiveIfChanged(discord_rich_presence_row, state.DiscordRichPresenceEnabled);
-            SetSwitchActiveIfChanged(ryd_enabled_row, state.RydEnabled);
-            SetSwitchActiveIfChanged(sponsorblock_auto_skip_row, state.SponsorBlockAutoSkipEnabled);
-            SetSwitchActiveIfChanged(sponsorblock_display_row, state.SponsorBlockSegmentDisplayEnabled);
-            SetSwitchActiveIfChanged(resume_playback_automatically_row, state.ResumePlaybackAutomatically);
-            SetSwitchActiveIfChanged(resume_playback_on_demand_row, state.ResumePlaybackOnDemand);
-            SetSwitchActiveIfChanged(shortcut_osd_enabled_row, state.ShortcutOsdEnabled);
-            ApplyShortcuts(state.Shortcuts);
+            SetSwitchActiveIfChanged(FullscreenRow, state.OpenInFullscreen);
+            SetSwitchActiveIfChanged(AutoAdvanceNextVideoRow, state.AutoAdvanceNextVideo);
+            SetSwitchActiveIfChanged(DisableExperimentalFastStartupRow, state.DisableExperimentalFastStartup);
+            SetEntryTextIfChanged(YtdlpPathRow, state.YtDlpExecutablePath);
+            SetEntryTextIfChanged(MpvPathRow, state.MpvExecutablePath);
+            SetEntryTextIfChanged(SubtitleLanguageRow, state.PreferredSubtitleLanguage);
+            SetEntryTextIfChanged(YoutubeLanguageRow, state.YouTubeLanguage);
+            SetSwitchActiveIfChanged(YoutubePlaybackTelemetryRow, state.YouTubePlaybackTelemetryEnabled);
+            SetSwitchActiveIfChanged(DiscordRichPresenceRow, state.DiscordRichPresenceEnabled);
+            SetSwitchActiveIfChanged(RydEnabledRow, state.RydEnabled);
+            SetSwitchActiveIfChanged(SponsorblockAutoSkipRow, state.SponsorBlockAutoSkipEnabled);
+            SetSwitchActiveIfChanged(SponsorblockDisplayRow, state.SponsorBlockSegmentDisplayEnabled);
+            SetSwitchActiveIfChanged(ResumePlaybackAutomaticallyRow, state.ResumePlaybackAutomatically);
+            SetSwitchActiveIfChanged(ResumePlaybackOnDemandRow, state.ResumePlaybackOnDemand);
+            SetSwitchActiveIfChanged(ShortcutOsdEnabledRow, state.ShortcutOsdEnabled);
+
             foreach (var (category, row) in _sponsorBlockCategoryRows)
                 SetSwitchActiveIfChanged(row, state.SponsorBlockCategories.Contains(category, StringComparer.Ordinal));
+
             _libraryDirectory = state.LibraryDirectory;
-            library_folder_row.Subtitle = state.LibraryDirectory;
-            library_folder_reset_button.Sensitive = !string.Equals(
+            LibraryFolderRow.Subtitle = state.LibraryDirectory;
+            LibraryFolderResetButton.Sensitive = !string.Equals(
                 state.LibraryDirectory,
                 AppPreferences.GetDefaultLibraryDirectory(),
                 StringComparison.Ordinal);
-            if (Math.Abs(max_concurrent_downloads_row.GetValue() - state.MaxConcurrentDownloads) > 0.001)
-                max_concurrent_downloads_row.SetValue(state.MaxConcurrentDownloads);
-            SetSwitchActiveIfChanged(show_custom_download_row, state.ShowCustomDownloadOption);
+
+            if (Math.Abs(MaxConcurrentDownloadsRow.GetValue() - state.MaxConcurrentDownloads) > 0.001)
+                MaxConcurrentDownloadsRow.SetValue(state.MaxConcurrentDownloads);
+
+            SetSwitchActiveIfChanged(ShowCustomDownloadRow, state.ShowCustomDownloadOption);
             RebuildPresetRows(state.DownloadPresets);
             UpdatePathStatus();
         }
@@ -166,131 +415,37 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             editable.SetText(value);
     }
 
-    private void ApplyShortcuts(PlayerShortcutBindings shortcuts)
+    private static ThemeMode GetSelectedTheme(uint selected) =>
+        selected <= (uint)ThemeMode.Dark ? (ThemeMode)selected : ThemeMode.System;
+
+    private static PreferredVideoCodec GetSelectedCodec(uint selected) =>
+        selected <= (uint)PreferredVideoCodec.H264 ? (PreferredVideoCodec)selected : PreferredVideoCodec.Any;
+
+    private void OnRowNotify()
     {
-        SetShortcut("TogglePause", shortcuts.TogglePause);
-        SetShortcut("SeekBackward", shortcuts.SeekBackward);
-        SetShortcut("SeekForward", shortcuts.SeekForward);
-        SetShortcut("StepFrameBackward", shortcuts.StepFrameBackward);
-        SetShortcut("StepFrameForward", shortcuts.StepFrameForward);
-        SetShortcut("ToggleMute", shortcuts.ToggleMute);
-        SetShortcut("VolumeUp", shortcuts.VolumeUp);
-        SetShortcut("VolumeDown", shortcuts.VolumeDown);
-        SetShortcut("SeekToBeginning", shortcuts.SeekToBeginning);
-        SetShortcut("ReturnToShell", shortcuts.ReturnToShell);
-        SetShortcut("ToggleStats", shortcuts.ToggleStats);
-        SetShortcut("ToggleVideoInfo", shortcuts.ToggleVideoInfo);
-        SetShortcut("ToggleQueue", shortcuts.ToggleQueue);
-        SetShortcut("SpeedDecrease", shortcuts.SpeedDecrease);
-        SetShortcut("SpeedIncrease", shortcuts.SpeedIncrease);
-        SetShortcut("NextVideo", shortcuts.NextVideo);
-        SetShortcut("PreviousVideo", shortcuts.PreviousVideo);
-        SetShortcut("ToggleFullscreen", shortcuts.ToggleFullscreen);
-        SetShortcut("PreferredSubtitle", shortcuts.PreferredSubtitle);
-        SetShortcut("ResumeOrSkip", shortcuts.ResumeOrSkip);
-    }
-
-    private void SetShortcut(string name, IEnumerable<string> shortcuts)
-    {
-        var values = shortcuts.Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
-        _shortcutValues[name] = values;
-        _shortcutRows[name]
-            .SetLabel(values.Length == 0 ? "Unassigned" : string.Join(" / ", values.Select(GetShortcutLabel)));
-    }
-
-    private void OnShortcutButtonClicked(object? sender, EventArgs args)
-    {
-        if (sender is not Button button) return;
-        var pair = _shortcutRows.FirstOrDefault(item => ReferenceEquals(item.Value, button));
-        if (pair.Key is not { } name) return;
-        if (_capturingShortcut is { } previous &&
-            _shortcutRows.TryGetValue(previous, out var previousButton))
-            previousButton.RemoveCssClass("suggested-action");
-
-        _capturingShortcut = name;
-        button.SetLabel("Press a key…");
-        button.AddCssClass("suggested-action");
-        button.GrabFocus();
-    }
-
-    private bool CaptureShortcut(uint keyval)
-    {
-        if (_capturingShortcut is not { } name) return false;
-
-        var canonical = CanonicalKeyName(keyval);
-        if (canonical is null) return true;
-
-        var button = _shortcutRows[name];
-        _shortcutValues[name] = [canonical];
-        button.RemoveCssClass("suggested-action");
-        button.SetLabel(GetShortcutLabel(canonical));
-        _capturingShortcut = null;
-        Save();
-        return true;
-    }
-
-    private static string? CanonicalKeyName(uint keyval)
-    {
-        var normalized = Functions.KeyvalToLower(keyval);
-        return normalized == 0 ? null : Functions.KeyvalName(normalized);
-    }
-
-    private static string GetShortcutLabel(string keyName)
-    {
-        return keyName switch
-        {
-            "space" => "Space",
-            "Return" => "Enter",
-            "KP_Enter" => "Keypad Enter",
-            "Escape" => "Escape",
-            "Left" => "Left Arrow",
-            "Right" => "Right Arrow",
-            "Up" => "Up Arrow",
-            "Down" => "Down Arrow",
-            "comma" => ",",
-            "less" => "<",
-            "period" => ".",
-            "greater" => ">",
-            "bracketleft" => "[",
-            "braceleft" => "{",
-            "bracketright" => "]",
-            "braceright" => "}",
-            _ when keyName.Length == 1 && char.IsLetterOrDigit(keyName[0]) => keyName.ToUpperInvariant(),
-            _ => keyName.Replace('_', ' ')
-        };
-    }
-
-    private static ThemeMode GetSelectedTheme(uint selected)
-    {
-        return selected <= (uint)ThemeMode.Dark ? (ThemeMode)selected : ThemeMode.System;
-    }
-
-    private static PreferredVideoCodec GetSelectedCodec(uint selected)
-    {
-        return selected <= (uint)PreferredVideoCodec.H264
-            ? (PreferredVideoCodec)selected
-            : PreferredVideoCodec.Any;
-    }
-
-    private void OnRowNotify(object? sender, EventArgs e)
-    {
-        if (IsDisposed || !_initialized || _loading) return;
-        if (e is GObject.Object.NotifySignalArgs notifyArgs &&
-            notifyArgs.Pspec.GetName() is not ("selected" or "active" or "value"))
+        if (IsRetired || !_initialized || _loading)
             return;
-
-        var changedOption = ReferenceEquals(sender, resume_playback_automatically_row)
-            ? PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically
-            : ReferenceEquals(sender, resume_playback_on_demand_row)
-                ? PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand
-                : (PreferencesMutuallyExclusiveOption?)null;
-
-        Save(changedOption);
+        Save();
     }
 
-    private void OnRowChanged(object? sender, EventArgs e)
+    private void OnResumeAutomaticallyNotify()
     {
-        if (IsDisposed || !_initialized || _loading) return;
+        if (IsRetired || !_initialized || _loading)
+            return;
+        Save(PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically);
+    }
+
+    private void OnResumeOnDemandNotify()
+    {
+        if (IsRetired || !_initialized || _loading)
+            return;
+        Save(PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand);
+    }
+
+    private void OnRowChanged()
+    {
+        if (IsRetired || !_initialized || _loading)
+            return;
         Save();
     }
 
@@ -298,47 +453,26 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
     {
         var result = _viewModel.Save(CreateEditorState(), changedOption);
         ApplyEditorState(result.State);
-        if (result.Succeeded) return;
+        if (result.Succeeded)
+            return;
+
         var message = result.ErrorMessage ?? PreferencesViewModel.PersistenceErrorMessage;
         Logger.Warning("Failed to persist preferences: {Error}", message);
-        SaveFailed?.Invoke(this, message);
+        Root.AddToast(Toast.New(message));
+        notifications?.ShowToast(message);
     }
 
     private void UpdatePathStatus()
     {
-        var ytDlpPath = ((Editable)ytdlp_path_row).GetText();
-        var mpvPath = ((Editable)mpv_path_row).GetText();
+        var ytDlpPath = ((Editable)YtdlpPathRow).GetText();
+        var mpvPath = ((Editable)MpvPathRow).GetText();
         if (string.Equals(_lastValidatedYtDlpPath, ytDlpPath, StringComparison.Ordinal) &&
             string.Equals(_lastValidatedMpvPath, mpvPath, StringComparison.Ordinal))
             return;
 
         _lastValidatedYtDlpPath = ytDlpPath;
         _lastValidatedMpvPath = mpvPath;
-        _pathValidationCts?.Cancel();
-        _pathValidationCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _pathValidationCts = cts;
-        ValidatePathsAsync(ytDlpPath, mpvPath, cts.Token).FireAndForget(Logger);
-    }
-
-    private async Task ValidatePathsAsync(string ytDlpPath, string mpvPath, CancellationToken cancellationToken)
-    {
-        var (ytDlpStatus, mpvStatus) = await Task.Run(() => (
-            PreferencesViewModel.ValidateExecutablePath(ytDlpPath),
-            PreferencesViewModel.ValidateExecutablePath(mpvPath)), cancellationToken).ConfigureAwait(false);
-
-        if (IsDisposed || cancellationToken.IsCancellationRequested)
-            return;
-
-        GLib.Functions.IdleAdd(0, () =>
-        {
-            if (IsDisposed || cancellationToken.IsCancellationRequested)
-                return false;
-
-            SetPathStatus(ytdlp_status_row, ytdlp_status_label, ytDlpStatus);
-            SetPathStatus(mpv_status_row, mpv_status_label, mpvStatus);
-            return false;
-        });
+        _pathValidation?.Trigger((ytDlpPath, mpvPath));
     }
 
     private static void SetPathStatus(ActionRow row, Label label, ExecutablePathStatus status)
@@ -350,65 +484,66 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
         label.AddCssClass(status.Found ? "success" : "error");
     }
 
-    private void OnBrowseYtDlpClicked(object? sender, EventArgs args)
-    {
-        BrowseForExecutable("Choose yt-dlp executable",
-            path => ((Editable)ytdlp_path_row).SetText(path));
-    }
+    private Task OnBrowseYtDlpClicked(CancellationToken ct) =>
+        BrowseForExecutableAsync("Choose yt-dlp executable",
+            path => ((Editable)YtdlpPathRow).SetText(path), ct);
 
-    private void OnBrowseMpvClicked(object? sender, EventArgs args)
-    {
-        BrowseForExecutable("Choose mpv executable",
-            path => ((Editable)mpv_path_row).SetText(path));
-    }
+    private Task OnBrowseMpvClicked(CancellationToken ct) =>
+        BrowseForExecutableAsync("Choose mpv executable",
+            path => ((Editable)MpvPathRow).SetText(path), ct);
 
-    private void BrowseForExecutable(string title, Action<string> applyPath)
+    private async Task BrowseForExecutableAsync(string title, Action<string> applyPath, CancellationToken ct)
     {
-        var chooser = FileChooserNative.New(title, null, FileChooserAction.Open, "_Open", "_Cancel");
-        chooser.OnResponse += (_, response) =>
+        try
         {
-            try
+            var file = await Files.OpenAsync(new FileOpenOptions
             {
-                if (response.ResponseId != (int)ResponseType.Accept) return;
-                var path = chooser.GetFile()?.GetPath();
-                if (string.IsNullOrWhiteSpace(path)) return;
-                applyPath(path);
-                Save();
-            }
-            finally
-            {
-                chooser.Dispose();
-            }
-        };
-        chooser.Show();
+                Title = title,
+                AcceptLabel = "Open"
+            }, ct);
+            var path = file?.GetPath();
+            if (string.IsNullOrWhiteSpace(path) || IsRetired)
+                return;
+
+            applyPath(path);
+            Save();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to choose executable path");
+        }
     }
 
     private PreferencesEditorState CreateEditorState()
     {
+        var currentShortcuts = preferencesService.GetPreferences().Shortcuts;
         return _viewModel.EditorState with
         {
-            Theme = GetSelectedTheme(theme_row.Selected),
-            VideoQuality = VideoQualityChoices.FromIndex(quality_row.Selected),
-            PreferredCodec = GetSelectedCodec(preferred_codec_row.Selected),
-            YtDlpExecutablePath = ((Editable)ytdlp_path_row).GetText(),
-            MpvExecutablePath = ((Editable)mpv_path_row).GetText(),
-            PlaybackBackend = playback_backend_row.Selected == 1
+            Theme = GetSelectedTheme(ThemeRow.Selected),
+            VideoQuality = VideoQualityChoices.FromIndex(QualityRow.Selected),
+            PreferredCodec = GetSelectedCodec(PreferredCodecRow.Selected),
+            YtDlpExecutablePath = ((Editable)YtdlpPathRow).GetText(),
+            MpvExecutablePath = ((Editable)MpvPathRow).GetText(),
+            PlaybackBackend = PlaybackBackendRow.Selected == 1
                 ? PlaybackBackendKind.Embedded
                 : PlaybackBackendKind.ExternalMpv,
-            OpenInFullscreen = fullscreen_row.Active,
-            PreferredSubtitleLanguage = ((Editable)subtitle_language_row).GetText(),
-            YouTubeLanguage = ((Editable)youtube_language_row).GetText(),
-            AutoAdvanceNextVideo = auto_advance_next_video_row.Active,
-            DisableExperimentalFastStartup = disable_experimental_fast_startup_row.Active,
-            YouTubePlaybackTelemetryEnabled = youtube_playback_telemetry_row.Active,
-            DiscordRichPresenceEnabled = discord_rich_presence_row.Active,
-            RydEnabled = ryd_enabled_row.Active,
-            SponsorBlockAutoSkipEnabled = sponsorblock_auto_skip_row.Active,
-            SponsorBlockSegmentDisplayEnabled = sponsorblock_display_row.Active,
-            ResumePlaybackAutomatically = resume_playback_automatically_row.Active,
-            ResumePlaybackOnDemand = resume_playback_on_demand_row.Active,
-            ShortcutOsdEnabled = shortcut_osd_enabled_row.Active,
-            Shortcuts = CreateShortcutBindings(),
+            OpenInFullscreen = FullscreenRow.Active,
+            PreferredSubtitleLanguage = ((Editable)SubtitleLanguageRow).GetText(),
+            YouTubeLanguage = ((Editable)YoutubeLanguageRow).GetText(),
+            AutoAdvanceNextVideo = AutoAdvanceNextVideoRow.Active,
+            DisableExperimentalFastStartup = DisableExperimentalFastStartupRow.Active,
+            YouTubePlaybackTelemetryEnabled = YoutubePlaybackTelemetryRow.Active,
+            DiscordRichPresenceEnabled = DiscordRichPresenceRow.Active,
+            RydEnabled = RydEnabledRow.Active,
+            SponsorBlockAutoSkipEnabled = SponsorblockAutoSkipRow.Active,
+            SponsorBlockSegmentDisplayEnabled = SponsorblockDisplayRow.Active,
+            ResumePlaybackAutomatically = ResumePlaybackAutomaticallyRow.Active,
+            ResumePlaybackOnDemand = ResumePlaybackOnDemandRow.Active,
+            ShortcutOsdEnabled = ShortcutOsdEnabledRow.Active,
+            Shortcuts = currentShortcuts,
             SponsorBlockCategories =
             [
                 .. _sponsorBlockCategoryRows
@@ -416,16 +551,16 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
                     .Select(pair => pair.Key)
             ],
             LibraryDirectory = _libraryDirectory,
-            MaxConcurrentDownloads = Math.Clamp((int)Math.Round(max_concurrent_downloads_row.GetValue()),
+            MaxConcurrentDownloads = Math.Clamp((int)Math.Round(MaxConcurrentDownloadsRow.GetValue()),
                 AppPreferences.MinConcurrentDownloads, AppPreferences.MaxConcurrentDownloadsLimit),
-            ShowCustomDownloadOption = show_custom_download_row.Active
+            ShowCustomDownloadOption = ShowCustomDownloadRow.Active
         };
     }
 
     private void RebuildPresetRows(EquatableArray<DownloadPreset> presets)
     {
         foreach (var row in _presetRows)
-            download_presets_group.Remove(row);
+            DownloadPresetsGroup.Remove(row);
         _presetRows.Clear();
 
         if (presets.Length == 0)
@@ -434,7 +569,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             emptyRow.Title = "No presets saved";
             emptyRow.Subtitle = "Add a preset here or click “Save as preset…” in the download dialog";
             emptyRow.Sensitive = false;
-            download_presets_group.Add(emptyRow);
+            DownloadPresetsGroup.Add(emptyRow);
             _presetRows.Add(emptyRow);
             return;
         }
@@ -450,7 +585,7 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
             editBtn.Valign = Align.Center;
             editBtn.AddCssClass("flat");
             editBtn.AddCssClass("square");
-            editBtn.OnClicked += (_, _) => OpenPresetEditor(preset);
+            editBtn.OnClicked += (_, _) => OpenPresetEditorAsync(preset).FireAndForget(Logger);
 
             var deleteBtn = Button.NewFromIconName("user-trash-symbolic");
             deleteBtn.TooltipText = "Delete preset";
@@ -461,67 +596,69 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
 
             row.AddSuffix(editBtn);
             row.AddSuffix(deleteBtn);
-            download_presets_group.Add(row);
+            DownloadPresetsGroup.Add(row);
             _presetRows.Add(row);
         }
     }
 
-    private void OnBrowseLibraryFolderClicked(object? sender, EventArgs args)
+    private async Task OnBrowseLibraryFolderClicked(CancellationToken ct)
     {
-        var chooser = FileChooserNative.New(
-            "Choose Library folder",
-            Widget.GetRoot() as Window,
-            FileChooserAction.SelectFolder,
-            "_Select",
-            "_Cancel");
-        chooser.OnResponse += (_, response) =>
+        try
         {
-            try
+            var folder = await Files.SelectFolderAsync(new FolderPickerOptions
             {
-                if (response.ResponseId != (int)ResponseType.Accept) return;
-                var path = chooser.GetFile()?.GetPath();
-                if (string.IsNullOrWhiteSpace(path)) return;
-                _libraryDirectory = path;
-                Save();
-            }
-            finally
-            {
-                chooser.Dispose();
-            }
-        };
-        chooser.Show();
+                Title = "Choose Library folder",
+                AcceptLabel = "Select",
+                InitialFolderPath = Directory.Exists(_libraryDirectory) ? _libraryDirectory : null
+            }, ct);
+            var path = folder?.GetPath();
+            if (string.IsNullOrWhiteSpace(path) || IsRetired)
+                return;
+
+            _libraryDirectory = path;
+            Save();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to select Library folder");
+        }
     }
 
-    private void OnResetLibraryFolderClicked(object? sender, EventArgs args)
+    private void OnResetLibraryFolderClicked()
     {
         _libraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
         Save();
     }
 
-    private void OnAddPresetClicked(object? sender, EventArgs args)
-    {
-        OpenPresetEditor(null);
-    }
+    private Task OnAddPresetClicked(CancellationToken ct) =>
+        OpenPresetEditorAsync(null, ct);
 
-    private void OpenPresetEditor(DownloadPreset? existing)
+    private async Task OpenPresetEditorAsync(DownloadPreset? existing, CancellationToken ct = default)
     {
-        var dialog = DownloadOptionsDialog.ForPreset(_preferencesService, existing, saved =>
+        var result = await Root.ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
+            Context,
+            new DownloadOptionsRequest([], existing?.Options, IsPresetEditor: true, EditingPreset: existing),
+            cancellationToken: ct);
+
+        if (IsRetired || !result.HasResponse || result.Value?.SavedPreset is not { } saved)
+            return;
+
+        var list = new List<DownloadPreset>(_viewModel.EditorState.DownloadPresets);
+        var idx = list.FindIndex(p => string.Equals(p.Id, saved.Id, StringComparison.Ordinal));
+        if (idx >= 0)
+            list[idx] = saved;
+        else
+            list.Add(saved);
+
+        var nextState = CreateEditorState() with
         {
-            var list = new List<DownloadPreset>(_viewModel.EditorState.DownloadPresets);
-            var idx = list.FindIndex(p => string.Equals(p.Id, saved.Id, StringComparison.Ordinal));
-            if (idx >= 0)
-                list[idx] = saved;
-            else
-                list.Add(saved);
-
-            var nextState = CreateEditorState() with
-            {
-                DownloadPresets = new EquatableArray<DownloadPreset>([.. list])
-            };
-            var result = _viewModel.Save(nextState);
-            ApplyEditorState(result.State);
-        });
-        dialog.Widget.Present(Widget);
+            DownloadPresets = new EquatableArray<DownloadPreset>([.. list])
+        };
+        var saveResult = _viewModel.Save(nextState);
+        ApplyEditorState(saveResult.State);
     }
 
     private void DeletePreset(string presetId)
@@ -537,57 +674,11 @@ public partial class PreferencesDialog : ViewBase<Adw.PreferencesDialog>
         ApplyEditorState(result.State);
     }
 
-    private PlayerShortcutBindings CreateShortcutBindings()
-    {
-        return new PlayerShortcutBindings
-        {
-            TogglePause = ReadShortcut("TogglePause"),
-            SeekBackward = ReadShortcut("SeekBackward"),
-            SeekForward = ReadShortcut("SeekForward"),
-            StepFrameBackward = ReadShortcut("StepFrameBackward"),
-            StepFrameForward = ReadShortcut("StepFrameForward"),
-            ToggleMute = ReadShortcut("ToggleMute"),
-            VolumeUp = ReadShortcut("VolumeUp"),
-            VolumeDown = ReadShortcut("VolumeDown"),
-            SeekToBeginning = ReadShortcut("SeekToBeginning"),
-            ReturnToShell = ReadShortcut("ReturnToShell"),
-            ToggleStats = ReadShortcut("ToggleStats"),
-            ToggleVideoInfo = ReadShortcut("ToggleVideoInfo"),
-            ToggleQueue = ReadShortcut("ToggleQueue"),
-            SpeedDecrease = ReadShortcut("SpeedDecrease"),
-            SpeedIncrease = ReadShortcut("SpeedIncrease"),
-            NextVideo = ReadShortcut("NextVideo"),
-            PreviousVideo = ReadShortcut("PreviousVideo"),
-            ToggleFullscreen = ReadShortcut("ToggleFullscreen"),
-            PreferredSubtitle = ReadShortcut("PreferredSubtitle"),
-            ResumeOrSkip = ReadShortcut("ResumeOrSkip")
-        };
-    }
-
-    private string[] ReadShortcut(string name)
-    {
-        return _shortcutValues.TryGetValue(name, out var values) ? [.. values] : [];
-    }
-
-    private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
-    {
-        return CaptureShortcut(args.Keyval);
-    }
-
-    private void OnClosed(Dialog sender, EventArgs args)
-    {
-        Dispose();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _pathValidationCts?.Cancel();
-            _pathValidationCts?.Dispose();
-            _pathValidationCts = null;
-        }
-
-        base.Dispose(disposing);
-    }
+    private sealed record ShortcutRowHandle(
+        CommandDefinition Command,
+        Button CaptureButton,
+        Adw.ShortcutLabel ShortcutLabel,
+        Label StatusLabel,
+        Button ClearButton,
+        Button ResetButton);
 }
