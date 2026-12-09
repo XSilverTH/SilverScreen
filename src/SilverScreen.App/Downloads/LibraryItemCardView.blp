@@ -34,12 +34,31 @@ Adw.Bin LibraryItemCardView {
         "video-thumbnail",
       ]
 
-      child: Gtk.Image placeholder {
-        icon-name: "media-playback-start-symbolic";
-        pixel-size: 44;
-        halign: center;
-        valign: center;
-        accessible-role: presentation;
+      child: Gtk.Stack thumb_stack {
+        transition-type: none;
+
+        Gtk.StackPage {
+          name: "placeholder";
+
+          child: Gtk.Image placeholder {
+            icon-name: "media-playback-start-symbolic";
+            pixel-size: 44;
+            halign: center;
+            valign: center;
+            accessible-role: presentation;
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture thumb_picture {
+            content-fit: cover;
+            height-request: 189;
+            hexpand: true;
+            vexpand: true;
+          };
+        }
       };
 
       [overlay]

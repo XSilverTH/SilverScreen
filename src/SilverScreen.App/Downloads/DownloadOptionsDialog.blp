@@ -67,7 +67,7 @@ Adw.Dialog DownloadOptionsDialog {
 
           Adw.ComboRow destination_row {
             title: "Save to";
-            notify => $OnDestinationChanged();
+            notify::selected => $OnDestinationChanged();
 
             model: Gtk.StringList {
               strings: [
@@ -96,7 +96,7 @@ Adw.Dialog DownloadOptionsDialog {
 
           Adw.ComboRow media_mode_row {
             title: "Mode";
-            notify => $OnMediaModeChanged();
+            notify::selected => $OnMediaModeChanged();
 
             model: Gtk.StringList {
               strings: [
@@ -129,7 +129,7 @@ Adw.Dialog DownloadOptionsDialog {
 
           Adw.ComboRow container_row {
             title: "Container";
-            notify => $OnContainerChanged();
+            notify::selected => $OnContainerChanged();
 
             model: Gtk.StringList container_model {
               strings: [
@@ -147,7 +147,7 @@ Adw.Dialog DownloadOptionsDialog {
 
           Adw.ComboRow subtitle_mode_row {
             title: "Subtitles";
-            notify => $OnSubtitleModeChanged();
+            notify::selected => $OnSubtitleModeChanged();
 
             model: Gtk.StringList {
               strings: [

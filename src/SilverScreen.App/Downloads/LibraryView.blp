@@ -90,7 +90,7 @@ Adw.Bin LibraryView {
 
           Gtk.DropDown filter_dropdown {
             valign: center;
-            notify => $OnFilterChanged();
+            notify::selected => $OnFilterChanged();
 
             model: Gtk.StringList {
               strings: [

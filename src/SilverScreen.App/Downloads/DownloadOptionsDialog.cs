@@ -1,132 +1,74 @@
 using Adw;
+using Giral;
+using Giral.Adwaita;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
-using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Preferences;
-using XSTH.Blueprint.Helpers;
 using AlertDialog = Adw.AlertDialog;
 using Dialog = Adw.Dialog;
-using Window = Gtk.Window;
 
 namespace SilverScreen.Downloads;
 
-public partial class DownloadOptionsDialog : ViewBase<Dialog>
+[View]
+public sealed partial class DownloadOptionsDialog(
+    DownloadOptionsRequest request,
+    DialogTicket<DownloadOptionsResult> ticket,
+    IPreferencesService preferencesService,
+    INotificationService? notifications = null)
+    : View<Dialog>
 {
     private static readonly ILogger Logger = Log.ForContext<DownloadOptionsDialog>();
 
-    private readonly IDownloadService? _downloadService;
-    private readonly string? _editingPresetId;
-    private readonly bool _isPresetEditor;
-    private readonly INotificationService? _notifications;
-    private readonly Action<DownloadPreset>? _onSavePreset;
-    private readonly IPreferencesService _preferencesService;
-    private readonly IReadOnlyList<VideoSummary> _videos;
     private IReadOnlyList<DownloadContainerFormat> _activeContainers = DownloadContainerFormats.VideoContainers;
     private string? _customFolderPath;
     private bool _loading;
 
-    private DownloadOptionsDialog(
-        IReadOnlyList<VideoSummary> videos,
-        IPreferencesService preferencesService,
-        IDownloadService? downloadService,
-        INotificationService? notifications,
-        DownloadOptions initialOptions,
-        bool isPresetEditor,
-        string? editingPresetId,
-        string? initialPresetName,
-        Action<DownloadPreset>? onSavePreset)
+    protected override void OnInitialized()
     {
-        _videos = videos;
-        _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
-        _downloadService = downloadService;
-        _notifications = notifications;
-        _isPresetEditor = isPresetEditor;
-        _editingPresetId = editingPresetId;
-        _onSavePreset = onSavePreset;
+        var qualityModel = (StringList)QualityRow.Model;
+        qualityModel.Splice(0, qualityModel.GetNItems(), VideoQualityChoices.Labels);
 
-        var qualityModel = (StringList)quality_row.Model;
-        qualityModel.Splice(0, qualityModel.GetNItems(),
-            VideoQualityChoices.Labels);
-        ConfigureMode(initialPresetName);
+        var prefs = preferencesService.GetPreferences();
+        var initialOptions = request.InitialOptions
+                             ?? request.EditingPreset?.Options
+                             ?? new DownloadOptions
+                             {
+                                 Quality = prefs.Quality,
+                                 PreferredCodec = prefs.PreferredCodec,
+                                 SubtitleLanguage = prefs.PreferredSubtitleLanguage
+                             };
+
+        ConfigureMode();
         ApplyOptions(initialOptions);
     }
 
-    public static DownloadOptionsDialog ForDownload(
-        IReadOnlyList<VideoSummary> videos,
-        IPreferencesService preferencesService,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        DownloadOptions? initialOptions = null)
+    private void ConfigureMode()
     {
-        var prefs = preferencesService.GetPreferences();
-        var defaults = initialOptions ?? new DownloadOptions
+        if (request.IsPresetEditor)
         {
-            Quality = prefs.Quality,
-            PreferredCodec = prefs.PreferredCodec,
-            SubtitleLanguage = prefs.PreferredSubtitleLanguage
-        };
-
-        return new DownloadOptionsDialog(
-            videos,
-            preferencesService,
-            downloadService,
-            notifications,
-            defaults,
-            false,
-            null,
-            null,
-            null);
-    }
-
-    public static DownloadOptionsDialog ForPreset(
-        IPreferencesService preferencesService,
-        DownloadPreset? existingPreset,
-        Action<DownloadPreset> onSavePreset)
-    {
-        var prefs = preferencesService.GetPreferences();
-        var options = existingPreset?.Options ?? new DownloadOptions
-        {
-            Quality = prefs.Quality,
-            PreferredCodec = prefs.PreferredCodec,
-            SubtitleLanguage = prefs.PreferredSubtitleLanguage
-        };
-
-        return new DownloadOptionsDialog(
-            [],
-            preferencesService,
-            null,
-            null,
-            options,
-            true,
-            existingPreset?.Id,
-            existingPreset?.Name ?? string.Empty,
-            onSavePreset);
-    }
-
-    private void ConfigureMode(string? initialPresetName)
-    {
-        if (_isPresetEditor)
-        {
-            Widget.Title = string.IsNullOrWhiteSpace(_editingPresetId) ? "New Download Preset" : "Edit Download Preset";
-            confirm_button.Label = "Save";
-            preset_name_group.Visible = true;
-            ((Editable)preset_name_row).SetText(initialPresetName ?? string.Empty);
-            save_preset_footer.Visible = false;
-            target_summary_label.Visible = false;
+            Root.Title = string.IsNullOrWhiteSpace(request.EditingPreset?.Id)
+                ? "New Download Preset"
+                : "Edit Download Preset";
+            ConfirmButton.Label = "Save";
+            PresetNameGroup.Visible = true;
+            ((Editable)PresetNameRow).SetText(request.EditingPreset?.Name ?? string.Empty);
+            SavePresetFooter.Visible = false;
+            TargetSummaryLabel.Visible = false;
         }
         else
         {
-            Widget.Title = _videos.Count == 1 ? "Download Video" : $"Download {_videos.Count} Videos";
-            confirm_button.Label = _videos.Count == 1 ? "Download" : $"Download {_videos.Count}";
-            preset_name_group.Visible = false;
-            save_preset_footer.Visible = true;
-            target_summary_label.Visible = _videos.Count > 0;
-            target_summary_label.SetText(_videos.Count == 1
-                ? _videos[0].Title
-                : $"Batch download for {_videos.Count} videos in Watch Queue");
+            var count = request.Videos.Count;
+            Root.Title = count == 1 ? "Download Video" : $"Download {count} Videos";
+            ConfirmButton.Label = count == 1 ? "Download" : $"Download {count}";
+            PresetNameGroup.Visible = false;
+            SavePresetFooter.Visible = true;
+            TargetSummaryLabel.Visible = count > 0;
+            TargetSummaryLabel.SetText(count == 1
+                ? request.Videos[0].Title
+                : $"Batch download for {count} videos in Watch Queue");
         }
     }
 
@@ -136,15 +78,15 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
         try
         {
             _customFolderPath = options.CustomFolderPath;
-            destination_row.Selected = options.DestinationKind == DownloadDestinationKind.CustomFolder ? 1u : 0u;
+            DestinationRow.Selected = options.DestinationKind == DownloadDestinationKind.CustomFolder ? 1u : 0u;
             UpdateCustomFolderDisplay();
 
-            media_mode_row.Selected = options.MediaMode == DownloadMediaMode.AudioOnly ? 1u : 0u;
+            MediaModeRow.Selected = options.MediaMode == DownloadMediaMode.AudioOnly ? 1u : 0u;
 
             var qIdx = VideoQualityChoices.IndexOf(options.Quality);
-            quality_row.Selected = (uint)(qIdx >= 0 ? qIdx : 0);
+            QualityRow.Selected = (uint)(qIdx >= 0 ? qIdx : 0);
 
-            codec_row.Selected = options.PreferredCodec switch
+            CodecRow.Selected = options.PreferredCodec switch
             {
                 PreferredVideoCodec.Av1 => 1u,
                 PreferredVideoCodec.Vp9 => 2u,
@@ -154,18 +96,18 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
 
             RefreshContainerChoices(options.MediaMode, options.Container);
 
-            subtitle_mode_row.Selected = options.SubtitleMode switch
+            SubtitleModeRow.Selected = options.SubtitleMode switch
             {
                 DownloadSubtitleMode.Embedded => 1u,
                 DownloadSubtitleMode.Sidecar => 2u,
                 _ => 0u
             };
-            ((Editable)subtitle_lang_row).SetText(options.SubtitleLanguage);
+            ((Editable)SubtitleLangRow).SetText(options.SubtitleLanguage);
 
-            embed_metadata_row.Active = options.EmbedMetadata;
-            embed_thumbnail_row.Active = options.EmbedThumbnail;
+            EmbedMetadataRow.Active = options.EmbedMetadata;
+            EmbedThumbnailRow.Active = options.EmbedThumbnail;
 
-            sponsorblock_row.Selected = options.SponsorBlockMode switch
+            SponsorblockRow.Selected = options.SponsorBlockMode switch
             {
                 SponsorBlockDownloadMode.Strip => 1u,
                 SponsorBlockDownloadMode.Off => 2u,
@@ -185,60 +127,62 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
     {
         _activeContainers = DownloadContainerFormats.GetForMode(mode);
         var labels = _activeContainers.Select(static c => c.ToDisplayString()).ToArray();
-        var model = (StringList)container_row.Model;
+        var model = (StringList)ContainerRow.Model;
         model.Splice(0, model.GetNItems(), labels);
 
         var normalized = desired.NormalizeForMode(mode);
         var idx = -1;
         for (var i = 0; i < _activeContainers.Count; i++)
+        {
             if (_activeContainers[i] == normalized)
             {
                 idx = i;
                 break;
             }
+        }
 
-        container_row.Selected = (uint)Math.Max(0, idx);
+        ContainerRow.Selected = (uint)Math.Max(0, idx);
     }
 
     private void UpdateDynamicVisibility()
     {
-        var isCustomDest = destination_row.Selected == 1;
-        var isAudioOnly = media_mode_row.Selected == 1;
-        var hasSubtitles = subtitle_mode_row.Selected != 0;
+        var isCustomDest = DestinationRow.Selected == 1;
+        var isAudioOnly = MediaModeRow.Selected == 1;
+        var hasSubtitles = SubtitleModeRow.Selected != 0;
 
-        custom_folder_row.Visible = isCustomDest;
+        CustomFolderRow.Visible = isCustomDest;
         // SponsorBlock download processing only applies when downloading to an external folder.
         // Library downloads index segments directly in SilverScreen's database.
-        sponsorblock_group.Visible = isCustomDest;
+        SponsorblockGroup.Visible = isCustomDest;
 
-        quality_row.Visible = !isAudioOnly;
-        codec_row.Visible = !isAudioOnly;
-        subtitle_lang_row.Visible = hasSubtitles;
+        QualityRow.Visible = !isAudioOnly;
+        CodecRow.Visible = !isAudioOnly;
+        SubtitleLangRow.Visible = hasSubtitles;
 
         var selectedContainer = GetSelectedContainer();
         var isWebmVideo = !isAudioOnly && selectedContainer == DownloadContainerFormat.Webm;
-        embed_thumbnail_row.Sensitive = !isWebmVideo;
-        embed_thumbnail_row.Subtitle = isWebmVideo ? "Not supported in WebM video containers" : string.Empty;
+        EmbedThumbnailRow.Sensitive = !isWebmVideo;
+        EmbedThumbnailRow.Subtitle = isWebmVideo ? "Not supported in WebM video containers" : string.Empty;
     }
 
     private void UpdateCustomFolderDisplay()
     {
-        custom_folder_row.Subtitle = string.IsNullOrWhiteSpace(_customFolderPath)
+        CustomFolderRow.Subtitle = string.IsNullOrWhiteSpace(_customFolderPath)
             ? "No folder selected"
             : _customFolderPath;
     }
 
     private void UpdateConfirmSensitivity()
     {
-        var destOk = destination_row.Selected == 0 || !string.IsNullOrWhiteSpace(_customFolderPath);
-        var nameOk = !_isPresetEditor || !string.IsNullOrWhiteSpace(((Editable)preset_name_row).GetText());
-        confirm_button.Sensitive = destOk && nameOk;
-        save_preset_button.Sensitive = destOk;
+        var destOk = DestinationRow.Selected == 0 || !string.IsNullOrWhiteSpace(_customFolderPath);
+        var nameOk = !request.IsPresetEditor || !string.IsNullOrWhiteSpace(((Editable)PresetNameRow).GetText());
+        ConfirmButton.Sensitive = destOk && nameOk;
+        SavePresetButton.Sensitive = destOk;
     }
 
     private DownloadContainerFormat GetSelectedContainer()
     {
-        var idx = (int)container_row.Selected;
+        var idx = (int)ContainerRow.Selected;
         return idx >= 0 && idx < _activeContainers.Count
             ? _activeContainers[idx]
             : DownloadContainerFormat.Auto;
@@ -246,27 +190,27 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
 
     private DownloadOptions BuildOptions()
     {
-        var dest = destination_row.Selected == 1
+        var dest = DestinationRow.Selected == 1
             ? DownloadDestinationKind.CustomFolder
             : DownloadDestinationKind.Library;
-        var mode = media_mode_row.Selected == 1
+        var mode = MediaModeRow.Selected == 1
             ? DownloadMediaMode.AudioOnly
             : DownloadMediaMode.VideoAndAudio;
-        var quality = VideoQualityChoices.FromIndex(quality_row.Selected);
-        var codec = codec_row.Selected switch
+        var quality = VideoQualityChoices.FromIndex(QualityRow.Selected);
+        var codec = CodecRow.Selected switch
         {
             1 => PreferredVideoCodec.Av1,
             2 => PreferredVideoCodec.Vp9,
             3 => PreferredVideoCodec.H264,
             _ => PreferredVideoCodec.Any
         };
-        var subMode = subtitle_mode_row.Selected switch
+        var subMode = SubtitleModeRow.Selected switch
         {
             1 => DownloadSubtitleMode.Embedded,
             2 => DownloadSubtitleMode.Sidecar,
             _ => DownloadSubtitleMode.None
         };
-        var sbMode = sponsorblock_row.Selected switch
+        var sbMode = SponsorblockRow.Selected switch
         {
             1 => SponsorBlockDownloadMode.Strip,
             2 => SponsorBlockDownloadMode.Off,
@@ -282,30 +226,32 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
             PreferredCodec = codec,
             Container = GetSelectedContainer(),
             SubtitleMode = subMode,
-            SubtitleLanguage = ((Editable)subtitle_lang_row).GetText(),
-            EmbedMetadata = embed_metadata_row.Active,
-            EmbedThumbnail = embed_thumbnail_row.Active,
+            SubtitleLanguage = ((Editable)SubtitleLangRow).GetText(),
+            EmbedMetadata = EmbedMetadataRow.Active,
+            EmbedThumbnail = EmbedThumbnailRow.Active,
             SponsorBlockMode = sbMode
         }.Normalized();
     }
 
-    private void OnPresetNameChanged(object? sender, EventArgs args)
+    private void OnPresetNameChanged()
     {
-        if (_loading) return;
-        UpdateConfirmSensitivity();
+        if (!_loading)
+            UpdateConfirmSensitivity();
     }
 
-    private void OnDestinationChanged(object? sender, EventArgs args)
+    private void OnDestinationChanged()
     {
-        if (_loading) return;
+        if (_loading)
+            return;
         UpdateDynamicVisibility();
         UpdateConfirmSensitivity();
     }
 
-    private void OnMediaModeChanged(object? sender, EventArgs args)
+    private void OnMediaModeChanged()
     {
-        if (_loading) return;
-        var mode = media_mode_row.Selected == 1
+        if (_loading)
+            return;
+        var mode = MediaModeRow.Selected == 1
             ? DownloadMediaMode.AudioOnly
             : DownloadMediaMode.VideoAndAudio;
         _loading = true;
@@ -321,46 +267,47 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
         UpdateDynamicVisibility();
     }
 
-    private void OnContainerChanged(object? sender, EventArgs args)
+    private void OnContainerChanged()
     {
-        if (_loading) return;
-        UpdateDynamicVisibility();
+        if (!_loading)
+            UpdateDynamicVisibility();
     }
 
-    private void OnSubtitleModeChanged(object? sender, EventArgs args)
+    private void OnSubtitleModeChanged()
     {
-        if (_loading) return;
-        UpdateDynamicVisibility();
+        if (!_loading)
+            UpdateDynamicVisibility();
     }
 
-    private void OnBrowseFolderClicked(object? sender, EventArgs args)
+    private async Task OnBrowseFolderClicked(CancellationToken ct)
     {
-        var chooser = FileChooserNative.New(
-            "Choose download folder",
-            Widget.GetRoot() as Window,
-            FileChooserAction.SelectFolder,
-            "_Select",
-            "_Cancel");
-        chooser.OnResponse += (_, response) =>
+        try
         {
-            try
+            var folder = await Files.SelectFolderAsync(new FolderPickerOptions
             {
-                if (response.ResponseId != (int)ResponseType.Accept) return;
-                var path = chooser.GetFile()?.GetPath();
-                if (string.IsNullOrWhiteSpace(path)) return;
-                _customFolderPath = path;
-                UpdateCustomFolderDisplay();
-                UpdateConfirmSensitivity();
-            }
-            finally
-            {
-                chooser.Dispose();
-            }
-        };
-        chooser.Show();
+                Title = "Choose download folder",
+                AcceptLabel = "Select",
+                InitialFolderPath = Directory.Exists(_customFolderPath) ? _customFolderPath : null
+            }, ct);
+
+            var path = folder?.GetPath();
+            if (string.IsNullOrWhiteSpace(path) || IsRetired)
+                return;
+
+            _customFolderPath = path;
+            UpdateCustomFolderDisplay();
+            UpdateConfirmSensitivity();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to select download folder");
+        }
     }
 
-    private void OnSaveAsPresetClicked(object? sender, EventArgs args)
+    private void OnSaveAsPresetClicked()
     {
         var options = BuildOptions();
         var prompt = AlertDialog.New("Save Download Preset", "Give this set of download options a short name.");
@@ -384,43 +331,37 @@ public partial class DownloadOptionsDialog : ViewBase<Dialog>
             if (string.IsNullOrWhiteSpace(name))
                 return;
 
-            var prefs = _preferencesService.GetPreferences();
+            var prefs = preferencesService.GetPreferences();
             var preset = new DownloadPreset(Guid.NewGuid().ToString("N"), name, options);
             var updated = new List<DownloadPreset>(prefs.DownloadPresets) { preset };
-            _preferencesService.SavePreferences(prefs with
+            preferencesService.SavePreferences(prefs with
             {
                 DownloadPresets = new EquatableArray<DownloadPreset>([.. updated])
             });
-            _notifications?.ShowToast($"Saved preset “{name}”");
+            notifications?.ShowToast($"Saved preset “{name}”");
         };
 
-        prompt.Present(Widget);
+        prompt.Present(Root);
     }
 
-    private void OnCancelClicked(object? sender, EventArgs args)
-    {
-        Widget.Close();
-    }
+    private void OnCancelClicked() => ticket.Close();
 
-    private void OnConfirmClicked(object? sender, EventArgs args)
+    private void OnConfirmClicked()
     {
         var options = BuildOptions();
-        if (_isPresetEditor)
+        if (request.IsPresetEditor)
         {
-            var name = ((Editable)preset_name_row).GetText().Trim();
+            var name = ((Editable)PresetNameRow).GetText().Trim();
             if (string.IsNullOrWhiteSpace(name))
                 return;
 
-            var id = string.IsNullOrWhiteSpace(_editingPresetId) ? Guid.NewGuid().ToString("N") : _editingPresetId;
-            _onSavePreset?.Invoke(new DownloadPreset(id, name, options));
-            Widget.Close();
+            var id = string.IsNullOrWhiteSpace(request.EditingPreset?.Id)
+                ? Guid.NewGuid().ToString("N")
+                : request.EditingPreset.Id;
+            ticket.Complete(new DownloadOptionsResult(options, new DownloadPreset(id, name, options)));
             return;
         }
 
-        if (_downloadService is not null)
-            DownloadActionHelper.EnqueueAsync(_videos, options, null, _downloadService, _notifications)
-                .FireAndForget(Logger);
-
-        Widget.Close();
+        ticket.Complete(new DownloadOptionsResult(options));
     }
 }

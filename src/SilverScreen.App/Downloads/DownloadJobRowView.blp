@@ -9,24 +9,39 @@ Gtk.Box DownloadJobRowView {
     "download-job-row",
   ]
 
-  Gtk.Box thumb_frame {
+  Gtk.Stack thumb_stack {
     width-request: 96;
     height-request: 54;
     valign: center;
     overflow: hidden;
+    transition-type: none;
 
     styles [
       "queue-thumbnail",
     ]
 
-    Gtk.Image placeholder {
-      icon-name: "folder-download-symbolic";
-      pixel-size: 24;
-      halign: center;
-      valign: center;
-      hexpand: true;
-      vexpand: true;
-      accessible-role: presentation;
+    Gtk.StackPage {
+      name: "placeholder";
+
+      child: Gtk.Image placeholder {
+        icon-name: "folder-download-symbolic";
+        pixel-size: 24;
+        halign: center;
+        valign: center;
+        hexpand: true;
+        vexpand: true;
+        accessible-role: presentation;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "picture";
+
+      child: Gtk.Picture thumb_picture {
+        content-fit: cover;
+        width-request: 96;
+        height-request: 54;
+      };
     }
   }
 
