@@ -4,10 +4,10 @@ This document records verified defects, missing framework capabilities, API ergo
 
 ## Evaluated Giral Snapshot
 
-- **Package IDs & Version:** `Giral` `0.1.0-alpha.1`, `Giral.Adwaita` `0.1.0-alpha.1`
-- **Source Commit:** `3633e17514809ffcc8746a43ebd486719293d86c` (`Document Gir.Core-delegated hybrid native subclass pipeline`)
-- **Working Tree Note:** `../Giral` had two pre-existing unstaged modifications when packed (`build/Giral.Blueprint.targets`, `tests/ide-smoke.sh`); the Giral repository was treated strictly as read-only and packed unchanged into `./artifacts/giral-feed`.
-- **Consumer Stack:** .NET SDK `11.0.100` (with `10.0.114` installed for packing Giral), `TargetFramework` `net11.0` (`runtime-async=on`, `PublishAot=true`, `TreatWarningsAsErrors=true`), GTK `4.24.2`, Libadwaita `1.10.0`, Blueprint `0.22.2`, `g-ir-compiler` `1.86.0`, Gir.Core `0.8.1`.
+- **Package IDs & Version:** `Giral` `0.1.0-alpha.2`, `Giral.Adwaita` `0.1.0-alpha.2` (upgraded from `0.1.0-alpha.1` @ `3633e175`)
+- **Source Commit:** `db2d3d475934f29b8f9eca57b82b800a7dd2c9fa` (`Bump preview package version to 0.1.0-alpha.2 and update docs`)
+- **Working Tree Note:** `../Giral` retained the two pre-existing unstaged modifications (`build/Giral.Blueprint.targets`, `tests/ide-smoke.sh`); the Giral repository was treated strictly as read-only and packages were copied into `./artifacts/giral-feed`.
+- **Consumer Stack:** .NET SDK `11.0.100` (with `10.0.114` installed), `TargetFramework` `net11.0` (`runtime-async=on`, `PublishAot=true`, `TreatWarningsAsErrors=true`), GTK `4.24.2`, Libadwaita `1.10.0`, Blueprint `0.22.2`, `g-ir-compiler` `1.86.0`, Gir.Core `0.8.1`.
 
 ---
 
@@ -15,15 +15,15 @@ This document records verified defects, missing framework capabilities, API ergo
 
 | ID | Category | Priority | Status | Summary |
 |---|---|---|---|---|
-| [GIRAL-001](#giral-001) | Missing Feature & Bug | Critical | Blocked / Awaiting decision | Command/shortcut metadata, discoverable registry, native `Adw.ShortcutsDialog`, remapping/conflict detection, menu-accel sync, and pipe-separated trigger bug |
-| [GIRAL-002](#giral-002) | Missing Feature | High | Blocked / Awaiting decision | Navigation host gaps: `Adw.ViewStack` icons & hidden pages, observable `DestinationSelector`, stack-clear / `CanGoBack` / transient pages in `NavigationController` |
-| [GIRAL-003](#giral-003) | Missing Feature | High | Blocked / Awaiting decision | No managed presenter/host for Blueprint-backed `View<Adw.Dialog>` / `View<Adw.PreferencesDialog>` views |
-| [GIRAL-004](#giral-004) | Packaging / Build System | Medium | Open | Default `Assets/**/*` `GiralAsset` glob is silently dropped when a consumer adds any additional `<GiralAsset>` (e.g. `Styles/**/*`) |
-| [GIRAL-005](#giral-005) | Missing Feature | Medium | Open | `PagedItems` / `BindItems.IncrementalLoading` only supports fixed-size integer offsets, not cursor/continuation-token or variable-size pages |
-| [GIRAL-006](#giral-006) | API Design | Medium | Open | `BindItems.AllowReorder` lacks drag-handle scoping, row drag icon, and before/after drop indicator hooks; `Toasts.Show` lacks action/priority builder overloads |
-| [GIRAL-007](#giral-007) | Packaging / Tooling | Medium | Open | Packing `Giral` from outside the Giral repo fails under .NET 11 SDK (`CS1705` in `Giral.Build`) unless invoked with Giral's `global.json` SDK 10 |
-| [GIRAL-008](#giral-008) | API Design | Medium | Open | `FilePicker` lacks `initialFolder` and `Gtk.FileFilter` support |
-| [GIRAL-009](#giral-009) | API Design | Low | Open | `WindowStateTracking` unconditionally persists and restores `Fullscreen` state |
+| [GIRAL-001](#giral-001) | Missing Feature & Bug | Critical | Resolved (`0.1.0-alpha.2`) | Command/shortcut metadata, discoverable registry, native `Adw.ShortcutsDialog`, remapping/conflict detection, menu-accel sync, and pipe-separated trigger bug |
+| [GIRAL-002](#giral-002) | Missing Feature | High | Resolved (`0.1.0-alpha.2`) | Navigation host gaps: `Adw.ViewStack` icons & hidden pages, observable `DestinationSelector`, stack-clear / `CanGoBack` / transient pages in `NavigationController` |
+| [GIRAL-003](#giral-003) | Missing Feature | High | Resolved (`0.1.0-alpha.2`) | No managed presenter/host for Blueprint-backed `View<Adw.Dialog>` / `View<Adw.PreferencesDialog>` views |
+| [GIRAL-004](#giral-004) | Packaging / Build System | Medium | Resolved (`0.1.0-alpha.2`) | Default `Assets/**/*` `GiralAsset` glob is silently dropped when a consumer adds any additional `<GiralAsset>` (e.g. `Styles/**/*`) |
+| [GIRAL-005](#giral-005) | Missing Feature | Medium | Resolved (`0.1.0-alpha.2`) | `PagedItems` / `BindItems.IncrementalLoading` only supports fixed-size integer offsets, not cursor/continuation-token or variable-size pages |
+| [GIRAL-006](#giral-006) | API Design | Medium | Resolved (`0.1.0-alpha.2`) | `BindItems.AllowReorder` lacks drag-handle scoping, row drag icon, and before/after drop indicator hooks; `Toasts.Show` lacks action/priority builder overloads |
+| [GIRAL-007](#giral-007) | Packaging / Tooling | Medium | Resolved (`0.1.0-alpha.2`) | Packing `Giral` from outside the Giral repo fails under .NET 11 SDK (`CS1705` in `Giral.Build`) unless invoked with Giral's `global.json` SDK 10 |
+| [GIRAL-008](#giral-008) | API Design | Medium | Resolved (`0.1.0-alpha.2`) | `FilePicker` lacks `initialFolder` and `Gtk.FileFilter` support |
+| [GIRAL-009](#giral-009) | API Design | Low | Resolved (`0.1.0-alpha.2`) | `WindowStateTracking` unconditionally persists and restores `Fullscreen` state |
 
 ---
 
@@ -34,7 +34,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-001`
 - **Category:** Missing feature + verified correctness bug
 - **Priority:** Critical
-- **Status:** Blocked / Awaiting decision
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Complete command, action, menu, and keyboard shortcut subsystem redesign (`MainWindow`, `EmbeddedPlayerView`, `PreferencesDialog` Keybinds, and native `Adw.ShortcutsDialog` overview).
 - **Expected behavior:**
   1. Commands/actions declared via `[Action]`, `ActionScope`, or `ApplicationBuilder.ConfigureActions` should be able to carry presentation metadata (human-readable title/description, category/section, default trigger(s), remappable key/id) from a single source of truth.
@@ -101,7 +101,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-002`
 - **Category:** Missing feature
 - **Priority:** High
-- **Status:** Blocked / Awaiting decision
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Shell navigation (`NavigationService`, `ShellNavigationHostView`, `NavigationBackButtonView`, `MainWindow`).
 - **Expected behavior:**
   1. `AdwaitaViewStackHost` + `DestinationSelector` should support standard Libadwaita `Adw.ViewSwitcher` / `Adw.ViewSwitcherBar` destinations, including page icons (`Adw.ViewStack.AddTitledWithIcon`) and hidden non-tab pages (`Adw.ViewStackPage.Visible = false`, such as detail pages hosted in the same stack or pushed over it).
@@ -152,7 +152,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-003`
 - **Category:** Missing feature
 - **Priority:** High
-- **Status:** Blocked / Awaiting decision
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Presenting Blueprint-backed Libadwaita dialogs (`PreferencesDialog : View<Adw.PreferencesDialog>`, `DownloadOptionsDialog : View<Adw.Dialog>`).
 - **Expected behavior:**
   `Giral.Adwaita` should provide a managed dialog presenter (analogous to `View.OpenWindow<TWindow>()` and `AdwaitaDialogs`) that constructs a DI-backed `View<Adw.Dialog>` / `View<Adw.PreferencesDialog>`, attaches a child `ViewContext` (respecting `IFeatureScope` and contextual parameters via `ViewContext.With<T>()`), presents it on a parent `Gtk.Widget`, activates it, and automatically deactivates/retires/disposes it when `Adw.Dialog.OnClosed` fires (or when the parent lifetime retires), optionally returning a typed `Task<DialogResult<TResult>>`.
@@ -183,7 +183,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-004`
 - **Category:** Packaging / Build System
 - **Priority:** Medium
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Application GResource packaging (`Assets/*` icons + `Styles/*.css` stylesheets).
 - **Expected behavior:**
   Adding custom asset globs (such as `<GiralAsset Include="Styles/**/*" />`) in a consumer `.csproj` should append to Giral's default `Assets/**/*` discovery (or opt-out explicitly via a boolean property like `<GiralEnableDefaultAssets>false</GiralEnableDefaultAssets>`), matching standard .NET SDK default-item semantics (`EnableDefaultContentItems`, etc.).
@@ -218,7 +218,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-005`
 - **Category:** Missing feature
 - **Priority:** Medium
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Infinite-scrolling feeds (`VideoListView` for Home/Search/Subscriptions/Channel/History) and paginated comments (`CommentsView`).
 - **Expected behavior:**
   `PagedItems` / `BindItems.IncrementalLoading` should support cursor/continuation-token pagination (where each page returns a next-page token and a server-determined number of items, which may exceed or fall short of a requested batch size) and allow refreshing/snapshot-restoration without invalidating the collection model.
@@ -252,7 +252,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-006`
 - **Category:** API design / Missing ergonomics
 - **Priority:** Medium
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Queue drag-and-drop reordering (`QueueView` / `QueueItemRowView`) and Toast notifications (`NotificationService` / `Toasts`).
 - **Expected behavior:**
   1. `BindItems.AllowReorder(...)` should allow specifying a drag-handle widget inside the item view (e.g. a grip icon rather than dragging from anywhere on the row), optionally use a `WidgetPaintable` drag preview, and apply drop-before / drop-after CSS classes (or callbacks) during hover so users see insertion position feedback.
@@ -285,7 +285,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-007`
 - **Category:** Packaging / Tooling
 - **Priority:** Medium
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** Building local NuGet packages of Giral on machines where .NET 11 SDK is installed alongside .NET 10 SDK.
 - **Expected behavior:**
   Running `dotnet pack ../Giral/src/Giral/Giral.csproj -c Release -o <feed>` from a sibling directory should either succeed cleanly or document clearly that `dotnet pack` must be run with the Giral repository as the working directory so `global.json` pins SDK 10.
@@ -315,7 +315,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-008`
 - **Category:** API Design
 - **Priority:** Medium
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** File/folder pickers in `PreferencesDialog` (picking `yt-dlp`/`mpv` executable, choosing Library folder) and `DownloadOptionsDialog` (choosing custom download folder).
 - **Expected behavior:**
   `FilePicker.OpenAsync` and `FilePicker.SelectFolderAsync` should allow specifying an optional `initialFolder` (path or `Gio.File`), `acceptLabel`, and optional `Gtk.FileFilter`s (all natively supported by `Gtk.FileDialog`).
@@ -340,7 +340,7 @@ This document records verified defects, missing framework capabilities, API ergo
 - **ID:** `GIRAL-009`
 - **Category:** API Design
 - **Priority:** Low
-- **Status:** Open
+- **Status:** Resolved in `0.1.0-alpha.2` (verified in SilverScreen migration)
 - **Affected functionality:** `MainWindow` window state persistence (`WindowWidth`, `WindowHeight`, `WindowMaximized`).
 - **Expected behavior:**
   `WindowStateTracking.Attach` should allow opting out of persisting/restoring `Fullscreen` state (e.g. `trackFullscreen: false`), since media players commonly enter fullscreen transiently during playback without wanting the app to reopen in fullscreen on next launch.

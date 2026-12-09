@@ -5,9 +5,9 @@ This is a living architectural document for migrating SilverScreen to [Giral](..
 ## Target Framework & Evaluated Package
 
 - **Branch:** `experimental/giral` (branched from `master` at `e603cd4`)
-- **Giral Version:** `0.1.0-alpha.1` (`Giral`, `Giral.Adwaita`)
-- **Giral Source Commit:** `3633e17514809ffcc8746a43ebd486719293d86c`
-- **Local NuGet Feed:** `./artifacts/giral-feed` (configured via [nuget.config](nuget.config); packed from `../Giral` with `cd ../Giral && dotnet pack src/Giral/Giral.csproj -c Release -o "$FEED" && dotnet pack src/Giral.Adwaita/Giral.Adwaita.csproj -c Release -o "$FEED"`)
+- **Giral Version:** `0.1.0-alpha.2` (`Giral`, `Giral.Adwaita`)
+- **Giral Source Commit:** `db2d3d475934f29b8f9eca57b82b800a7dd2c9fa`
+- **Local NuGet Feed:** `./artifacts/giral-feed` (configured via [nuget.config](nuget.config))
 
 ## Baseline Metrics (Pre-Migration, `master` @ `e603cd4`)
 
@@ -42,17 +42,9 @@ This is a living architectural document for migrating SilverScreen to [Giral](..
 - **Application-specific custom drawing & rich text:** `PlayerStreamDelayController` (Cairo countdown pill), `PlayerSponsorBlockController` (timeline segment DrawingArea), `CommentRowView` (Cairo thread tree gutter & long-comment clip animation), `RichTextViewController` (inline social-link pill chips in `Gtk.TextView`), `PlayerChapterOverlay`, `PlayerCueGeometry`.
 - **Scaled pixbuf decoding:** `ImagePixbufLoader` + `NativeMemoryPressure` (invoked through Giral's `FromAsync(...).LatestWins().Owned()` so Giral handles cancellation, staleness, and texture disposal).
 
-### 3. General-Purpose Functionality Missing from Giral (Tracked in `GIRAL_FEEDBACK.md`)
+### 3. Framework Gaps Resolved in `0.1.0-alpha.2` (Tracked in `GIRAL_FEEDBACK.md`)
 
-- **`GIRAL-001` (Critical — Blocker):** Command/shortcut metadata (`Title`, `Category`), discoverable cross-scope command/shortcut registry, native `Adw.ShortcutsDialog` generation, observable remapping & conflict detection, menu-accelerator sync, and pipe-separated trigger validation/editing-guard bug (`"space|k"`, `"<Control>r|k"`).
-- **`GIRAL-002` (High — Blocker):** Navigation gaps — `Adw.ViewStack` icon/visibility metadata on `NavigationPage` / `AdwaitaViewStackHost`, observable `DestinationSelector.SelectedId`, and `NavigationController` `CanGoBack`/observable state/`PopToRootAsync`/`ReplaceRootAsync`/transient pages.
-- **`GIRAL-003` (High — Blocker):** Managed presenter for Blueprint-backed `View<Adw.Dialog>` / `View<Adw.PreferencesDialog>` views.
-- **`GIRAL-004` (Medium):** `GiralAsset` default `Assets/**/*` glob dropped when consumer defines additional `<GiralAsset>` items.
-- **`GIRAL-005` (Medium):** Cursor/continuation-token and variable-page-size pagination in `PagedItems` / `BindItems.IncrementalLoading`.
-- **`GIRAL-006` (Medium):** `BindItems.AllowReorder` drag-handle scoping, drag icon, and drop-before/drop-after indicators; `Toasts.Show` pre-present configuration overload.
-- **`GIRAL-007` (Medium):** `Giral.Build` packaging under .NET 11 SDK without `global.json`.
-- **`GIRAL-008` (Medium):** `FilePicker` `initialFolder` and `Gtk.FileFilter` support.
-- **`GIRAL-009` (Low):** `WindowStateTracking` option to skip persisting/restoring transient `Fullscreen` state.
+All 9 initially reported framework issues (`GIRAL-001` through `GIRAL-009`) were resolved in `Giral` `0.1.0-alpha.2` (`db2d3d47`), unblocking the complete Giral-native redesign of commands/shortcuts (`CommandRegistry` + `Adw.ShortcutsDialog`), navigation (`DestinationSelector` + `NavigationController` + `NavigationDestinationOptions`), managed dialogs (`PresentDialog`/`ShowDialogAsync`), cursor pagination (`CursorPagedItems`), drag-handle reordering (`ItemContext.SetDragHandle` + `ReorderOptions`), configurable toasts (`ToastOptions`), `FilePicker` options, and `WindowStateOptions.WithoutFullscreen`. New issues discovered during implementation will be appended as `GIRAL-010+`.
 
 ---
 
