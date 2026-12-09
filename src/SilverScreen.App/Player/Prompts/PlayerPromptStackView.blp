@@ -19,7 +19,7 @@ Gtk.Box PlayerPromptStackView {
     transition-type: slide_left;
     transition-duration: 200;
     halign: end;
-    notify => $OnRevealerNotify();
+    notify::visible => $OnRevealerVisibleChanged();
 
     child: Gtk.Button player_sponsorblock_skip_button {
       tooltip-text: "Skip Sponsor";
@@ -65,7 +65,7 @@ Gtk.Box PlayerPromptStackView {
     transition-type: slide_left;
     transition-duration: 200;
     halign: end;
-    notify => $OnRevealerNotify();
+    notify::visible => $OnRevealerVisibleChanged();
 
     child: Gtk.Button player_resume_button {
       tooltip-text: "Resume";
@@ -111,7 +111,7 @@ Gtk.Box PlayerPromptStackView {
     transition-type: slide_left;
     transition-duration: 200;
     halign: end;
-    notify => $OnRevealerNotify();
+    notify::visible => $OnRevealerVisibleChanged();
 
     child: Gtk.Button player_restart_button {
       tooltip-text: "Start over";

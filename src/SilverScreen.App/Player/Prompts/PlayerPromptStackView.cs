@@ -1,45 +1,51 @@
+using Giral;
 using Gtk;
 using SilverScreen.Core.Preferences;
-using XSTH.Blueprint.Helpers;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
 
 /// <summary>
 ///     Encapsulates the prompt cards overlay for SponsorBlock skip buttons and resume/restart prompts.
 /// </summary>
-public partial class PlayerPromptStackView : ViewBase<Box>
+[View(Composable = true)]
+public sealed partial class PlayerPromptStackView(
+    PlaybackSession session,
+    IPreferencesService preferences)
+    : View<Box>
 {
     private PlayerResumeController? _resumeController;
-    private PlaybackSession? _session;
 
     public event EventHandler<TimeSpan>? SeekRequested;
 
-    internal void AttachControllers(
-        PlaybackSession session,
-        IPreferencesService preferences,
-        Scale timeline,
-        Overlay timelineOverlay)
+    protected override void OnInitialized()
     {
-        _session = session ?? throw new ArgumentNullException(nameof(session));
+        SyncStackVisibility();
+        Lifetime.OnRetire(() => SeekRequested = null);
+    }
 
-        Lifetime.Own(new PlayerSponsorBlockController(
+    internal void AttachTimeline(Scale timeline, Overlay timelineOverlay)
+    {
+        _ = new PlayerSponsorBlockController(
+            Lifetime,
+            ViewAsync,
             session,
             preferences,
             timeline,
             timelineOverlay,
-            player_sponsorblock_revealer,
-            player_sponsorblock_skip_button,
-            player_sponsorblock_label));
+            PlayerSponsorblockRevealer,
+            PlayerSponsorblockSkipButton,
+            PlayerSponsorblockLabel);
 
-        _resumeController = Lifetime.Own(new PlayerResumeController(
+        _resumeController = new PlayerResumeController(
+            Lifetime,
+            ViewAsync,
             session,
-            player_resume_revealer,
-            player_resume_button,
-            player_resume_label,
-            player_restart_revealer,
-            player_restart_button,
-            player_restart_label));
+            PlayerResumeRevealer,
+            PlayerResumeButton,
+            PlayerResumeLabel,
+            PlayerRestartRevealer,
+            PlayerRestartButton,
+            PlayerRestartLabel);
     }
 
     public bool TryConsumeSeekPrompt(out TimeSpan returnPosition)
@@ -51,50 +57,30 @@ public partial class PlayerPromptStackView : ViewBase<Box>
         return false;
     }
 
-    private void SkipActiveSponsorSegment()
+    private void SyncStackVisibility()
     {
-        _session?.TrySkipManualSegment();
+        var visible = PlayerSponsorblockRevealer.GetVisible() ||
+                      PlayerResumeRevealer.GetVisible() ||
+                      PlayerRestartRevealer.GetVisible();
+        Root.SetVisible(visible);
+        if (Root.GetParent() is ViewHost host)
+        {
+            host.SetVisible(visible);
+            host.CanTarget = visible;
+        }
     }
 
-    private void ConsumeResumePrompt()
+    private void OnSponsorBlockSkipButtonClicked() => session.TrySkipManualSegment();
+
+    private void OnResumeButtonClicked()
     {
         if (_resumeController is not null && _resumeController.TryConsumeSeekPrompt(out var pos))
             SeekRequested?.Invoke(this, pos);
-        else if (_session is { ResumePosition: var resumePos } && resumePos > TimeSpan.Zero && _session.TryResume())
+        else if (session is { ResumePosition: var resumePos } && resumePos > TimeSpan.Zero && session.TryResume())
             SeekRequested?.Invoke(this, resumePos);
     }
 
-    private void ConsumeRestartPrompt()
-    {
-        _session?.TryRestart();
-    }
+    private void OnRestartButtonClicked() => session.TryRestart();
 
-    private void SyncStackVisibility()
-    {
-        Widget.SetVisible(
-            player_sponsorblock_revealer.GetVisible() ||
-            player_resume_revealer.GetVisible() ||
-            player_restart_revealer.GetVisible());
-    }
-
-    private void OnSponsorBlockSkipButtonClicked(object? sender, EventArgs args)
-    {
-        SkipActiveSponsorSegment();
-    }
-
-    private void OnResumeButtonClicked(object? sender, EventArgs args)
-    {
-        ConsumeResumePrompt();
-    }
-
-    private void OnRestartButtonClicked(object? sender, EventArgs args)
-    {
-        ConsumeRestartPrompt();
-    }
-
-    private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (args.Pspec.GetName() == "visible")
-            SyncStackVisibility();
-    }
+    private void OnRevealerVisibleChanged() => SyncStackVisibility();
 }

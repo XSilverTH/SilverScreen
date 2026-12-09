@@ -8,7 +8,7 @@ Gtk.Revealer PlayerCommentsCueView {
   transition-duration: 200;
   halign: start;
   valign: center;
-  notify => $OnRevealerNotify();
+  notify::child-revealed => $OnRevealerChildRevealed();
 
   child: Gtk.Button player_comments_cue_button {
     valign: center;

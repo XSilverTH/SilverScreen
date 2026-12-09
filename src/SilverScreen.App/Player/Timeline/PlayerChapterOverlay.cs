@@ -1,19 +1,18 @@
+using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Timeline;
 
-internal sealed class PlayerChapterOverlay(
-    Overlay host,
-    Scale timeline,
-    Func<TimeSpan> playbackPosition,
-    Action<double> seekAbsolute,
-    Action registerActivity)
-    : IDisposable
+internal sealed class PlayerChapterOverlay
 {
-    private readonly DisposeScope _lifetime = new();
+    private readonly LifetimeScope _lifetime;
+    private readonly Overlay _host;
+    private readonly Scale _timeline;
+    private readonly Func<TimeSpan> _playbackPosition;
+    private readonly Action<double> _seekAbsolute;
+    private readonly Action _registerActivity;
     private readonly List<(Button Marker, SignalHandler<Button> Handler)> _markers = [];
     private IReadOnlyList<LibMpvChapter> _chapters = [];
     private TimeSpan _duration;
@@ -22,16 +21,27 @@ internal sealed class PlayerChapterOverlay(
     private int _trackStart = -1;
     private int _trackWidth = -1;
 
-    public void Dispose()
+    public PlayerChapterOverlay(
+        LifetimeScope lifetime,
+        Overlay host,
+        Scale timeline,
+        Func<TimeSpan> playbackPosition,
+        Action<double> seekAbsolute,
+        Action registerActivity)
     {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-        ClearMarkers();
+        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        _host = host;
+        _timeline = timeline;
+        _playbackPosition = playbackPosition;
+        _seekAbsolute = seekAbsolute;
+        _registerActivity = registerActivity;
+
+        _lifetime.OnRetire(ClearMarkers);
     }
 
     public void Update(IReadOnlyList<LibMpvChapter> chapters, TimeSpan duration, bool layoutNow = true)
     {
-        if (_lifetime.IsDisposed) return;
+        if (!_lifetime.IsActive) return;
         if (!AreChaptersEqual(_chapters, chapters))
         {
             ClearMarkers();
@@ -49,13 +59,13 @@ internal sealed class PlayerChapterOverlay(
                 var startSeconds = chapter.Start.TotalSeconds;
                 SignalHandler<Button> handler = (_, _) =>
                 {
-                    seekAbsolute(startSeconds);
-                    registerActivity();
+                    _seekAbsolute(startSeconds);
+                    _registerActivity();
                 };
                 marker.OnClicked += handler;
                 marker.Halign = Align.Start;
                 marker.Valign = Align.Center;
-                host.AddOverlay(marker);
+                _host.AddOverlay(marker);
                 _markers.Add((marker, handler));
             }
         }
@@ -93,14 +103,14 @@ internal sealed class PlayerChapterOverlay(
             return;
         }
 
-        var hostWidth = host.GetAllocatedWidth();
+        var hostWidth = _host.GetAllocatedWidth();
         if (!_layoutDirty && _duration == duration && _hostWidth == hostWidth && _trackWidth > 0)
             return;
 
         var (trackStart, trackWidth) = PlayerTimelineGeometry.GetTrack(
-            timeline,
-            host,
-            playbackPosition(),
+            _timeline,
+            _host,
+            _playbackPosition(),
             duration);
 
         if (!_layoutDirty && _duration == duration && _hostWidth == hostWidth &&
@@ -134,8 +144,7 @@ internal sealed class PlayerChapterOverlay(
         foreach (var (marker, handler) in _markers)
         {
             marker.OnClicked -= handler;
-            host.RemoveOverlay(marker);
-            marker.Dispose();
+            _host.RemoveOverlay(marker);
         }
 
         _markers.Clear();

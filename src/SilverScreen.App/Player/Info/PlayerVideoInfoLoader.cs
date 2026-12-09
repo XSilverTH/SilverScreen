@@ -1,4 +1,5 @@
 using System.Globalization;
+using Giral;
 using Serilog;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
@@ -9,19 +10,23 @@ namespace SilverScreen.Player.Info;
 /// <summary>
 ///     Coordinates asynchronous loading and formatting of video details for the info panel.
 /// </summary>
-internal sealed class PlayerVideoInfoLoader(IYouTubeMediaResolver mediaResolver) : IDisposable
+internal sealed class PlayerVideoInfoLoader
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerVideoInfoLoader>();
+    private readonly IYouTubeMediaResolver _mediaResolver;
+    private readonly AsyncScope _async;
     private CancellationTokenSource? _cancellation;
     private int _generation;
 
+    public PlayerVideoInfoLoader(IYouTubeMediaResolver mediaResolver, LifetimeScope lifetime, AsyncScope asyncScope)
+    {
+        _mediaResolver = mediaResolver ?? throw new ArgumentNullException(nameof(mediaResolver));
+        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
+        lifetime.OnRetire(Reset);
+    }
+
     public YouTubeVideoDetails? LoadedDetails { get; private set; }
     public string? LoadedError { get; private set; }
-
-    public void Dispose()
-    {
-        Reset();
-    }
 
     public void Reset()
     {
@@ -45,7 +50,7 @@ internal sealed class PlayerVideoInfoLoader(IYouTubeMediaResolver mediaResolver)
         YouTubeVideoDetailsResult result;
         try
         {
-            result = await mediaResolver.GetVideoDetailsAsync(videoId, false, cancellation.Token).ConfigureAwait(false);
+            result = await _mediaResolver.GetVideoDetailsAsync(videoId, false, cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -57,8 +62,11 @@ internal sealed class PlayerVideoInfoLoader(IYouTubeMediaResolver mediaResolver)
             result = new YouTubeVideoDetailsResult(null, false, "Video details could not be loaded.");
         }
 
-        GtkUiDispatch.Run(() => currentGen == _generation, () =>
+        _async.Post(() =>
         {
+            if (currentGen != _generation)
+                return;
+
             if (result is { IsSuccess: true, Details: { } details })
             {
                 LoadedDetails = details;
@@ -88,8 +96,5 @@ internal sealed class PlayerVideoInfoLoader(IYouTubeMediaResolver mediaResolver)
         return string.Join(" · ", parts);
     }
 
-    public static string FormatMarkup(string description)
-    {
-        return RichLabelMarkup.Build(description);
-    }
+    public static string FormatMarkup(string description) => RichLabelMarkup.Build(description);
 }

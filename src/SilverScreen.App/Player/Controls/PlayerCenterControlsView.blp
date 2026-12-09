@@ -12,8 +12,8 @@ Gtk.Box PlayerCenterControlsView {
 
   Gtk.Button player_rewind_button {
     icon-name: "media-seek-backward-symbolic";
-    tooltip-text: "Rewind 10 seconds (J / ←)";
-    clicked => $OnRewindClicked();
+    tooltip-text: "Rewind 10 seconds";
+    action-name: "view.seek-backward";
 
     styles [
       "flat",
@@ -24,8 +24,8 @@ Gtk.Box PlayerCenterControlsView {
 
   Gtk.Button player_play_pause_button {
     icon-name: "media-playback-start-symbolic";
-    tooltip-text: "Play (Space / K)";
-    clicked => $OnPlayPauseClicked();
+    tooltip-text: "Play / Pause";
+    action-name: "view.toggle-pause";
 
     styles [
       "flat",
@@ -35,8 +35,8 @@ Gtk.Box PlayerCenterControlsView {
 
   Gtk.Button player_forward_button {
     icon-name: "media-seek-forward-symbolic";
-    tooltip-text: "Forward 10 seconds (L / →)";
-    clicked => $OnForwardClicked();
+    tooltip-text: "Forward 10 seconds";
+    action-name: "view.seek-forward";
 
     styles [
       "flat",

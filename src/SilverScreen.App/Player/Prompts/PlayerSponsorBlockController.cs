@@ -1,20 +1,20 @@
 using Cairo;
+using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using XSTH.Blueprint.Helpers;
 using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
 
-/// <summary>
-///     Lightweight presentation controller that binds SponsorBlock segment rendering
-///     and skip prompt UI to the underlying <see cref="PlaybackSession" /> state and events.
-/// </summary>
-internal sealed class PlayerSponsorBlockController : IDisposable
+internal sealed class PlayerSponsorBlockController
 {
-    private const uint SkipPromptDurationMilliseconds = PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds;
-    private readonly DisposeScope _lifetime = new();
+    private static readonly TimeSpan SkipPromptDuration =
+        TimeSpan.FromMilliseconds(PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds);
+
+    private readonly LifetimeScope _lifetime;
+    private readonly AsyncScope _async;
     private readonly IPreferencesService _preferences;
     private readonly PlaybackSession _session;
     private readonly Button _skipButton;
@@ -23,10 +23,12 @@ internal sealed class PlayerSponsorBlockController : IDisposable
     private readonly Scale _timeline;
     private readonly DrawingArea _timelineDrawingArea;
     private readonly Overlay _timelineOverlay;
-    private uint _promptHideSource;
+    private ScopedDelay? _promptHideDelay;
     private string? _skipButtonColorClass;
 
     public PlayerSponsorBlockController(
+        LifetimeScope lifetime,
+        AsyncScope asyncScope,
         PlaybackSession session,
         IPreferencesService preferences,
         Scale timeline,
@@ -35,6 +37,8 @@ internal sealed class PlayerSponsorBlockController : IDisposable
         Button skipButton,
         Label skipLabel)
     {
+        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         _timeline = timeline;
@@ -45,9 +49,9 @@ internal sealed class PlayerSponsorBlockController : IDisposable
 
         _skipRevealer.SetVisible(false);
         _skipRevealer.RevealChild = false;
-        _lifetime.Track(
-            () => _skipRevealer.OnNotify += OnSkipRevealerNotify,
-            () => _skipRevealer.OnNotify -= OnSkipRevealerNotify);
+
+        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnSkipRevealerNotify;
+        Object.NotifySignal.Connect(_skipRevealer, onNotify, detail: "child-revealed");
 
         _timelineDrawingArea = DrawingArea.New();
         _timelineDrawingArea.SetCanTarget(false);
@@ -56,56 +60,48 @@ internal sealed class PlayerSponsorBlockController : IDisposable
         _timelineDrawingArea.SetDrawFunc(DrawTimeline);
         _timelineOverlay.AddOverlay(_timelineDrawingArea);
 
-        _lifetime.Track(() => _session.SponsorBlockSegmentsChanged += OnSegmentsChanged,
-            () => _session.SponsorBlockSegmentsChanged -= OnSegmentsChanged);
-        _lifetime.Track(() => _session.SponsorBlockPromptChanged += OnPromptChanged,
-            () => _session.SponsorBlockPromptChanged -= OnPromptChanged);
-        _lifetime.Track(() => _session.SessionEnded += OnSessionEnded, () => _session.SessionEnded -= OnSessionEnded);
-        _lifetime.Track(() => _session.Failed += OnSessionFailed, () => _session.Failed -= OnSessionFailed);
+        _session.SponsorBlockSegmentsChanged += OnSegmentsChanged;
+        _session.SponsorBlockPromptChanged += OnPromptChanged;
+        _session.SessionEnded += OnSessionEnded;
+        _session.Failed += OnSessionFailed;
+
+        _lifetime.OnRetire(() =>
+        {
+            Object.NotifySignal.Disconnect(_skipRevealer, onNotify);
+            _session.SponsorBlockSegmentsChanged -= OnSegmentsChanged;
+            _session.SponsorBlockPromptChanged -= OnPromptChanged;
+            _session.SessionEnded -= OnSessionEnded;
+            _session.Failed -= OnSessionFailed;
+            HideManualPrompt();
+            _timelineOverlay.RemoveOverlay(_timelineDrawingArea);
+        });
     }
 
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-        HideManualPrompt();
-        _timelineOverlay.RemoveOverlay(_timelineDrawingArea);
-        _timelineDrawingArea.Dispose();
-    }
+    private void OnSegmentsChanged(IReadOnlyList<SponsorBlockSegment> segments) =>
+        _async.Post(() => _timelineDrawingArea.QueueDraw());
 
-    private void OnSegmentsChanged(IReadOnlyList<SponsorBlockSegment> segments)
-    {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () => _timelineDrawingArea.QueueDraw());
-    }
-
-    private void OnPromptChanged(SponsorBlockSegment? segment)
-    {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
+    private void OnPromptChanged(SponsorBlockSegment? segment) =>
+        _async.Post(() =>
         {
             if (segment is not null)
                 ShowManualPrompt(segment);
             else
                 HideManualPrompt();
         });
-    }
 
-    private void OnSessionEnded()
-    {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
+    private void OnSessionEnded() =>
+        _async.Post(() =>
         {
             HideManualPrompt();
             _timelineDrawingArea.QueueDraw();
         });
-    }
 
-    private void OnSessionFailed(string detail)
-    {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
+    private void OnSessionFailed(string detail) =>
+        _async.Post(() =>
         {
             HideManualPrompt();
             _timelineDrawingArea.QueueDraw();
         });
-    }
 
     private void DrawTimeline(DrawingArea drawingArea, Context context, int width, int height)
     {
@@ -144,7 +140,7 @@ internal sealed class PlayerSponsorBlockController : IDisposable
 
     private void OnSkipRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (args.Pspec.GetName() == "child-revealed" && _skipRevealer is { ChildRevealed: false, RevealChild: false })
+        if (_skipRevealer is { ChildRevealed: false, RevealChild: false })
             _skipRevealer.SetVisible(false);
     }
 
@@ -157,22 +153,18 @@ internal sealed class PlayerSponsorBlockController : IDisposable
         _skipRevealer.SetVisible(true);
         _skipRevealer.RevealChild = true;
         ClearPromptTimeout();
-        _promptHideSource = _lifetime.Timeout(SkipPromptDurationMilliseconds, () =>
+        _promptHideDelay = _async.Delay(SkipPromptDuration, () =>
         {
-            _promptHideSource = 0;
-            if (_lifetime.IsDisposed) return false;
+            _promptHideDelay = null;
+            if (!_lifetime.IsActive) return;
             _skipRevealer.RevealChild = false;
             _session.DismissSponsorBlockPrompt();
-
-            return false;
         });
     }
 
     private void HideManualPrompt()
     {
         ClearPromptTimeout();
-
-        if (_lifetime.IsDisposed) return;
         _skipRevealer.RevealChild = false;
         if (!_skipRevealer.ChildRevealed) _skipRevealer.SetVisible(false);
         ClearSkipButtonColor();
@@ -180,9 +172,8 @@ internal sealed class PlayerSponsorBlockController : IDisposable
 
     private void ClearPromptTimeout()
     {
-        if (_promptHideSource == 0) return;
-        _lifetime.Cancel(_promptHideSource);
-        _promptHideSource = 0;
+        _promptHideDelay?.Cancel();
+        _promptHideDelay = null;
     }
 
     private void SetSkipButtonColor(string category)

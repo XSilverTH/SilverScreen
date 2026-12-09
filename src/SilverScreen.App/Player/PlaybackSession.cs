@@ -18,7 +18,7 @@ namespace SilverScreen.Player;
 ///     auto-skipping and prompts, watch progress and resume calculation, video
 ///     engagement/ratings, and playlist progression).
 /// </summary>
-internal sealed class PlaybackSession : IDisposable
+public sealed class PlaybackSession : IDisposable
 {
     /// <summary>Mirrors <c>PlayerResumeState</c>'s default resume minimum: positions at or below this are "from the start".</summary>
     private const double MinimumResumeSeconds = 5;

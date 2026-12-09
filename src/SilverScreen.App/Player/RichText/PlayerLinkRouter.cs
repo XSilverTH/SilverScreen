@@ -12,7 +12,7 @@ namespace SilverScreen.Player.RichText;
 ///     hashtags search in-app, supported YouTube links navigate in-app, and
 ///     everything else opens in the system browser.
 /// </summary>
-internal sealed class PlayerLinkRouter(
+public sealed class PlayerLinkRouter(
     Action<double> seekRequested,
     Action<VideoSummary> videoRequested,
     Action<string, string> channelRequested,

@@ -1,15 +1,17 @@
+using Giral;
 using Gtk;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Surface;
 
 /// <summary>
 ///     Encapsulates the OpenGL GLArea surface, hardware offload, and libmpv render scheduling.
+///     Explicit native OpenGL/libmpv renderer lifecycle (<c>MakeCurrent</c>/<c>InitializeRenderer</c>/<c>ShutdownRenderer</c>)
+///     is intentionally preserved here.
 /// </summary>
-public partial class PlayerSurfaceView : ViewBase<GraphicsOffload>
+[View(Composable = true)]
+public sealed partial class PlayerSurfaceView(LibMpvPlayer player) : View<GraphicsOffload>
 {
-    private LibMpvPlayer? _player;
     private int _surfacePixelHeight;
     private int _surfacePixelWidth;
 
@@ -19,27 +21,26 @@ public partial class PlayerSurfaceView : ViewBase<GraphicsOffload>
     public event EventHandler? Unrealized;
     public event EventHandler<string>? PlaybackFailed;
 
-    public void AttachPlayer(LibMpvPlayer player)
+    protected override void OnInitialized()
     {
-        _player = player ?? throw new ArgumentNullException(nameof(player));
-        Lifetime.Track(
-            () => _player.RenderRequested += OnRenderRequested,
-            () => _player.RenderRequested -= OnRenderRequested);
+        player.RenderRequested += OnRenderRequested;
+        Lifetime.OnRetire(() =>
+        {
+            player.RenderRequested -= OnRenderRequested;
+            Realized = null;
+            Unrealized = null;
+            PlaybackFailed = null;
+        });
     }
 
-    public void GrabFocus()
-    {
-        player_surface.GrabFocus();
-    }
+    public void GrabFocus() => PlayerSurface.GrabFocus();
 
-    public void MakeCurrent()
-    {
-        player_surface.MakeCurrent();
-    }
+    public void MakeCurrent() => PlayerSurface.MakeCurrent();
 
     private void OnRenderRequested(object? sender, EventArgs args)
     {
-        player_surface.QueueRender();
+        if (!IsRetired)
+            PlayerSurface.QueueRender();
     }
 
     private void OnSurfaceResize(GLArea sender, GLArea.ResizeSignalArgs args)
@@ -48,28 +49,24 @@ public partial class PlayerSurfaceView : ViewBase<GraphicsOffload>
         _surfacePixelHeight = args.Height;
     }
 
-    private void OnSurfaceRealize(object? sender, EventArgs args)
+    private void OnSurfaceRealize()
     {
-        player_surface.MakeCurrent();
-        if (player_surface.GetError() is not null)
+        PlayerSurface.MakeCurrent();
+        if (PlayerSurface.GetError() is not null)
         {
             PlaybackFailed?.Invoke(this, "Unable to create an OpenGL context for embedded playback.");
             return;
         }
 
-        if (_player is not null)
-        {
-            _player.InitializeRenderer();
-            IsRendererReady = true;
-        }
-
+        player.InitializeRenderer();
+        IsRendererReady = true;
         Realized?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnSurfaceUnrealize(object? sender, EventArgs args)
+    private void OnSurfaceUnrealize()
     {
-        player_surface.MakeCurrent();
-        _player?.ShutdownRenderer();
+        PlayerSurface.MakeCurrent();
+        player.ShutdownRenderer();
         IsRendererReady = false;
         _surfacePixelWidth = 0;
         _surfacePixelHeight = 0;
@@ -78,17 +75,17 @@ public partial class PlayerSurfaceView : ViewBase<GraphicsOffload>
 
     private bool OnSurfaceRender(GLArea sender, GLArea.RenderSignalArgs args)
     {
-        if (IsDisposed || !IsRendererReady || _player is null)
+        if (IsRetired || !IsRendererReady)
             return false;
 
         var width = _surfacePixelWidth > 0
             ? _surfacePixelWidth
-            : player_surface.GetAllocatedWidth() * player_surface.GetScaleFactor();
+            : PlayerSurface.GetAllocatedWidth() * PlayerSurface.GetScaleFactor();
         var height = _surfacePixelHeight > 0
             ? _surfacePixelHeight
-            : player_surface.GetAllocatedHeight() * player_surface.GetScaleFactor();
+            : PlayerSurface.GetAllocatedHeight() * PlayerSurface.GetScaleFactor();
 
-        _player.Render(width, height);
+        player.Render(width, height);
         return true;
     }
 }

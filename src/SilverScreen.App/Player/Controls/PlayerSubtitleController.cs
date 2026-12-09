@@ -1,21 +1,20 @@
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Controls;
 
 internal sealed class PlayerSubtitleController(
+    LifetimeScope lifetime,
     IPreferencesService preferences,
     DropDown dropdown,
     StringList model,
     Button button,
     Action<long> selectTrack)
-    : IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerSubtitleController>();
-    private readonly DisposeScope _lifetime = new();
     private bool _buttonInitialized;
     private bool _lastButtonSensitive;
     private string? _lastButtonTooltip;
@@ -23,15 +22,9 @@ internal sealed class PlayerSubtitleController(
     private bool _suppressSelectionChanged;
     private IReadOnlyList<LibMpvSubtitleTrack> _tracks = [];
 
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-    }
-
     public void UpdateTracks(IReadOnlyList<LibMpvSubtitleTrack> tracks, bool suppressSelectionChanged)
     {
-        if (_lifetime.IsDisposed) return;
+        if (!lifetime.IsActive) return;
         if (AreTracksEqual(_tracks, tracks))
         {
             UpdateButtonIfPreferenceChanged();
@@ -49,7 +42,6 @@ internal sealed class PlayerSubtitleController(
             break;
         }
 
-        // Replacing the model can itself emit notify::selected before SetSelected.
         _suppressSelectionChanged = suppressSelectionChanged;
         try
         {
@@ -93,7 +85,7 @@ internal sealed class PlayerSubtitleController(
 
     public void OnSelectionChanged()
     {
-        if (_lifetime.IsDisposed || _suppressSelectionChanged || _tracks.Count == 0) return;
+        if (!lifetime.IsActive || _suppressSelectionChanged || _tracks.Count == 0) return;
 
         var selected = dropdown.GetSelected();
         if (selected == 0)
@@ -102,6 +94,7 @@ internal sealed class PlayerSubtitleController(
             SaveSubtitlePreference(false);
             return;
         }
+
         if (selected > _tracks.Count) return;
 
         var track = _tracks[(int)selected - 1];
@@ -111,7 +104,7 @@ internal sealed class PlayerSubtitleController(
 
     public string ShowPreferredSubtitle()
     {
-        if (_lifetime.IsDisposed) return "Off";
+        if (!lifetime.IsActive) return "Off";
 
         var preferredLanguage = preferences.GetPreferences().PreferredSubtitleLanguage;
         var track = _tracks.FirstOrDefault(track =>
@@ -179,10 +172,7 @@ internal sealed class PlayerSubtitleController(
         UpdateButton(preferredLanguage);
     }
 
-    private void UpdateButton()
-    {
-        UpdateButton(preferences.GetPreferences().PreferredSubtitleLanguage);
-    }
+    private void UpdateButton() => UpdateButton(preferences.GetPreferences().PreferredSubtitleLanguage);
 
     private void UpdateButton(string preferredLanguage)
     {
@@ -199,8 +189,8 @@ internal sealed class PlayerSubtitleController(
         var tooltip = track is null
             ? "Choose a subtitle in player settings to set your preference"
             : track.IsSelected
-                ? "Turn off preferred subtitles (C)"
-                : $"Use preferred subtitles: {preferredLanguage} (C)";
+                ? "Turn off preferred subtitles"
+                : $"Use preferred subtitles: {preferredLanguage}";
 
         if (!_buttonInitialized || _lastButtonSensitive != sensitive)
         {

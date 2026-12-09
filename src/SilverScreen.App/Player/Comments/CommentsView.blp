@@ -52,7 +52,7 @@ Gtk.Box CommentsView {
 
     Gtk.DropDown comments_sort_dropdown {
       hexpand: true;
-      notify => $OnSortDropdownNotify();
+      notify::selected => $OnSortDropdownSelected();
 
       model: Gtk.StringList {
         strings: [
