@@ -13,7 +13,7 @@ using TimeSpan = System.TimeSpan;
 namespace SilverScreen.Shell;
 
 /// <summary>Publishes embedded playback to desktop media controls and keeps the display awake while it is playing.</summary>
-internal sealed class DesktopMediaIntegration : IDisposable
+public sealed class DesktopMediaIntegration : IDisposable
 {
     private const string MprisObjectPath = "/org/mpris/MediaPlayer2";
     private const string MprisServiceName = "org.mpris.MediaPlayer2.SilverScreen";
@@ -39,11 +39,12 @@ internal sealed class DesktopMediaIntegration : IDisposable
     public DesktopMediaIntegration(
         LibMpvPlayer player,
         Action raiseRequested,
-        Func<Gtk.Window?>? windowProvider = null)
+        Func<Gtk.Window?>? windowProvider = null,
+        Giral.IUiDispatcher? dispatcher = null)
     {
         _player = player;
         _raiseRequested = raiseRequested;
-        _idleInhibitor = new DesktopIdleInhibitor(windowProvider);
+        _idleInhibitor = new DesktopIdleInhibitor(windowProvider, dispatcher);
     }
 
     public void Dispose()
@@ -208,6 +209,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
         private readonly SemaphoreSlim _dbusGate = new(1, 1);
         private readonly Lock _gate = new();
         private readonly Func<Gtk.Window?>? _windowProvider;
+        private readonly Giral.IUiDispatcher? _dispatcher;
         private readonly Action<bool>? _overrideGtkSync;
         private long _dbusGeneration;
         private bool _dbusConnected;
@@ -226,9 +228,10 @@ internal sealed class DesktopMediaIntegration : IDisposable
         private bool _screenSaverAvailable = true;
         private uint? _screenSaverCookie;
 
-        public DesktopIdleInhibitor(Func<Gtk.Window?>? windowProvider = null)
+        public DesktopIdleInhibitor(Func<Gtk.Window?>? windowProvider = null, Giral.IUiDispatcher? dispatcher = null)
         {
             _windowProvider = windowProvider;
+            _dispatcher = dispatcher;
         }
 
         internal DesktopIdleInhibitor(
@@ -511,7 +514,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
             if (_windowProvider is null)
                 return;
 
-            GtkUiDispatch.Run(() =>
+            Action work = () =>
             {
                 bool desired;
                 lock (_gate)
@@ -588,7 +591,32 @@ internal sealed class DesktopMediaIntegration : IDisposable
                         Logger.Warning(exception, "Could not release GTK Application idle inhibition");
                     }
                 }
-            });
+            };
+
+            if (_dispatcher is not null)
+            {
+                if (_dispatcher.CheckAccess())
+                {
+                    work();
+                }
+                else
+                {
+                    try
+                    {
+                        _dispatcher.Post(work);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // UI dispatcher stopping during application shutdown.
+                    }
+                }
+            }
+            else
+                Functions.IdleAdd(0, () =>
+                {
+                    work();
+                    return false;
+                });
         }
 
         private static async Task<PortalInhibitAttemptResult> InhibitViaPortalAsync(

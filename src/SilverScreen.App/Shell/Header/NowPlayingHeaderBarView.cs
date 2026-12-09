@@ -1,84 +1,62 @@
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Preferences;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Shell.Header;
 
 /// <summary>
-///     Encapsulates the now-playing header bar controls: play/pause toggle and return-to-player button.
+///     Now-playing header bar controls: play/pause toggle and return-to-player button.
 /// </summary>
-public partial class NowPlayingHeaderBarView : ViewBase<Box>
+[View(Composable = true)]
+public sealed partial class NowPlayingHeaderBarView(
+    IPlaybackModeRoutingService playback,
+    INavigationService navigationService,
+    IPreferencesService preferences)
+    : View<Box>
 {
     private static readonly ILogger Logger = Log.ForContext<NowPlayingHeaderBarView>();
-    private readonly INavigationService _navigationService;
-    private readonly IPlaybackModeRoutingService _playback;
-    private readonly IPreferencesService _preferences;
 
-    public NowPlayingHeaderBarView(
-        IPlaybackModeRoutingService playback,
-        INavigationService navigationService,
-        IPreferencesService preferences)
+    protected override void OnInitialized()
     {
-        _playback = playback ?? throw new ArgumentNullException(nameof(playback));
-        _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
-        _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
-
-        Lifetime.Track(
-            () => _playback.PlaybackStateChanged += OnPlaybackStateChanged,
-            () => _playback.PlaybackStateChanged -= OnPlaybackStateChanged);
-
-        Lifetime.Track(
-            () => _navigationService.PageChanged += OnPageChanged,
-            () => _navigationService.PageChanged -= OnPageChanged);
+        playback.PlaybackStateChanged += OnStateChanged;
+        navigationService.PageChanged += OnStateChanged;
+        Lifetime.OnRetire(() =>
+        {
+            playback.PlaybackStateChanged -= OnStateChanged;
+            navigationService.PageChanged -= OnStateChanged;
+        });
 
         UpdateState();
     }
 
-    private void OnNowPlayingToggleClicked(Button sender, EventArgs args)
-    {
-        _playback.TogglePauseAsync().FireAndForget(Logger);
-    }
+    private void OnNowPlayingToggleClicked() =>
+        playback.TogglePauseAsync().FireAndForget(Logger);
 
-    private void OnNowPlayingReturnButtonClicked(Button sender, EventArgs args)
+    private void OnNowPlayingReturnButtonClicked()
     {
-        _navigationService.NavigateToPlayer();
-        if (_preferences.GetPreferences().OpenInFullscreen && Widget.GetRoot() is Window window)
+        navigationService.NavigateToPlayer();
+        if (preferences.GetPreferences().OpenInFullscreen && Root.GetRoot() is Window window)
             window.Fullscreen();
     }
 
-    private void OnPlaybackStateChanged(object? sender, EventArgs e)
-    {
-        Lifetime.Idle(() =>
-        {
-            if (!IsDisposed) UpdateState();
-            return false;
-        });
-    }
-
-    private void OnPageChanged(object? sender, NavigationPageChangedEventArgs e)
-    {
-        Lifetime.Idle(() =>
-        {
-            if (!IsDisposed) UpdateState();
-            return false;
-        });
-    }
+    private void OnStateChanged(object? sender, EventArgs e) =>
+        ViewAsync.Post(UpdateState);
 
     private void UpdateState()
     {
-        var hasMedia = _playback.HasMedia;
-        var notInPlayer = _navigationService.CurrentPage != NavigationPage.Player;
-        var show = hasMedia && notInPlayer;
+        var show = playback.HasMedia && navigationService.CurrentPage != NavigationPage.Player;
+        Root.Visible = show;
+        if (Root.GetParent() is ViewHost host)
+            host.Visible = show;
+        if (!show)
+            return;
 
-        Widget.Visible = show;
-        if (!show) return;
-
-        var isPaused = _playback.IsPaused;
-        now_playing_toggle.IconName = isPaused
+        var isPaused = playback.IsPaused;
+        NowPlayingToggle.IconName = isPaused
             ? "media-playback-start-symbolic"
             : "media-playback-pause-symbolic";
-        now_playing_toggle.TooltipText = isPaused ? "Play" : "Pause";
+        NowPlayingToggle.TooltipText = isPaused ? "Play" : "Pause";
     }
 }

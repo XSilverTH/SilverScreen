@@ -5,7 +5,8 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageVersion Include="GirCore.Adw-1" Version="0.8.1"/>
-        <PackageVersion Include="XSTH.Blueprint.Helpers" Version="3.1.0"/>
+        <PackageVersion Include="Giral" Version="0.1.0-alpha.5"/>
+        <PackageVersion Include="Giral.Adwaita" Version="0.1.0-alpha.5"/>
         <PackageVersion Include="Serilog" Version="4.4.0"/>
         <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1"/>
         <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0"/>

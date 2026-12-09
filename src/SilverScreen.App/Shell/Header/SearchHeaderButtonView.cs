@@ -1,56 +1,38 @@
+using Giral;
 using Gtk;
 using SilverScreen.Browsing.Search;
-using XSTH.Blueprint.Helpers;
-using Object = GObject.Object;
 
 namespace SilverScreen.Shell.Header;
 
 /// <summary>
-///     Encapsulates the search button and popover in the shell header bar.
+///     Search header button hosting a lazily-mounted <see cref="SearchPopoverView" />.
 /// </summary>
-public partial class SearchHeaderButtonView : ViewBase<MenuButton>
+[View(Composable = true)]
+public sealed partial class SearchHeaderButtonView : View<MenuButton>
 {
-    private readonly INavigationService _navigationService;
-    private readonly INotificationService _notificationService;
-    private readonly SearchViewModel _searchViewModel;
-    private SearchPopoverView? _searchPopover;
+    public void Open() => Root.Popup();
 
-    public SearchHeaderButtonView(
-        SearchViewModel searchViewModel,
-        INavigationService navigationService,
-        INotificationService notificationService)
+    private void OnClosed()
     {
-        _searchViewModel = searchViewModel ?? throw new ArgumentNullException(nameof(searchViewModel));
-        _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
-        _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
-
-        Lifetime.Track(() => search_popover.OnClosed += OnClosed, () => search_popover.OnClosed -= OnClosed);
-        Lifetime.Track(() => search_popover.OnNotify += OnNotify, () => search_popover.OnNotify -= OnNotify);
+        if (SearchPopoverHost.MountedView is SearchPopoverView popover)
+            popover.OnClosed();
     }
 
-    private SearchPopoverView EnsureSearchPopover()
+    private void OnVisibleChanged()
     {
-        if (_searchPopover is not null)
-            return _searchPopover;
+        if (!SearchPopover.GetVisible())
+            return;
 
-        var popover = Lifetime.Own(new SearchPopoverView(
-            _searchViewModel,
-            _navigationService,
-            _notificationService,
-            search_popover.Popdown));
-        search_popover.Child = popover.Widget;
-        _searchPopover = popover;
-        return popover;
-    }
+        if (SearchPopoverHost.MountedView is SearchPopoverView existing)
+        {
+            existing.OnOpened();
+            return;
+        }
 
-    private void OnClosed(Popover sender, EventArgs args)
-    {
-        _searchPopover?.OnClosed();
-    }
-
-    private void OnNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (args.Pspec.GetName() == "visible" && search_popover.GetVisible() && !IsDisposed)
-            EnsureSearchPopover().OnOpened();
+        ViewAsync.Run(async ct =>
+        {
+            if (await SearchPopoverHost.LoadAsync(ct) is SearchPopoverView loaded)
+                loaded.OnOpened();
+        });
     }
 }

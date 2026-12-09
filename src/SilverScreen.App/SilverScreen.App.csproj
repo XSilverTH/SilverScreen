@@ -12,6 +12,7 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <AssemblyName>SilverScreen</AssemblyName>
         <RootNamespace>SilverScreen</RootNamespace>
+        <GiralNativeNamespace>SilverScreen</GiralNativeNamespace>
         <Version>0.4.0</Version>
         <InformationalVersion>0.4.0</InformationalVersion>
         <Authors>XSilverTH</Authors>
@@ -36,8 +37,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="GirCore.Adw-1"/>
-        <PackageReference Include="XSTH.Blueprint.Helpers"/>
+        <PackageReference Include="Giral"/>
+        <PackageReference Include="Giral.Adwaita"/>
         <PackageReference Include="Serilog"/>
         <PackageReference Include="Serilog.Sinks.Console"/>
         <PackageReference Include="Serilog.Sinks.File"/>
@@ -58,8 +59,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <GResource Include="Assets\*"/>
-        <GResource Include="Styles\*"/>
+        <GiralAsset Include="Styles/**/*"/>
     </ItemGroup>
 
 

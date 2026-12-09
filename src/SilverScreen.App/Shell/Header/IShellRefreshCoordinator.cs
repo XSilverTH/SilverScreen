@@ -9,5 +9,7 @@ public interface IShellRefreshCoordinator
     event EventHandler<bool>? LoadingChanged;
     Task RefreshActivePageAsync();
     void RegisterHandler(Func<Task> refreshHandler, Func<bool> isLoadingHandler);
+    IDisposable RegisterActivePage(Func<Task> refreshHandler, Func<bool> isLoadingHandler) =>
+        throw new NotSupportedException();
     void NotifyLoadingChanged();
 }
