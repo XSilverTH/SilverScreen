@@ -7,8 +7,7 @@ public sealed class NavigationHistoryTests
     [Fact]
     public void NavigateTo_DetailPages_PushesToBackStackAndGoesBackInReverseOrder()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
         Assert.True(nav.NavigateTo(NavigationPage.Search, "query"));
         var channel = new ChannelNavigationArgs("https://youtube.com/@channel", "Channel");
@@ -17,15 +16,20 @@ public sealed class NavigationHistoryTests
         Assert.Equal(NavigationPage.Channel, nav.CurrentPage);
         Assert.Equal(NavigationPage.Search, nav.PreviousPage);
         Assert.True(nav.CanGoBack);
+        Assert.True(nav.ShowShellBackButton);
+        Assert.Equal("Back to Search: query", nav.BackTooltipText);
 
         Assert.True(nav.GoBack());
         Assert.Equal(NavigationPage.Search, nav.CurrentPage);
         Assert.Equal(NavigationPage.Home, nav.PreviousPage);
+        Assert.True(nav.ShowShellBackButton);
+        Assert.Equal("Back to Home", nav.BackTooltipText);
 
         Assert.True(nav.GoBack());
         Assert.Equal(NavigationPage.Home, nav.CurrentPage);
         Assert.Null(nav.PreviousPage);
         Assert.False(nav.CanGoBack);
+        Assert.False(nav.ShowShellBackButton);
 
         Assert.False(nav.GoBack());
     }
@@ -33,8 +37,7 @@ public sealed class NavigationHistoryTests
     [Fact]
     public void NavigateTo_NestedChannels_PushesEachChannelToBackStack()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
         var channelA = new ChannelNavigationArgs("https://youtube.com/@channelA", "Channel A");
         var channelB = new ChannelNavigationArgs("https://youtube.com/@channelB", "Channel B");
@@ -51,6 +54,7 @@ public sealed class NavigationHistoryTests
         Assert.Equal(channelB, nav.CurrentParameter);
         Assert.Equal(NavigationPage.Channel, nav.PreviousPage);
         Assert.Equal(channelA, nav.PreviousParameter);
+        Assert.Equal("Back to Channel A", nav.BackTooltipText);
 
         // Nested channel navigation: Channel B -> Channel C
         Assert.True(nav.NavigateTo(NavigationPage.Channel, channelC));
@@ -77,8 +81,7 @@ public sealed class NavigationHistoryTests
     [Fact]
     public void NavigateTo_SamePageWithSameParameter_ReturnsFalse()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
         var channelA = new ChannelNavigationArgs("https://youtube.com/@channelA", "Channel A");
 
@@ -93,13 +96,18 @@ public sealed class NavigationHistoryTests
     }
 
     [Fact]
-    public void PageChanged_FiresWithCorrectPayloadAndDirection()
+    public void PageChanged_AndPropertyChanged_FireWithCorrectPayloadAndDirection()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
         NavigationPageChangedEventArgs? lastArgs = null;
+        var changedProps = new HashSet<string>(StringComparer.Ordinal);
         nav.PageChanged += (_, args) => lastArgs = args;
+        nav.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is not null)
+                changedProps.Add(args.PropertyName);
+        };
 
         var channelArgs = new ChannelNavigationArgs("https://youtube.com/@channelA", "Channel A");
         nav.NavigateTo(NavigationPage.Channel, channelArgs);
@@ -110,6 +118,10 @@ public sealed class NavigationHistoryTests
         Assert.Null(lastArgs.PreviousParameter);
         Assert.Equal(channelArgs, lastArgs.CurrentParameter);
         Assert.False(lastArgs.IsBackNavigation);
+        Assert.Contains(nameof(ShellNavigator.CurrentPage), changedProps);
+        Assert.Contains(nameof(ShellNavigator.CanGoBack), changedProps);
+        Assert.Contains(nameof(ShellNavigator.ShowShellBackButton), changedProps);
+        Assert.Contains(nameof(ShellNavigator.BackTooltipText), changedProps);
 
         nav.GoBack();
 
@@ -122,13 +134,14 @@ public sealed class NavigationHistoryTests
     }
 
     [Fact]
-    public void SyncFromViewStack_SelectsNewRootWithoutCreatingBackEntry()
+    public void NavigateTo_PrimaryTab_ClearsDetailBackStack()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
-        nav.SyncFromViewStack("subscriptions");
+        nav.NavigateTo(NavigationPage.Search, "query");
+        Assert.True(nav.CanGoBack);
 
+        Assert.True(nav.NavigateTo(NavigationPage.Subscriptions));
         Assert.Equal(NavigationPage.Subscriptions, nav.CurrentPage);
         Assert.Null(nav.PreviousPage);
         Assert.False(nav.CanGoBack);
@@ -142,30 +155,18 @@ public sealed class NavigationHistoryTests
     }
 
     [Fact]
-    public void SyncFromViewStack_WhenTypedEntryAlreadyVisible_PreservesEntryAndHistory()
-    {
-        using var nav = new NavigationService();
-        nav.Initialize();
-        nav.NavigateTo(NavigationPage.Search, "query");
-
-        nav.SyncFromViewStack("search");
-
-        Assert.Equal(NavigationPage.Search, nav.CurrentPage);
-        Assert.Equal("query", nav.CurrentParameter);
-        Assert.Equal(NavigationPage.Home, nav.PreviousPage);
-        Assert.True(nav.CanGoBack);
-    }
-
-
-    [Fact]
     public void NavigatingFromPlayerToChannel_DoesNotAddPlayerToBackStack()
     {
-        using var nav = new NavigationService();
-        nav.Initialize(NavigationPage.Subscriptions);
+        using var nav = new ShellNavigator();
+        nav.NavigateTo(NavigationPage.Subscriptions);
 
         Assert.True(nav.NavigateTo(NavigationPage.Player));
+        Assert.True(nav.IsInPlayer);
+        Assert.False(nav.ShowShellBackButton);
+
         var channel = new ChannelNavigationArgs("https://youtube.com/@channel", "Channel");
         Assert.True(nav.NavigateTo(NavigationPage.Channel, channel));
+        Assert.False(nav.IsInPlayer);
 
         Assert.Equal(NavigationPage.Subscriptions, nav.PreviousPage);
         Assert.True(nav.GoBack());
@@ -176,8 +177,7 @@ public sealed class NavigationHistoryTests
     [Fact]
     public void NavigatingBetweenChannelsThroughPlayer_ReturnsToPageBeforeVideo()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
         var channelA = new ChannelNavigationArgs("https://youtube.com/@channelA", "Channel A");
         var channelB = new ChannelNavigationArgs("https://youtube.com/@channelB", "Channel B");
 
@@ -194,64 +194,43 @@ public sealed class NavigationHistoryTests
     [Fact]
     public void DirectVideoPlayback_FromHome_PushesOnlyHomeBeforePlayer()
     {
-        using var nav = new NavigationService();
-        nav.Initialize();
+        using var nav = new ShellNavigator();
 
-        // Direct playback navigates straight to Player without Search intermediate page
         Assert.True(nav.NavigateTo(NavigationPage.Player));
         Assert.Equal(NavigationPage.Player, nav.CurrentPage);
         Assert.Equal(NavigationPage.Home, nav.PreviousPage);
+        Assert.True(nav.IsInPlayer);
 
-        // Closing player returns directly to Home
         Assert.True(nav.GoBack());
         Assert.Equal(NavigationPage.Home, nav.CurrentPage);
         Assert.False(nav.CanGoBack);
+        Assert.False(nav.IsInPlayer);
     }
 
     [Fact]
-    public void PageQueries_AndEntries_ReturnExpectedMetadata()
+    public void PrimaryTabMetadata_ReturnsExpectedTabIds()
     {
-        using var nav = new NavigationService();
-        Assert.True(nav.CanNavigateTo(NavigationPage.Home));
-        Assert.True(nav.CanNavigateTo(NavigationPage.Search));
-        Assert.False(nav.CanNavigateTo((NavigationPage)999));
+        Assert.True(ShellNavigator.IsPrimaryTab(NavigationPage.Home));
+        Assert.True(ShellNavigator.IsPrimaryTab(NavigationPage.Subscriptions));
+        Assert.True(ShellNavigator.IsPrimaryTab(NavigationPage.History));
+        Assert.True(ShellNavigator.IsPrimaryTab(NavigationPage.Library));
+        Assert.False(ShellNavigator.IsPrimaryTab(NavigationPage.Search));
+        Assert.False(ShellNavigator.IsPrimaryTab(NavigationPage.Channel));
+        Assert.False(ShellNavigator.IsPrimaryTab(NavigationPage.Player));
 
-        Assert.True(nav.TryGetPage("home", out var homePage));
-        Assert.Equal(NavigationPage.Home, homePage);
-        Assert.False(nav.TryGetPage("nonexistent", out _));
+        Assert.Equal("home", ShellNavigator.GetPrimaryTabId(NavigationPage.Home));
+        Assert.Equal("library", ShellNavigator.GetPrimaryTabId(NavigationPage.Library));
+        Assert.Null(ShellNavigator.GetPrimaryTabId(NavigationPage.Channel));
 
-        Assert.Equal("home", nav.GetStackName(NavigationPage.Home));
-        Assert.Null(nav.GetStackName((NavigationPage)999));
-
-        NavigationPageChangedEventArgs? capturedArgs = null;
-        nav.PageChanged += (_, args) => capturedArgs = args;
-        nav.Initialize();
-        nav.NavigateTo(NavigationPage.Search);
-
-        Assert.NotNull(capturedArgs);
-        Assert.NotNull(capturedArgs.CurrentEntry);
-        Assert.Equal(NavigationPage.Search, capturedArgs.CurrentEntry.Page);
-        Assert.NotNull(capturedArgs.PreviousEntry);
-        Assert.Equal(NavigationPage.Home, capturedArgs.PreviousEntry.Page);
-        Assert.NotNull(nav.PreviousEntry);
-    }
-
-    [Fact]
-    public void NavigationPageRegistration_Properties_AreSetCorrectly()
-    {
-        var registration = new NavigationPageRegistration(NavigationPage.Home, "home");
-        Assert.Equal(NavigationPage.Home, registration.Page);
-        Assert.Equal("home", registration.StackName);
-        Assert.True(registration.IsShellPage);
-        Assert.Null(registration.OnEnter);
-        Assert.Null(registration.OnLeave);
+        using var nav = new ShellNavigator();
+        Assert.False(nav.NavigateTo((NavigationPage)999));
     }
 
     [Fact]
     public void NavigateToChannel_WithValidUrlAndName_NavigatesWithChannelNavigationArgs()
     {
-        INavigationService nav = new NavigationService();
-        ((NavigationService)nav).Initialize();
+        using var navigator = new ShellNavigator();
+        INavigationService nav = navigator;
 
         var result = nav.NavigateToChannel("https://youtube.com/@testchannel", "Test Channel");
 
@@ -268,15 +247,16 @@ public sealed class NavigationHistoryTests
     [InlineData("   ")]
     public void NavigateToChannel_WithInvalidUrl_ThrowsArgumentException(string? invalidUrl)
     {
-        INavigationService nav = new NavigationService();
+        using var navigator = new ShellNavigator();
+        INavigationService nav = navigator;
         Assert.ThrowsAny<ArgumentException>(() => nav.NavigateToChannel(invalidUrl!));
     }
 
     [Fact]
     public void NavigateToSearch_WithValidQuery_NavigatesWithTrimmedString()
     {
-        INavigationService nav = new NavigationService();
-        ((NavigationService)nav).Initialize();
+        using var navigator = new ShellNavigator();
+        INavigationService nav = navigator;
 
         var result = nav.NavigateToSearch("  test query  ");
 
@@ -291,15 +271,16 @@ public sealed class NavigationHistoryTests
     [InlineData("   ")]
     public void NavigateToSearch_WithInvalidQuery_ThrowsArgumentException(string? invalidQuery)
     {
-        INavigationService nav = new NavigationService();
+        using var navigator = new ShellNavigator();
+        INavigationService nav = navigator;
         Assert.ThrowsAny<ArgumentException>(() => nav.NavigateToSearch(invalidQuery!));
     }
 
     [Fact]
     public void NavigateToPlayer_NavigatesToPlayerPage()
     {
-        INavigationService nav = new NavigationService();
-        ((NavigationService)nav).Initialize();
+        using var navigator = new ShellNavigator();
+        INavigationService nav = navigator;
 
         var result = nav.NavigateToPlayer();
 

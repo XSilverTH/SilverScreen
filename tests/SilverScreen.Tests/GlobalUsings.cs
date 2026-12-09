@@ -10,5 +10,4 @@ global using SilverScreen.Player.Info;
 global using SilverScreen.Player.Osd;
 global using SilverScreen.Player.Prompts;
 global using SilverScreen.Player.Status;
-global using SilverScreen.Player.Shortcuts;
 global using NavigationPage = SilverScreen.Shell.Navigation.NavigationPage;
