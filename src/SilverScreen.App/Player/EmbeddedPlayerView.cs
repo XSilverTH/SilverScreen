@@ -302,6 +302,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "space|k",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteTogglePause()
     {
@@ -318,6 +319,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "j|Left",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekBackward()
     {
@@ -334,6 +336,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "l|Right",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekForward()
     {
@@ -350,6 +353,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "comma|less",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteStepFrameBackward()
     {
@@ -365,6 +369,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "period|greater",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteStepFrameForward()
     {
@@ -380,6 +385,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "0|KP_0",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekToBeginning()
     {
@@ -396,6 +402,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "m",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleMute()
     {
@@ -412,6 +419,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Up",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteVolumeUp()
     {
@@ -430,6 +438,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Down",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteVolumeDown()
     {
@@ -448,6 +457,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "bracketleft|braceleft",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSpeedDecrease()
     {
@@ -466,6 +476,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "bracketright|braceright",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSpeedIncrease()
     {
@@ -484,6 +495,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "n",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteNextVideo()
     {
@@ -500,6 +512,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "p",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecutePreviousVideo()
     {
@@ -516,6 +529,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "c",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecutePreferredSubtitle()
     {
@@ -532,6 +546,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Return|KP_Enter",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteResumeOrSkip()
     {
@@ -559,6 +574,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "f",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleFullscreen()
     {
@@ -575,6 +591,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "d",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleVideoInfo()
     {
@@ -591,6 +608,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "i",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleStats()
     {
@@ -606,6 +624,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Escape",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteReturnToShell()
     {
@@ -626,6 +645,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "q",
         ActiveOnly = true,
         AllowBareKeys = true,
+        PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteTogglePlayerQueue()
     {

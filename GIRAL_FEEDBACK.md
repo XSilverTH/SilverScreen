@@ -631,3 +631,19 @@ This document records verified defects, missing framework capabilities, API ergo
   ```
 - **Resolution (`1a3e190` in `0.1.0-alpha.6`):**
   Made `viewAsyncScope`, `asyncScope`, and `activationAsyncScope` `volatile`, eagerly initialized `viewAsyncScope` and `asyncScope` on the UI thread in `AttachContext` (and updated `asyncScope` on binding-lifetime replacement and `activationAsyncScope` on `Activate`), retained the retired `AsyncScope` references after `ReleaseOwnedResources()` so late background-thread posts drop cleanly via `!Lifetime.IsActive`, and guarded `AsyncScope.Post` against `UiDispatcher` stopping races during shutdown.
+
+---
+
+### GIRAL-015
+
+- **ID:** `GIRAL-015`
+- **Category:** Bug / Missing Capability (Shortcuts & GTK4 Event Propagation)
+- **Priority:** High
+- **Status:** Resolved in `0.1.0-alpha.7` (`05d9cba`, verified in `Giral.Gallery` `hosting-smoke.sh` and SilverScreen runtime)
+- **Affected functionality:** Playback keyboard shortcuts (`Left`, `Right`, `Up`, `Down`, `space`, `Return`) in `EmbeddedPlayerView`, as well as any Giral view using `ShortcutOptions.Playback`, `ShortcutOptions.ActivePlayback`, `Shortcuts.SetPlayback`, or `[Action(..., AllowBareKeys = true)]` for navigation/activation keys.
+- **Expected behavior:**
+  Playback and canvas views should be able to intercept keys such as `Left`, `Right`, `Up`, `Down`, `space`, and `Return` in `Gtk.PropagationPhase.Capture` before child widgets (`Gtk.Button`, `Gtk.Scale`) or `Gtk.Window`'s built-in `move-focus` bindings consume them, while still respecting focused text inputs (`Gtk.Editable`, `Gtk.TextView`), open `Gtk.Popover`s, open `Adw.Dialog` overlays, and view mapped/visibility state.
+- **Actual behavior:**
+  `Shortcuts.GetOrCreateController` (`../Giral/src/Giral/Actions/Shortcuts.cs:651`) unconditionally hardcoded `PropagationPhase.Bubble`. In GTK4, `ShortcutScope.Managed` controllers run via `GtkWindow`'s `GtkShortcutManager` in Bubble phase *after* focused child widgets (`Gtk.Button` consumes `space`/`Return`; `Gtk.Scale` consumes arrow keys) and *after* `GtkWindow`'s own `move-focus` class bindings (`Left`/`Right`/`Up`/`Down`). As a result, plain letter keys (`l`, `d`, `j`, `k`, `f`, `m`) worked while `Left`, `Right`, `Up`, `Down`, `space`, and `Return` were silently swallowed.
+- **Resolution (`05d9cba` in `0.1.0-alpha.7`):**
+  Added `PropagationPhase` to `ShortcutOptions`, `CommandMetadata`, `CommandDefinition`, `[Action]`, `[Shortcut]`, and `ActionGeneration.cs`, and defaulted `ShortcutOptions.Playback`, `ShortcutOptions.ActivePlayback`, and `Shortcuts.SetPlayback` to `Gtk.PropagationPhase.Capture`. For `Local + Capture`, Giral attaches a `Capture`-phase `Gtk.ShortcutController` directly on the widget. For `Managed + Capture` (since GTK4 ignores `Capture` on `ShortcutScope.Managed` controllers), Giral attaches a `Local + Capture` controller to the widget's `Gtk.Root` (tracked via `notify::root` and cleaned up on dispose) and guards activation against unmapped views, focused text inputs, and foreign `Gtk.Popover` / `Adw.Dialog` overlays.
