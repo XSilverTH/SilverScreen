@@ -667,3 +667,21 @@ This document records verified defects, missing framework capabilities, API ergo
   In `../Giral/src/Giral/Collections/ItemsBinding.cs:753`, `dragSource.OnPrepare` created `new GObject.Value(row)`. In Gir.Core, the `Value(GObject.Object)` constructor initializes the `GValue` with `GObject.Type.Object` (`GObject`) rather than the object's concrete `GType` (`GiralCollectionRow`). Meanwhile, `Gtk.DropTarget.New(CollectionRow.GetGType(), Gdk.DragAction.Move)` only accepts `GiralCollectionRow`. Because `GObject` is not a subtype of `GiralCollectionRow`, `Gdk.ContentFormats.Match` returned `false` and GTK4 rejected every drop target.
 - **Resolution (`f29abc6` in `0.1.0-alpha.8`):**
   Initialized the `GValue` with `new GObject.Value(CollectionRow.GetGType())` followed by `val.SetObject(row)` before calling `Gdk.ContentProvider.NewForValue(val)`, and added an end-to-end `DragSource.prepare` → `ContentFormats.Match` → `DropTarget.drop` regression check in `samples/Giral.Gallery/CollectionChecks.cs`.
+
+---
+
+### GIRAL-017
+
+- **ID:** `GIRAL-017`
+- **Category:** Bug / Actions & GTK4 Action Muxer
+- **Priority:** High
+- **Status:** Resolved in `0.1.0-alpha.9` (`df58f64`, verified in `Giral.Gallery` `hosting-smoke.sh` and SilverScreen Broadway probe)
+- **Affected functionality:** All context menu and overflow `MenuButton` options in `LibraryItemCardView` (and any Giral `View` or recycled collection item template that creates a `Gtk.MenuButton` or `Gtk.PopoverMenu` during Blueprint loading / `OnInitialized` and registers actions via `ItemActions(...)` in `OnViewModelBound()` or later in `OnActivated()`).
+- **Expected behavior:**
+  Actions registered via `ItemActions(prefix)` (or `ActionScope.ForWidget(Root, ...)`) after the view/item root widget is attached to a `Gtk.Window` should be resolved and enabled in descendant `Gtk.MenuButton` popovers and `Gtk.PopoverMenu` instances.
+- **Actual behavior:**
+  Every menu option in `LibraryItemCardView`'s overflow `MenuButton` and right-click `PopoverMenu` appeared disabled (`sensitive=False`, `popover.ActivateAction("libcard.play", null) == false`), even though `Root.ActivateAction("libcard.play", null)`, `Card.ActivateAction(...)`, and `MenuButton.ActivateAction(...)` all returned `true`.
+- **Root cause:**
+  In GTK4, widgets lazily allocate their `GtkActionMuxer` on the first `gtk_widget_insert_action_group` call. When a view or item template root is attached to a `Gtk.Window` before any action group is inserted on it, already-created descendant `Gtk.PopoverMenu`s (including `Gtk.MenuButton`'s internal popover) parent their `GtkActionMuxer` directly to the ancestor `Gtk.Window` muxer. When `ItemActions(prefix)` later calls `Root.InsertActionGroup(prefix, group)` during `OnViewModelBound()` (after `slot.SetChild(widget)` has rooted the widget), GTK4 creates a new `GtkActionMuxer` on `Root` but fails to reparent existing descendant `Gtk.Popover` muxers onto it.
+- **Resolution (`df58f64` in `0.1.0-alpha.9`):**
+  Pre-initialized the `GtkActionMuxer` on non-window `View<TRoot>` roots in `View.InitializeBlueprint()` (and on non-`View` item template roots in `TemplateFactorySupport.Setup` and `ItemsSurface.CreateEntry`) via `widget.InsertActionGroup("__giral_muxer", null)` before the widget is attached to a window. Subsequent `InsertActionGroup` / removal / recycling cycles update the existing muxer and propagate cleanly to all descendant `Gtk.PopoverMenu` and `Gtk.MenuButton` instances. Added a regression check for nested `MenuButton` popovers (initial bind + recycled bind) in `samples/Giral.Gallery/ActionChecks.cs`.
