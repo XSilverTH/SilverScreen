@@ -12,6 +12,7 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Queue;
+using SilverScreen.Player;
 using Constants = Gdk.Constants;
 using File = System.IO.File;
 using Task = System.Threading.Tasks.Task;
@@ -23,7 +24,7 @@ public sealed partial class LibraryItemCardView(
     ILibraryService library,
     IThumbnailService thumbnails,
     INavigationService navigation,
-    IPlaybackService playback,
+    IPlaybackModeRoutingService playback,
     IQueueService queue,
     INotificationService notifications)
     : View<Bin, LibraryEntry>
