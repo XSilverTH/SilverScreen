@@ -1,11 +1,12 @@
-using YoutubeAPI;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Common;
+using YoutubeAPI;
 using YoutubeAPI.Exceptions;
+using YoutubeAPI.Models.Enums;
 using YoutubeAPI.Models.Streams;
 using YoutubeAPI.Models.ValueTypes;
 using YoutubeAPI.Models.Videos;
@@ -28,17 +29,17 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     private readonly BoundedLruCache<ResolverKey, CachedVideoEntry> _cache;
     private readonly TimeSpan _cacheDuration;
-    private readonly CancellationTokenSource _disposeCts = new();
-    private readonly Func<VideoId, bool, CancellationToken, Task<StreamManifest>>? _fetchManifestAsync;
-    private readonly Func<VideoId, CancellationToken, Task<Video>>? _fetchVideoAsync;
     private readonly IYouTubeClientProvider? _clientProvider;
+    private readonly CancellationTokenSource _disposeCts = new();
     private readonly Dictionary<ResolverKey, RefCountedLock> _fetchLocks = [];
     private readonly Lock _fetchLocksGate = new();
+    private readonly Func<VideoId, bool, CancellationToken, Task<StreamManifest>>? _fetchManifestAsync;
+    private readonly Func<VideoId, CancellationToken, Task<Video>>? _fetchVideoAsync;
     private readonly HashSet<ResolverKey> _inFlightPreloads = [];
     private readonly HashSet<ResolverKey> _latestPreloadTargets = [];
+    private readonly IPreferencesService _preferencesService;
     private readonly SemaphoreSlim _preloadConcurrency = new(MaxConcurrentPreloads, MaxConcurrentPreloads);
     private readonly Lock _preloadGate = new();
-    private readonly IPreferencesService _preferencesService;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _timeout;
     private bool _disposed;
@@ -75,9 +76,6 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         _cache = new BoundedLruCache<ResolverKey, CachedVideoEntry>(MaxCachedEntries, null, _timeProvider);
     }
 
-    private ResolverKey CaptureKey(string videoId) => new(videoId, _clientProvider?.GetClient());
-    private bool IsCurrent(ResolverKey key) => ReferenceEquals(key.Client, _clientProvider?.GetClient());
-
     public void Dispose()
     {
         lock (_preloadGate)
@@ -112,44 +110,17 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         string videoId,
         string? preferredQuality = null,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default) =>
-        ResolveMediaCoreAsync(videoId, preferredQuality, forceRefresh, stockOnly: false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return ResolveMediaCoreAsync(videoId, preferredQuality, forceRefresh, false, cancellationToken);
+    }
 
     public Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
         string videoId,
         string? preferredQuality = null,
-        CancellationToken cancellationToken = default) =>
-        ResolveMediaCoreAsync(videoId, preferredQuality, forceRefresh: true, stockOnly: true, cancellationToken);
-
-    private async Task<YouTubeMediaResolutionResult> ResolveMediaCoreAsync(
-        string videoId, string? preferredQuality, bool forceRefresh, bool stockOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(videoId) || !PlaybackRequest.LooksLikeYouTubeVideoId(videoId))
-            return new YouTubeMediaResolutionResult.Failure("Media is unavailable for this video.");
-
-        var key = CaptureKey(videoId);
-        var prefs = _preferencesService.GetPreferences();
-        var allowExperimental = !stockOnly && !prefs.DisableExperimentalFastStartup;
-        var quality = string.IsNullOrWhiteSpace(preferredQuality) ? prefs.Quality.ToPersistedString() : preferredQuality;
-        var preferredCodec = prefs.PreferredCodec;
-        var cached = TryGetValidEntry(key, forceRefresh, requireManifest: true, allowExperimental);
-        if (cached?.Manifest is not null)
-        {
-            var cachedMedia = TrySelectMedia(cached.Manifest, quality, preferredCodec, cached.Details, videoId);
-            if (cachedMedia is not null && !IsMediaExpired(cachedMedia.ExpiresAt) && IsCurrent(key))
-                return new YouTubeMediaResolutionResult.Success(cachedMedia);
-        }
-        var manifestResult = await EnsureManifestCachedAsync(key, forceRefresh, allowExperimental, cancellationToken)
-            .ConfigureAwait(false);
-        if (!IsCurrent(key) || !manifestResult.IsSuccess || manifestResult.Entry?.Manifest is null)
-            return new YouTubeMediaResolutionResult.Failure(manifestResult.ErrorMessage ?? "Failed to extract video formats.");
-        var selected = TrySelectMedia(manifestResult.Entry.Manifest, quality, preferredCodec, manifestResult.Entry.Details, videoId);
-        if (selected is null) return new YouTubeMediaResolutionResult.Failure("No suitable media formats found.");
-        if (!IsCurrent(key))
-            return new YouTubeMediaResolutionResult.Failure("YouTube account changed.");
-        return new YouTubeMediaResolutionResult.Success(selected);
-
+        return ResolveMediaCoreAsync(videoId, preferredQuality, true, true, cancellationToken);
     }
 
     public async Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
@@ -206,12 +177,12 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
         var key = CaptureKey(videoId);
         var allowExperimental = !_preferencesService.GetPreferences().DisableExperimentalFastStartup;
-        var cached = TryGetValidEntry(key, forceRefresh: false, requireManifest: true, allowExperimental);
+        var cached = TryGetValidEntry(key, false, true, allowExperimental);
         if (cached?.Manifest is not null)
             return IsCurrent(key) ? cached.AvailableQualityTracks : [];
         try
         {
-            var result = await EnsureManifestCachedAsync(key, forceRefresh: false, allowExperimental, cancellationToken)
+            var result = await EnsureManifestCachedAsync(key, false, allowExperimental, cancellationToken)
                 .ConfigureAwait(false);
             return IsCurrent(key) ? result.Entry?.AvailableQualityTracks ?? [] : [];
         }
@@ -236,6 +207,57 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         }
 
         PreloadUpcomingAsync(videoIds, maxCount, disposeToken).FireAndForget(Logger);
+    }
+
+    public void Invalidate(string videoId)
+    {
+        if (!string.IsNullOrWhiteSpace(videoId))
+            _cache.Remove(CaptureKey(videoId));
+    }
+
+    private ResolverKey CaptureKey(string videoId)
+    {
+        return new ResolverKey(videoId, _clientProvider?.GetClient());
+    }
+
+    private bool IsCurrent(ResolverKey key)
+    {
+        return ReferenceEquals(key.Client, _clientProvider?.GetClient());
+    }
+
+    private async Task<YouTubeMediaResolutionResult> ResolveMediaCoreAsync(
+        string videoId, string? preferredQuality, bool forceRefresh, bool stockOnly,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(videoId) || !PlaybackRequest.LooksLikeYouTubeVideoId(videoId))
+            return new YouTubeMediaResolutionResult.Failure("Media is unavailable for this video.");
+
+        var key = CaptureKey(videoId);
+        var prefs = _preferencesService.GetPreferences();
+        var allowExperimental = !stockOnly && !prefs.DisableExperimentalFastStartup;
+        var quality = string.IsNullOrWhiteSpace(preferredQuality)
+            ? prefs.Quality.ToPersistedString()
+            : preferredQuality;
+        var preferredCodec = prefs.PreferredCodec;
+        var cached = TryGetValidEntry(key, forceRefresh, true, allowExperimental);
+        if (cached?.Manifest is not null)
+        {
+            var cachedMedia = TrySelectMedia(cached.Manifest, quality, preferredCodec, cached.Details, videoId);
+            if (cachedMedia is not null && !IsMediaExpired(cachedMedia.ExpiresAt) && IsCurrent(key))
+                return new YouTubeMediaResolutionResult.Success(cachedMedia);
+        }
+
+        var manifestResult = await EnsureManifestCachedAsync(key, forceRefresh, allowExperimental, cancellationToken)
+            .ConfigureAwait(false);
+        if (!IsCurrent(key) || !manifestResult.IsSuccess || manifestResult.Entry?.Manifest is null)
+            return new YouTubeMediaResolutionResult.Failure(manifestResult.ErrorMessage ??
+                                                            "Failed to extract video formats.");
+        var selected = TrySelectMedia(manifestResult.Entry.Manifest, quality, preferredCodec,
+            manifestResult.Entry.Details, videoId);
+        if (selected is null) return new YouTubeMediaResolutionResult.Failure("No suitable media formats found.");
+        if (!IsCurrent(key))
+            return new YouTubeMediaResolutionResult.Failure("YouTube account changed.");
+        return new YouTubeMediaResolutionResult.Success(selected);
     }
 
     internal async Task PreloadUpcomingAsync(
@@ -279,24 +301,19 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         {
             if (_disposed || cancellationToken.IsCancellationRequested)
                 break;
-            if (TryGetValidEntry(key, forceRefresh: false, requireManifest: true, allowExperimental) is not null)
+            if (TryGetValidEntry(key, false, true, allowExperimental) is not null)
                 continue;
             lock (_preloadGate)
             {
                 if (_disposed || !_inFlightPreloads.Add(key))
                     continue;
             }
+
             tasks.Add(PreloadSingleAsync(key, allowExperimental, cancellationToken));
         }
 
         if (tasks.Count > 0)
             await Task.WhenAll(tasks).ConfigureAwait(false);
-    }
-
-    public void Invalidate(string videoId)
-    {
-        if (!string.IsNullOrWhiteSpace(videoId))
-            _cache.Remove(CaptureKey(videoId));
     }
 
     private async Task PreloadSingleAsync(ResolverKey key, bool allowExperimental, CancellationToken cancellationToken)
@@ -311,9 +328,9 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             if (_disposed || cancellationToken.IsCancellationRequested ||
                 !IsPreloadTargetRelevant(key) || !IsCurrent(key))
                 return;
-            if (TryGetValidEntry(key, forceRefresh: false, requireManifest: true, allowExperimental) is not null)
+            if (TryGetValidEntry(key, false, true, allowExperimental) is not null)
                 return;
-            var result = await EnsureManifestCachedAsync(key, forceRefresh: false, allowExperimental, cancellationToken)
+            var result = await EnsureManifestCachedAsync(key, false, allowExperimental, cancellationToken)
                 .ConfigureAwait(false);
             if (!result.IsSuccess)
                 Logger.Debug("Queue preload skipped/failed for {VideoId}: {Reason}", key.VideoId,
@@ -332,19 +349,27 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         finally
         {
             if (acquiredConcurrency)
-            {
-                try { _preloadConcurrency.Release(); }
-                catch (ObjectDisposedException) { }
-            }
+                try
+                {
+                    _preloadConcurrency.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+
             lock (_preloadGate)
+            {
                 _inFlightPreloads.Remove(key);
+            }
         }
     }
 
     private bool IsPreloadTargetRelevant(ResolverKey key)
     {
         lock (_preloadGate)
+        {
             return _latestPreloadTargets.Contains(key);
+        }
     }
 
     private async Task<(bool IsSuccess, CachedVideoEntry? Entry, string? ErrorMessage)> EnsureManifestCachedAsync(
@@ -362,9 +387,10 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             if (!forceRefresh && _cache.TryGetValue(key, out var rawEntry) &&
                 _timeProvider.GetUtcNow() - rawEntry.CachedAt <= _cacheDuration)
                 existingDetails = rawEntry.Details;
-            var cached = TryGetValidEntry(key, forceRefresh, requireManifest: true, allowExperimental);
+            var cached = TryGetValidEntry(key, forceRefresh, true, allowExperimental);
             if (cached?.Manifest is not null) return (true, cached, null);
-            var fetchResult = await FetchStreamManifestAsync(key, allowExperimental, cancellationToken).ConfigureAwait(false);
+            var fetchResult = await FetchStreamManifestAsync(key, allowExperimental, cancellationToken)
+                .ConfigureAwait(false);
             if (!IsCurrent(key)) return (false, null, "YouTube account changed.");
             if (!fetchResult.IsSuccess || fetchResult.Manifest is null)
                 return (false, null, fetchResult.ErrorMessage ?? "Failed to extract video formats.");
@@ -374,7 +400,10 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             _cache.Set(key, newEntry);
             return (true, newEntry, null);
         }
-        finally { ReleaseFetchLock(key, fetchLock, acquired); }
+        finally
+        {
+            ReleaseFetchLock(key, fetchLock, acquired);
+        }
     }
 
     private async Task<(bool IsSuccess, StreamManifest? Manifest, string? ErrorMessage)> FetchStreamManifestAsync(
@@ -393,7 +422,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                     ? _fetchManifestAsync(id, allowExperimental, timeoutCts.Token)
                     : key.Client!.Videos.GetStreamManifestAsync(id, allowExperimental, timeoutCts.Token))
                 .ConfigureAwait(false);
-            Logger.Debug("Resolved manifest for {VideoId} with YouTube client {ClientProfile} (experimental fast startup: {UsedExperimentalFastStartup})",
+            Logger.Debug(
+                "Resolved manifest for {VideoId} with YouTube client {ClientProfile} (experimental fast startup: {UsedExperimentalFastStartup})",
                 videoId, manifest.ClientProfile, manifest.UsedExperimentalFastStartup);
             return (true, manifest, null);
         }
@@ -419,12 +449,14 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         catch (AuthenticationExpiredException ex)
         {
             Logger.Warning(ex, "Authentication expired while resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Your YouTube sign-in session expired; sign in again: {DiagnosticSanitizer.Sanitize(ex.Message)}");
+            return (false, null,
+                $"Your YouTube sign-in session expired; sign in again: {DiagnosticSanitizer.Sanitize(ex.Message)}");
         }
         catch (PermissionDeniedException ex)
         {
             Logger.Warning(ex, "Permission denied while resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Sign in with an authorized account to play this video: {DiagnosticSanitizer.Sanitize(ex.Message)}");
+            return (false, null,
+                $"Sign in with an authorized account to play this video: {DiagnosticSanitizer.Sanitize(ex.Message)}");
         }
         catch (ResourceNotFoundException ex)
         {
@@ -439,7 +471,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         catch (HttpRequestException ex)
         {
             Logger.Warning(ex, "Network failure while resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Network error while resolving video streams: {DiagnosticSanitizer.Sanitize(ex.Message)}");
+            return (false, null,
+                $"Network error while resolving video streams: {DiagnosticSanitizer.Sanitize(ex.Message)}");
         }
         catch (YouTubeException ex)
         {
@@ -496,7 +529,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Statistics.CommentCount,
                 structured?.Category,
                 video.Duration,
-                video.LiveState == YoutubeAPI.Models.Enums.LiveBroadcastState.Live,
+                video.LiveState == LiveBroadcastState.Live,
                 video.Keywords,
                 structured?.Hashtags,
                 games,
@@ -554,6 +587,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             _cache.Remove(key);
             return null;
         }
+
         if (!_cache.TryGetValue(key, out var entry))
             return null;
         var now = _timeProvider.GetUtcNow();
@@ -562,6 +596,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             _cache.Remove(key);
             return null;
         }
+
         if (entry.Manifest is not null && IsMediaExpired(entry.MediaExpiresAt))
         {
             if (entry.Details is not null)
@@ -570,10 +605,13 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 _cache.Set(key, demoted);
                 return requireManifest ? null : demoted;
             }
+
             _cache.Remove(key);
             return null;
         }
-        if (requireManifest && (entry.Manifest is null || !allowExperimental && entry.Manifest.UsedExperimentalFastStartup))
+
+        if (requireManifest &&
+            (entry.Manifest is null || (!allowExperimental && entry.Manifest.UsedExperimentalFastStartup)))
             return null;
         return entry;
     }
@@ -586,7 +624,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     private static DateTimeOffset? ComputeManifestExpiry(StreamManifest manifest)
     {
-        DateTimeOffset? earliest = manifest.ExpiresAt;
+        var earliest = manifest.ExpiresAt;
 
         void ConsiderUrl(string? url)
         {
@@ -614,6 +652,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 entry = new RefCountedLock();
                 _fetchLocks[key] = entry;
             }
+
             entry.RefCount++;
             return entry;
         }

@@ -41,6 +41,8 @@ public sealed partial class HomeFeedView(IShellRefreshCoordinator refreshCoordin
         }
     }
 
-    private void OnLoadingChanged(object? sender, bool _) =>
+    private void OnLoadingChanged(object? sender, bool _)
+    {
         refreshCoordinator.NotifyLoadingChanged();
+    }
 }

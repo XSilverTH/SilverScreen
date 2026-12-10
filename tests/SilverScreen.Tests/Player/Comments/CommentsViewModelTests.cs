@@ -1,4 +1,5 @@
 using SilverScreen.Core.Player.Comments;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Player.Comments;
 
 namespace SilverScreen.Tests.Player.Comments;
@@ -225,7 +226,7 @@ public sealed class CommentsViewModelTests
             TranslateHandler = (commentId, text, targetLanguage) =>
                 Task.FromResult(new YouTubeCommentTranslationResult(true, $"[translated:{targetLanguage}] {text}"))
         };
-        var prefs = new StubPreferencesService(new Core.Preferences.AppPreferences { YouTubeLanguage = "es" });
+        var prefs = new StubPreferencesService(new AppPreferences { YouTubeLanguage = "es" });
         using var viewModel = new CommentsViewModel(service, prefs);
 
         viewModel.SetVideo("dQw4w9WgXcQ");
@@ -258,7 +259,8 @@ public sealed class CommentsViewModelTests
         var service = new ControlledCommentService
         {
             TranslateHandler = (_, _, _) =>
-                Task.FromResult(new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."))
+                Task.FromResult(
+                    new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."))
         };
         using var viewModel = new CommentsViewModel(service);
 
@@ -285,8 +287,8 @@ public sealed class CommentsViewModelTests
         viewModel.SetVideo("aaaaaaaaaaa");
 
         var initialRequest = Assert.Single(service.Requests);
-        var root = new YouTubeComment("root", "RootAuthor", "Top comment", "1d ago", 10, null, ReplyCount: 3,
-            HasMoreReplies: true);
+        var root = new YouTubeComment("root", "RootAuthor", "Top comment", "1d ago", 10, null, 3,
+            true);
         initialRequest.Completion.SetResult(new YouTubeCommentsResult([root], true, "Comments loaded."));
 
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
@@ -446,7 +448,8 @@ public sealed class CommentsViewModelTests
     [Fact]
     public async Task PostCommentAsync_PostsCommentAndTransitionsEmptyToList()
     {
-        var tcs = new TaskCompletionSource<YouTubeCommentPostResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<YouTubeCommentPostResult>(TaskCreationOptions
+            .RunContinuationsAsynchronously);
         var service = new ControlledCommentService
         {
             PostCommentHandler = (videoId, text) => tcs.Task
@@ -455,7 +458,8 @@ public sealed class CommentsViewModelTests
         viewModel.SetVideo("aaaaaaaaaaa");
         viewModel.EnsureLoaded();
         var firstRequest = Assert.Single(service.Requests);
-        firstRequest.Completion.SetResult(new YouTubeCommentsResult([], true, "No comments were returned for this video."));
+        firstRequest.Completion.SetResult(new YouTubeCommentsResult([], true,
+            "No comments were returned for this video."));
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.Empty);
 
         var postTask = viewModel.PostCommentAsync("  Hello world!  ", "Alice", "https://example.com/a.png");
@@ -507,7 +511,8 @@ public sealed class CommentsViewModelTests
     [Fact]
     public async Task PostCommentAsync_IgnoresStaleResultAfterVideoChange()
     {
-        var tcs = new TaskCompletionSource<YouTubeCommentPostResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<YouTubeCommentPostResult>(TaskCreationOptions
+            .RunContinuationsAsynchronously);
         var service = new ControlledCommentService
         {
             PostCommentHandler = (_, _) => tcs.Task
@@ -699,7 +704,7 @@ public sealed class CommentsViewModelTests
         request.Completion.SetResult(new YouTubeCommentsResult(
             [
                 new YouTubeComment("c1", "Bob", "Parent", "1h ago", 0, ReplyCount: 1, CanReply: true),
-                new YouTubeComment("r1", "@Alice", "First reply", "30m ago", 0, ParentId: "c1", CanReply: true)
+                new YouTubeComment("r1", "@Alice", "First reply", "30m ago", 0, "c1", CanReply: true)
             ],
             true,
             "Loaded"));
@@ -754,6 +759,19 @@ public sealed class CommentsViewModelTests
     {
         public bool SetCommentLikeResult { get; set; } = true;
         public List<(string CommentId, bool Like)> LikeCalls { get; } = [];
+        public List<(string VideoId, string Text)> PostCalls { get; } = [];
+        public List<(string ParentCommentId, string Text)> ReplyPostCalls { get; } = [];
+        public List<(string CommentId, string Text)> UpdateCalls { get; } = [];
+        public List<string> DeleteCalls { get; } = [];
+        public Func<string, string, Task<YouTubeCommentPostResult>>? PostCommentHandler { get; init; }
+        public Func<string, string, Task<YouTubeCommentPostResult>>? PostReplyHandler { get; init; }
+        public Func<string, string, Task<YouTubeCommentPostResult>>? UpdateCommentHandler { get; init; }
+        public Func<string, Task<YouTubeCommentActionResult>>? DeleteCommentHandler { get; init; }
+
+        public List<Pending> Requests { get; } = [];
+        public List<PendingReplies> ReplyRequests { get; } = [];
+        public int TranslateCallCount { get; private set; }
+        public Func<string, string, string?, Task<YouTubeCommentTranslationResult>>? TranslateHandler { get; init; }
 
         public Task<bool> SetCommentLikeAsync(
             string commentId,
@@ -763,14 +781,6 @@ public sealed class CommentsViewModelTests
             LikeCalls.Add((commentId, like));
             return Task.FromResult(SetCommentLikeResult);
         }
-        public List<(string VideoId, string Text)> PostCalls { get; } = [];
-        public List<(string ParentCommentId, string Text)> ReplyPostCalls { get; } = [];
-        public List<(string CommentId, string Text)> UpdateCalls { get; } = [];
-        public List<string> DeleteCalls { get; } = [];
-        public Func<string, string, Task<YouTubeCommentPostResult>>? PostCommentHandler { get; init; }
-        public Func<string, string, Task<YouTubeCommentPostResult>>? PostReplyHandler { get; init; }
-        public Func<string, string, Task<YouTubeCommentPostResult>>? UpdateCommentHandler { get; init; }
-        public Func<string, Task<YouTubeCommentActionResult>>? DeleteCommentHandler { get; init; }
 
         public Task<YouTubeCommentPostResult> PostCommentAsync(
             string videoId,
@@ -814,11 +824,6 @@ public sealed class CommentsViewModelTests
                 ? DeleteCommentHandler(commentId)
                 : Task.FromResult(new YouTubeCommentActionResult(false, "Not configured"));
         }
-
-        public List<Pending> Requests { get; } = [];
-        public List<PendingReplies> ReplyRequests { get; } = [];
-        public int TranslateCallCount { get; private set; }
-        public Func<string, string, string?, Task<YouTubeCommentTranslationResult>>? TranslateHandler { get; init; }
 
         public Task<YouTubeCommentsResult> LoadFirstPageAsync(
             string videoId,
@@ -888,13 +893,17 @@ public sealed class CommentsViewModelTests
         }
     }
 
-    private sealed class StubPreferencesService(Core.Preferences.AppPreferences preferences)
-        : Core.Preferences.IPreferencesService
+    private sealed class StubPreferencesService(AppPreferences preferences)
+        : IPreferencesService
     {
-        public event EventHandler<Core.Preferences.AppPreferences>? PreferencesChanged;
-        public Core.Preferences.AppPreferences GetPreferences() => preferences;
+        public event EventHandler<AppPreferences>? PreferencesChanged;
 
-        public void SavePreferences(Core.Preferences.AppPreferences updated)
+        public AppPreferences GetPreferences()
+        {
+            return preferences;
+        }
+
+        public void SavePreferences(AppPreferences updated)
         {
             preferences = updated;
             PreferencesChanged?.Invoke(this, updated);

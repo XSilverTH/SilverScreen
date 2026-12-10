@@ -6,7 +6,6 @@ using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Player.Controls;
 
@@ -27,15 +26,15 @@ public sealed partial class PlayerControlsBarView(
     private const double SpeedStep = 0.25;
     private const double MinSpeed = 0.25;
     private const double MaxSpeed = 4.0;
+
     private static readonly string[] DefaultQualities = VideoQualities.All
         .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
         .Select(static quality => quality.ToPersistedString())
         .ToArray();
+
     private static readonly ILogger Logger = Log.ForContext<PlayerControlsBarView>();
 
     private readonly List<QualitySelectionOption> _qualityOptions = [new("Best", false)];
-    private ScopedOperation<QualityLoadRequest, QualityLoadResult>? _qualityLoadOp;
-    private PlayerSubtitleController? _subtitleController;
 
     private string? _channelUrl;
     private string? _currentLocalLabel;
@@ -45,6 +44,8 @@ public sealed partial class PlayerControlsBarView(
     private double _lastSpeed = double.NaN;
     private double _lastVolume = double.NaN;
     private string? _lastVolumeIcon;
+    private ScopedOperation<QualityLoadRequest, QualityLoadResult>? _qualityLoadOp;
+    private PlayerSubtitleController? _subtitleController;
     private bool _suppressQualityNotification;
     private bool _suppressSpeedNotification;
     private bool _suppressVolumeNotification;
@@ -86,14 +87,25 @@ public sealed partial class PlayerControlsBarView(
         });
     }
 
-    public void UpdateSubtitleTracks(IReadOnlyList<LibMpvSubtitleTrack> tracks, bool suppress = false) =>
+    public void UpdateSubtitleTracks(IReadOnlyList<LibMpvSubtitleTrack> tracks, bool suppress = false)
+    {
         _subtitleController?.UpdateTracks(tracks, suppress);
+    }
 
-    public string ShowPreferredSubtitle() =>
-        _subtitleController?.ShowPreferredSubtitle() ?? string.Empty;
+    public string ShowPreferredSubtitle()
+    {
+        return _subtitleController?.ShowPreferredSubtitle() ?? string.Empty;
+    }
 
-    public void ToggleQueue() => PlayerQueueButton.Active = !PlayerQueueButton.Active;
-    public void SetQueueActive(bool active) => PlayerQueueButton.Active = active;
+    public void ToggleQueue()
+    {
+        PlayerQueueButton.Active = !PlayerQueueButton.Active;
+    }
+
+    public void SetQueueActive(bool active)
+    {
+        PlayerQueueButton.Active = active;
+    }
 
     public void SetMetadata(string title, string channelName, string? channelUrl)
     {
@@ -250,7 +262,10 @@ public sealed partial class PlayerControlsBarView(
         QueueToggled?.Invoke(this, active);
     }
 
-    private void OnSubtitleDropdownSelected() => _subtitleController?.OnSelectionChanged();
+    private void OnSubtitleDropdownSelected()
+    {
+        _subtitleController?.OnSelectionChanged();
+    }
 
     private void OnVolumeScaleValueChanged()
     {

@@ -69,13 +69,21 @@ public sealed class ShellRefreshCoordinatorTests
         var pageBLoading = true;
 
         using var regA = coordinator.RegisterActivePage(
-            () => { calls.Add("A"); return Task.CompletedTask; },
+            () =>
+            {
+                calls.Add("A");
+                return Task.CompletedTask;
+            },
             () => pageALoading);
 
         Assert.False(coordinator.IsLoading);
 
         var regB = coordinator.RegisterActivePage(
-            () => { calls.Add("B"); return Task.CompletedTask; },
+            () =>
+            {
+                calls.Add("B");
+                return Task.CompletedTask;
+            },
             () => pageBLoading);
 
         Assert.True(coordinator.IsLoading);

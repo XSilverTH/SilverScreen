@@ -217,8 +217,15 @@ public static class ApplicationServiceCollectionExtensions
 
     private sealed class LazyPlaybackService(Lazy<IPlaybackService> inner) : IPlaybackService
     {
-        public Task<string> PlayAsync(PlaybackRequest request) => inner.Value.PlayAsync(request);
-        public Task<string> PlayAlternateAsync(PlaybackRequest request) => inner.Value.PlayAlternateAsync(request);
+        public Task<string> PlayAsync(PlaybackRequest request)
+        {
+            return inner.Value.PlayAsync(request);
+        }
+
+        public Task<string> PlayAlternateAsync(PlaybackRequest request)
+        {
+            return inner.Value.PlayAlternateAsync(request);
+        }
     }
 
     private sealed class LazyDiscordPresenceService(

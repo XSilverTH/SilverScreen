@@ -43,8 +43,30 @@ public sealed class NotificationService : INotificationService
         });
     }
 
+    /// <inheritdoc />
+    public void ShowToast(Toast toast)
+    {
+        ArgumentNullException.ThrowIfNull(toast);
+
+        var overlay = _overlay;
+        var dispatcher = _dispatcher;
+        if (overlay is null || dispatcher is null)
+        {
+            Logger.Debug("Toast dropped (no overlay attached)");
+            return;
+        }
+
+        Logger.Debug("Enqueuing toast instance");
+        PostOnUiThread(dispatcher, () =>
+        {
+            if (ReferenceEquals(_overlay, overlay))
+                overlay.AddToast(toast);
+        });
+    }
+
     /// <summary>
-    ///     Shows a toast with a scoped action button using Giral's <see cref="Toasts.ShowAction(string, string, Action, uint, ToastPriority)" />.
+    ///     Shows a toast with a scoped action button using Giral's
+    ///     <see cref="Toasts.ShowAction(string, string, Action, uint, ToastPriority)" />.
     /// </summary>
     public void ShowActionToast(string message, string buttonLabel, Action onClicked,
         uint timeout = 5, ToastPriority priority = ToastPriority.Normal)
@@ -65,27 +87,6 @@ public sealed class NotificationService : INotificationService
         {
             if (ReferenceEquals(_toasts, toasts))
                 toasts.ShowAction(text, buttonLabel, onClicked, timeout, priority);
-        });
-    }
-
-    /// <inheritdoc />
-    public void ShowToast(Toast toast)
-    {
-        ArgumentNullException.ThrowIfNull(toast);
-
-        var overlay = _overlay;
-        var dispatcher = _dispatcher;
-        if (overlay is null || dispatcher is null)
-        {
-            Logger.Debug("Toast dropped (no overlay attached)");
-            return;
-        }
-
-        Logger.Debug("Enqueuing toast instance");
-        PostOnUiThread(dispatcher, () =>
-        {
-            if (ReferenceEquals(_overlay, overlay))
-                overlay.AddToast(toast);
         });
     }
 

@@ -1,3 +1,4 @@
+using Adw;
 using Giral;
 using Giral.Adwaita;
 using SilverScreen.Browsing.History;
@@ -16,13 +17,15 @@ namespace SilverScreen.Shell.Navigation;
 public sealed partial class ShellPrimaryView(
     ShellNavigator navigator,
     IShellRefreshCoordinator refreshCoordinator)
-    : View<Adw.ViewStack>
+    : View<ViewStack>
 {
     private DestinationSelector? _selector;
 
-    public Adw.ViewStack ViewStack => Root;
+    public ViewStack ViewStack => Root;
+
     public DestinationSelector Selector => _selector
-        ?? throw new InvalidOperationException("ShellPrimaryView has not been initialized.");
+                                           ?? throw new InvalidOperationException(
+                                               "ShellPrimaryView has not been initialized.");
 
     protected override void OnInitialized()
     {
@@ -32,19 +35,19 @@ public sealed partial class ShellPrimaryView(
         selector.Register<HomeFeedView>(
             "home",
             "Home",
-            new NavigationDestinationOptions(IconName: "go-home-symbolic"));
+            new NavigationDestinationOptions("go-home-symbolic"));
         selector.Register<SubscriptionsView>(
             "subscriptions",
             "Subscriptions",
-            new NavigationDestinationOptions(IconName: "subscriptions-symbolic"));
+            new NavigationDestinationOptions("subscriptions-symbolic"));
         selector.Register<HistoryFeedView>(
             "history",
             "History",
-            new NavigationDestinationOptions(IconName: "document-open-recent-symbolic"));
+            new NavigationDestinationOptions("document-open-recent-symbolic"));
         selector.Register<LibraryView>(
             "library",
             "Library",
-            new NavigationDestinationOptions(IconName: "folder-download-symbolic"));
+            new NavigationDestinationOptions("folder-download-symbolic"));
 
         selector.SelectionChanged += OnSelectionChanged;
         Lifetime.OnRetire(() => selector.SelectionChanged -= OnSelectionChanged);
@@ -58,6 +61,8 @@ public sealed partial class ShellPrimaryView(
         });
     }
 
-    private void OnSelectionChanged(object? sender, EventArgs args) =>
+    private void OnSelectionChanged(object? sender, EventArgs args)
+    {
         refreshCoordinator.NotifyLoadingChanged();
+    }
 }

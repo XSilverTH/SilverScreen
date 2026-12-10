@@ -13,14 +13,15 @@ using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Player.Comments;
 
-/// <summary>Feature-scoped presentation helpers shared between <see cref="CommentsView" /> and its recycled <see cref="CommentRowView" /> rows.</summary>
+/// <summary>
+///     Feature-scoped presentation helpers shared between <see cref="CommentsView" /> and its recycled
+///     <see cref="CommentRowView" /> rows.
+/// </summary>
 public sealed class CommentsRowContext : INotifyPropertyChanged
 {
-    private readonly Dictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
     private readonly HashSet<CommentRowView> _activeRows = [];
+    private readonly Dictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
     private Texture? _composerAvatarTexture;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public Action? ScheduleStickyCollapseUpdate { get; set; }
 
@@ -38,8 +39,17 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
 
     internal IEnumerable<CommentRowView> ActiveRows => _activeRows;
 
-    internal void RegisterRow(CommentRowView row) => _activeRows.Add(row);
-    internal void UnregisterRow(CommentRowView row) => _activeRows.Remove(row);
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void RegisterRow(CommentRowView row)
+    {
+        _activeRows.Add(row);
+    }
+
+    internal void UnregisterRow(CommentRowView row)
+    {
+        _activeRows.Remove(row);
+    }
 
     internal string GetOrBuildMarkup(string commentId, string text)
     {
@@ -52,7 +62,10 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
         return markup;
     }
 
-    internal void ClearMarkupCache() => _markupCache.Clear();
+    internal void ClearMarkupCache()
+    {
+        _markupCache.Clear();
+    }
 }
 
 [View(Composable = true)]
@@ -67,9 +80,9 @@ public sealed partial class CommentsView(
     private static readonly ILogger Logger = Log.ForContext<CommentsView>();
 
     private CollectionModel<CommentRowState, string>? _commentsModel;
-    private string? _stickyCollapseCommentId;
     private bool _pendingStickyCollapseUpdate;
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
+    private string? _stickyCollapseCommentId;
 
     public static void ConfigureServices(IServiceCollection services)
     {
@@ -135,11 +148,25 @@ public sealed partial class CommentsView(
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
     }
 
-    public void SetVideo(string? videoId) => viewModel.SetVideo(videoId);
-    public void EnsureLoaded() => viewModel.EnsureLoaded();
+    public void SetVideo(string? videoId)
+    {
+        viewModel.SetVideo(videoId);
+    }
 
-    private void OnCloseButtonClicked() => bridge.CloseComments();
-    private void OnRetryButtonClicked() => viewModel.Retry();
+    public void EnsureLoaded()
+    {
+        viewModel.EnsureLoaded();
+    }
+
+    private void OnCloseButtonClicked()
+    {
+        bridge.CloseComments();
+    }
+
+    private void OnRetryButtonClicked()
+    {
+        viewModel.Retry();
+    }
 
     private void OnScrollValueChanged(Adjustment sender, EventArgs args)
     {
@@ -181,7 +208,6 @@ public sealed partial class CommentsView(
         string? nextTargetId = null;
 
         if (viewportHeight > 0 && _state.Status == CommentsViewStatus.List)
-        {
             foreach (var row in rowContext.ActiveRows)
             {
                 if (!row.IsLongAndExpanded || row.BoundCommentId is null)
@@ -201,7 +227,6 @@ public sealed partial class CommentsView(
                     break;
                 }
             }
-        }
 
         _stickyCollapseCommentId = nextTargetId;
         var shouldShow = nextTargetId is not null;
@@ -213,8 +238,10 @@ public sealed partial class CommentsView(
             CommentsStickyCollapseRevealer.RemoveCssClass("revealed");
     }
 
-    private void OnSortDropdownSelected() =>
+    private void OnSortDropdownSelected()
+    {
         viewModel.SetSortSelection(CommentsSortDropdown.GetSelected());
+    }
 
     private void OnComposeButtonClicked()
     {

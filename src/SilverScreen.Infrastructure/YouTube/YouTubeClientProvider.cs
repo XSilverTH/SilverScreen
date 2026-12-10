@@ -323,7 +323,10 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
     }
 
 
-    private static string HashSessionCookies(string cookieContent) => PersistentCacheFile.HashSessionCookies(cookieContent);
+    private static string HashSessionCookies(string cookieContent)
+    {
+        return PersistentCacheFile.HashSessionCookies(cookieContent);
+    }
 
     private static string TruncateHash(string sessionKey)
     {

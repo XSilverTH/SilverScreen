@@ -23,9 +23,9 @@ public sealed partial class SubscriptionsChannelPillView(
     private const int AvatarSize = 56;
     private static readonly ILogger Logger = Log.ForContext<SubscriptionsChannelPillView>();
     private static readonly SemaphoreSlim AvatarSemaphore = new(4, 4);
+    private PopoverMenu? _contextMenu;
 
     private ItemContext? _itemContext;
-    private PopoverMenu? _contextMenu;
 
     protected override void OnInitialized()
     {
@@ -62,7 +62,8 @@ public sealed partial class SubscriptionsChannelPillView(
                 switch (args.Keyval)
                 {
                     case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
-                        subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize()).FireAndForget(Logger);
+                        subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize())
+                            .FireAndForget(Logger);
                         return true;
                     case Constants.KEY_Left when _itemContext?.Index == 0 && barActions.FocusAllButton is not null:
                         barActions.FocusAllButton();
@@ -212,12 +213,16 @@ public sealed partial class SubscriptionsChannelPillView(
         }
     }
 
-    private static bool IsChannelSelected(SubscribedChannel channel, SubscribedChannel? selected) =>
-        selected is not null && (selected.Id == channel.Id || selected.Url == channel.Url);
+    private static bool IsChannelSelected(SubscribedChannel channel, SubscribedChannel? selected)
+    {
+        return selected is not null && (selected.Id == channel.Id || selected.Url == channel.Url);
+    }
 
-    private static string FormatChannelTooltip(SubscribedChannel ch) =>
-        ChannelFormatter.ExtractHandle(ch.Url) is { Length: > 0 } h &&
-        !string.Equals(ch.Title, h, StringComparison.OrdinalIgnoreCase)
+    private static string FormatChannelTooltip(SubscribedChannel ch)
+    {
+        return ChannelFormatter.ExtractHandle(ch.Url) is { Length: > 0 } h &&
+               !string.Equals(ch.Title, h, StringComparison.OrdinalIgnoreCase)
             ? $"{ch.Title} ({h})"
             : ch.Title;
+    }
 }

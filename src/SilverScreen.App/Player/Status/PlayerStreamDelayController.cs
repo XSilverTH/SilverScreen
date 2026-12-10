@@ -17,10 +17,10 @@ namespace SilverScreen.Player.Status;
 internal sealed class PlayerStreamDelayController
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(33); // ~30 FPS
+    private readonly AsyncScope _async;
     private readonly DrawingArea _drawingArea;
     private readonly FontDescription _fontDescription;
     private readonly LifetimeScope _lifetime;
-    private readonly AsyncScope _async;
     private readonly Revealer _revealer;
     private readonly PlayerStreamDelayState _state;
     private double _accentA = 1.0;
@@ -69,7 +69,8 @@ internal sealed class PlayerStreamDelayController
 
     public void Reset()
     {
-        var hadActivity = _state.IsActive || _tickInterval is not null || _revealer.RevealChild || _revealer.GetVisible() ||
+        var hadActivity = _state.IsActive || _tickInterval is not null || _revealer.RevealChild ||
+                          _revealer.GetVisible() ||
                           !string.IsNullOrEmpty(_currentLabelText);
         CancelTimer();
         _state.Reset();
@@ -90,8 +91,10 @@ internal sealed class PlayerStreamDelayController
         }
     }
 
-    private void OnStreamDelayDetected(object? sender, TimeSpan delay) =>
+    private void OnStreamDelayDetected(object? sender, TimeSpan delay)
+    {
         _async.Post(() => StartDelay(delay));
+    }
 
     private void StartDelay(TimeSpan delay)
     {

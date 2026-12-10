@@ -23,13 +23,31 @@ public sealed partial class ChannelView(
     private static readonly ILogger Logger = Log.ForContext<ChannelView>();
     private bool _loaded;
 
+    public bool IsLoading => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
+
     public static void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<ChannelViewModel>();
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<ChannelViewModel>());
     }
 
-    public bool IsLoading => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
+    public object? SaveState()
+    {
+        return new ChannelPageState(
+            viewModel.CaptureNavigationState(),
+            (ChannelVideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0);
+    }
+
+    public void RestoreState(object? state)
+    {
+        if (state is not ChannelPageState saved)
+            return;
+
+        _loaded = true;
+        viewModel.RestoreNavigationState(saved.ViewModel);
+        if (ChannelVideoListHost.MountedView is VideoListView videoList)
+            videoList.RestoreScrollValue(saved.ScrollValue);
+    }
 
     protected override void OnInitialized()
     {
@@ -79,24 +97,10 @@ public sealed partial class ChannelView(
         }
     }
 
-    public object? SaveState() =>
-        new ChannelPageState(
-            viewModel.CaptureNavigationState(),
-            (ChannelVideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0);
-
-    public void RestoreState(object? state)
+    private void OnLoadingChanged(object? sender, bool _)
     {
-        if (state is not ChannelPageState saved)
-            return;
-
-        _loaded = true;
-        viewModel.RestoreNavigationState(saved.ViewModel);
-        if (ChannelVideoListHost.MountedView is VideoListView videoList)
-            videoList.RestoreScrollValue(saved.ScrollValue);
-    }
-
-    private void OnLoadingChanged(object? sender, bool _) =>
         refreshCoordinator.NotifyLoadingChanged();
+    }
 
     private sealed record ChannelPageState(ChannelNavigationState ViewModel, double ScrollValue);
 }

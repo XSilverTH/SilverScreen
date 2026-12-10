@@ -30,7 +30,8 @@ public sealed partial class AccountHeaderButtonView(
                 {
                     AccountProfilePresentationStatus.Ready => "avatar",
                     AccountProfilePresentationStatus.Checking => "checking",
-                    AccountProfilePresentationStatus.Rejected or AccountProfilePresentationStatus.Unavailable => "warning",
+                    AccountProfilePresentationStatus.Rejected
+                        or AccountProfilePresentationStatus.Unavailable => "warning",
                     _ => "signed_out"
                 };
             });
@@ -81,7 +82,8 @@ public sealed partial class AccountHeaderButtonView(
             if (thumbnail is null)
                 return null;
 
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 48, 48, ct).ConfigureAwait(false);
+            using var pixbuf =
+                await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 48, 48, ct).ConfigureAwait(false);
             if (pixbuf is null)
                 return null;
 

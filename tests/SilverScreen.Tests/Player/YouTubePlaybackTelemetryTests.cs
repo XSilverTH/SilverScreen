@@ -6,7 +6,6 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Infrastructure.YouTube;
 
 namespace SilverScreen.Tests.Player;
 
@@ -87,6 +86,7 @@ public sealed class YouTubePlaybackTelemetryTests
                         await release.Task.WaitAsync(token);
                         throw new InvalidOperationException("start failed");
                     }
+
                     retryStarted.SetResult();
                 })));
         using var telemetry = service.Start(new PlaybackRequest([Video(videoId)]));
@@ -138,8 +138,10 @@ public sealed class YouTubePlaybackTelemetryTests
         telemetry.UpdateState(State(0, 2));
         Assert.Equal(TimeSpan.FromSeconds(2), (await NextReport()).State.Position);
 
-        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
-            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Task<(string Id, PlaybackPresenceState State)> NextReport()
+        {
+            return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        }
     }
 
 
@@ -190,8 +192,11 @@ public sealed class YouTubePlaybackTelemetryTests
             releaseFirst.TrySetResult();
             releaseSecond.TrySetResult();
         }
-        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
-            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+
+        Task<(string Id, PlaybackPresenceState State)> NextReport()
+        {
+            return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        }
     }
 
     [Fact]
@@ -215,8 +220,10 @@ public sealed class YouTubePlaybackTelemetryTests
         Assert.Equal(TimeSpan.FromSeconds(9), (await NextReport()).State.Position);
         Assert.False(reports.Reader.TryRead(out _));
 
-        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
-            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Task<(string Id, PlaybackPresenceState State)> NextReport()
+        {
+            return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        }
     }
 
     [Theory]
@@ -247,7 +254,7 @@ public sealed class YouTubePlaybackTelemetryTests
             telemetry.UpdateState(State(0, 9));
             telemetry.Dispose();
             if (revokeConsent)
-                preferences.SavePreferences(new() { YouTubePlaybackTelemetryEnabled = false });
+                preferences.SavePreferences(new AppPreferences { YouTubePlaybackTelemetryEnabled = false });
             else
                 session.ClearSession();
 
@@ -261,35 +268,51 @@ public sealed class YouTubePlaybackTelemetryTests
             telemetry.Dispose();
         }
 
-        Task<(string Id, PlaybackPresenceState State)> NextReport() =>
-            reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        Task<(string Id, PlaybackPresenceState State)> NextReport()
+        {
+            return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+        }
     }
 
-    private static VideoSummary Video(string id) =>
-        new(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
+    private static VideoSummary Video(string id)
+    {
+        return new VideoSummary(id, id, "Channel", TimeSpan.FromMinutes(3), "", false);
+    }
 
-    private static PlaybackPresenceState State(int index, int position) =>
-        new(index, TimeSpan.FromSeconds(position), TimeSpan.FromMinutes(3), false, 1, DateTimeOffset.UnixEpoch);
+    private static PlaybackPresenceState State(int index, int position)
+    {
+        return new PlaybackPresenceState(index, TimeSpan.FromSeconds(position), TimeSpan.FromMinutes(3), false, 1,
+            DateTimeOffset.UnixEpoch);
+    }
 
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static TaskCompletionSource NewSignal()
+    {
+        return new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class Clock : TimeProvider
     {
-        private long _timestamp;
         private TaskCompletionSource? _nextRead;
+        private long _timestamp;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
         public override long GetTimestamp()
         {
             Interlocked.Exchange(ref _nextRead, null)?.TrySetResult();
             return Interlocked.Read(ref _timestamp);
         }
+
         public Task ArmNextRead()
         {
             var signal = NewSignal();
             Interlocked.Exchange(ref _nextRead, signal);
             return signal.Task;
         }
-        public void Advance(TimeSpan time) => Interlocked.Add(ref _timestamp, time.Ticks);
+
+        public void Advance(TimeSpan time)
+        {
+            Interlocked.Add(ref _timestamp, time.Ticks);
+        }
     }
 
     private sealed class Reporter(
@@ -299,7 +322,10 @@ public sealed class YouTubePlaybackTelemetryTests
         Func<PlaybackPresenceState, CancellationToken, Task>? afterReport = null)
         : YouTubePlaybackTelemetryService.IPlaybackReporter
     {
-        public Task StartAsync(CancellationToken token) => start?.Invoke(token) ?? Task.CompletedTask;
+        public Task StartAsync(CancellationToken token)
+        {
+            return start?.Invoke(token) ?? Task.CompletedTask;
+        }
 
         public async Task ReportAsync(PlaybackPresenceState state, CancellationToken token)
         {
@@ -313,7 +339,12 @@ public sealed class YouTubePlaybackTelemetryTests
     {
         private AppPreferences _current = new() { YouTubePlaybackTelemetryEnabled = true };
         public event EventHandler<AppPreferences>? PreferencesChanged;
-        public AppPreferences GetPreferences() => _current;
+
+        public AppPreferences GetPreferences()
+        {
+            return _current;
+        }
+
         public void SavePreferences(AppPreferences preferences)
         {
             _current = preferences;
@@ -324,12 +355,35 @@ public sealed class YouTubePlaybackTelemetryTests
     private sealed class Session : ISessionService
     {
         public event EventHandler? SessionChanged;
-        public AccountSession GetCurrentSession() => AccountSession.SignedOut;
-        public ManualSessionCookies? GetManualSessionCookies() => null;
-        public void SetManualSession(string cookieContent, SessionCookieFormat format) =>
+
+        public AccountSession GetCurrentSession()
+        {
+            return AccountSession.SignedOut;
+        }
+
+        public ManualSessionCookies? GetManualSessionCookies()
+        {
+            return null;
+        }
+
+        public void SetManualSession(string cookieContent, SessionCookieFormat format)
+        {
             throw new NotSupportedException();
-        public void ClearSession() => SessionChanged?.Invoke(this, EventArgs.Empty);
-        public CookieFileLease? AcquireCookieFileLease() => null;
-        public CookieContainer? CreateCookieContainer() => null;
+        }
+
+        public void ClearSession()
+        {
+            SessionChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public CookieFileLease? AcquireCookieFileLease()
+        {
+            return null;
+        }
+
+        public CookieContainer? CreateCookieContainer()
+        {
+            return null;
+        }
     }
 }

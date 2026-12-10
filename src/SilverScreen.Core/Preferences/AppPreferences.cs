@@ -14,6 +14,7 @@ public sealed record AppPreferences
     public const int DefaultMaxConcurrentDownloads = 2;
     public const int MinConcurrentDownloads = 1;
     public const int MaxConcurrentDownloadsLimit = 8;
+    public const string DefaultYouTubeLanguage = "en";
 
     [JsonPropertyName("Theme")]
     [JsonConverter(typeof(ThemeModeConverter))]
@@ -39,12 +40,6 @@ public sealed record AppPreferences
     public string PreferredSubtitleLanguage { get; set; } = string.Empty;
     public bool SubtitlesEnabled { get; set; } = true;
     public string YouTubeLanguage { get; set; } = DefaultYouTubeLanguage;
-    public const string DefaultYouTubeLanguage = "en";
-
-    public string GetEffectiveYouTubeLanguage()
-    {
-        return string.IsNullOrWhiteSpace(YouTubeLanguage) ? DefaultYouTubeLanguage : YouTubeLanguage.Trim();
-    }
     public string YtDlpExecutablePath { get; set; } = DefaultYtDlpExecutablePath;
     public bool YouTubePlaybackTelemetryEnabled { get; set; }
     public bool DiscordRichPresenceEnabled { get; set; }
@@ -66,6 +61,11 @@ public sealed record AppPreferences
     public int MaxConcurrentDownloads { get; set; } = DefaultMaxConcurrentDownloads;
     public bool ShowCustomDownloadOption { get; set; } = true;
     public EquatableArray<DownloadPreset> DownloadPresets { get; set; } = EquatableArray<DownloadPreset>.Empty;
+
+    public string GetEffectiveYouTubeLanguage()
+    {
+        return string.IsNullOrWhiteSpace(YouTubeLanguage) ? DefaultYouTubeLanguage : YouTubeLanguage.Trim();
+    }
 
     public static string GetDefaultLibraryDirectory()
     {

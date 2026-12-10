@@ -14,9 +14,9 @@ public sealed partial class LibraryView(
     : View<Bin>
 {
     private static readonly ILogger Logger = Log.ForContext<LibraryView>();
+    private CollectionModel<LibraryEntry, string>? _entriesModel;
 
     private CollectionModel<DownloadJob, Guid>? _jobsModel;
-    private CollectionModel<LibraryEntry, string>? _entriesModel;
 
     protected override void OnInitialized()
     {
@@ -65,18 +65,30 @@ public sealed partial class LibraryView(
         });
     }
 
-    private void OnDownloadsChanged(object? sender, EventArgs e) =>
+    private void OnDownloadsChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(RenderDownloads);
+    }
 
-    private void OnLibraryChanged(object? sender, EventArgs e) =>
+    private void OnLibraryChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(RenderLibrary);
+    }
 
-    private void OnSearchChanged() => RenderLibrary();
+    private void OnSearchChanged()
+    {
+        RenderLibrary();
+    }
 
-    private void OnFilterChanged() => RenderLibrary();
+    private void OnFilterChanged()
+    {
+        RenderLibrary();
+    }
 
-    private void OnClearFinishedClicked() =>
+    private void OnClearFinishedClicked()
+    {
         downloads.ClearFinishedAsync().FireAndForget(Logger);
+    }
 
     private void RenderDownloads()
     {

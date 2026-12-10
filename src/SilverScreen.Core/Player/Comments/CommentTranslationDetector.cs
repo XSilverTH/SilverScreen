@@ -197,21 +197,50 @@ public static partial class CommentTranslationDetector
         return bestOtherHits > targetHits;
     }
 
-    private static bool IsJapaneseChar(char ch) =>
-        ch is (>= '\u3040' and <= '\u30FF') or (>= '\u4E00' and <= '\u9FFF') or (>= '\u3400' and <= '\u4DBF');
+    private static bool IsJapaneseChar(char ch)
+    {
+        return ch is >= '\u3040' and <= '\u30FF' or >= '\u4E00' and <= '\u9FFF' or >= '\u3400' and <= '\u4DBF';
+    }
 
-    private static bool IsCjkChar(char ch) =>
-        ch is (>= '\u4E00' and <= '\u9FFF') or (>= '\u3400' and <= '\u4DBF');
+    private static bool IsCjkChar(char ch)
+    {
+        return ch is >= '\u4E00' and <= '\u9FFF' or >= '\u3400' and <= '\u4DBF';
+    }
 
-    private static bool IsHangulChar(char ch) =>
-        ch is (>= '\uAC00' and <= '\uD7AF') or (>= '\u1100' and <= '\u11FF') or (>= '\u3130' and <= '\u318F');
+    private static bool IsHangulChar(char ch)
+    {
+        return ch is >= '\uAC00' and <= '\uD7AF' or >= '\u1100' and <= '\u11FF' or >= '\u3130' and <= '\u318F';
+    }
 
-    private static bool IsCyrillicChar(char ch) => ch is >= '\u0400' and <= '\u04FF';
-    private static bool IsArabicChar(char ch) => ch is >= '\u0600' and <= '\u06FF';
-    private static bool IsHebrewChar(char ch) => ch is >= '\u0590' and <= '\u05FF';
-    private static bool IsDevanagariChar(char ch) => ch is >= '\u0900' and <= '\u097F';
-    private static bool IsThaiChar(char ch) => ch is >= '\u0E00' and <= '\u0E7F';
-    private static bool IsGreekChar(char ch) => ch is >= '\u0370' and <= '\u03FF';
+    private static bool IsCyrillicChar(char ch)
+    {
+        return ch is >= '\u0400' and <= '\u04FF';
+    }
+
+    private static bool IsArabicChar(char ch)
+    {
+        return ch is >= '\u0600' and <= '\u06FF';
+    }
+
+    private static bool IsHebrewChar(char ch)
+    {
+        return ch is >= '\u0590' and <= '\u05FF';
+    }
+
+    private static bool IsDevanagariChar(char ch)
+    {
+        return ch is >= '\u0900' and <= '\u097F';
+    }
+
+    private static bool IsThaiChar(char ch)
+    {
+        return ch is >= '\u0E00' and <= '\u0E7F';
+    }
+
+    private static bool IsGreekChar(char ch)
+    {
+        return ch is >= '\u0370' and <= '\u03FF';
+    }
 
     [GeneratedRegex(@"https?://\S+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlRegex();

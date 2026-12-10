@@ -17,9 +17,9 @@ public sealed partial class DependencyWarningButtonView(
     : View<MenuButton>
 {
     private static readonly ILogger Logger = Log.ForContext<DependencyWarningButtonView>();
-    private ScopedOperation<IReadOnlyList<string>>? _refreshOp;
     private string? _loggedWarningsKey;
     private bool _popoverBuilt;
+    private ScopedOperation<IReadOnlyList<string>>? _refreshOp;
     private IReadOnlyList<string> _warnings = [];
 
     protected override void OnInitialized()
@@ -28,7 +28,7 @@ public sealed partial class DependencyWarningButtonView(
 
         _refreshOp = ViewAsync.LatestWins(
             ct => Task.Run(() => diagnostics.GetStartupWarnings(), ct),
-            publish: ApplyWarnings);
+            ApplyWarnings);
 
         if (sessionService is not null)
         {
@@ -39,8 +39,10 @@ public sealed partial class DependencyWarningButtonView(
         ViewAsync.Idle(() => _refreshOp.Trigger());
     }
 
-    private void OnSessionChanged(object? sender, EventArgs e) =>
+    private void OnSessionChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(() => _refreshOp?.Trigger());
+    }
 
     private void ApplyWarnings(IReadOnlyList<string> warnings)
     {

@@ -68,9 +68,13 @@ public sealed partial class SubscriptionsChannelBarView(
         _channelModel?.SetItems(state.Channels);
     }
 
-    private void OnAllButtonClicked() =>
+    private void OnAllButtonClicked()
+    {
         viewModel.SelectChannelAsync(null, barActions.GetBatchSize()).FireAndForget(Logger);
+    }
 
-    private static string GetChannelKey(SubscribedChannel channel) =>
-        !string.IsNullOrWhiteSpace(channel.Id) ? channel.Id : channel.Url;
+    private static string GetChannelKey(SubscribedChannel channel)
+    {
+        return !string.IsNullOrWhiteSpace(channel.Id) ? channel.Id : channel.Url;
+    }
 }

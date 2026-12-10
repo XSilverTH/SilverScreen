@@ -7,13 +7,13 @@ namespace SilverScreen.Player.Timeline;
 
 internal sealed class PlayerChapterOverlay
 {
-    private readonly LifetimeScope _lifetime;
     private readonly Overlay _host;
-    private readonly Scale _timeline;
-    private readonly Func<TimeSpan> _playbackPosition;
-    private readonly Action<double> _seekAbsolute;
-    private readonly Action _registerActivity;
+    private readonly LifetimeScope _lifetime;
     private readonly List<(Button Marker, SignalHandler<Button> Handler)> _markers = [];
+    private readonly Func<TimeSpan> _playbackPosition;
+    private readonly Action _registerActivity;
+    private readonly Action<double> _seekAbsolute;
+    private readonly Scale _timeline;
     private IReadOnlyList<LibMpvChapter> _chapters = [];
     private TimeSpan _duration;
     private int _hostWidth = -1;

@@ -48,6 +48,8 @@ public sealed partial class HistoryFeedView(
         }
     }
 
-    private void OnLoadingChanged(object? sender, bool _) =>
+    private void OnLoadingChanged(object? sender, bool _)
+    {
         refreshCoordinator.NotifyLoadingChanged();
+    }
 }

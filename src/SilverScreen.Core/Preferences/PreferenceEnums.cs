@@ -229,27 +229,59 @@ public static class PreferredVideoCodecs
 public sealed class ThemeModeConverter : PersistedEnumJsonConverter<ThemeMode>
 {
     protected override ThemeMode DefaultValue => ThemeMode.System;
-    protected override ThemeMode ParseValue(string? value) => ThemeModes.Parse(value);
-    protected override string FormatValue(ThemeMode value) => value.ToPersistedString();
+
+    protected override ThemeMode ParseValue(string? value)
+    {
+        return ThemeModes.Parse(value);
+    }
+
+    protected override string FormatValue(ThemeMode value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class VideoQualityConverter : PersistedEnumJsonConverter<VideoQuality>
 {
     protected override VideoQuality DefaultValue => VideoQuality.Best;
-    protected override VideoQuality ParseValue(string? value) => VideoQualities.Parse(value);
-    protected override string FormatValue(VideoQuality value) => value.ToPersistedString();
+
+    protected override VideoQuality ParseValue(string? value)
+    {
+        return VideoQualities.Parse(value);
+    }
+
+    protected override string FormatValue(VideoQuality value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PreferredVideoCodecConverter : PersistedEnumJsonConverter<PreferredVideoCodec>
 {
     protected override PreferredVideoCodec DefaultValue => PreferredVideoCodec.Any;
-    protected override PreferredVideoCodec ParseValue(string? value) => PreferredVideoCodecs.Parse(value);
-    protected override string FormatValue(PreferredVideoCodec value) => value.ToPersistedString();
+
+    protected override PreferredVideoCodec ParseValue(string? value)
+    {
+        return PreferredVideoCodecs.Parse(value);
+    }
+
+    protected override string FormatValue(PreferredVideoCodec value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PlaybackBackendKindConverter : PersistedEnumJsonConverter<PlaybackBackendKind>
 {
     protected override PlaybackBackendKind DefaultValue => PlaybackBackendKind.Embedded;
-    protected override PlaybackBackendKind ParseValue(string? value) => PlaybackBackends.Parse(value);
-    protected override string FormatValue(PlaybackBackendKind value) => value.ToPersistedString();
+
+    protected override PlaybackBackendKind ParseValue(string? value)
+    {
+        return PlaybackBackends.Parse(value);
+    }
+
+    protected override string FormatValue(PlaybackBackendKind value)
+    {
+        return value.ToPersistedString();
+    }
 }

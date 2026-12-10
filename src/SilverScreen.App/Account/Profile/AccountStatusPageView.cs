@@ -87,24 +87,28 @@ public sealed partial class AccountStatusPageView(
         }
     }
 
-    private void OnManualCookiesClicked() =>
+    private void OnManualCookiesClicked()
+    {
         OpenManualEditorRequested?.Invoke(this, EventArgs.Empty);
+    }
 
-    private void OnRetryClicked() =>
+    private void OnRetryClicked()
+    {
         ViewModel.RefreshProfile();
+    }
 
-    private void OnSignOutClicked() =>
+    private void OnSignOutClicked()
+    {
         ViewModel.ClearSessionAsync().FireAndForget(Logger);
+    }
 
     private void CloseHostPopover()
     {
         for (var parent = Root.GetParent(); parent is not null; parent = parent.GetParent())
-        {
             if (parent is Popover popover)
             {
                 popover.Popdown();
                 return;
             }
-        }
     }
 }

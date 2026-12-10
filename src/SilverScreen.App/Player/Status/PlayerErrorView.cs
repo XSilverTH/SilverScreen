@@ -64,8 +64,10 @@ public sealed partial class PlayerErrorView : View<StatusPage>
         RetryRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnBrowserClicked() =>
+    private void OnBrowserClicked()
+    {
         BrowserRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnToggleDetailClicked()
     {

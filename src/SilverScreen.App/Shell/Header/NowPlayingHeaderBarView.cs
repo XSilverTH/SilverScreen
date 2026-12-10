@@ -31,8 +31,10 @@ public sealed partial class NowPlayingHeaderBarView(
         UpdateState();
     }
 
-    private void OnNowPlayingToggleClicked() =>
+    private void OnNowPlayingToggleClicked()
+    {
         playback.TogglePauseAsync().FireAndForget(Logger);
+    }
 
     private void OnNowPlayingReturnButtonClicked()
     {
@@ -41,8 +43,10 @@ public sealed partial class NowPlayingHeaderBarView(
             window.Fullscreen();
     }
 
-    private void OnStateChanged(object? sender, EventArgs e) =>
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(UpdateState);
+    }
 
     private void UpdateState()
     {

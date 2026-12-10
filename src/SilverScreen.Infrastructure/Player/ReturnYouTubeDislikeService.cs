@@ -10,10 +10,13 @@ using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Player;
 
-///     Fetches dislike estimates from returnyoutubedislike.com. Unless
-///     <see cref="AppPreferences.RydEnabled" /> is explicitly true, every call fails closed to null —
-///     no HTTP traffic and no cached (possibly stale) entries are served. The per-video
-///     cache is bounded to <see cref="MaxCachedVideos" /> LRU entries with singleflight deduplication.
+/// Fetches dislike estimates from returnyoutubedislike.com. Unless
+/// <see cref="AppPreferences.RydEnabled" />
+/// is explicitly true, every call fails closed to null —
+/// no HTTP traffic and no cached (possibly stale) entries are served. The per-video
+/// cache is bounded to
+/// <see cref="MaxCachedVideos" />
+/// LRU entries with singleflight deduplication.
 /// </summary>
 public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisposable
 {
@@ -186,7 +189,6 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
             return false;
         }
     }
-
 }
 
 internal sealed record ReturnYouTubeDislikeResponse(string Id, long Dislikes);

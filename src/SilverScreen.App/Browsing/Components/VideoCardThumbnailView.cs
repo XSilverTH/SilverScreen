@@ -48,7 +48,8 @@ public sealed partial class VideoCardThumbnailView(
             .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ThumbnailStack.VisibleChildName = ThumbnailPicture.Paintable is not null ? "picture" : "placeholder";
+                    ThumbnailStack.VisibleChildName =
+                        ThumbnailPicture.Paintable is not null ? "picture" : "placeholder";
             });
 
         BindingLifetime.OnRetire(() =>
@@ -91,13 +92,17 @@ public sealed partial class VideoCardThumbnailView(
         }
     }
 
-    private void UpdateDownloadedPill(string videoId) =>
+    private void UpdateDownloadedPill(string videoId)
+    {
         DownloadedPill.SetVisible(library?.ContainsPlayable(videoId) == true);
+    }
 
-    private void OnLibraryChanged(object? sender, EventArgs e) =>
+    private void OnLibraryChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(() =>
         {
             if (TryGetViewModel(out var video))
                 UpdateDownloadedPill(video.Id);
         });
+    }
 }

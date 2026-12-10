@@ -23,9 +23,9 @@ public sealed partial class QueueItemRowView(
     private static readonly SemaphoreSlim DecodeSemaphore = new(4, 4);
 
     private ItemContext? _itemContext;
-    private SimpleAction? _playNowAction;
-    private SimpleAction? _moveUpAction;
     private SimpleAction? _moveDownAction;
+    private SimpleAction? _moveUpAction;
+    private SimpleAction? _playNowAction;
 
     protected override void OnInitialized()
     {

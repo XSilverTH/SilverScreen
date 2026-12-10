@@ -1,4 +1,3 @@
-using SilverScreen.Shell;
 using Tmds.DBus.Protocol;
 
 namespace SilverScreen.Tests.Player;
@@ -135,7 +134,8 @@ public sealed class DesktopMediaIntegrationTests
     public async Task IdleInhibitor_ReleasesInFlightPortalHandle_IfPlaybackStopsBeforeCompletion()
     {
         var portalStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowPortalComplete = new TaskCompletionSource<ObjectPath>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowPortalComplete =
+            new TaskCompletionSource<ObjectPath>(TaskCreationOptions.RunContinuationsAsynchronously);
         var closedHandles = new List<ObjectPath>();
         var inFlightHandle = new ObjectPath("/org/freedesktop/portal/desktop/request/1_42/inflight");
 

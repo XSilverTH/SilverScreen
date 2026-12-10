@@ -4,6 +4,7 @@ using Gtk;
 using SilverScreen.Core.Common;
 using SilverScreen.Infrastructure.Player;
 using Point = Graphene.Point;
+using Range = Gtk.Range;
 
 namespace SilverScreen.Player.Timeline;
 
@@ -45,9 +46,20 @@ public class PlayerTimelineState(
         if (expectedDuration is { } duration && duration > TimeSpan.Zero) Duration = duration;
     }
 
-    public void SetDuration(TimeSpan duration) => Duration = duration;
-    public void SetChapters(IReadOnlyList<LibMpvChapter> chapters) => Chapters = chapters;
-    public void SetPositionDirect(TimeSpan position) => PlaybackPosition = position;
+    public void SetDuration(TimeSpan duration)
+    {
+        Duration = duration;
+    }
+
+    public void SetChapters(IReadOnlyList<LibMpvChapter> chapters)
+    {
+        Chapters = chapters;
+    }
+
+    public void SetPositionDirect(TimeSpan position)
+    {
+        PlaybackPosition = position;
+    }
 
     public bool UpdatePlaybackState(
         bool hasMedia,
@@ -117,9 +129,15 @@ public class PlayerTimelineState(
         LatestScrubPositionSeconds = initialTimelineValue;
     }
 
-    public void UpdateScrub(double targetSeconds) => LatestScrubPositionSeconds = targetSeconds;
+    public void UpdateScrub(double targetSeconds)
+    {
+        LatestScrubPositionSeconds = targetSeconds;
+    }
 
-    public TimeSpan CalculateScrubDelta(TimeSpan targetTime) => targetTime - ScrubStartPosition;
+    public TimeSpan CalculateScrubDelta(TimeSpan targetTime)
+    {
+        return targetTime - ScrubStartPosition;
+    }
 
     public TimeSpan CancelScrub()
     {
@@ -152,9 +170,15 @@ public class PlayerTimelineState(
         return false;
     }
 
-    public void RecordThrottledSeekDispatched() => LastThrottledSeekTime = _getTickCount();
+    public void RecordThrottledSeekDispatched()
+    {
+        LastThrottledSeekTime = _getTickCount();
+    }
 
-    public LibMpvChapter? GetChapterAt(TimeSpan position) => GetChapterAt(position, Chapters);
+    public LibMpvChapter? GetChapterAt(TimeSpan position)
+    {
+        return GetChapterAt(position, Chapters);
+    }
 
     public static LibMpvChapter? GetChapterAt(TimeSpan position, IReadOnlyList<LibMpvChapter> chapters)
     {
@@ -189,7 +213,10 @@ public class PlayerTimelineState(
         return Math.Clamp(pointerX - cueWidth / 2d, margin, Math.Max(margin, hostWidth - cueWidth - margin));
     }
 
-    public static string FormatTime(TimeSpan value) => TimeFormatting.FormatClockDuration(value, clampNegative: true);
+    public static string FormatTime(TimeSpan value)
+    {
+        return TimeFormatting.FormatClockDuration(value, true);
+    }
 
     public static string FormatDelta(TimeSpan delta)
     {
@@ -206,15 +233,17 @@ public class PlayerTimelineState(
         return duration <= TimeSpan.Zero ? "--:--" : FormatTime(duration);
     }
 
-    public static double CalculateProgressFraction(TimeSpan position, TimeSpan duration) =>
-        duration <= TimeSpan.Zero ? 0.0 : Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0.0, 1.0);
+    public static double CalculateProgressFraction(TimeSpan position, TimeSpan duration)
+    {
+        return duration <= TimeSpan.Zero ? 0.0 : Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0.0, 1.0);
+    }
 }
 
 internal sealed class PlayerTimelineController
 {
+    private readonly AsyncScope _async;
     private readonly Label _durationLabel;
     private readonly LifetimeScope _lifetime;
-    private readonly AsyncScope _async;
     private readonly Label _positionLabel;
     private readonly Action _registerActivity;
     private readonly Label _scrubChapterLabel;
@@ -280,7 +309,7 @@ internal sealed class PlayerTimelineController
         timelineDragGesture.OnDragEnd += onDragEnd;
         _timeline.AddController(timelineDragGesture);
 
-        SignalHandler<Gtk.Range> onValueChanged = OnTimelineValueChanged;
+        SignalHandler<Range> onValueChanged = OnTimelineValueChanged;
         _timeline.OnValueChanged += onValueChanged;
 
         _lifetime.OnRetire(() =>
@@ -611,11 +640,8 @@ internal sealed class PlayerTimelineController
         {
             State.UpdateScrub(targetSeconds);
             if (State.ShouldDispatchThrottledSeek(out var delay) && _throttledSeekDelay is null)
-            {
                 SeekAbsolute(State.LatestScrubPositionSeconds, false);
-            }
             else if (_throttledSeekDelay is null)
-            {
                 _throttledSeekDelay = _async.Delay(TimeSpan.FromMilliseconds(delay), () =>
                 {
                     _throttledSeekDelay = null;
@@ -623,7 +649,6 @@ internal sealed class PlayerTimelineController
                     State.RecordThrottledSeekDispatched();
                     SeekAbsolute(State.LatestScrubPositionSeconds, false);
                 });
-            }
         }
         else
         {

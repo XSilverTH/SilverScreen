@@ -12,6 +12,7 @@ using SilverScreen.Core.Preferences;
 using SilverScreen.Downloads;
 using Constants = Gdk.Constants;
 using Functions = Gdk.Functions;
+using ShortcutLabel = Adw.ShortcutLabel;
 using Task = System.Threading.Tasks.Task;
 
 namespace SilverScreen.Preferences;
@@ -23,20 +24,23 @@ public sealed partial class PreferencesDialog(
     : View<Adw.PreferencesDialog>
 {
     private static readonly ILogger Logger = Log.ForContext<PreferencesDialog>();
-
-    private readonly PreferencesViewModel _viewModel = new(preferencesService);
     private readonly List<ActionRow> _presetRows = [];
     private readonly List<PreferencesGroup> _shortcutGroups = [];
     private readonly Dictionary<string, ShortcutRowHandle> _shortcutRowHandles = new(StringComparer.Ordinal);
-    private IReadOnlyDictionary<string, SwitchRow> _sponsorBlockCategoryRows = null!;
-    private ScopedOperation<(string YtDlp, string Mpv), (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>? _pathValidation;
+
+    private readonly PreferencesViewModel _viewModel = new(preferencesService);
 
     private string? _capturingCommandId;
+    private bool _initialized;
     private string? _lastValidatedMpvPath;
     private string? _lastValidatedYtDlpPath;
     private string _libraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
-    private bool _initialized;
     private bool _loading;
+
+    private ScopedOperation<(string YtDlp, string Mpv), (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>?
+        _pathValidation;
+
+    private IReadOnlyDictionary<string, SwitchRow> _sponsorBlockCategoryRows = null!;
 
     protected override void OnInitialized()
     {
@@ -102,12 +106,14 @@ public sealed partial class PreferencesDialog(
 
         RebuildShortcutRows(registry);
 
-        void OnRegistryChanged(object? sender, EventArgs args) =>
+        void OnRegistryChanged(object? sender, EventArgs args)
+        {
             ViewAsync.Post(() =>
             {
                 if (!IsRetired)
                     UpdateResetAllSensitivity(registry);
             });
+        }
 
         registry.ShortcutChanged += OnRegistryChanged;
         Lifetime.OnRetire(() => registry.ShortcutChanged -= OnRegistryChanged);
@@ -132,7 +138,8 @@ public sealed partial class PreferencesDialog(
             var group = PreferencesGroup.New();
             group.Title = category.Key;
 
-            foreach (var cmd in category.OrderBy(static c => c.Order).ThenBy(static c => c.Title, StringComparer.OrdinalIgnoreCase))
+            foreach (var cmd in category.OrderBy(static c => c.Order)
+                         .ThenBy(static c => c.Title, StringComparer.OrdinalIgnoreCase))
             {
                 var row = ActionRow.New();
                 row.Title = cmd.Title!;
@@ -142,7 +149,7 @@ public sealed partial class PreferencesDialog(
                 var suffixBox = Box.New(Orientation.Horizontal, 6);
                 suffixBox.Valign = Align.Center;
 
-                var shortcutLabel = Adw.ShortcutLabel.New(cmd.DisplayAccelerators);
+                var shortcutLabel = ShortcutLabel.New(cmd.DisplayAccelerators);
                 var statusLabel = Label.New("Unassigned");
                 statusLabel.AddCssClass("dim-label");
 
@@ -163,7 +170,8 @@ public sealed partial class PreferencesDialog(
                 resetButton.AddCssClass("flat");
                 resetButton.AddCssClass("circular");
 
-                var handle = new ShortcutRowHandle(cmd, captureButton, shortcutLabel, statusLabel, clearButton, resetButton);
+                var handle = new ShortcutRowHandle(cmd, captureButton, shortcutLabel, statusLabel, clearButton,
+                    resetButton);
                 _shortcutRowHandles[cmd.Id] = handle;
 
                 captureButton.OnClicked += (_, _) => ToggleCapture(cmd.Id);
@@ -272,7 +280,7 @@ public sealed partial class PreferencesDialog(
         if (string.IsNullOrWhiteSpace(trigger))
             return true;
 
-        var result = registry.TrySetShortcut(commandId, trigger, allowConflicts: false);
+        var result = registry.TrySetShortcut(commandId, trigger, false);
         CancelCapture();
 
         if (!result.Succeeded)
@@ -291,11 +299,15 @@ public sealed partial class PreferencesDialog(
         return true;
     }
 
-    private void UpdateResetAllSensitivity(CommandRegistry registry) =>
+    private void UpdateResetAllSensitivity(CommandRegistry registry)
+    {
         ResetAllShortcutsButton.Sensitive = registry.Commands.Any(static c => c.HasOverride);
+    }
 
-    private void OnOpenShortcutsDialogClicked() =>
+    private void OnOpenShortcutsDialogClicked()
+    {
         Root.PresentShortcutsDialog(Context);
+    }
 
     private void OnResetAllShortcutsClicked()
     {
@@ -310,15 +322,18 @@ public sealed partial class PreferencesDialog(
         Root.AddToast(Toast.New("All shortcuts restored to defaults."));
     }
 
-    private static bool IsModifierOnlyKeyval(uint keyval) => keyval is
-        Constants.KEY_Shift_L or Constants.KEY_Shift_R or
-        Constants.KEY_Control_L or Constants.KEY_Control_R or
-        Constants.KEY_Alt_L or Constants.KEY_Alt_R or
-        Constants.KEY_Meta_L or Constants.KEY_Meta_R or
-        Constants.KEY_Super_L or Constants.KEY_Super_R or
-        Constants.KEY_Hyper_L or Constants.KEY_Hyper_R or
-        Constants.KEY_ISO_Level3_Shift or Constants.KEY_ISO_Level5_Shift or
-        Constants.KEY_Caps_Lock or Constants.KEY_Num_Lock or Constants.KEY_Scroll_Lock;
+    private static bool IsModifierOnlyKeyval(uint keyval)
+    {
+        return keyval is
+            Constants.KEY_Shift_L or Constants.KEY_Shift_R or
+            Constants.KEY_Control_L or Constants.KEY_Control_R or
+            Constants.KEY_Alt_L or Constants.KEY_Alt_R or
+            Constants.KEY_Meta_L or Constants.KEY_Meta_R or
+            Constants.KEY_Super_L or Constants.KEY_Super_R or
+            Constants.KEY_Hyper_L or Constants.KEY_Hyper_R or
+            Constants.KEY_ISO_Level3_Shift or Constants.KEY_ISO_Level5_Shift or
+            Constants.KEY_Caps_Lock or Constants.KEY_Num_Lock or Constants.KEY_Scroll_Lock;
+    }
 
     private static string? FormatCapturedTrigger(uint keyval, ModifierType state)
     {
@@ -328,13 +343,8 @@ public sealed partial class PreferencesDialog(
         // If Shift produced a distinct punctuation keyval (e.g. '<', '>', '?', '{', '}'),
         // drop the redundant ShiftMask when no other modifier is held so GTK triggers match cleanly.
         if (mods == ModifierType.ShiftMask && !IsAsciiLetter(keyval))
-        {
             mods = 0;
-        }
-        else if ((mods & ModifierType.ShiftMask) == 0)
-        {
-            keyval = Functions.KeyvalToLower(keyval);
-        }
+        else if ((mods & ModifierType.ShiftMask) == 0) keyval = Functions.KeyvalToLower(keyval);
 
         var accel = Gtk.Functions.AcceleratorName(keyval, mods);
         if (!string.IsNullOrWhiteSpace(accel))
@@ -344,8 +354,10 @@ public sealed partial class PreferencesDialog(
         return lowered == 0 ? null : Functions.KeyvalName(lowered);
     }
 
-    private static bool IsAsciiLetter(uint keyval) =>
-        keyval is (>= (uint)'A' and <= (uint)'Z') or (>= (uint)'a' and <= (uint)'z');
+    private static bool IsAsciiLetter(uint keyval)
+    {
+        return keyval is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+    }
 
     private void ApplyEditorState(PreferencesEditorState state)
     {
@@ -415,11 +427,15 @@ public sealed partial class PreferencesDialog(
             editable.SetText(value);
     }
 
-    private static ThemeMode GetSelectedTheme(uint selected) =>
-        selected <= (uint)ThemeMode.Dark ? (ThemeMode)selected : ThemeMode.System;
+    private static ThemeMode GetSelectedTheme(uint selected)
+    {
+        return selected <= (uint)ThemeMode.Dark ? (ThemeMode)selected : ThemeMode.System;
+    }
 
-    private static PreferredVideoCodec GetSelectedCodec(uint selected) =>
-        selected <= (uint)PreferredVideoCodec.H264 ? (PreferredVideoCodec)selected : PreferredVideoCodec.Any;
+    private static PreferredVideoCodec GetSelectedCodec(uint selected)
+    {
+        return selected <= (uint)PreferredVideoCodec.H264 ? (PreferredVideoCodec)selected : PreferredVideoCodec.Any;
+    }
 
     private void OnRowNotify()
     {
@@ -484,13 +500,17 @@ public sealed partial class PreferencesDialog(
         label.AddCssClass(status.Found ? "success" : "error");
     }
 
-    private Task OnBrowseYtDlpClicked(CancellationToken ct) =>
-        BrowseForExecutableAsync("Choose yt-dlp executable",
+    private Task OnBrowseYtDlpClicked(CancellationToken ct)
+    {
+        return BrowseForExecutableAsync("Choose yt-dlp executable",
             path => ((Editable)YtdlpPathRow).SetText(path), ct);
+    }
 
-    private Task OnBrowseMpvClicked(CancellationToken ct) =>
-        BrowseForExecutableAsync("Choose mpv executable",
+    private Task OnBrowseMpvClicked(CancellationToken ct)
+    {
+        return BrowseForExecutableAsync("Choose mpv executable",
             path => ((Editable)MpvPathRow).SetText(path), ct);
+    }
 
     private async Task BrowseForExecutableAsync(string title, Action<string> applyPath, CancellationToken ct)
     {
@@ -633,14 +653,16 @@ public sealed partial class PreferencesDialog(
         Save();
     }
 
-    private Task OnAddPresetClicked(CancellationToken ct) =>
-        OpenPresetEditorAsync(null, ct);
+    private Task OnAddPresetClicked(CancellationToken ct)
+    {
+        return OpenPresetEditorAsync(null, ct);
+    }
 
     private async Task OpenPresetEditorAsync(DownloadPreset? existing, CancellationToken ct = default)
     {
         var result = await Root.ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
             Context,
-            new DownloadOptionsRequest([], existing?.Options, IsPresetEditor: true, EditingPreset: existing),
+            new DownloadOptionsRequest([], existing?.Options, true, existing),
             cancellationToken: ct);
 
         if (IsRetired || !result.HasResponse || result.Value?.SavedPreset is not { } saved)
@@ -677,7 +699,7 @@ public sealed partial class PreferencesDialog(
     private sealed record ShortcutRowHandle(
         CommandDefinition Command,
         Button CaptureButton,
-        Adw.ShortcutLabel ShortcutLabel,
+        ShortcutLabel ShortcutLabel,
         Label StatusLabel,
         Button ClearButton,
         Button ResetButton);

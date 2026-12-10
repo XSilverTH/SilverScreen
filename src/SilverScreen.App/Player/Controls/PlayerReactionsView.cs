@@ -24,6 +24,13 @@ public sealed partial class PlayerReactionsView(PlaybackSession session) : View<
             PlayerDislikesLabel);
     }
 
-    private void OnLikeButtonClicked() => session.SubmitVote(VideoVote.Like);
-    private void OnDislikeButtonClicked() => session.SubmitVote(VideoVote.Dislike);
+    private void OnLikeButtonClicked()
+    {
+        session.SubmitVote(VideoVote.Like);
+    }
+
+    private void OnDislikeButtonClicked()
+    {
+        session.SubmitVote(VideoVote.Dislike);
+    }
 }

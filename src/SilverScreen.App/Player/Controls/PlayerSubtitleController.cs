@@ -172,7 +172,10 @@ internal sealed class PlayerSubtitleController(
         UpdateButton(preferredLanguage);
     }
 
-    private void UpdateButton() => UpdateButton(preferences.GetPreferences().PreferredSubtitleLanguage);
+    private void UpdateButton()
+    {
+        UpdateButton(preferences.GetPreferences().PreferredSubtitleLanguage);
+    }
 
     private void UpdateButton(string preferredLanguage)
     {

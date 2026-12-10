@@ -42,7 +42,8 @@ public sealed partial class AccountSignedInCardView(
             if (thumbnail is null)
                 return null;
 
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 128, 128, ct).ConfigureAwait(false);
+            using var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 128, 128, ct)
+                .ConfigureAwait(false);
             if (pixbuf is null)
                 return null;
 
@@ -59,6 +60,8 @@ public sealed partial class AccountSignedInCardView(
         }
     }
 
-    private void OnSignOutClicked() =>
+    private void OnSignOutClicked()
+    {
         ViewModel.ClearSessionAsync().FireAndForget(Logger);
+    }
 }

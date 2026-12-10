@@ -14,14 +14,7 @@ using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Player.Comments;
-using SilverScreen.Player.Controls;
-using SilverScreen.Player.Info;
-using SilverScreen.Player.Osd;
-using SilverScreen.Player.Prompts;
 using SilverScreen.Player.RichText;
-using SilverScreen.Player.Status;
-using SilverScreen.Player.Surface;
-using SilverScreen.Player.Timeline;
 using SilverScreen.Queue;
 using Window = Gtk.Window;
 
@@ -55,11 +48,120 @@ public sealed partial class EmbeddedPlayerView(
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
 
     private PlayerChromeController? _chrome;
-    private LibMpvPlaybackState? _lastState;
-    private PlaybackRequest? _lastPlaybackRequest;
-    private PlaybackRequest? _loadedRequest;
     private VideoSummary? _failedVideo;
+    private PlaybackRequest? _lastPlaybackRequest;
+    private LibMpvPlaybackState? _lastState;
+    private PlaybackRequest? _loadedRequest;
     private bool _syncingQueue;
+
+    private PlayerSurfaceView Surface => (PlayerSurfaceView)SurfaceHost.MountedView!;
+    private PlayerLoadingView Loading => (PlayerLoadingView)LoadingHost.MountedView!;
+    private PlayerErrorView Error => (PlayerErrorView)ErrorHost.MountedView!;
+    private PlayerHeaderBarView HeaderBar => (PlayerHeaderBarView)HeaderBarHost.MountedView!;
+    private PlayerCenterControlsView CenterControls => (PlayerCenterControlsView)CenterControlsHost.MountedView!;
+    private PlayerControlsBarView ControlsBar => (PlayerControlsBarView)ControlsBarHost.MountedView!;
+    private PlayerTimelineView Timeline => ControlsBar.Timeline!;
+    private PlayerStatsView Stats => (PlayerStatsView)StatsHost.MountedView!;
+    private PlayerInfoPanelView InfoPanel => (PlayerInfoPanelView)InfoPanelHost.MountedView!;
+    private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
+    private PlayerPromptStackView PromptStack => (PlayerPromptStackView)PromptStackHost.MountedView!;
+    private PlayerOsdView Osd => (PlayerOsdView)OsdHost.MountedView!;
+    private CommentsView Comments => (CommentsView)CommentsSidebarHost.MountedView!;
+    private QueueView PlayerQueue => (QueueView)PlayerQueueSidebarHost.MountedView!;
+    private double CurrentVolume => _lastState?.Volume ?? 100.0;
+    private bool CurrentMuted => _lastState?.IsMuted ?? false;
+    private double CurrentSpeed => _lastState?.Speed ?? 1.0;
+
+    public bool HasMedia => session.HasMedia;
+    public bool IsPaused { get; private set; } = true;
+
+    public event EventHandler? PlaybackStateChanged;
+
+    // --- Playback Presentation ---
+
+    public Task<string> PresentAsync(PlaybackRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Videos.Length == 0) return Task.FromResult("No videos to play.");
+
+        request = ResolveUnsetLocalPaths(request);
+
+        var validationError = ValidatePlaybackRequest(request);
+        if (validationError is not null)
+        {
+            Logger.Warning("Playback request rejected: {Error}", validationError);
+            return Task.FromResult(validationError);
+        }
+
+        if (!player.IsAvailable)
+            return Task.FromResult(player.AvailabilityError ?? RuntimeDependencyGuidance.LibMpvUnavailable);
+
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired) return;
+
+            if (session.IsSameVideoPlaying(request))
+            {
+                PresentPlayer();
+                if (session.HasMedia)
+                    Surface.GrabFocus();
+                else
+                    Root.GrabFocus();
+                return;
+            }
+
+            EndSession(true);
+            _loadedRequest = null;
+            _lastPlaybackRequest = request;
+            session.Start(request);
+            _syncingQueue = true;
+            try
+            {
+                dependencies.Queue.Replace(request.Videos);
+            }
+            finally
+            {
+                _syncingQueue = false;
+            }
+
+            var startIndex = request.EffectiveStartIndex;
+            queueViewModel.SetCurrentPlayingIndex(startIndex);
+            var first = request.Videos[startIndex];
+            _failedVideo = null;
+            _lastPlaybackRequest = request;
+            Error.ClearError();
+            Timeline.Reset();
+            Timeline.SetExpectedMedia(first.Duration, first.Duration <= TimeSpan.Zero);
+            InfoPanel.SetVideo(first);
+            SetLoading(true);
+            _chrome?.RegisterActivity();
+            ControlsBar.SetVolume(100);
+            ControlsBar.SetSpeed(1);
+            var firstLocalEntry = dependencies.Library?.TryGetPlayableEntry(first.Id);
+            ControlsBar.LoadQualityTracks(first.Id,
+                dependencies.Preferences.GetPreferences().Quality.ToPersistedString(),
+                firstLocalEntry, !string.IsNullOrWhiteSpace(first.LocalFilePath));
+            HeaderBar.UpdateCurrentVideo(first);
+            ControlsBar.SetQueueControls(request.Videos.Length > 1, startIndex > 0,
+                startIndex < request.Videos.Length - 1, PlayerQueueSplitView.ShowSidebar);
+            PresentPlayer();
+            Root.GrabFocus();
+
+            if (!Surface.IsRendererReady) Surface.MakeCurrent();
+            if (!Surface.IsRendererReady || ReferenceEquals(_loadedRequest, request)) return;
+            _loadedRequest = request;
+            player.Load(request, dependencies.Preferences.GetPreferences());
+        });
+
+        return Task.FromResult("Opening embedded player.");
+    }
+
+    public Task TogglePauseAsync()
+    {
+        player.TogglePause();
+        IsPaused = !IsPaused;
+        return Task.CompletedTask;
+    }
 
     public static void ConfigureServices(IServiceCollection services)
     {
@@ -117,29 +219,6 @@ public sealed partial class EmbeddedPlayerView(
                 sp.GetService<IDownloadService>(),
                 sp.GetService<INotificationService>()));
     }
-
-    private PlayerSurfaceView Surface => (PlayerSurfaceView)SurfaceHost.MountedView!;
-    private PlayerLoadingView Loading => (PlayerLoadingView)LoadingHost.MountedView!;
-    private PlayerErrorView Error => (PlayerErrorView)ErrorHost.MountedView!;
-    private PlayerHeaderBarView HeaderBar => (PlayerHeaderBarView)HeaderBarHost.MountedView!;
-    private PlayerCenterControlsView CenterControls => (PlayerCenterControlsView)CenterControlsHost.MountedView!;
-    private PlayerControlsBarView ControlsBar => (PlayerControlsBarView)ControlsBarHost.MountedView!;
-    private PlayerTimelineView Timeline => ControlsBar.Timeline!;
-    private PlayerStatsView Stats => (PlayerStatsView)StatsHost.MountedView!;
-    private PlayerInfoPanelView InfoPanel => (PlayerInfoPanelView)InfoPanelHost.MountedView!;
-    private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
-    private PlayerPromptStackView PromptStack => (PlayerPromptStackView)PromptStackHost.MountedView!;
-    private PlayerOsdView Osd => (PlayerOsdView)OsdHost.MountedView!;
-    private CommentsView Comments => (CommentsView)CommentsSidebarHost.MountedView!;
-    private QueueView PlayerQueue => (QueueView)PlayerQueueSidebarHost.MountedView!;
-
-    public bool HasMedia => session.HasMedia;
-    public bool IsPaused { get; private set; } = true;
-    private double CurrentVolume => _lastState?.Volume ?? 100.0;
-    private bool CurrentMuted => _lastState?.IsMuted ?? false;
-    private double CurrentSpeed => _lastState?.Speed ?? 1.0;
-
-    public event EventHandler? PlaybackStateChanged;
 
     protected override void OnInitialized()
     {
@@ -274,7 +353,10 @@ public sealed partial class EmbeddedPlayerView(
         ActiveOnly = true,
         AllowBareKeys = true,
         ContextGroup = "player")]
-    private void ExecuteStepFrameBackward() => player.StepFrame(false);
+    private void ExecuteStepFrameBackward()
+    {
+        player.StepFrame(false);
+    }
 
     [Action("view.step-frame-forward",
         ShortcutId = SilverScreenCommands.StepFrameForward,
@@ -286,7 +368,10 @@ public sealed partial class EmbeddedPlayerView(
         ActiveOnly = true,
         AllowBareKeys = true,
         ContextGroup = "player")]
-    private void ExecuteStepFrameForward() => player.StepFrame(true);
+    private void ExecuteStepFrameForward()
+    {
+        player.StepFrame(true);
+    }
 
     [Action("view.seek-beginning",
         ShortcutId = SilverScreenCommands.SeekToBeginning,
@@ -509,7 +594,10 @@ public sealed partial class EmbeddedPlayerView(
         ActiveOnly = true,
         AllowBareKeys = true,
         ContextGroup = "player")]
-    private void ExecuteToggleStats() => Stats.Toggle();
+    private void ExecuteToggleStats()
+    {
+        Stats.Toggle();
+    }
 
     [Action("view.return-to-shell",
         ShortcutId = SilverScreenCommands.ReturnToShell,
@@ -545,92 +633,6 @@ public sealed partial class EmbeddedPlayerView(
     {
         ControlsBar.ToggleQueue();
         Osd.ShowQueue(ControlsBar.IsQueueActive);
-    }
-
-    // --- Playback Presentation ---
-
-    public Task<string> PresentAsync(PlaybackRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        if (request.Videos.Length == 0) return Task.FromResult("No videos to play.");
-
-        request = ResolveUnsetLocalPaths(request);
-
-        var validationError = ValidatePlaybackRequest(request);
-        if (validationError is not null)
-        {
-            Logger.Warning("Playback request rejected: {Error}", validationError);
-            return Task.FromResult(validationError);
-        }
-
-        if (!player.IsAvailable)
-            return Task.FromResult(player.AvailabilityError ?? RuntimeDependencyGuidance.LibMpvUnavailable);
-
-        ViewAsync.Post(() =>
-        {
-            if (IsRetired) return;
-
-            if (session.IsSameVideoPlaying(request))
-            {
-                PresentPlayer();
-                if (session.HasMedia)
-                    Surface.GrabFocus();
-                else
-                    Root.GrabFocus();
-                return;
-            }
-
-            EndSession(true);
-            _loadedRequest = null;
-            _lastPlaybackRequest = request;
-            session.Start(request);
-            _syncingQueue = true;
-            try
-            {
-                dependencies.Queue.Replace(request.Videos);
-            }
-            finally
-            {
-                _syncingQueue = false;
-            }
-
-            var startIndex = request.EffectiveStartIndex;
-            queueViewModel.SetCurrentPlayingIndex(startIndex);
-            var first = request.Videos[startIndex];
-            _failedVideo = null;
-            _lastPlaybackRequest = request;
-            Error.ClearError();
-            Timeline.Reset();
-            Timeline.SetExpectedMedia(first.Duration, first.Duration <= TimeSpan.Zero);
-            InfoPanel.SetVideo(first);
-            SetLoading(true);
-            _chrome?.RegisterActivity();
-            ControlsBar.SetVolume(100);
-            ControlsBar.SetSpeed(1);
-            var firstLocalEntry = dependencies.Library?.TryGetPlayableEntry(first.Id);
-            ControlsBar.LoadQualityTracks(first.Id,
-                dependencies.Preferences.GetPreferences().Quality.ToPersistedString(),
-                firstLocalEntry, !string.IsNullOrWhiteSpace(first.LocalFilePath));
-            HeaderBar.UpdateCurrentVideo(first);
-            ControlsBar.SetQueueControls(request.Videos.Length > 1, startIndex > 0,
-                startIndex < request.Videos.Length - 1, PlayerQueueSplitView.ShowSidebar);
-            PresentPlayer();
-            Root.GrabFocus();
-
-            if (!Surface.IsRendererReady) Surface.MakeCurrent();
-            if (!Surface.IsRendererReady || ReferenceEquals(_loadedRequest, request)) return;
-            _loadedRequest = request;
-            player.Load(request, dependencies.Preferences.GetPreferences());
-        });
-
-        return Task.FromResult("Opening embedded player.");
-    }
-
-    public Task TogglePauseAsync()
-    {
-        player.TogglePause();
-        IsPaused = !IsPaused;
-        return Task.CompletedTask;
     }
 
     private void WireEvents()
@@ -670,11 +672,30 @@ public sealed partial class EmbeddedPlayerView(
         });
     }
 
-    private void OnVolumeChanged(object? sender, double volume) => player.SetVolume(volume);
-    private void OnSpeedChanged(object? sender, double speed) => player.SetSpeed(speed);
-    private void OnQueueToggled(object? sender, bool open) => PlayerQueueSplitView.ShowSidebar = open;
-    private void OnQualityOptionSelected(object? sender, QualitySelectionOption option) => SwitchCurrentVideoQuality(option);
-    private void OnCommentsCueClicked(object? sender, EventArgs e) => Root.ShowSidebar = true;
+    private void OnVolumeChanged(object? sender, double volume)
+    {
+        player.SetVolume(volume);
+    }
+
+    private void OnSpeedChanged(object? sender, double speed)
+    {
+        player.SetSpeed(speed);
+    }
+
+    private void OnQueueToggled(object? sender, bool open)
+    {
+        PlayerQueueSplitView.ShowSidebar = open;
+    }
+
+    private void OnQualityOptionSelected(object? sender, QualitySelectionOption option)
+    {
+        SwitchCurrentVideoQuality(option);
+    }
+
+    private void OnCommentsCueClicked(object? sender, EventArgs e)
+    {
+        Root.ShowSidebar = true;
+    }
 
     private void OnInfoPanelClosed(object? sender, EventArgs e)
     {
@@ -693,8 +714,15 @@ public sealed partial class EmbeddedPlayerView(
             PresentAsync(_lastPlaybackRequest).FireAndForget(Logger);
     }
 
-    private void OnErrorBrowserRequested(object? sender, EventArgs e) => OpenBrowser();
-    private void OnSessionSeekRequested(double positionSeconds, bool exact) => Timeline.SeekAbsolute(positionSeconds, exact);
+    private void OnErrorBrowserRequested(object? sender, EventArgs e)
+    {
+        OpenBrowser();
+    }
+
+    private void OnSessionSeekRequested(double positionSeconds, bool exact)
+    {
+        Timeline.SeekAbsolute(positionSeconds, exact);
+    }
 
     private void PresentPlayer()
     {
@@ -809,7 +837,10 @@ public sealed partial class EmbeddedPlayerView(
         if (Root.ShowSidebar) Comments.EnsureLoaded();
     }
 
-    private void OnPlaybackFailed(object? sender, string detail) => session.Fail(detail);
+    private void OnPlaybackFailed(object? sender, string detail)
+    {
+        session.Fail(detail);
+    }
 
     private void OnSessionFailed(string detail)
     {
@@ -841,7 +872,8 @@ public sealed partial class EmbeddedPlayerView(
         PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnQueueChanged(object? sender, EventArgs e) =>
+    private void OnQueueChanged(object? sender, EventArgs e)
+    {
         ViewAsync.Post(() =>
         {
             if (IsRetired || _syncingQueue || session.Request is null) return;
@@ -867,9 +899,12 @@ public sealed partial class EmbeddedPlayerView(
             var idx = session.CurrentPlaylistIndex;
             ControlsBar.SetQueueControls(count > 1, idx > 0, idx < count - 1, PlayerQueueSplitView.ShowSidebar);
         });
+    }
 
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences) =>
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
         player.UpdatePreferences(preferences);
+    }
 
     private void EndSession(bool stop)
     {

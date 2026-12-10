@@ -6,7 +6,8 @@ namespace SilverScreen.Player.Surface;
 
 /// <summary>
 ///     Encapsulates the OpenGL GLArea surface, hardware offload, and libmpv render scheduling.
-///     Explicit native OpenGL/libmpv renderer lifecycle (<c>MakeCurrent</c>/<c>InitializeRenderer</c>/<c>ShutdownRenderer</c>)
+///     Explicit native OpenGL/libmpv renderer lifecycle (<c>MakeCurrent</c>/<c>InitializeRenderer</c>/
+///     <c>ShutdownRenderer</c>)
 ///     is intentionally preserved here.
 /// </summary>
 [View(Composable = true)]
@@ -33,9 +34,15 @@ public sealed partial class PlayerSurfaceView(LibMpvPlayer player) : View<Graphi
         });
     }
 
-    public void GrabFocus() => PlayerSurface.GrabFocus();
+    public void GrabFocus()
+    {
+        PlayerSurface.GrabFocus();
+    }
 
-    public void MakeCurrent() => PlayerSurface.MakeCurrent();
+    public void MakeCurrent()
+    {
+        PlayerSurface.MakeCurrent();
+    }
 
     private void OnRenderRequested(object? sender, EventArgs args)
     {

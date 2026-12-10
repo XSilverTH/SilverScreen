@@ -30,7 +30,9 @@ public sealed record NavigationEntry(NavigationPage Page, object? Parameter = nu
         NavigationPage.History => "History",
         NavigationPage.Library => "Library",
         NavigationPage.Search => Parameter is string q && !string.IsNullOrWhiteSpace(q) ? $"Search: {q}" : "Search",
-        NavigationPage.Channel => Parameter is ChannelNavigationArgs c && !string.IsNullOrWhiteSpace(c.Name) ? c.Name : "Channel",
+        NavigationPage.Channel => Parameter is ChannelNavigationArgs c && !string.IsNullOrWhiteSpace(c.Name)
+            ? c.Name
+            : "Channel",
         NavigationPage.Player => "Player",
         _ => Page.ToString()
     };
@@ -76,28 +78,93 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
     };
 
     private readonly Stack<NavigationEntry> _backStack = new();
-    private NavigationEntry _currentEntry = new(NavigationPage.Home);
-    private NavigationController? _navigationController;
     private DestinationSelector? _destinationSelector;
-    private ShellPrimaryView? _primaryView;
-    private Action<ShellPrimaryView>? _onPrimaryViewReady;
-    private Func<bool, Task>? _setPlayerVisibleAsync;
     private IUiDispatcher? _dispatcher;
-    private bool _syncingHost;
     private bool _disposed;
-
-    public NavigationPage CurrentPage => _currentEntry.Page;
-    public NavigationEntry CurrentEntry => _currentEntry;
-    public NavigationEntry? PreviousEntry => _backStack.Count > 0 ? _backStack.Peek() : null;
+    private NavigationController? _navigationController;
+    private Action<ShellPrimaryView>? _onPrimaryViewReady;
+    private ShellPrimaryView? _primaryView;
+    private Func<bool, Task>? _setPlayerVisibleAsync;
+    private bool _syncingHost;
     public NavigationPage? PreviousPage => _backStack.Count > 0 ? _backStack.Peek().Page : null;
-    public object? CurrentParameter => _currentEntry.Parameter;
+    public object? CurrentParameter => CurrentEntry.Parameter;
     public object? PreviousParameter => _backStack.Count > 0 ? _backStack.Peek().Parameter : null;
-    public bool CanGoBack => _backStack.Count > 0;
-    public bool IsInPlayer => _currentEntry.Page == NavigationPage.Player;
-    public bool ShowShellBackButton => CanGoBack && _currentEntry.Page is NavigationPage.Search or NavigationPage.Channel;
+    public bool IsInPlayer => CurrentEntry.Page == NavigationPage.Player;
+
+    public bool ShowShellBackButton =>
+        CanGoBack && CurrentEntry.Page is NavigationPage.Search or NavigationPage.Channel;
+
     public string BackTooltipText => PreviousEntry is { } prev ? $"Back to {prev.DisplayTitle}" : "Back";
 
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        DetachHosts();
+        _backStack.Clear();
+        PageChanged = null;
+        PropertyChanged = null;
+    }
+
+    public NavigationPage CurrentPage => CurrentEntry.Page;
+    public NavigationEntry CurrentEntry { get; private set; } = new(NavigationPage.Home);
+
+    public NavigationEntry? PreviousEntry => _backStack.Count > 0 ? _backStack.Peek() : null;
+    public bool CanGoBack => _backStack.Count > 0;
+
     public event EventHandler<NavigationPageChangedEventArgs>? PageChanged;
+
+    public bool NavigateTo(NavigationPage page, object? parameter = null)
+    {
+        if (_disposed || !Enum.IsDefined(page))
+            return false;
+
+        var target = new NavigationEntry(page, parameter);
+        if (CurrentEntry == target)
+            return false;
+
+        if (_dispatcher is not null && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Post(() => NavigateTo(page, parameter));
+            return true;
+        }
+
+        return NavigateInternal(target, true, false);
+    }
+
+    public bool NavigateToChannel(string channelUrl, string? channelName = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
+        return NavigateTo(NavigationPage.Channel, new ChannelNavigationArgs(channelUrl.Trim(), channelName));
+    }
+
+    public bool NavigateToSearch(string query)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        return NavigateTo(NavigationPage.Search, query.Trim());
+    }
+
+    public bool NavigateToPlayer()
+    {
+        return NavigateTo(NavigationPage.Player);
+    }
+
+    public bool GoBack()
+    {
+        if (_disposed || _backStack.Count == 0)
+            return false;
+
+        if (_dispatcher is not null && !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Post(() => GoBack());
+            return true;
+        }
+
+        var target = _backStack.Pop();
+        return NavigateInternal(target, false, true);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void NotifyPrimaryViewReady(ShellPrimaryView primaryView)
@@ -122,7 +189,8 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
     {
         _navigationController = navigationController ?? throw new ArgumentNullException(nameof(navigationController));
         _destinationSelector = destinationSelector ?? throw new ArgumentNullException(nameof(destinationSelector));
-        _setPlayerVisibleAsync = setPlayerVisibleAsync ?? throw new ArgumentNullException(nameof(setPlayerVisibleAsync));
+        _setPlayerVisibleAsync =
+            setPlayerVisibleAsync ?? throw new ArgumentNullException(nameof(setPlayerVisibleAsync));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
 
         _navigationController.Navigated += OnNativeNavigated;
@@ -147,72 +215,25 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         _dispatcher = null;
     }
 
-    public static bool IsPrimaryTab(NavigationPage page) => PrimaryTabIds.ContainsKey(page);
-
-    public static string? GetPrimaryTabId(NavigationPage page) =>
-        PrimaryTabIds.TryGetValue(page, out var id) ? id : null;
-
-    public bool NavigateTo(NavigationPage page, object? parameter = null)
+    public static bool IsPrimaryTab(NavigationPage page)
     {
-        if (_disposed || !Enum.IsDefined(page))
-            return false;
-
-        var target = new NavigationEntry(page, parameter);
-        if (_currentEntry == target)
-            return false;
-
-        if (_dispatcher is not null && !_dispatcher.CheckAccess())
-        {
-            _dispatcher.Post(() => NavigateTo(page, parameter));
-            return true;
-        }
-
-        return NavigateInternal(target, pushToBackStack: true, isBackNavigation: false);
+        return PrimaryTabIds.ContainsKey(page);
     }
 
-    public bool NavigateToChannel(string channelUrl, string? channelName = null)
+    public static string? GetPrimaryTabId(NavigationPage page)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
-        return NavigateTo(NavigationPage.Channel, new ChannelNavigationArgs(channelUrl.Trim(), channelName));
-    }
-
-    public bool NavigateToSearch(string query)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(query);
-        return NavigateTo(NavigationPage.Search, query.Trim());
-    }
-
-    public bool NavigateToPlayer() => NavigateTo(NavigationPage.Player);
-
-    public bool GoBack()
-    {
-        if (_disposed || _backStack.Count == 0)
-            return false;
-
-        if (_dispatcher is not null && !_dispatcher.CheckAccess())
-        {
-            _dispatcher.Post(() => GoBack());
-            return true;
-        }
-
-        var target = _backStack.Pop();
-        return NavigateInternal(target, pushToBackStack: false, isBackNavigation: true);
+        return PrimaryTabIds.TryGetValue(page, out var id) ? id : null;
     }
 
     private bool NavigateInternal(NavigationEntry target, bool pushToBackStack, bool isBackNavigation)
     {
-        var previous = _currentEntry;
+        var previous = CurrentEntry;
 
         if (IsPrimaryTab(target.Page))
-        {
             _backStack.Clear();
-        }
-        else if (pushToBackStack && previous.Page != NavigationPage.Player)
-        {
-            _backStack.Push(previous);
-        }
+        else if (pushToBackStack && previous.Page != NavigationPage.Player) _backStack.Push(previous);
 
-        _currentEntry = target;
+        CurrentEntry = target;
         SyncNativeHosts(previous, target, isBackNavigation);
         NotifyStateChanged(previous, target, isBackNavigation);
         return true;
@@ -290,12 +311,12 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
             return;
 
         // Switching tabs from a detail page or another tab clears detail back history.
-        if (_currentEntry.Page == page && _backStack.Count == 0)
+        if (CurrentEntry.Page == page && _backStack.Count == 0)
             return;
 
-        var previous = _currentEntry;
+        var previous = CurrentEntry;
         _backStack.Clear();
-        _currentEntry = new NavigationEntry(page);
+        CurrentEntry = new NavigationEntry(page);
 
         if (_navigationController is { CanGoBack: true } nav)
         {
@@ -303,7 +324,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
             PopToRootAfterTabSwitchAsync(nav).FireAndForget(Logger);
         }
 
-        NotifyStateChanged(previous, _currentEntry, isBackNavigation: false);
+        NotifyStateChanged(previous, CurrentEntry, false);
     }
 
     private async Task PopToRootAfterTabSwitchAsync(NavigationController nav)
@@ -325,13 +346,13 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
             return;
 
         // Handle native Adw.NavigationView pop (e.g. swipe-back gesture)
-        if (_currentEntry.Page is NavigationPage.Channel or NavigationPage.Search &&
+        if (CurrentEntry.Page is NavigationPage.Channel or NavigationPage.Search &&
             _backStack.Count > 0 &&
             _navigationController.Depth <= _backStack.Count)
         {
-            var previous = _currentEntry;
-            _currentEntry = _backStack.Pop();
-            NotifyStateChanged(previous, _currentEntry, isBackNavigation: true);
+            var previous = CurrentEntry;
+            CurrentEntry = _backStack.Pop();
+            NotifyStateChanged(previous, CurrentEntry, true);
         }
     }
 
@@ -351,17 +372,8 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         PageChanged?.Invoke(this, new NavigationPageChangedEventArgs(previous, current, isBackNavigation));
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
-    public void Dispose()
+    private void OnPropertyChanged([CallerMemberName] string? name = null)
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        DetachHosts();
-        _backStack.Clear();
-        PageChanged = null;
-        PropertyChanged = null;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

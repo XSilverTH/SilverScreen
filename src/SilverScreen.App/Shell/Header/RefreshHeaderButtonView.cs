@@ -17,8 +17,10 @@ public sealed partial class RefreshHeaderButtonView(IShellRefreshCoordinator ref
         UpdateState(refreshCoordinator.IsLoading);
     }
 
-    private void OnLoadingChanged(object? sender, bool isLoading) =>
+    private void OnLoadingChanged(object? sender, bool isLoading)
+    {
         ViewAsync.Post(() => UpdateState(isLoading));
+    }
 
     private void UpdateState(bool isLoading)
     {

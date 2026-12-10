@@ -1,3 +1,4 @@
+using SilverScreen.Account.Profile;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -48,4 +49,4 @@ public sealed record PlayerDependencies(
     IThumbnailService Thumbnails,
     ILibraryService? Library = null,
     IDownloadService? Downloads = null,
-    Account.Profile.AccountViewModel? Account = null);
+    AccountViewModel? Account = null);

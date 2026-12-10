@@ -37,34 +37,6 @@ public static class DownloadActionHelper
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(DownloadActionHelper));
 
-    /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>
-    public sealed class PresetPopoverHandle : IDisposable
-    {
-        private PopoverMenu? _popover;
-        private LifetimeScope? _scope;
-
-        internal PresetPopoverHandle(PopoverMenu popover, LifetimeScope scope)
-        {
-            _popover = popover;
-            _scope = scope;
-        }
-
-        public void Dispose()
-        {
-            if (_popover is { } popover)
-            {
-                _popover = null;
-                if (popover.Visible)
-                    popover.Popdown();
-                if (popover.GetParent() is not null)
-                    popover.Unparent();
-            }
-
-            _scope?.Retire();
-            _scope = null;
-        }
-    }
-
     public static DownloadTriggerBehavior GetBehavior(AppPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
@@ -142,7 +114,8 @@ public static class DownloadActionHelper
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    PresentOptionsDialog(parentWidget, context, videos, preferencesService, downloadService, notifications);
+                    PresentOptionsDialog(parentWidget, context, videos, preferencesService, downloadService,
+                        notifications);
             }, routeLifetime: routeLifetime);
             menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-custom");
         }
@@ -262,5 +235,33 @@ public static class DownloadActionHelper
         if (eta.TotalHours >= 1)
             return $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}";
         return $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
+    }
+
+    /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>
+    public sealed class PresetPopoverHandle : IDisposable
+    {
+        private PopoverMenu? _popover;
+        private LifetimeScope? _scope;
+
+        internal PresetPopoverHandle(PopoverMenu popover, LifetimeScope scope)
+        {
+            _popover = popover;
+            _scope = scope;
+        }
+
+        public void Dispose()
+        {
+            if (_popover is { } popover)
+            {
+                _popover = null;
+                if (popover.Visible)
+                    popover.Popdown();
+                if (popover.GetParent() is not null)
+                    popover.Unparent();
+            }
+
+            _scope?.Retire();
+            _scope = null;
+        }
     }
 }

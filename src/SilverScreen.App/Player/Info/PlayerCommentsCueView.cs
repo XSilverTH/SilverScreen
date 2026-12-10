@@ -53,7 +53,10 @@ public sealed partial class PlayerCommentsCueView : View<Revealer>
         }
     }
 
-    private void OnCueButtonClicked() => CueClicked?.Invoke(this, EventArgs.Empty);
+    private void OnCueButtonClicked()
+    {
+        CueClicked?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnRevealerChildRevealed()
     {

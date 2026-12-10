@@ -45,14 +45,20 @@ public sealed partial class PlayerTimelineView(
             () => bridge.RegisterChromeActivity());
     }
 
-    public void UpdatePosition(LibMpvPlaybackState state, bool updateWidgets = true) =>
+    public void UpdatePosition(LibMpvPlaybackState state, bool updateWidgets = true)
+    {
         _timelineController?.UpdatePosition(state, updateWidgets);
+    }
 
-    public void UpdateChapters(IReadOnlyList<LibMpvChapter> chapters, TimeSpan duration, bool layoutNow = true) =>
+    public void UpdateChapters(IReadOnlyList<LibMpvChapter> chapters, TimeSpan duration, bool layoutNow = true)
+    {
         _chapterOverlay?.Update(chapters, duration, layoutNow);
+    }
 
-    public void SetExpectedMedia(TimeSpan duration, bool isLive) =>
+    public void SetExpectedMedia(TimeSpan duration, bool isLive)
+    {
         _timelineController?.SetExpectedMedia(duration, isLive);
+    }
 
     public void Reset()
     {
@@ -60,7 +66,18 @@ public sealed partial class PlayerTimelineView(
         _chapterOverlay?.Update([], TimeSpan.Zero);
     }
 
-    public void LayoutChapters() => _chapterOverlay?.Layout();
-    public void SeekAbsolute(double position, bool exact = true) => _timelineController?.SeekAbsolute(position, exact);
-    public void CancelScrubbing() => _timelineController?.CancelScrubbing();
+    public void LayoutChapters()
+    {
+        _chapterOverlay?.Layout();
+    }
+
+    public void SeekAbsolute(double position, bool exact = true)
+    {
+        _timelineController?.SeekAbsolute(position, exact);
+    }
+
+    public void CancelScrubbing()
+    {
+        _timelineController?.CancelScrubbing();
+    }
 }

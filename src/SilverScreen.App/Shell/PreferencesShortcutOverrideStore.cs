@@ -51,28 +51,34 @@ public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
 
     private static readonly (string CommandId, Func<PlayerShortcutBindings, EquatableArray<string>> Get,
         Action<PlayerShortcutBindings, EquatableArray<string>> Set)[] PlayerMappings =
-    [
-        (SilverScreenCommands.TogglePause, static b => b.TogglePause, static (b, v) => b.TogglePause = v),
-        (SilverScreenCommands.SeekBackward, static b => b.SeekBackward, static (b, v) => b.SeekBackward = v),
-        (SilverScreenCommands.SeekForward, static b => b.SeekForward, static (b, v) => b.SeekForward = v),
-        (SilverScreenCommands.StepFrameBackward, static b => b.StepFrameBackward, static (b, v) => b.StepFrameBackward = v),
-        (SilverScreenCommands.StepFrameForward, static b => b.StepFrameForward, static (b, v) => b.StepFrameForward = v),
-        (SilverScreenCommands.ToggleMute, static b => b.ToggleMute, static (b, v) => b.ToggleMute = v),
-        (SilverScreenCommands.VolumeUp, static b => b.VolumeUp, static (b, v) => b.VolumeUp = v),
-        (SilverScreenCommands.VolumeDown, static b => b.VolumeDown, static (b, v) => b.VolumeDown = v),
-        (SilverScreenCommands.SeekToBeginning, static b => b.SeekToBeginning, static (b, v) => b.SeekToBeginning = v),
-        (SilverScreenCommands.ReturnToShell, static b => b.ReturnToShell, static (b, v) => b.ReturnToShell = v),
-        (SilverScreenCommands.ToggleVideoInfo, static b => b.ToggleVideoInfo, static (b, v) => b.ToggleVideoInfo = v),
-        (SilverScreenCommands.ToggleStats, static b => b.ToggleStats, static (b, v) => b.ToggleStats = v),
-        (SilverScreenCommands.SpeedDecrease, static b => b.SpeedDecrease, static (b, v) => b.SpeedDecrease = v),
-        (SilverScreenCommands.SpeedIncrease, static b => b.SpeedIncrease, static (b, v) => b.SpeedIncrease = v),
-        (SilverScreenCommands.NextVideo, static b => b.NextVideo, static (b, v) => b.NextVideo = v),
-        (SilverScreenCommands.PreviousVideo, static b => b.PreviousVideo, static (b, v) => b.PreviousVideo = v),
-        (SilverScreenCommands.ToggleFullscreen, static b => b.ToggleFullscreen, static (b, v) => b.ToggleFullscreen = v),
-        (SilverScreenCommands.PreferredSubtitle, static b => b.PreferredSubtitle, static (b, v) => b.PreferredSubtitle = v),
-        (SilverScreenCommands.ResumeOrSkip, static b => b.ResumeOrSkip, static (b, v) => b.ResumeOrSkip = v),
-        (SilverScreenCommands.TogglePlayerQueue, static b => b.ToggleQueue, static (b, v) => b.ToggleQueue = v)
-    ];
+        [
+            (SilverScreenCommands.TogglePause, static b => b.TogglePause, static (b, v) => b.TogglePause = v),
+            (SilverScreenCommands.SeekBackward, static b => b.SeekBackward, static (b, v) => b.SeekBackward = v),
+            (SilverScreenCommands.SeekForward, static b => b.SeekForward, static (b, v) => b.SeekForward = v),
+            (SilverScreenCommands.StepFrameBackward, static b => b.StepFrameBackward,
+                static (b, v) => b.StepFrameBackward = v),
+            (SilverScreenCommands.StepFrameForward, static b => b.StepFrameForward,
+                static (b, v) => b.StepFrameForward = v),
+            (SilverScreenCommands.ToggleMute, static b => b.ToggleMute, static (b, v) => b.ToggleMute = v),
+            (SilverScreenCommands.VolumeUp, static b => b.VolumeUp, static (b, v) => b.VolumeUp = v),
+            (SilverScreenCommands.VolumeDown, static b => b.VolumeDown, static (b, v) => b.VolumeDown = v),
+            (SilverScreenCommands.SeekToBeginning, static b => b.SeekToBeginning,
+                static (b, v) => b.SeekToBeginning = v),
+            (SilverScreenCommands.ReturnToShell, static b => b.ReturnToShell, static (b, v) => b.ReturnToShell = v),
+            (SilverScreenCommands.ToggleVideoInfo, static b => b.ToggleVideoInfo,
+                static (b, v) => b.ToggleVideoInfo = v),
+            (SilverScreenCommands.ToggleStats, static b => b.ToggleStats, static (b, v) => b.ToggleStats = v),
+            (SilverScreenCommands.SpeedDecrease, static b => b.SpeedDecrease, static (b, v) => b.SpeedDecrease = v),
+            (SilverScreenCommands.SpeedIncrease, static b => b.SpeedIncrease, static (b, v) => b.SpeedIncrease = v),
+            (SilverScreenCommands.NextVideo, static b => b.NextVideo, static (b, v) => b.NextVideo = v),
+            (SilverScreenCommands.PreviousVideo, static b => b.PreviousVideo, static (b, v) => b.PreviousVideo = v),
+            (SilverScreenCommands.ToggleFullscreen, static b => b.ToggleFullscreen,
+                static (b, v) => b.ToggleFullscreen = v),
+            (SilverScreenCommands.PreferredSubtitle, static b => b.PreferredSubtitle,
+                static (b, v) => b.PreferredSubtitle = v),
+            (SilverScreenCommands.ResumeOrSkip, static b => b.ResumeOrSkip, static (b, v) => b.ResumeOrSkip = v),
+            (SilverScreenCommands.TogglePlayerQueue, static b => b.ToggleQueue, static (b, v) => b.ToggleQueue = v)
+        ];
 
     private readonly JsonShortcutOverrideStore _jsonStore;
     private readonly Func<IPreferencesService> _preferencesFactory;

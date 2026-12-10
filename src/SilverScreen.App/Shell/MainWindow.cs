@@ -1,14 +1,17 @@
-using Gdk;
+using Adw;
 using Giral;
 using Giral.Adwaita;
+using GLib;
+using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
-using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Downloads;
-using SilverScreen.Preferences;
 using SilverScreen.Queue;
+using ApplicationWindow = Adw.ApplicationWindow;
+using Object = GObject.Object;
+using PreferencesDialog = SilverScreen.Preferences.PreferencesDialog;
 
 namespace SilverScreen.Shell;
 
@@ -22,14 +25,14 @@ public sealed partial class MainWindow(
     WindowEmbeddedPlayerPresenter playerPresenter,
     InitialQueryState initialQueryState,
     IDownloadService? downloads = null)
-    : Window<Adw.ApplicationWindow>
+    : Window<ApplicationWindow>
 {
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
+    private EmbeddedPlayerView? _embeddedPlayer;
     private NavigationController? _navigationController;
     private ShellPrimaryView? _primaryView;
-    private EmbeddedPlayerView? _embeddedPlayer;
-    private Toasts? _toasts;
     private bool _queueSidebarOpen;
+    private Toasts? _toasts;
 
     protected override void OnInitialized()
     {
@@ -57,8 +60,8 @@ public sealed partial class MainWindow(
         if (HeaderBarHost.MountedView is ShellHeaderBarView headerBar)
         {
             headerBar.QueueButton?.BindToSplitView(QueueSplitView);
-            GObject.SignalHandler<Adw.Breakpoint> onApply = (_, _) => headerBar.SetTitleWidgetRevealed(false);
-            GObject.SignalHandler<Adw.Breakpoint> onUnapply = (_, _) => headerBar.SetTitleWidgetRevealed(true);
+            SignalHandler<Breakpoint> onApply = (_, _) => headerBar.SetTitleWidgetRevealed(false);
+            SignalHandler<Breakpoint> onUnapply = (_, _) => headerBar.SetTitleWidgetRevealed(true);
             Breakpoint.OnApply += onApply;
             Breakpoint.OnUnapply += onUnapply;
             Lifetime.OnRetire(() =>
@@ -69,20 +72,20 @@ public sealed partial class MainWindow(
         }
 
         // Keep QueueSplitView.ShowSidebar synced with our stateful win.toggle-queue action
-        GObject.SignalHandler<GObject.Object, GObject.Object.NotifySignalArgs> onSplitNotify = (_, _) =>
+        SignalHandler<Object, Object.NotifySignalArgs> onSplitNotify = (_, _) =>
         {
             _queueSidebarOpen = QueueSplitView.ShowSidebar;
             if (Actions.TryGetAction("toggle-queue", out var action) && action is not null)
             {
-                using var state = GLib.Variant.NewBoolean(_queueSidebarOpen);
+                using var state = Variant.NewBoolean(_queueSidebarOpen);
                 action.SetState(state);
             }
         };
-        GObject.Object.NotifySignal.Connect(QueueSplitView, onSplitNotify, detail: "show-sidebar");
-        Lifetime.OnRetire(() => GObject.Object.NotifySignal.Disconnect(QueueSplitView, onSplitNotify));
+        Object.NotifySignal.Connect(QueueSplitView, onSplitNotify, detail: "show-sidebar");
+        Lifetime.OnRetire(() => Object.NotifySignal.Disconnect(QueueSplitView, onSplitNotify));
 
         // 3. Navigation: Adw.NavigationView (NavigationController) + ShellPrimaryView (DestinationSelector)
-        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions(DestinationCacheLimit: 16));
+        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions(16));
         playerPresenter.Bind(EnsureEmbeddedPlayerAsync, Context.Dispatcher);
         Lifetime.OnRetire(() => playerPresenter.Detach());
 
@@ -124,7 +127,7 @@ public sealed partial class MainWindow(
         // 5. Mouse button 8 (desktop back button)
         var mouse = GestureClick.New();
         mouse.SetButton(0);
-        GObject.SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onMousePressed = (sender, _) =>
+        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onMousePressed = (sender, _) =>
         {
             if (sender.GetCurrentButton() != 8 || !navigator.CanGoBack)
                 return;
@@ -149,7 +152,7 @@ public sealed partial class MainWindow(
             "shell-escape-back",
             "Escape",
             "win.go-back",
-            new ShortcutOptions(Gtk.ShortcutScope.Local, AllowBareKeys: true, ShortcutEditingPolicy.IgnoreWhenEditing),
+            new ShortcutOptions(ShortcutScope.Local, true, ShortcutEditingPolicy.IgnoreWhenEditing),
             new CommandMetadata
             {
                 Id = "shell.escape-back",
@@ -166,7 +169,7 @@ public sealed partial class MainWindow(
     {
         Actions.AddToggle(
             "toggle-queue",
-            initialState: false,
+            false,
             active =>
             {
                 _queueSidebarOpen = active;
@@ -192,8 +195,10 @@ public sealed partial class MainWindow(
         CategoryOrder = 0,
         Order = 10,
         Shortcut = "<Control>comma")]
-    private void OpenPreferences() =>
+    private void OpenPreferences()
+    {
         Root.PresentDialog<PreferencesDialog>(Context);
+    }
 
     [Action("win.shortcuts",
         ShortcutId = SilverScreenCommands.Shortcuts,
@@ -202,12 +207,14 @@ public sealed partial class MainWindow(
         CategoryOrder = 0,
         Order = 20,
         Shortcut = "<Control>question")]
-    private void OpenShortcutsDialog() =>
+    private void OpenShortcutsDialog()
+    {
         Root.PresentShortcutsDialog(Context, new AdwaitaShortcutsOptions
         {
             IncludeUnassigned = false,
             OnlyActive = false
         });
+    }
 
     [Action("win.about",
         ShortcutId = SilverScreenCommands.About,
@@ -216,8 +223,10 @@ public sealed partial class MainWindow(
         CategoryOrder = 0,
         Order = 30,
         VisibleInOverview = false)]
-    private void OpenAbout() =>
+    private void OpenAbout()
+    {
         ApplicationMetadata.PresentAboutDialog(Root);
+    }
 
     [Action("win.go-back",
         ShortcutId = SilverScreenCommands.GoBack,
@@ -240,8 +249,10 @@ public sealed partial class MainWindow(
         CategoryOrder = 10,
         Order = 2,
         Shortcut = "<Control>r|F5")]
-    private void RefreshActivePage() =>
+    private void RefreshActivePage()
+    {
         refreshCoordinator.RefreshActivePageAsync().FireAndForget(Logger);
+    }
 
     [Action("win.focus-search",
         ShortcutId = SilverScreenCommands.FocusSearch,
@@ -311,11 +322,15 @@ public sealed partial class MainWindow(
         });
     }
 
-    private void OnQueueCloseRequested(object? sender, EventArgs e) =>
+    private void OnQueueCloseRequested(object? sender, EventArgs e)
+    {
         QueueSplitView.ShowSidebar = false;
+    }
 
-    private void OnQueuePlayFailed(object? sender, string error) =>
+    private void OnQueuePlayFailed(object? sender, string error)
+    {
         notifications.ShowToast(error);
+    }
 
     private void OnDownloadJobCompleted(object? sender, DownloadJobEventArgs e)
     {
@@ -325,6 +340,8 @@ public sealed partial class MainWindow(
         notifications.ShowToast($"Downloaded “{e.Job.Video.Title}” to {dest}");
     }
 
-    private void OnDownloadJobFailed(object? sender, DownloadJobEventArgs e) =>
+    private void OnDownloadJobFailed(object? sender, DownloadJobEventArgs e)
+    {
         notifications.ShowToast($"Download failed for “{e.Job.Video.Title}”");
+    }
 }

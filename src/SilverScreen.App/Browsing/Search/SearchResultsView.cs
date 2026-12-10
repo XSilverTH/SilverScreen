@@ -26,6 +26,24 @@ public sealed partial class SearchResultsView(
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<SearchViewModel>());
     }
 
+    public object? SaveState()
+    {
+        return new SearchPageState(
+            viewModel.CaptureNavigationState(),
+            (VideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0);
+    }
+
+    public void RestoreState(object? state)
+    {
+        if (state is not SearchPageState saved)
+            return;
+
+        _loaded = true;
+        viewModel.RestoreNavigationState(saved.ViewModel);
+        if (VideoListHost.MountedView is VideoListView list)
+            list.RestoreScrollValue(saved.ScrollValue);
+    }
+
     protected override void OnInitialized()
     {
         if (VideoListHost.MountedView is VideoListView list)
@@ -55,24 +73,10 @@ public sealed partial class SearchResultsView(
         }
     }
 
-    public object? SaveState() =>
-        new SearchPageState(
-            viewModel.CaptureNavigationState(),
-            (VideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0);
-
-    public void RestoreState(object? state)
+    private void OnLoadingChanged(object? sender, bool _)
     {
-        if (state is not SearchPageState saved)
-            return;
-
-        _loaded = true;
-        viewModel.RestoreNavigationState(saved.ViewModel);
-        if (VideoListHost.MountedView is VideoListView list)
-            list.RestoreScrollValue(saved.ScrollValue);
-    }
-
-    private void OnLoadingChanged(object? sender, bool _) =>
         refreshCoordinator.NotifyLoadingChanged();
+    }
 
     private sealed record SearchPageState(SearchNavigationState ViewModel, double ScrollValue);
 }

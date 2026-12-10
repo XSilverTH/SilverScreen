@@ -1,3 +1,4 @@
+using Adw;
 using Cairo;
 using Gdk;
 using Giral;
@@ -10,6 +11,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player.Comments;
 using SilverScreen.Player.RichText;
+using Constants = Pango.Constants;
 
 namespace SilverScreen.Player.Comments;
 
@@ -31,27 +33,27 @@ public sealed partial class CommentRowView(
     private const uint ExpandAnimationDurationMs = 220;
     private static readonly ILogger Logger = Log.ForContext<CommentRowView>();
 
-    private Adw.TimedAnimation? _expandAnimation;
+    private IReadOnlyList<bool> _boundAncestorHasMoreSiblings = [];
+    private int _boundDepth;
+    private bool _boundIsEditing;
+    private bool _boundIsFirstSibling = true;
+    private bool _boundIsLastInThread = true;
+    private bool _boundIsLastSibling = true;
+    private bool _boundIsPostingReply;
+    private bool _boundIsReplying;
+    private bool _boundIsTextExpanded;
+    private string? _boundLoadMoreRepliesParentId;
+    private string? _boundText;
+    private string? _boundThreadRootCommentId;
+
+    private TimedAnimation? _expandAnimation;
     private double _expandProgress;
     private int _fullTextHeight;
     private bool _isHovered;
     private bool _isLongComment;
-    private bool _pendingOverlaySync;
-
-    private IReadOnlyList<bool> _boundAncestorHasMoreSiblings = [];
-    private int _boundDepth;
-    private bool _boundIsEditing;
-    private bool _boundIsPostingReply;
-    private bool _boundIsReplying;
-    private bool _boundIsTextExpanded;
-    private bool _suppressReplyBufferChanged;
-    private bool _boundIsFirstSibling = true;
-    private bool _boundIsLastInThread = true;
-    private bool _boundIsLastSibling = true;
-    private string? _boundLoadMoreRepliesParentId;
-    private string? _boundText;
-    private string? _boundThreadRootCommentId;
     private string? _lastBoundCommentId;
+    private bool _pendingOverlaySync;
+    private bool _suppressReplyBufferChanged;
 
     internal string? BoundCommentId => TryGetViewModel(out var state) ? state.Comment.Id : null;
     internal bool IsLongAndExpanded => _isLongComment && _boundIsTextExpanded && !_boundIsEditing;
@@ -72,7 +74,8 @@ public sealed partial class CommentRowView(
 
         var cardMotion = EventControllerMotion.New();
         cardMotion.SetPropagationPhase(PropagationPhase.Capture);
-        SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onEnter = (_, _) => OnCardMotionEnter();
+        SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onEnter = (_, _) =>
+            OnCardMotionEnter();
         SignalHandler<EventControllerMotion> onLeave = (_, _) => OnCardMotionLeave();
         cardMotion.OnEnter += onEnter;
         cardMotion.OnLeave += onLeave;
@@ -114,13 +117,11 @@ public sealed partial class CommentRowView(
         });
 
         if (account is not null)
-        {
             Bindings.Observe(account, static a => a.HasManualSession, _ =>
             {
                 if (TryGetViewModel(out var current))
                     UpdateReplyAvailability(current);
             });
-        }
 
         BindingLifetime.OnRetire(ResetOnUnbind);
     }
@@ -208,8 +209,9 @@ public sealed partial class CommentRowView(
         CommentLoadMoreRepliesButton.SetVisible(showLoadMore);
 
         var showNestedToggle = !isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies);
-        var showFooterBar = (isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread) ||
-                            (!isTopLevel && rowState.IsLastInThread);
+        var showFooterBar =
+            (isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread) ||
+            (!isTopLevel && rowState.IsLastInThread);
         CommentRepliesButton.SetVisible(showFooterBar);
         CommentRepliesButton.SetSensitive(isTopLevel ? !rowState.IsLoadingReplies : true);
         if (showFooterBar)
@@ -235,7 +237,9 @@ public sealed partial class CommentRowView(
         CommentNestedRepliesButton.SetSensitive(!rowState.IsLoadingReplies);
         if (showNestedToggle)
         {
-            CommentNestedRepliesChevron.SetFromIconName(rowState.RepliesExpanded ? "pan-up-symbolic" : "pan-down-symbolic");
+            CommentNestedRepliesChevron.SetFromIconName(rowState.RepliesExpanded
+                ? "pan-up-symbolic"
+                : "pan-down-symbolic");
             CommentNestedRepliesLabel.SetText(rowState.IsLoadingReplies
                 ? "Loading replies…"
                 : rowState.RepliesExpanded
@@ -360,6 +364,7 @@ public sealed partial class CommentRowView(
         {
             _suppressReplyBufferChanged = false;
         }
+
         CommentReplyText.SetSensitive(true);
         CommentReplyPlaceholder.SetVisible(true);
         CommentReplyErrorLabel.SetVisible(false);
@@ -395,8 +400,10 @@ public sealed partial class CommentRowView(
         }
     }
 
-    private bool OnCommentTextActivateLink(Label sender, Label.ActivateLinkSignalArgs args) =>
-        linkRouter.Activate(args.Uri);
+    private bool OnCommentTextActivateLink(Label sender, Label.ActivateLinkSignalArgs args)
+    {
+        return linkRouter.Activate(args.Uri);
+    }
 
     private void OnRepliesButtonClicked()
     {
@@ -486,8 +493,10 @@ public sealed partial class CommentRowView(
         }
     }
 
-    private void OnEditBufferChanged(TextBuffer sender, EventArgs args) =>
+    private void OnEditBufferChanged(TextBuffer sender, EventArgs args)
+    {
         UpdateEditSaveSensitivity(!CommentEditText.Sensitive);
+    }
 
     private void UpdateEditSaveSensitivity(bool isSaving)
     {
@@ -534,7 +543,10 @@ public sealed partial class CommentRowView(
         CommentDeleteConfirmBox.SetVisible(true);
     }
 
-    private void OnDeleteCancelClicked() => CommentDeleteConfirmBox.SetVisible(false);
+    private void OnDeleteCancelClicked()
+    {
+        CommentDeleteConfirmBox.SetVisible(false);
+    }
 
     private void OnDeleteConfirmClicked()
     {
@@ -789,10 +801,8 @@ public sealed partial class CommentRowView(
         var controllers = scrolledWindow.ObserveControllers();
         var count = controllers.GetNItems();
         for (uint i = 0; i < count; i++)
-        {
             if (controllers.GetObject(i) is EventControllerScroll scrollController)
                 scrollController.SetPropagationPhase(PropagationPhase.None);
-        }
     }
 
     private void OnTextClipAdjustmentChanged(Adjustment sender, EventArgs args)
@@ -847,7 +857,7 @@ public sealed partial class CommentRowView(
         if (height <= 0)
             height = metrics.GetAscent() + metrics.GetDescent();
 
-        var lineHeight = height / (double)Pango.Constants.SCALE;
+        var lineHeight = height / (double)Constants.SCALE;
         return lineHeight > 1.0 ? lineHeight : 19.0;
     }
 
@@ -884,7 +894,7 @@ public sealed partial class CommentRowView(
             return;
         }
 
-        var animTarget = Adw.CallbackAnimationTarget.New(value =>
+        var animTarget = CallbackAnimationTarget.New(value =>
         {
             if (IsRetired)
                 return;
@@ -894,13 +904,13 @@ public sealed partial class CommentRowView(
             SyncFadeOpacity();
         });
 
-        var animation = Adw.TimedAnimation.New(
+        var animation = TimedAnimation.New(
             CommentTextClip,
             _expandProgress,
             target,
             ExpandAnimationDurationMs,
             animTarget);
-        animation.SetEasing(Adw.Easing.EaseInOutCubic);
+        animation.SetEasing(Easing.EaseInOutCubic);
         animation.OnDone += (_, _) =>
         {
             if (IsRetired)
@@ -998,6 +1008,8 @@ public sealed partial class CommentRowView(
         }
     }
 
-    private static string FormatReplyCount(int replyCount) =>
-        replyCount == 1 ? "1 reply" : $"{replyCount:N0} replies";
+    private static string FormatReplyCount(int replyCount)
+    {
+        return replyCount == 1 ? "1 reply" : $"{replyCount:N0} replies";
+    }
 }

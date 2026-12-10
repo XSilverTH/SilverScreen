@@ -5,7 +5,6 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Domain;
-using SilverScreen.Shell.Notifications;
 
 namespace SilverScreen.Tests.Browsing.Channel;
 
@@ -152,7 +151,7 @@ public sealed class ChannelViewModelTests
             ChannelIdToReturn = "UC1234567890123456789012",
             InitialIsSubscribed = false
         };
-        var session = new FakeSessionService(isSignedIn: true);
+        var session = new FakeSessionService(true);
         var notifications = new FakeNotificationService();
         using var viewModel = new ChannelViewModel(service, session, notifications);
 
@@ -179,7 +178,7 @@ public sealed class ChannelViewModelTests
     public async Task ToggleSubscriptionAsync_WhenSignedOut_ShowsSignInToastAndDoesNotCallService()
     {
         var service = new FakeChannelService();
-        var session = new FakeSessionService(isSignedIn: false);
+        var session = new FakeSessionService(false);
         var notifications = new FakeNotificationService();
         using var viewModel = new ChannelViewModel(service, session, notifications);
 
@@ -199,7 +198,7 @@ public sealed class ChannelViewModelTests
             InitialIsSubscribed = false,
             FailNextSubscription = true
         };
-        var session = new FakeSessionService(isSignedIn: true);
+        var session = new FakeSessionService(true);
         var notifications = new FakeNotificationService();
         using var viewModel = new ChannelViewModel(service, session, notifications);
 
@@ -330,7 +329,8 @@ public sealed class ChannelViewModelTests
         {
             LastSubscriptionCall = (channelIdOrUrl, false);
             if (FailNextSubscription)
-                return Task.FromResult(new ChannelSubscriptionResult(false, true, "Could not unsubscribe from channel."));
+                return Task.FromResult(
+                    new ChannelSubscriptionResult(false, true, "Could not unsubscribe from channel."));
 
             return Task.FromResult(new ChannelSubscriptionResult(true, false, null, ChannelIdToReturn));
         }
@@ -340,7 +340,10 @@ public sealed class ChannelViewModelTests
     {
         public string? LastMessage { get; private set; }
 
-        public void ShowToast(string message) => LastMessage = message;
+        public void ShowToast(string message)
+        {
+            LastMessage = message;
+        }
 
         public void ShowToast(Toast toast)
         {
@@ -378,8 +381,14 @@ public sealed class ChannelViewModelTests
         {
         }
 
-        public CookieFileLease? AcquireCookieFileLease() => null;
+        public CookieFileLease? AcquireCookieFileLease()
+        {
+            return null;
+        }
 
-        public CookieContainer? CreateCookieContainer() => null;
+        public CookieContainer? CreateCookieContainer()
+        {
+            return null;
+        }
     }
 }

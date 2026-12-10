@@ -63,29 +63,44 @@ internal sealed class PlayerEngagementController
         UpdateUi();
     }
 
-    private void OnEngagementChanged(VideoEngagement? engagement) =>
+    private void OnEngagementChanged(VideoEngagement? engagement)
+    {
         _async.Post(() => UpdateEngagementLabels(engagement));
+    }
 
-    private void OnRydEnabledChanged(bool _) =>
+    private void OnRydEnabledChanged(bool _)
+    {
         _async.Post(() => UpdateEngagementLabels(_session.Engagement));
+    }
 
-    private void OnRatingStateChanged(YouTubeRatingState ratingState) =>
+    private void OnRatingStateChanged(YouTubeRatingState ratingState)
+    {
         _async.Post(() =>
         {
             SetRatingState(ratingState);
             SetReactionSensitive(_session.CanVote);
         });
+    }
 
-    private void OnVideoChanged(VideoSummary video, int playlistIndex) =>
+    private void OnVideoChanged(VideoSummary video, int playlistIndex)
+    {
         _async.Post(() =>
         {
             UpdateEngagementLabels(null);
             SetRatingState(YouTubeRatingState.None);
             SetReactionSensitive(_session.CanVote);
         });
+    }
 
-    private void OnSessionEnded() => _async.Post(Clear);
-    private void OnSessionFailed(string detail) => _async.Post(Clear);
+    private void OnSessionEnded()
+    {
+        _async.Post(Clear);
+    }
+
+    private void OnSessionFailed(string detail)
+    {
+        _async.Post(Clear);
+    }
 
     private void Clear()
     {
@@ -110,7 +125,8 @@ internal sealed class PlayerEngagementController
         _dislikesLabel.SetVisible(showDislikes);
         if (!showDislikes) return;
 
-        _dislikesLabel.SetText(engagement?.Dislikes is { } dislikes ? PresentationFormatting.FormatCount(dislikes) : "—");
+        _dislikesLabel.SetText(
+            engagement?.Dislikes is { } dislikes ? PresentationFormatting.FormatCount(dislikes) : "—");
     }
 
     private void SetReactionSensitive(bool sensitive)

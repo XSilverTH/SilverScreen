@@ -14,8 +14,10 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
     private Func<int>? _getBatchSize;
     private bool _updatingSortDropdown;
 
-    public void SetBatchSizeProvider(Func<int> getBatchSize) =>
+    public void SetBatchSizeProvider(Func<int> getBatchSize)
+    {
         _getBatchSize = getBatchSize;
+    }
 
     protected override void OnViewModelBound()
     {

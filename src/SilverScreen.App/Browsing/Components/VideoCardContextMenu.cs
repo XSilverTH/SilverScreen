@@ -1,4 +1,5 @@
 using Gdk;
+using Gio;
 using Giral;
 using Gtk;
 using Serilog;
@@ -21,23 +22,23 @@ namespace SilverScreen.Browsing.Components;
 public sealed class VideoCardContextMenu : IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<VideoCardContextMenu>();
+    private readonly TextClipboard _clipboard;
     private readonly ViewContext _context;
     private readonly IDownloadService? _downloads;
+    private readonly Menu _menuModel = Menu.New();
     private readonly INavigationService _navigation;
     private readonly INotificationService _notifications;
     private readonly IPlaybackService _playback;
     private readonly IPreferencesService? _preferences;
     private readonly IQueueService _queue;
-    private readonly TextClipboard _clipboard;
 
     private ActionScope? _actions;
+    private bool _disposed;
     private LifetimeScope? _dynamicDownloadLifetime;
     private MenuButton? _menuButton;
-    private Menu _menuModel = Menu.New();
     private Widget? _parentWidget;
     private PopoverMenu? _popoverMenu;
     private VideoSummary? _video;
-    private bool _disposed;
 
     public VideoCardContextMenu(
         ViewContext context,
@@ -60,61 +61,6 @@ public sealed class VideoCardContextMenu : IDisposable
 
         if (_preferences is not null)
             _preferences.PreferencesChanged += OnPreferencesChanged;
-    }
-
-    public void AttachTo(Widget parentWidget, MenuButton menuButton)
-    {
-        _parentWidget = parentWidget;
-        _menuButton = menuButton;
-
-        _actions = ActionScope.ForWidget(parentWidget, "video", _context.Lifetime, _context.Dispatcher);
-        _actions.Add("play", () => { if (_video is { } v) Play(v); });
-        _actions.Add("play-alternate", () => { if (_video is { } v) PlayAlternate(v); });
-        _actions.Add("add-to-queue", () => { if (_video is { } v) AddToQueue(v); });
-        _actions.Add("open-channel", () => { if (_video is { } v) OpenChannel(v); });
-        _actions.Add("copy-link", () => { if (_video is { } v) CopyLink(v); });
-
-        menuButton.InsertActionGroup("video", (Gio.ActionGroup)_actions.Group);
-        menuButton.MenuModel = _menuModel;
-        RebuildMenuModel();
-    }
-
-    public void SetVideo(VideoSummary? video) => _video = video;
-
-    public void Dismiss() => _popoverMenu?.Popdown();
-
-    public void ShowAt(int x = -1, int y = -1)
-    {
-        if (_video is null || _parentWidget is null || _disposed)
-            return;
-
-        EnsurePopover();
-        if (_popoverMenu is null)
-            return;
-
-        _popoverMenu.SetPointingTo(new Rectangle
-        {
-            X = x >= 0 ? x : Math.Max(0, _parentWidget.GetWidth() / 2),
-            Y = y >= 0 ? y : Math.Max(0, _parentWidget.GetHeight() / 2),
-            Width = 1,
-            Height = 1
-        });
-        _popoverMenu.Popup();
-    }
-
-    public void Play(VideoSummary video) => PlayInternalAsync(video, false).FireAndForget(Logger);
-
-    public void AddToQueue(VideoSummary video)
-    {
-        _queue.Add(video);
-        _notifications.ShowToast($"Added “{video.Title}” to queue");
-    }
-
-    public void OpenChannel(VideoSummary video)
-    {
-        if (!string.IsNullOrWhiteSpace(video.ChannelUrl) &&
-            !video.ChannelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
-            _navigation.NavigateToChannel(video.ChannelUrl, video.ChannelName);
     }
 
     public void Dispose()
@@ -143,6 +89,85 @@ public sealed class VideoCardContextMenu : IDisposable
         _actions = null;
     }
 
+    public void AttachTo(Widget parentWidget, MenuButton menuButton)
+    {
+        _parentWidget = parentWidget;
+        _menuButton = menuButton;
+
+        _actions = ActionScope.ForWidget(parentWidget, "video", _context.Lifetime, _context.Dispatcher);
+        _actions.Add("play", () =>
+        {
+            if (_video is { } v) Play(v);
+        });
+        _actions.Add("play-alternate", () =>
+        {
+            if (_video is { } v) PlayAlternate(v);
+        });
+        _actions.Add("add-to-queue", () =>
+        {
+            if (_video is { } v) AddToQueue(v);
+        });
+        _actions.Add("open-channel", () =>
+        {
+            if (_video is { } v) OpenChannel(v);
+        });
+        _actions.Add("copy-link", () =>
+        {
+            if (_video is { } v) CopyLink(v);
+        });
+
+        menuButton.InsertActionGroup("video", (ActionGroup)_actions.Group);
+        menuButton.MenuModel = _menuModel;
+        RebuildMenuModel();
+    }
+
+    public void SetVideo(VideoSummary? video)
+    {
+        _video = video;
+    }
+
+    public void Dismiss()
+    {
+        _popoverMenu?.Popdown();
+    }
+
+    public void ShowAt(int x = -1, int y = -1)
+    {
+        if (_video is null || _parentWidget is null || _disposed)
+            return;
+
+        EnsurePopover();
+        if (_popoverMenu is null)
+            return;
+
+        _popoverMenu.SetPointingTo(new Rectangle
+        {
+            X = x >= 0 ? x : Math.Max(0, _parentWidget.GetWidth() / 2),
+            Y = y >= 0 ? y : Math.Max(0, _parentWidget.GetHeight() / 2),
+            Width = 1,
+            Height = 1
+        });
+        _popoverMenu.Popup();
+    }
+
+    public void Play(VideoSummary video)
+    {
+        PlayInternalAsync(video, false).FireAndForget(Logger);
+    }
+
+    public void AddToQueue(VideoSummary video)
+    {
+        _queue.Add(video);
+        _notifications.ShowToast($"Added “{video.Title}” to queue");
+    }
+
+    public void OpenChannel(VideoSummary video)
+    {
+        if (!string.IsNullOrWhiteSpace(video.ChannelUrl) &&
+            !video.ChannelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
+            _navigation.NavigateToChannel(video.ChannelUrl, video.ChannelName);
+    }
+
     private void EnsurePopover()
     {
         if (_popoverMenu is not null || _parentWidget is null || _actions is null)
@@ -151,15 +176,17 @@ public sealed class VideoCardContextMenu : IDisposable
         _popoverMenu = PopoverMenu.NewFromModel(_menuModel);
         _popoverMenu.HasArrow = false;
         _popoverMenu.SetParent(_parentWidget);
-        _popoverMenu.InsertActionGroup("video", (Gio.ActionGroup)_actions.Group);
+        _popoverMenu.InsertActionGroup("video", (ActionGroup)_actions.Group);
     }
 
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences) =>
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
         _context.Async.Post(() =>
         {
             if (!_disposed && _parentWidget is not null)
                 RebuildMenuModel();
         });
+    }
 
     private void RebuildMenuModel()
     {
@@ -202,15 +229,11 @@ public sealed class VideoCardContextMenu : IDisposable
                         if (_video is not { } v) return;
                         if (behavior == DownloadTriggerBehavior.ImmediatePreset &&
                             _preferences.GetPreferences().DownloadPresets is { Length: > 0 } presets)
-                        {
                             DownloadActionHelper.EnqueueAsync([v], presets[0].Options, presets[0].Name, _downloads,
                                 _notifications).FireAndForget(Logger);
-                        }
                         else if ((_parentWidget ?? _menuButton) is { } anchor)
-                        {
                             DownloadActionHelper.PresentOptionsDialog(anchor, _context, [v], _preferences, _downloads,
                                 _notifications);
-                        }
                     }, routeLifetime: dlLifetime);
                     menu.Item("Download", "video.download-direct");
                 }
@@ -221,7 +244,10 @@ public sealed class VideoCardContextMenu : IDisposable
         });
     }
 
-    private void PlayAlternate(VideoSummary video) => PlayInternalAsync(video, true).FireAndForget(Logger);
+    private void PlayAlternate(VideoSummary video)
+    {
+        PlayInternalAsync(video, true).FireAndForget(Logger);
+    }
 
     private void CopyLink(VideoSummary video)
     {

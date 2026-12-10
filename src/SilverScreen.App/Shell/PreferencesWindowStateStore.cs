@@ -19,7 +19,7 @@ public sealed class PreferencesWindowStateStore(IPreferencesService preferencesS
         if (prefs.WindowWidth <= 0 || prefs.WindowHeight <= 0)
             return null;
 
-        return new WindowState(prefs.WindowWidth, prefs.WindowHeight, prefs.WindowMaximized, Fullscreen: false);
+        return new WindowState(prefs.WindowWidth, prefs.WindowHeight, prefs.WindowMaximized, false);
     }
 
     public void Save(string key, WindowState state)

@@ -6,7 +6,6 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Domain;
-using SilverScreen.Shell.Notifications;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -48,10 +47,10 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelViewModel>();
     private readonly IChannelService _channelService;
-    private readonly INotificationService? _notificationService;
-    private readonly ISessionService? _sessionService;
     private readonly PagedFeedEngine _engine;
     private readonly Lock _lock = new();
+    private readonly INotificationService? _notificationService;
+    private readonly ISessionService? _sessionService;
     private string? _avatarUrl;
     private long _channelGeneration;
     private string? _channelId;

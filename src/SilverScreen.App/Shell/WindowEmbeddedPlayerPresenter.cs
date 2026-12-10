@@ -9,9 +9,9 @@ namespace SilverScreen.Shell;
 /// </summary>
 public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
 {
-    private Func<Task<EmbeddedPlayerView?>>? _ensurePlayer;
-    private IUiDispatcher? _dispatcher;
     private EmbeddedPlayerView? _attached;
+    private IUiDispatcher? _dispatcher;
+    private Func<Task<EmbeddedPlayerView?>>? _ensurePlayer;
     private EventHandler? _playbackStateChanged;
 
     public bool HasMedia => _attached?.HasMedia ?? false;
@@ -21,39 +21,6 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
     {
         add => _playbackStateChanged += value;
         remove => _playbackStateChanged -= value;
-    }
-
-    internal void Bind(Func<Task<EmbeddedPlayerView?>> ensurePlayer, IUiDispatcher dispatcher)
-    {
-        _ensurePlayer = ensurePlayer ?? throw new ArgumentNullException(nameof(ensurePlayer));
-        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
-    }
-
-    internal void Attach(EmbeddedPlayerView embeddedPlayer)
-    {
-        ArgumentNullException.ThrowIfNull(embeddedPlayer);
-        if (ReferenceEquals(_attached, embeddedPlayer))
-            return;
-
-        if (_attached is not null)
-            _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
-
-        _attached = embeddedPlayer;
-        embeddedPlayer.PlaybackStateChanged += OnInnerPlaybackStateChanged;
-        _playbackStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    internal void Detach()
-    {
-        if (_attached is not null)
-        {
-            _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
-            _attached = null;
-        }
-
-        _ensurePlayer = null;
-        _dispatcher = null;
-        _playbackStateChanged = null;
     }
 
     public async Task<string> PresentAsync(PlaybackRequest request)
@@ -95,9 +62,46 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
         return await player.PresentAsync(request).ConfigureAwait(false);
     }
 
-    public Task TogglePauseAsync() =>
-        _attached is not null ? _attached.TogglePauseAsync() : Task.CompletedTask;
+    public Task TogglePauseAsync()
+    {
+        return _attached is not null ? _attached.TogglePauseAsync() : Task.CompletedTask;
+    }
 
-    private void OnInnerPlaybackStateChanged(object? sender, EventArgs e) =>
+    internal void Bind(Func<Task<EmbeddedPlayerView?>> ensurePlayer, IUiDispatcher dispatcher)
+    {
+        _ensurePlayer = ensurePlayer ?? throw new ArgumentNullException(nameof(ensurePlayer));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+    }
+
+    internal void Attach(EmbeddedPlayerView embeddedPlayer)
+    {
+        ArgumentNullException.ThrowIfNull(embeddedPlayer);
+        if (ReferenceEquals(_attached, embeddedPlayer))
+            return;
+
+        if (_attached is not null)
+            _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
+
+        _attached = embeddedPlayer;
+        embeddedPlayer.PlaybackStateChanged += OnInnerPlaybackStateChanged;
+        _playbackStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void Detach()
+    {
+        if (_attached is not null)
+        {
+            _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
+            _attached = null;
+        }
+
+        _ensurePlayer = null;
+        _dispatcher = null;
+        _playbackStateChanged = null;
+    }
+
+    private void OnInnerPlaybackStateChanged(object? sender, EventArgs e)
+    {
         _playbackStateChanged?.Invoke(sender, e);
+    }
 }

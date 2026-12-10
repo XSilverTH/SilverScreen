@@ -64,6 +64,7 @@ public sealed class PlayerErrorClassifierTests
         Assert.Contains("extractor", info.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(detail, info.TechnicalDetail);
     }
+
     [Theory]
     [InlineData("OpenGL context creation failed while yt-dlp reported format unavailable", "Graphics Context Error")]
     [InlineData("HTTP error 403: Connection refused while extracting stream", "Connection Failed")]

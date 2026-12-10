@@ -20,7 +20,7 @@ public sealed class PreferencesGiralStoresTests : IDisposable
         try
         {
             if (Directory.Exists(_tempDir))
-                Directory.Delete(_tempDir, recursive: true);
+                Directory.Delete(_tempDir, true);
         }
         catch
         {
@@ -43,7 +43,7 @@ public sealed class PreferencesGiralStoresTests : IDisposable
         var prefs = new FakePreferencesService(new AppPreferences());
         var store = new PreferencesWindowStateStore(prefs);
 
-        store.Save("main", new WindowState(1440, 900, Maximized: true, Fullscreen: true));
+        store.Save("main", new WindowState(1440, 900, true, true));
 
         var loaded = store.Load("main");
         Assert.True(loaded.HasValue);
@@ -114,7 +114,10 @@ public sealed class PreferencesGiralStoresTests : IDisposable
         public AppPreferences Current { get; private set; } = current;
         public event EventHandler<AppPreferences>? PreferencesChanged;
 
-        public AppPreferences GetPreferences() => Current;
+        public AppPreferences GetPreferences()
+        {
+            return Current;
+        }
 
         public void SavePreferences(AppPreferences preferences)
         {

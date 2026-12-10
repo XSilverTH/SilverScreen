@@ -70,7 +70,10 @@ public sealed partial class PlayerPromptStackView(
         }
     }
 
-    private void OnSponsorBlockSkipButtonClicked() => session.TrySkipManualSegment();
+    private void OnSponsorBlockSkipButtonClicked()
+    {
+        session.TrySkipManualSegment();
+    }
 
     private void OnResumeButtonClicked()
     {
@@ -80,7 +83,13 @@ public sealed partial class PlayerPromptStackView(
             SeekRequested?.Invoke(this, resumePos);
     }
 
-    private void OnRestartButtonClicked() => session.TryRestart();
+    private void OnRestartButtonClicked()
+    {
+        session.TryRestart();
+    }
 
-    private void OnRevealerVisibleChanged() => SyncStackVisibility();
+    private void OnRevealerVisibleChanged()
+    {
+        SyncStackVisibility();
+    }
 }

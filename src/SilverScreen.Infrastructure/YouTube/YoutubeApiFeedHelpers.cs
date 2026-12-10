@@ -1,4 +1,3 @@
-
 using SilverScreen.Core.Domain;
 using YoutubeAPI.Exceptions;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;

@@ -186,8 +186,10 @@ public class PlayerOsdState(
         return seconds == 0 ? $"{sign}{minutes}m" : $"{sign}{minutes}m {seconds}s";
     }
 
-    private static string FormatSpeed(double speed) =>
-        $"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×";
+    private static string FormatSpeed(double speed)
+    {
+        return $"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×";
+    }
 
     private static string GetVolumeIcon(double volume, bool isMuted)
     {
@@ -203,9 +205,9 @@ public class PlayerOsdState(
 
 internal sealed class PlayerOsdController
 {
+    private readonly AsyncScope _async;
     private readonly TimeSpan _holdDuration;
     private readonly LifetimeScope _lifetime;
-    private readonly AsyncScope _async;
     private readonly Image _osdIcon;
     private readonly Label _osdLabel;
     private readonly Revealer _osdRevealer;
@@ -253,19 +255,70 @@ internal sealed class PlayerOsdController
             _osdRevealer.SetVisible(false);
     }
 
-    public void ShowSeek(int deltaSeconds) => ShowIfEnabled(() => _state.ProcessSeek(deltaSeconds));
-    public void ShowVolume(double volume, bool isMuted) => ShowIfEnabled(() => _state.ProcessVolume(volume, isMuted));
-    public void ShowPlayPause(bool isPaused) => ShowIfEnabled(() => _state.ProcessPlayPause(isPaused));
-    public void ShowSpeed(double speed) => ShowIfEnabled(() => _state.ProcessSpeed(speed));
-    public void ShowSeekToBeginning() => ShowIfEnabled(_state.ProcessSeekToBeginning);
-    public void ShowSubtitles(string trackOrOff) => ShowIfEnabled(() => _state.ProcessSubtitles(trackOrOff));
-    public void ShowQueue(bool isOpen) => ShowIfEnabled(() => _state.ProcessQueue(isOpen));
-    public void ShowVideoInfo(bool isOpen) => ShowIfEnabled(() => _state.ProcessVideoInfo(isOpen));
-    public void ShowFullscreen(bool isFullscreen) => ShowIfEnabled(() => _state.ProcessFullscreen(isFullscreen));
-    public void ShowNextVideo() => ShowIfEnabled(_state.ProcessNextVideo);
-    public void ShowPreviousVideo() => ShowIfEnabled(_state.ProcessPreviousVideo);
-    public void ShowResumed() => ShowIfEnabled(_state.ProcessResumed);
-    public void ShowSkippedSponsor() => ShowIfEnabled(_state.ProcessSkippedSponsor);
+    public void ShowSeek(int deltaSeconds)
+    {
+        ShowIfEnabled(() => _state.ProcessSeek(deltaSeconds));
+    }
+
+    public void ShowVolume(double volume, bool isMuted)
+    {
+        ShowIfEnabled(() => _state.ProcessVolume(volume, isMuted));
+    }
+
+    public void ShowPlayPause(bool isPaused)
+    {
+        ShowIfEnabled(() => _state.ProcessPlayPause(isPaused));
+    }
+
+    public void ShowSpeed(double speed)
+    {
+        ShowIfEnabled(() => _state.ProcessSpeed(speed));
+    }
+
+    public void ShowSeekToBeginning()
+    {
+        ShowIfEnabled(_state.ProcessSeekToBeginning);
+    }
+
+    public void ShowSubtitles(string trackOrOff)
+    {
+        ShowIfEnabled(() => _state.ProcessSubtitles(trackOrOff));
+    }
+
+    public void ShowQueue(bool isOpen)
+    {
+        ShowIfEnabled(() => _state.ProcessQueue(isOpen));
+    }
+
+    public void ShowVideoInfo(bool isOpen)
+    {
+        ShowIfEnabled(() => _state.ProcessVideoInfo(isOpen));
+    }
+
+    public void ShowFullscreen(bool isFullscreen)
+    {
+        ShowIfEnabled(() => _state.ProcessFullscreen(isFullscreen));
+    }
+
+    public void ShowNextVideo()
+    {
+        ShowIfEnabled(_state.ProcessNextVideo);
+    }
+
+    public void ShowPreviousVideo()
+    {
+        ShowIfEnabled(_state.ProcessPreviousVideo);
+    }
+
+    public void ShowResumed()
+    {
+        ShowIfEnabled(_state.ProcessResumed);
+    }
+
+    public void ShowSkippedSponsor()
+    {
+        ShowIfEnabled(_state.ProcessSkippedSponsor);
+    }
 
     public void SetChromeVisible(bool visible)
     {
@@ -309,11 +362,13 @@ internal sealed class PlayerOsdController
         });
     }
 
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences) =>
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
         _async.Post(() =>
         {
             _enabled = preferences.ShortcutOsdEnabled;
             if (!_enabled)
                 HideImmediate();
         });
+    }
 }

@@ -8,7 +8,7 @@ namespace SilverScreen.Shell.Header;
 ///     as Giral composable views.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class ShellHeaderBarView : View<Adw.HeaderBar>
+public sealed partial class ShellHeaderBarView : View<HeaderBar>
 {
     public ViewSwitcher ViewSwitcher => HeaderViewSwitcher;
 

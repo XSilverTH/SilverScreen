@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Adw;
+using Gdk;
 using Giral;
 using Giral.Adwaita;
+using Gtk;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using Serilog.Events;
@@ -9,6 +12,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Preferences;
+using ApplicationMetadata = SilverScreen.Shell.ApplicationMetadata;
 
 if (args.Length > 0 && args.Contains("--auth"))
     return RunAuthHelper();
@@ -20,7 +24,7 @@ try
 {
     Log.Information(
         "Starting SilverScreen {Version} on {RuntimeIdentifier} ({OSArchitecture}, {Framework})",
-        SilverScreen.Shell.ApplicationMetadata.Version,
+        ApplicationMetadata.Version,
         RuntimeInformation.RuntimeIdentifier,
         RuntimeInformation.OSArchitecture,
         RuntimeInformation.FrameworkDescription);
@@ -28,16 +32,16 @@ try
     var preferencesService = new FilePreferencesService();
     var shortcutStore = new PreferencesShortcutOverrideStore(() => preferencesService);
 
-    var builder = AdwaitaApplication.CreateBuilder(SilverScreen.Shell.ApplicationMetadata.ApplicationId, args);
+    var builder = AdwaitaApplication.CreateBuilder(ApplicationMetadata.ApplicationId, args);
     builder.Services.AddSingleton<IPreferencesService>(preferencesService);
     builder.Services.AddSilverScreenServices(applicationConfiguration);
     builder.Services.AddSingleton<InitialQueryState>();
 
     builder
         .UseMetadata(
-            SilverScreen.Shell.ApplicationMetadata.ApplicationName,
-            version: SilverScreen.Shell.ApplicationMetadata.Version,
-            iconId: SilverScreen.Shell.ApplicationMetadata.IconName)
+            ApplicationMetadata.ApplicationName,
+            ApplicationMetadata.Version,
+            ApplicationMetadata.IconName)
         .UseCss("Styles/main.css")
         .UseCss("Styles/player.css")
         .UseIconPath("Assets")
@@ -100,18 +104,16 @@ try
             preferencesService.PreferencesChanged += onPrefsChanged;
             context.Lifetime.OnRetire(() => preferencesService.PreferencesChanged -= onPrefsChanged);
 
-            if (Gdk.Display.GetDefault() is { } display)
-            {
+            if (Display.GetDefault() is { } display)
                 // KDE Plasma writes gtk-primary-button-warps-slider=false into gtk-4.0/settings.ini.
                 // Restore GTK's default click-to-seek behavior for timeline and volume sliders.
-                Gtk.Settings.GetForDisplay(display).GtkPrimaryButtonWarpsSlider = true;
-            }
+                Settings.GetForDisplay(display).GtkPrimaryButtonWarpsSlider = true;
 
             var initialPreferences = preferencesService.GetPreferences();
             _ = Task.Run(() =>
             {
                 ApplicationComposition.SweepStaleTemporaryFiles();
-                Program.LogExternalDependencyVersions(initialPreferences);
+                LogExternalDependencyVersions(initialPreferences);
             }, ct);
 
             return Task.CompletedTask;
@@ -131,9 +133,7 @@ try
 
             var query = commandArgs.FirstOrDefault(static a => !a.StartsWith('-'));
             if (!string.IsNullOrWhiteSpace(query))
-            {
                 app.StartupContext.Services.GetRequiredService<InitialQueryState>().Submit(query);
-            }
 
             app.Activate();
             return 0;
@@ -157,9 +157,9 @@ static void ApplyTheme(Appearance appearance, ThemeMode mode)
 {
     appearance.Scheme = mode switch
     {
-        ThemeMode.Light => Adw.ColorScheme.ForceLight,
-        ThemeMode.Dark => Adw.ColorScheme.ForceDark,
-        _ => Adw.ColorScheme.Default
+        ThemeMode.Light => ColorScheme.ForceLight,
+        ThemeMode.Dark => ColorScheme.ForceDark,
+        _ => ColorScheme.Default
     };
 }
 
@@ -188,8 +188,9 @@ static void ConfigureLogging(ApplicationConfiguration configuration)
     }
 }
 
-static LogEventLevel ResolveLogLevel(string? logLevelOverride) =>
-    logLevelOverride?.Trim().ToLowerInvariant() switch
+static LogEventLevel ResolveLogLevel(string? logLevelOverride)
+{
+    return logLevelOverride?.Trim().ToLowerInvariant() switch
     {
         "debug" or "verbose" => LogEventLevel.Debug,
         "warning" or "warn" => LogEventLevel.Warning,
@@ -197,6 +198,7 @@ static LogEventLevel ResolveLogLevel(string? logLevelOverride) =>
         "fatal" => LogEventLevel.Fatal,
         _ => LogEventLevel.Information
     };
+}
 
 internal partial class Program
 {

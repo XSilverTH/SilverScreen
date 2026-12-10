@@ -53,7 +53,10 @@ public sealed partial class PlayerHeaderBarView(
                                        PlaybackRequest.LooksLikeYouTubeVideoId(id);
     }
 
-    private void OnBackButtonClicked() => bridge.ReturnToShell();
+    private void OnBackButtonClicked()
+    {
+        bridge.ReturnToShell();
+    }
 
     private void OnDownloadButtonClicked()
     {

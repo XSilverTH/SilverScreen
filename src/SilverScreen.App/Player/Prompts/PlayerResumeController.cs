@@ -11,8 +11,9 @@ internal sealed class PlayerResumeController
     private static readonly TimeSpan PromptDuration =
         TimeSpan.FromMilliseconds(PlayerResumeState.DefaultResumePromptDurationMilliseconds);
 
-    private readonly LifetimeScope _lifetime;
     private readonly AsyncScope _async;
+
+    private readonly LifetimeScope _lifetime;
     private readonly Button _restartButton;
     private readonly Label _restartLabel;
     private readonly Revealer _restartRevealer;
@@ -81,7 +82,8 @@ internal sealed class PlayerResumeController
             _restartRevealer.SetVisible(false);
     }
 
-    private void OnResumePromptChanged(ResumePromptMode mode, TimeSpan position) =>
+    private void OnResumePromptChanged(ResumePromptMode mode, TimeSpan position)
+    {
         _async.Post(() =>
         {
             switch (mode)
@@ -97,9 +99,17 @@ internal sealed class PlayerResumeController
                     break;
             }
         });
+    }
 
-    private void OnSessionEnded() => _async.Post(HidePrompt);
-    private void OnSessionFailed(string detail) => _async.Post(HidePrompt);
+    private void OnSessionEnded()
+    {
+        _async.Post(HidePrompt);
+    }
+
+    private void OnSessionFailed(string detail)
+    {
+        _async.Post(HidePrompt);
+    }
 
     private void SchedulePromptHide(bool dismissSessionPrompt = true)
     {

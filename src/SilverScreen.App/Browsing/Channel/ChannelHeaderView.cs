@@ -37,7 +37,8 @@ public sealed partial class ChannelHeaderView : View<Revealer>
 
         var scrollController = EventControllerScroll.New(EventControllerScrollFlags.Vertical);
         scrollController.SetPropagationPhase(PropagationPhase.Capture);
-        ReturningSignalHandler<EventControllerScroll, EventControllerScroll.ScrollSignalArgs, bool> onScroll = OnScrollEvent;
+        ReturningSignalHandler<EventControllerScroll, EventControllerScroll.ScrollSignalArgs, bool> onScroll =
+            OnScrollEvent;
         scrollController.OnScroll += onScroll;
         scrolledWindow.AddController(scrollController);
         Lifetime.OnRetire(() =>

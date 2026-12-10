@@ -10,7 +10,10 @@ namespace SilverScreen.Shell.Header;
 [View(Composable = true)]
 public sealed partial class SearchHeaderButtonView : View<MenuButton>
 {
-    public void Open() => Root.Popup();
+    public void Open()
+    {
+        Root.Popup();
+    }
 
     private void OnClosed()
     {

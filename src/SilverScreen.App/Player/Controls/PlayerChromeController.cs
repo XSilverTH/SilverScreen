@@ -8,12 +8,12 @@ internal sealed class PlayerChromeController
 {
     private static readonly TimeSpan ControlsIdleDelay = TimeSpan.FromMilliseconds(1_500);
     private static readonly TimeSpan HideFadeDelay = TimeSpan.FromMilliseconds(250);
-
-    private readonly LifetimeScope _lifetime;
     private readonly AsyncScope _async;
     private readonly Widget _centerControls;
     private readonly Func<bool> _hasOpenPopover;
     private readonly Widget _headerBar;
+
+    private readonly LifetimeScope _lifetime;
     private readonly Action? _onActivity;
     private readonly Action<bool>? _onControlsVisibilityChanged;
     private readonly Action<double, double>? _onPointerMoved;
@@ -175,9 +175,13 @@ internal sealed class PlayerChromeController
         control.AddCssClass("player-chrome-hidden");
     }
 
-    private void OnMotion(EventControllerMotion sender, EventControllerMotion.MotionSignalArgs args) =>
+    private void OnMotion(EventControllerMotion sender, EventControllerMotion.MotionSignalArgs args)
+    {
         RegisterPointerActivity(args.X, args.Y);
+    }
 
-    private void OnPressed(GestureClick sender, GestureClick.PressedSignalArgs args) =>
+    private void OnPressed(GestureClick sender, GestureClick.PressedSignalArgs args)
+    {
         RegisterActivity();
+    }
 }

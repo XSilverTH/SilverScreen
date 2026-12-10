@@ -29,22 +29,22 @@ public sealed partial class SubscriptionsView(
     private static readonly ILogger Logger = Log.ForContext<SubscriptionsView>();
     private bool _loaded;
 
+    public bool IsLoading =>
+        viewModel.State.IsLoading ||
+        ((SubscriptionsVideoListHost.MountedView as VideoListView)?.IsLoading ?? false);
+
     public static void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped(static sp => new SubscriptionsViewModel(
             sp.GetRequiredService<IAuthenticatedSubscriptionsService>(),
             sp.GetRequiredService<IChannelService>(),
             sp.GetRequiredService<ISessionService>(),
-            subscribeSessionEvents: true,
-            openWebLogin: null,
-            authService: sp.GetService<INativeAuthService>()));
+            true,
+            null,
+            sp.GetService<INativeAuthService>()));
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<SubscriptionsViewModel>());
         services.AddScoped<SubscriptionsBarActions>();
     }
-
-    public bool IsLoading =>
-        viewModel.State.IsLoading ||
-        ((SubscriptionsVideoListHost.MountedView as VideoListView)?.IsLoading ?? false);
 
     protected override void OnInitialized()
     {
@@ -74,6 +74,8 @@ public sealed partial class SubscriptionsView(
         }
     }
 
-    private void OnLoadingChanged(object? sender, bool _) =>
+    private void OnLoadingChanged(object? sender, bool _)
+    {
         refreshCoordinator.NotifyLoadingChanged();
+    }
 }

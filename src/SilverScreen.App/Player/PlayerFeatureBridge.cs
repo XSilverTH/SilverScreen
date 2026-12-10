@@ -1,6 +1,5 @@
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
-using SilverScreen.Player.RichText;
 using Window = Gtk.Window;
 
 namespace SilverScreen.Player;
@@ -18,11 +17,17 @@ public sealed class PlayerFeatureBridge
     public Action RegisterChromeActivity { get; set; } = static () => { };
     public Action CloseComments { get; set; } = static () => { };
     public Action<string> OpenExternalLink { get; set; } = static _ => { };
-    public Func<PlaybackRequest, Task<string>> PresentRequestAsync { get; set; } = static _ => Task.FromResult(string.Empty);
+
+    public Func<PlaybackRequest, Task<string>> PresentRequestAsync { get; set; } =
+        static _ => Task.FromResult(string.Empty);
+
     public Action<VideoSummary>? PlayVideoRequested { get; set; }
 }
 
 internal sealed class EmbeddedPlayerPlaybackBridge(PlayerFeatureBridge bridge) : IPlaybackService
 {
-    public Task<string> PlayAsync(PlaybackRequest request) => bridge.PresentRequestAsync(request);
+    public Task<string> PlayAsync(PlaybackRequest request)
+    {
+        return bridge.PresentRequestAsync(request);
+    }
 }

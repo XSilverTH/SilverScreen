@@ -1,6 +1,7 @@
 using Adw;
 using Gdk;
 using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Domain;
 using Constants = Gdk.Constants;
@@ -34,18 +35,18 @@ public sealed partial class VideoCardView(VideoCardServices services)
 
         var click = GestureClick.New();
         click.Button = 0;
-        GObject.SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = OnCardReleased;
+        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = OnCardReleased;
         click.OnReleased += onReleased;
         Card.AddController(click);
 
         var rightClick = GestureClick.New();
         rightClick.Button = 3;
-        GObject.SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onRightClick = OnCardRightClicked;
+        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onRightClick = OnCardRightClicked;
         rightClick.OnPressed += onRightClick;
         Card.AddController(rightClick);
 
         var keyController = EventControllerKey.New();
-        GObject.ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnKeyPressed;
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnKeyPressed;
         keyController.OnKeyPressed += onKey;
         Card.AddController(keyController);
 
@@ -80,7 +81,10 @@ public sealed partial class VideoCardView(VideoCardServices services)
         });
     }
 
-    private void OnContextMenuRequested() => _contextMenu?.ShowAt();
+    private void OnContextMenuRequested()
+    {
+        _contextMenu?.ShowAt();
+    }
 
     private void OnCardReleased(GestureClick sender, GestureClick.ReleasedSignalArgs args)
     {

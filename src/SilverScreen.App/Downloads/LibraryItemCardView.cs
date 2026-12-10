@@ -109,7 +109,7 @@ public sealed partial class LibraryItemCardView(
         actions.Add("add-to-queue", () => AddToQueue(entry));
         actions.Add("open-folder", () => OpenContainingFolder(entry));
         actions.Add("open-channel", () => OpenChannel(entry));
-        actions.Add("remove-index", () => library.RemoveAsync(entry.Video.Id, false).FireAndForget(Logger));
+        actions.Add("remove-index", () => library.RemoveAsync(entry.Video.Id).FireAndForget(Logger));
         actions.Add("delete-disk", () => ConfirmDeleteFromDiskAsync(entry).FireAndForget(Logger));
 
         TitleLabel.SetText(entry.Video.Title);

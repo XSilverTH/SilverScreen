@@ -8,8 +8,8 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
     : View<Bin, AccountViewModel>(viewModel)
 {
     private bool _editing;
-    private bool _statusWired;
     private bool _manualWired;
+    private bool _statusWired;
 
     protected override void OnViewModelBound()
     {
@@ -33,15 +33,12 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
 
         var isReady = ViewModel.PresentationStatus == AccountProfilePresentationStatus.Ready;
         if (isReady)
-        {
             ViewAsync.Run(async ct =>
             {
                 await SignedInHost.LoadAsync(ct);
                 AccountStack.VisibleChildName = "signed_in";
             });
-        }
         else
-        {
             ViewAsync.Run(async ct =>
             {
                 if (await StatusHost.LoadAsync(ct) is AccountStatusPageView status)
@@ -50,7 +47,6 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
                     AccountStack.VisibleChildName = "status";
                 }
             });
-        }
     }
 
     private void WireStatusPage(AccountStatusPageView status)

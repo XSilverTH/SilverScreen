@@ -7,8 +7,8 @@ namespace SilverScreen.Shell;
 public sealed class InitialQueryState
 {
     private readonly Lock _lock = new();
-    private string? _pendingQuery;
     private Action<string>? _handler;
+    private string? _pendingQuery;
 
     public void Submit(string query)
     {

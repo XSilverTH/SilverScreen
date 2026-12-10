@@ -3,7 +3,9 @@ using Gdk;
 using GdkPixbuf;
 using Giral;
 using Giral.Adwaita;
+using GObject;
 using Gtk;
+using Pango;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
@@ -29,12 +31,12 @@ public sealed partial class PlayerInfoPanelView(
     private static readonly ILogger Logger = Log.ForContext<PlayerInfoPanelView>();
 
     private readonly List<Texture> _loadedTextures = [];
-    private PlayerVideoInfoLoader? _loader;
-    private RichTextViewController? _descriptionController;
-    private CollectionModel<string, string>? _tagsModel;
-    private CancellationTokenSource? _metadataCts;
     private bool _bottomEdgeActive;
     private VideoSummary? _currentVideo;
+    private RichTextViewController? _descriptionController;
+    private PlayerVideoInfoLoader? _loader;
+    private CancellationTokenSource? _metadataCts;
+    private CollectionModel<string, string>? _tagsModel;
 
     public Widget CueWidget => PlayerInfoCueRevealer;
     public bool IsOpen { get; private set; }
@@ -68,7 +70,7 @@ public sealed partial class PlayerInfoPanelView(
                 {
                     var tag = itemCtx.Item;
                     chip.SetLabel($"#{tag}");
-                    GObject.SignalHandler<Button> onClicked = (_, _) =>
+                    SignalHandler<Button> onClicked = (_, _) =>
                         linkRouter.Activate($"{RichLabelMarkup.HashtagScheme}{tag}");
                     chip.OnClicked += onClicked;
                     itemCtx.Lifetime.OnRetire(() => chip.OnClicked -= onClicked);
@@ -184,8 +186,15 @@ public sealed partial class PlayerInfoPanelView(
         PlayerInfoCueRevealer.RevealChild = inZone;
     }
 
-    private void OnBackdropClicked() => Close();
-    private void OnCloseButtonClicked() => Close();
+    private void OnBackdropClicked()
+    {
+        Close();
+    }
+
+    private void OnCloseButtonClicked()
+    {
+        Close();
+    }
 
     private void OnCueButtonClicked()
     {
@@ -262,7 +271,7 @@ public sealed partial class PlayerInfoPanelView(
             PlayerInfoGamesList,
             details.Games,
             "input-gaming-symbolic",
-            isPortrait: true,
+            true,
             ct,
             PlayerInfoGamesHeading,
             "Game",
@@ -272,7 +281,7 @@ public sealed partial class PlayerInfoPanelView(
             PlayerInfoMusicList,
             details.Music,
             "folder-music-symbolic",
-            isPortrait: false,
+            false,
             ct);
         PopulateTagsSection(details);
     }
@@ -342,7 +351,7 @@ public sealed partial class PlayerInfoPanelView(
         var valLabel = Label.New(valueText);
         valLabel.Xalign = 1;
         valLabel.Valign = Align.Center;
-        valLabel.Ellipsize = Pango.EllipsizeMode.End;
+        valLabel.Ellipsize = EllipsizeMode.End;
         valLabel.AddCssClass("player-info-detail-value");
 
         rowBox.Append(icon);
@@ -416,7 +425,7 @@ public sealed partial class PlayerInfoPanelView(
 
         var titleLabel = Label.New(item.Title);
         titleLabel.Xalign = 0;
-        titleLabel.Ellipsize = Pango.EllipsizeMode.End;
+        titleLabel.Ellipsize = EllipsizeMode.End;
         titleLabel.AddCssClass("player-info-attr-title");
         textBox.Append(titleLabel);
 
@@ -425,7 +434,7 @@ public sealed partial class PlayerInfoPanelView(
         {
             var subLabel = Label.New(subtitleText);
             subLabel.Xalign = 0;
-            subLabel.Ellipsize = Pango.EllipsizeMode.End;
+            subLabel.Ellipsize = EllipsizeMode.End;
             subLabel.AddCssClass("caption");
             subLabel.AddCssClass("dim-label");
             textBox.Append(subLabel);
@@ -523,17 +532,14 @@ public sealed partial class PlayerInfoPanelView(
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (details.Hashtags is not null)
-        {
             foreach (var raw in details.Hashtags)
             {
                 var clean = raw.Trim().TrimStart('#');
                 if (!string.IsNullOrWhiteSpace(clean) && seen.Add(clean))
                     combined.Add(clean);
             }
-        }
 
         if (details.Tags is not null)
-        {
             foreach (var raw in details.Tags)
             {
                 var clean = raw.Trim().TrimStart('#');
@@ -542,7 +548,6 @@ public sealed partial class PlayerInfoPanelView(
                 if (combined.Count >= MaxDisplayedTags)
                     break;
             }
-        }
 
         _tagsModel?.SetItems(combined.Take(MaxDisplayedTags).ToArray());
         PlayerInfoTagsSection.SetVisible(combined.Count > 0);

@@ -1,5 +1,6 @@
 using Adw;
 using Giral;
+using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Browsing;
@@ -9,7 +10,7 @@ using SilverScreen.Core.Domain;
 namespace SilverScreen.Browsing.Components;
 
 /// <summary>
-///     Virtualized paginated video grid backed by Giral's <see cref="CollectionModel{T, TKey}" />
+///     Virtualized paginated video grid backed by Giral's <see cref="CollectionModel{T,TKey}" />
 ///     and <c>BindItems(...).Template&lt;VideoCardView&gt;()</c>.
 /// </summary>
 [View(Composable = true)]
@@ -20,15 +21,15 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
     private const int RefreshScrollStabilizationPasses = 3;
     private static readonly TimeSpan RefreshScrollStabilizationDelay = TimeSpan.FromMilliseconds(16);
     private static readonly ILogger Logger = Log.ForContext<VideoListView>();
-
-    private CollectionModel<VideoSummary, string>? _videoModel;
-    private ScopedDelay? _refreshScrollDelay;
     private Action? _currentStatusAction;
     private int _displayedCount;
     private string? _firstDisplayedId;
     private long _refreshGeneration;
+    private ScopedDelay? _refreshScrollDelay;
     private int _refreshScrollPass;
     private bool _refreshScrollPending;
+
+    private CollectionModel<VideoSummary, string>? _videoModel;
 
     public ScrolledWindow ScrolledWindow => VideoListScrolledWindow;
     public Adjustment? Vadjustment => IsInitialized ? VideoListScrolledWindow.Vadjustment : null;
@@ -48,7 +49,7 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
 
         if (VideoListScrolledWindow.Vadjustment is { } vadj)
         {
-            GObject.SignalHandler<Adjustment> onScroll = (_, _) => OnScrollValueChanged();
+            SignalHandler<Adjustment> onScroll = (_, _) => OnScrollValueChanged();
             vadj.OnValueChanged += onScroll;
             Lifetime.OnRetire(() => vadj.OnValueChanged -= onScroll);
         }
@@ -161,8 +162,10 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
         RefreshAsync().FireAndForget(Logger);
     }
 
-    private void OnPaginationRetryClicked() =>
+    private void OnPaginationRetryClicked()
+    {
         source.LoadMoreAsync(GetBatchSize()).FireAndForget(Logger);
+    }
 
     private void OnScrollValueChanged()
     {
@@ -174,12 +177,14 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
         source.LoadMoreAsync(GetBatchSize()).FireAndForget(Logger);
     }
 
-    private void OnStateChanged(object? sender, VideoListPresentationState state) =>
+    private void OnStateChanged(object? sender, VideoListPresentationState state)
+    {
         ViewAsync.Post(() =>
         {
             RefreshLoadingChanged?.Invoke(this, state.IsLoading || state.IsLoadingMore);
             Render(state);
         });
+    }
 
     private void Render(VideoListPresentationState state)
     {

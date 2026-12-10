@@ -21,16 +21,16 @@ public sealed class PlaybackTests
             var executable = Path.Combine(directory.FullName, "fake-mpv");
             var launchLog = Path.Combine(directory.FullName, "stock-arguments");
             File.WriteAllText(executable, $$"""
-                #!/bin/sh
-                for arg in "$@"; do
-                    if [ "$arg" = "{{directUrl}}" ]; then
-                        printf '%s\n' "$@" > "${0%/*}/arguments.tmp"
-                        mv "${0%/*}/arguments.tmp" "${0%/*}/stock-arguments"
-                        exit 0
-                    fi
-                done
-                exit 1
-                """);
+                                            #!/bin/sh
+                                            for arg in "$@"; do
+                                                if [ "$arg" = "{{directUrl}}" ]; then
+                                                    printf '%s\n' "$@" > "${0%/*}/arguments.tmp"
+                                                    mv "${0%/*}/arguments.tmp" "${0%/*}/stock-arguments"
+                                                    exit 0
+                                                fi
+                                            done
+                                            exit 1
+                                            """);
             File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             var resolver = new FakeMediaResolver
             {
@@ -54,7 +54,7 @@ public sealed class PlaybackTests
         }
         finally
         {
-            directory.Delete(recursive: true);
+            directory.Delete(true);
         }
     }
 
@@ -532,12 +532,16 @@ public sealed class PlaybackTests
         {
         }
     }
+
     private sealed class ManualTimeProvider(DateTimeOffset initialUtcNow) : TimeProvider
     {
-        private DateTimeOffset _utcNow = initialUtcNow;
         private ManualTimer? _timer;
+        private DateTimeOffset _utcNow = initialUtcNow;
 
-        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _utcNow;
+        }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -554,13 +558,24 @@ public sealed class PlaybackTests
 
     private sealed class ManualTimer(TimerCallback callback, object? state, TimeSpan dueTime) : ITimer
     {
-        private TimeSpan _remaining = dueTime;
         private bool _disposed;
+        private TimeSpan _remaining = dueTime;
 
         public bool Change(TimeSpan newDueTime, TimeSpan period)
         {
             _remaining = newDueTime;
             return !_disposed;
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
         }
 
         public void Advance(TimeSpan delta)
@@ -575,14 +590,6 @@ public sealed class PlaybackTests
 
             _disposed = true;
             callback(state);
-        }
-
-        public void Dispose() => _disposed = true;
-
-        public ValueTask DisposeAsync()
-        {
-            Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }

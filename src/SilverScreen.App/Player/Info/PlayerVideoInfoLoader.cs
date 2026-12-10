@@ -13,8 +13,8 @@ namespace SilverScreen.Player.Info;
 internal sealed class PlayerVideoInfoLoader
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerVideoInfoLoader>();
-    private readonly IYouTubeMediaResolver _mediaResolver;
     private readonly AsyncScope _async;
+    private readonly IYouTubeMediaResolver _mediaResolver;
     private CancellationTokenSource? _cancellation;
     private int _generation;
 
@@ -50,7 +50,8 @@ internal sealed class PlayerVideoInfoLoader
         YouTubeVideoDetailsResult result;
         try
         {
-            result = await _mediaResolver.GetVideoDetailsAsync(videoId, false, cancellation.Token).ConfigureAwait(false);
+            result = await _mediaResolver.GetVideoDetailsAsync(videoId, false, cancellation.Token)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -96,5 +97,8 @@ internal sealed class PlayerVideoInfoLoader
         return string.Join(" · ", parts);
     }
 
-    public static string FormatMarkup(string description) => RichLabelMarkup.Build(description);
+    public static string FormatMarkup(string description)
+    {
+        return RichLabelMarkup.Build(description);
+    }
 }

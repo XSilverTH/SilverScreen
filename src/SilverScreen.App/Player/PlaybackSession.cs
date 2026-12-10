@@ -95,6 +95,14 @@ public sealed class PlaybackSession : IDisposable
     public bool CanResume => ResumePrompt == ResumePromptMode.Resume;
     public bool CanRestart => ResumePrompt == ResumePromptMode.Restart;
 
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _preferences.PreferencesChanged -= OnPreferencesChanged;
+        Reset();
+    }
+
     /// <summary>
     ///     Returns <c>true</c> when the target video of <paramref name="request" /> matches the
     ///     currently active video in this session.
@@ -109,14 +117,6 @@ public sealed class PlaybackSession : IDisposable
         return targetVideo is not null &&
                !string.IsNullOrWhiteSpace(targetVideo.Id) &&
                string.Equals(CurrentVideo.Id, targetVideo.Id, StringComparison.Ordinal);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        _preferences.PreferencesChanged -= OnPreferencesChanged;
-        Reset();
     }
 
     public event Action<VideoSummary, int>? VideoChanged;
@@ -621,7 +621,9 @@ public sealed class PlaybackSession : IDisposable
             SponsorBlockPromptChanged?.Invoke(candidate);
         }
         else if (candidate is null)
+        {
             DismissSponsorBlockPrompt();
+        }
     }
 
     private async Task FetchSponsorBlockAsync(
@@ -691,7 +693,7 @@ public sealed class PlaybackSession : IDisposable
 
         if (!result.IsSuccess || result.Details is null) return;
 
-        MergeEngagement(result.Details.LikeCount, hasLikes: true, dislikes: null, hasDislikes: false);
+        MergeEngagement(result.Details.LikeCount, true, null, false);
     }
 
     private async Task FetchDislikesAsync(string videoId, long version, CancellationToken cancellationToken)
@@ -715,7 +717,7 @@ public sealed class PlaybackSession : IDisposable
             !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
             return;
 
-        MergeEngagement(likes: null, hasLikes: false, engagement?.Dislikes, hasDislikes: true);
+        MergeEngagement(null, false, engagement?.Dislikes, true);
     }
 
     private void MergeEngagement(long? likes, bool hasLikes, long? dislikes, bool hasDislikes)
@@ -766,7 +768,7 @@ public sealed class PlaybackSession : IDisposable
             RydEnabled = preferences.RydEnabled;
             if (!RydEnabled)
             {
-                MergeEngagement(likes: null, hasLikes: false, dislikes: null, hasDislikes: true);
+                MergeEngagement(null, false, null, true);
                 RydEnabledChanged?.Invoke(false);
             }
             else

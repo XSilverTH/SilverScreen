@@ -1,9 +1,11 @@
 using System.Security;
 using Giral;
+using GObject;
 using Gtk;
 using Pango;
 using Serilog;
 using SilverScreen.Core.Common;
+using Functions = Gdk.Functions;
 
 namespace SilverScreen.Browsing.Search;
 
@@ -15,10 +17,10 @@ public sealed partial class SearchPopoverView(
     : View<Box>
 {
     private static readonly ILogger Logger = Log.ForContext<SearchPopoverView>();
-    private ScopedOperation<string, (string Query, IReadOnlyList<string> Suggestions)>? _suggestOp;
     private string[] _currentSuggestions = [];
     private string _originalTypedQuery = string.Empty;
     private int _selectedSuggestionIndex = -1;
+    private ScopedOperation<string, (string Query, IReadOnlyList<string> Suggestions)>? _suggestOp;
     private bool _suppressSearchChanged;
 
     protected override void OnInitialized()
@@ -28,12 +30,13 @@ public sealed partial class SearchPopoverView(
         SuggestionsList.CanFocus = false;
         SuggestionsList.FocusOnClick = false;
 
-        GObject.SignalHandler<ListBox, ListBox.RowActivatedSignalArgs> onRowActivated = OnSuggestionRowActivated;
+        SignalHandler<ListBox, ListBox.RowActivatedSignalArgs> onRowActivated = OnSuggestionRowActivated;
         SuggestionsList.OnRowActivated += onRowActivated;
 
         var searchKeyController = EventControllerKey.New();
         searchKeyController.SetPropagationPhase(PropagationPhase.Capture);
-        GObject.ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnSearchKeyPressed;
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
+            OnSearchKeyPressed;
         searchKeyController.OnKeyPressed += onKey;
         SearchEntry.AddController(searchKeyController);
 
@@ -46,7 +49,7 @@ public sealed partial class SearchPopoverView(
 
         _suggestOp = ViewAsync.LatestWins<string, (string Query, IReadOnlyList<string> Suggestions)>(
             async (query, ct) => (query, await viewModel.FetchSuggestionsAsync(query, ct).ConfigureAwait(false)),
-            publish: result => UpdateSuggestions(result.Query, result.Suggestions),
+            result => UpdateSuggestions(result.Query, result.Suggestions),
             debounce: TimeSpan.FromMilliseconds(200));
     }
 
@@ -70,7 +73,10 @@ public sealed partial class SearchPopoverView(
             DismissSuggestions();
     }
 
-    private void OnSearchEntryActivated() => Submit(SearchEntry.GetText());
+    private void OnSearchEntryActivated()
+    {
+        Submit(SearchEntry.GetText());
+    }
 
     private void Submit(string query)
     {
@@ -102,8 +108,8 @@ public sealed partial class SearchPopoverView(
         if (IsRetired)
             return false;
 
-        var keyval = Gdk.Functions.KeyvalToLower(args.Keyval);
-        var keyName = Gdk.Functions.KeyvalName(keyval);
+        var keyval = Functions.KeyvalToLower(args.Keyval);
+        var keyName = Functions.KeyvalName(keyval);
 
         switch (keyName)
         {
@@ -301,13 +307,11 @@ public sealed partial class SearchPopoverView(
     private void PopdownHostPopover()
     {
         for (var parent = Root.GetParent(); parent is not null; parent = parent.GetParent())
-        {
             if (parent is Popover popover)
             {
                 popover.Popdown();
                 return;
             }
-        }
     }
 
     private static string FormatSuggestionMarkup(string rawQuery, string suggestion)

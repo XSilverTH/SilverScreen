@@ -24,15 +24,10 @@ public sealed partial class QueueView(
     : View<Box>, IFeatureScope
 {
     private static readonly ILogger Logger = Log.ForContext<QueueView>();
+    private DownloadActionHelper.PresetPopoverHandle? _downloadPopover;
 
     private CollectionModel<QueueItem, Guid>? _queueModel;
-    private DownloadActionHelper.PresetPopoverHandle? _downloadPopover;
     private Action<int>? _trackJumpRequested;
-
-    public static void ConfigureServices(IServiceCollection services)
-    {
-        services.AddScoped<QueueRowCoordinator>();
-    }
 
     public Action<int>? TrackJumpRequested
     {
@@ -43,6 +38,11 @@ public sealed partial class QueueView(
             if (IsInitialized)
                 QueueFooter.Visible = viewModel.State.IsVisible && value is null;
         }
+    }
+
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        services.AddScoped<QueueRowCoordinator>();
     }
 
     public event EventHandler? CloseRequested;
@@ -81,11 +81,15 @@ public sealed partial class QueueView(
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
     }
 
-    private void OnCloseButtonClicked() =>
+    private void OnCloseButtonClicked()
+    {
         CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
 
-    private void OnClearButtonClicked() =>
+    private void OnClearButtonClicked()
+    {
         viewModel.Clear();
+    }
 
     private void OnDownloadAllButtonClicked()
     {
@@ -102,8 +106,10 @@ public sealed partial class QueueView(
             ref _downloadPopover);
     }
 
-    private void OnPlayButtonClicked() =>
+    private void OnPlayButtonClicked()
+    {
         PlayAllAndReportAsync().FireAndForget(Logger);
+    }
 
     private async Task PlayAllAndReportAsync()
     {
@@ -154,7 +160,8 @@ public sealed partial class QueueView(
         QueueEmptyPage.Visible = !state.IsVisible;
         QueueScrolledWindow.Visible = state.IsVisible;
         QueueFooter.Visible = state.IsVisible && _trackJumpRequested is null;
-        QueueDownloadButton.Visible = state.IsVisible && viewModel.Downloads is not null && viewModel.Preferences is not null;
+        QueueDownloadButton.Visible =
+            state.IsVisible && viewModel.Downloads is not null && viewModel.Preferences is not null;
         QueuePlayButton.Sensitive = state.CanPlay;
         QueuePlayStack.VisibleChildName = state.IsLaunching ? "launching" : "idle";
         QueuePlaySpinner.Spinning = state.IsLaunching;

@@ -17,13 +17,13 @@ internal sealed class PlayerStatsController
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(350);
     private static readonly ILogger Logger = Log.ForContext<PlayerStatsController>();
+    private readonly AsyncScope _async;
 
     private readonly Label _label;
     private readonly LifetimeScope _lifetime;
-    private readonly AsyncScope _async;
+    private readonly ScopedOperation<(int Page, string Accent), (int Page, string Markup)> _refreshOp;
     private readonly Revealer _revealer;
     private readonly Func<bool, PlaybackStats?> _statsProvider;
-    private readonly ScopedOperation<(int Page, string Accent), (int Page, string Markup)> _refreshOp;
     private IDisposable? _refreshTimer;
 
     private PlayerStatsController(
@@ -105,7 +105,10 @@ internal sealed class PlayerStatsController
         }
     }
 
-    private void OnRevealerUnmap(Widget sender, EventArgs args) => Close();
+    private void OnRevealerUnmap(Widget sender, EventArgs args)
+    {
+        Close();
+    }
 
     private static string GetAccentColorHex()
     {

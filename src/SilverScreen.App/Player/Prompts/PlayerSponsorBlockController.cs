@@ -13,8 +13,9 @@ internal sealed class PlayerSponsorBlockController
     private static readonly TimeSpan SkipPromptDuration =
         TimeSpan.FromMilliseconds(PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds);
 
-    private readonly LifetimeScope _lifetime;
     private readonly AsyncScope _async;
+
+    private readonly LifetimeScope _lifetime;
     private readonly IPreferencesService _preferences;
     private readonly PlaybackSession _session;
     private readonly Button _skipButton;
@@ -77,10 +78,13 @@ internal sealed class PlayerSponsorBlockController
         });
     }
 
-    private void OnSegmentsChanged(IReadOnlyList<SponsorBlockSegment> segments) =>
+    private void OnSegmentsChanged(IReadOnlyList<SponsorBlockSegment> segments)
+    {
         _async.Post(() => _timelineDrawingArea.QueueDraw());
+    }
 
-    private void OnPromptChanged(SponsorBlockSegment? segment) =>
+    private void OnPromptChanged(SponsorBlockSegment? segment)
+    {
         _async.Post(() =>
         {
             if (segment is not null)
@@ -88,20 +92,25 @@ internal sealed class PlayerSponsorBlockController
             else
                 HideManualPrompt();
         });
+    }
 
-    private void OnSessionEnded() =>
+    private void OnSessionEnded()
+    {
         _async.Post(() =>
         {
             HideManualPrompt();
             _timelineDrawingArea.QueueDraw();
         });
+    }
 
-    private void OnSessionFailed(string detail) =>
+    private void OnSessionFailed(string detail)
+    {
         _async.Post(() =>
         {
             HideManualPrompt();
             _timelineDrawingArea.QueueDraw();
         });
+    }
 
     private void DrawTimeline(DrawingArea drawingArea, Context context, int width, int height)
     {

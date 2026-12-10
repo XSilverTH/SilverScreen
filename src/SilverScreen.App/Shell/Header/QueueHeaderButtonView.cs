@@ -26,5 +26,8 @@ public sealed partial class QueueHeaderButtonView(QueueViewModel viewModel)
             BindingFlags.Bidirectional | BindingFlags.SyncCreate);
     }
 
-    public void CloseQueue() => Root.Active = false;
+    public void CloseQueue()
+    {
+        Root.Active = false;
+    }
 }

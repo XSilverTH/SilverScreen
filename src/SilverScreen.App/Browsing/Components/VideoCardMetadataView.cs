@@ -1,6 +1,7 @@
 using System.Globalization;
 using Gdk;
 using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Domain;
 using Constants = Gdk.Constants;
@@ -18,12 +19,13 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
     {
         var channelClick = GestureClick.New();
         channelClick.Button = 1;
-        GObject.SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onClick = OnChannelReleased;
+        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onClick = OnChannelReleased;
         channelClick.OnReleased += onClick;
         Channel.AddController(channelClick);
 
         var channelKey = EventControllerKey.New();
-        GObject.ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnChannelKeyPressed;
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
+            OnChannelKeyPressed;
         channelKey.OnKeyPressed += onKey;
         Channel.AddController(channelKey);
 
@@ -108,8 +110,6 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
             video is { ChannelUrl: { } url, ChannelName: { } name } &&
             !string.IsNullOrWhiteSpace(url) &&
             !url.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
-        {
             navigation.NavigateToChannel(url, name);
-        }
     }
 }

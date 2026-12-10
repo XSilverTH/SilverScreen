@@ -133,13 +133,11 @@ public sealed partial class DownloadOptionsDialog(
         var normalized = desired.NormalizeForMode(mode);
         var idx = -1;
         for (var i = 0; i < _activeContainers.Count; i++)
-        {
             if (_activeContainers[i] == normalized)
             {
                 idx = i;
                 break;
             }
-        }
 
         ContainerRow.Selected = (uint)Math.Max(0, idx);
     }
@@ -344,7 +342,10 @@ public sealed partial class DownloadOptionsDialog(
         prompt.Present(Root);
     }
 
-    private void OnCancelClicked() => ticket.Close();
+    private void OnCancelClicked()
+    {
+        ticket.Close();
+    }
 
     private void OnConfirmClicked()
     {

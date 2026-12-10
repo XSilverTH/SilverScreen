@@ -854,6 +854,7 @@ public sealed class PlaybackSessionTests : IDisposable
     {
         public Dictionary<string, VideoEngagement> Engagements { get; } = new(StringComparer.Ordinal);
         public int CallCount { get; private set; }
+        public TaskCompletionSource<VideoEngagement?>? Pending { get; set; }
 
         public Task<VideoEngagement?> GetEngagementAsync(string videoId, CancellationToken cancellationToken = default)
         {
@@ -863,8 +864,6 @@ public sealed class PlaybackSessionTests : IDisposable
             Engagements.TryGetValue(videoId, out var engagement);
             return Task.FromResult(engagement);
         }
-        public TaskCompletionSource<VideoEngagement?>? Pending { get; set; }
-
     }
 
     private sealed class FakeYouTubeMediaResolver : IYouTubeMediaResolver
