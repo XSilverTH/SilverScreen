@@ -43,8 +43,8 @@ public sealed class NavigationPageChangedEventArgs(
     NavigationEntry currentEntry,
     bool isBackNavigation = false) : EventArgs
 {
-    public NavigationEntry PreviousEntry { get; } = previousEntry;
-    public NavigationEntry CurrentEntry { get; } = currentEntry;
+    private NavigationEntry PreviousEntry { get; } = previousEntry;
+    private NavigationEntry CurrentEntry { get; } = currentEntry;
     public NavigationPage PreviousPage => PreviousEntry.Page;
     public NavigationPage CurrentPage => CurrentEntry.Page;
     public object? PreviousParameter => PreviousEntry.Parameter;
@@ -124,13 +124,10 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         if (CurrentEntry == target)
             return false;
 
-        if (_dispatcher is not null && !_dispatcher.CheckAccess())
-        {
-            _dispatcher.Post(() => NavigateTo(page, parameter));
-            return true;
-        }
+        if (_dispatcher is null || _dispatcher.CheckAccess()) return NavigateInternal(target, true, false);
+        _dispatcher.Post(() => NavigateTo(page, parameter));
+        return true;
 
-        return NavigateInternal(target, true, false);
     }
 
     public bool NavigateToChannel(string channelUrl, string? channelName = null)
@@ -222,7 +219,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
 
     public static string? GetPrimaryTabId(NavigationPage page)
     {
-        return PrimaryTabIds.TryGetValue(page, out var id) ? id : null;
+        return PrimaryTabIds.GetValueOrDefault(page);
     }
 
     private bool NavigateInternal(NavigationEntry target, bool pushToBackStack, bool isBackNavigation)
@@ -280,7 +277,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
                 if (previous.Page != NavigationPage.Player && nav.CanGoBack)
                     await nav.BackAsync();
             }
-            else if (target.Page == NavigationPage.Channel && target.Parameter is ChannelNavigationArgs channelArgs)
+            else if (target is { Page: NavigationPage.Channel, Parameter: ChannelNavigationArgs channelArgs })
             {
                 var route = NavigationRoute.For<ChannelView, ChannelNavigationArgs, NavigationUnit>(
                     target.DisplayTitle,
@@ -346,14 +343,12 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
             return;
 
         // Handle native Adw.NavigationView pop (e.g. swipe-back gesture)
-        if (CurrentEntry.Page is NavigationPage.Channel or NavigationPage.Search &&
-            _backStack.Count > 0 &&
-            _navigationController.Depth <= _backStack.Count)
-        {
-            var previous = CurrentEntry;
-            CurrentEntry = _backStack.Pop();
-            NotifyStateChanged(previous, CurrentEntry, true);
-        }
+        if (CurrentEntry.Page is not (NavigationPage.Channel or NavigationPage.Search) ||
+            _backStack.Count <= 0 ||
+            _navigationController.Depth > _backStack.Count) return;
+        var previous = CurrentEntry;
+        CurrentEntry = _backStack.Pop();
+        NotifyStateChanged(previous, CurrentEntry, true);
     }
 
     private void NotifyStateChanged(NavigationEntry previous, NavigationEntry current, bool isBackNavigation)

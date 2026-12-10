@@ -4,9 +4,9 @@ namespace SilverScreen.Preferences;
 
 internal static class VideoQualityChoices
 {
-    private static readonly VideoQuality[] Values = VideoQualities.All.ToArray();
+    private static readonly VideoQuality[] Values = [.. VideoQualities.All];
 
-    public static string[] Labels => Values.Select(static quality => quality.ToPersistedString()).ToArray();
+    public static string[] Labels => [.. Values.Select(static quality => quality.ToPersistedString())];
 
     public static int IndexOf(VideoQuality quality)
     {

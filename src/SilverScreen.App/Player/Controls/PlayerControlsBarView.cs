@@ -27,10 +27,12 @@ public sealed partial class PlayerControlsBarView(
     private const double MinSpeed = 0.25;
     private const double MaxSpeed = 4.0;
 
-    private static readonly string[] DefaultQualities = VideoQualities.All
-        .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
-        .Select(static quality => quality.ToPersistedString())
-        .ToArray();
+    private static readonly string[] DefaultQualities =
+    [
+        .. VideoQualities.All
+            .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
+            .Select(static quality => quality.ToPersistedString())
+    ];
 
     private static readonly ILogger Logger = Log.ForContext<PlayerControlsBarView>();
 

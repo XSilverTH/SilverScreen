@@ -158,26 +158,6 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         return State.Url is null ? Task.CompletedTask : LoadAsync(State.Url, State.Name, sort, count);
     }
 
-    public void Clear()
-    {
-        ThrowIfDisposed();
-        lock (_lock)
-        {
-            _url = null;
-            _channelId = null;
-            _name = string.Empty;
-            _description = null;
-            _avatarUrl = null;
-            _subscriberCount = null;
-            _isSubscribed = false;
-            _isSubscriptionBusy = false;
-            _channelGeneration++;
-        }
-
-        _engine.Reset();
-        State = ChannelViewState.Empty;
-    }
-
     public ChannelNavigationState CaptureNavigationState()
     {
         ThrowIfDisposed();

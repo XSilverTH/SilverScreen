@@ -3,7 +3,6 @@ using Giral;
 using Giral.Adwaita;
 using Gtk;
 using Serilog;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Preferences;
@@ -334,7 +333,7 @@ public sealed partial class DownloadOptionsDialog(
             var updated = new List<DownloadPreset>(prefs.DownloadPresets) { preset };
             preferencesService.SavePreferences(prefs with
             {
-                DownloadPresets = new EquatableArray<DownloadPreset>([.. updated])
+                DownloadPresets = [.. updated]
             });
             notifications?.ShowToast($"Saved preset “{name}”");
         };

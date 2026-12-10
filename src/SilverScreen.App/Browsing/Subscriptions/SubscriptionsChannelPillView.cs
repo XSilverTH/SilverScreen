@@ -123,9 +123,7 @@ public sealed partial class SubscriptionsChannelPillView(
             .OnStateChanged(_ =>
             {
                 if (!IsRetired)
-                    AvatarStack.VisibleChildName = AvatarPicture.Paintable is not null
-                        ? "picture"
-                        : "placeholder";
+                    AvatarStack.VisibleChildName = "picture";
             });
 
         BindingLifetime.OnRetire(() =>
@@ -197,10 +195,7 @@ public sealed partial class SubscriptionsChannelPillView(
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
                 result.LocalPath, AvatarSize, AvatarSize, ct, AvatarSemaphore).ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

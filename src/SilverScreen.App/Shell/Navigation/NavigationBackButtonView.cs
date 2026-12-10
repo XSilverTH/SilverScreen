@@ -13,7 +13,7 @@ public sealed partial class NavigationBackButtonView(ShellNavigator navigator)
 {
     protected override void OnInitialized()
     {
-        var target = Root.GetParent() is ViewHost host ? (Widget)host : Root;
+        Widget target = Root.GetParent() is ViewHost host ? host : Root;
         ViewBindings.Bind(target, w => w.Visible)
             .From(navigator, n => n.ShowShellBackButton);
         ViewBindings.Bind(Root, b => b.Visible)

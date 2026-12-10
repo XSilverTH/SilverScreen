@@ -154,10 +154,7 @@ internal sealed class PlayerChapterOverlay
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-            if (a[i] != b[i])
-                return false;
-        return true;
+        return !a.Where((t, i) => t != b[i]).Any();
     }
 
     private static Box CreateMarkerLine()

@@ -63,11 +63,9 @@ public sealed partial class PlayerPromptStackView(
                       PlayerResumeRevealer.GetVisible() ||
                       PlayerRestartRevealer.GetVisible();
         Root.SetVisible(visible);
-        if (Root.GetParent() is ViewHost host)
-        {
-            host.SetVisible(visible);
-            host.CanTarget = visible;
-        }
+        if (Root.GetParent() is not ViewHost host) return;
+        host.SetVisible(visible);
+        host.CanTarget = visible;
     }
 
     private void OnSponsorBlockSkipButtonClicked()

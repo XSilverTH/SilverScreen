@@ -23,7 +23,6 @@ internal sealed class PlayerSponsorBlockController
     private readonly Revealer _skipRevealer;
     private readonly Scale _timeline;
     private readonly DrawingArea _timelineDrawingArea;
-    private readonly Overlay _timelineOverlay;
     private ScopedDelay? _promptHideDelay;
     private string? _skipButtonColorClass;
 
@@ -43,7 +42,7 @@ internal sealed class PlayerSponsorBlockController
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         _timeline = timeline;
-        _timelineOverlay = timelineOverlay;
+        var timelineOverlay1 = timelineOverlay;
         _skipRevealer = skipRevealer;
         _skipButton = skipButton;
         _skipLabel = skipLabel;
@@ -59,7 +58,7 @@ internal sealed class PlayerSponsorBlockController
         _timelineDrawingArea.Halign = Align.Fill;
         _timelineDrawingArea.Valign = Align.Fill;
         _timelineDrawingArea.SetDrawFunc(DrawTimeline);
-        _timelineOverlay.AddOverlay(_timelineDrawingArea);
+        timelineOverlay1.AddOverlay(_timelineDrawingArea);
 
         _session.SponsorBlockSegmentsChanged += OnSegmentsChanged;
         _session.SponsorBlockPromptChanged += OnPromptChanged;
@@ -74,7 +73,7 @@ internal sealed class PlayerSponsorBlockController
             _session.SessionEnded -= OnSessionEnded;
             _session.Failed -= OnSessionFailed;
             HideManualPrompt();
-            _timelineOverlay.RemoveOverlay(_timelineDrawingArea);
+            timelineOverlay1.RemoveOverlay(_timelineDrawingArea);
         });
     }
 

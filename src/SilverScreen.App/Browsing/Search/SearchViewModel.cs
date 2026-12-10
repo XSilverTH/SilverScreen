@@ -195,15 +195,13 @@ public sealed class SearchViewModel : IVideoListSource
         try
         {
             var parsedUrl = YouTubeUrlParser.Parse(query);
-            if (parsedUrl is YouTubeUrlParseResult.Channel(var channelPath))
+            if (parsedUrl is YouTubeUrlParseResult.Channel(var channelPath) && OpenChannelRequested is not null)
             {
-                if (OpenChannelRequested is not null)
-                {
-                    await OpenChannelRequested(channelPath).ConfigureAwait(false);
-                    return null;
-                }
+                await OpenChannelRequested(channelPath).ConfigureAwait(false);
+                return null;
             }
-            else if (query.StartsWith('@') && !query.Contains(' ') && OpenChannelRequested is not null)
+
+            if (query.StartsWith('@') && !query.Contains(' ') && OpenChannelRequested is not null)
             {
                 await OpenChannelRequested(query).ConfigureAwait(false);
                 return null;

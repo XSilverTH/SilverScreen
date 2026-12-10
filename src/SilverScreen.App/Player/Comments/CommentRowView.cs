@@ -37,7 +37,6 @@ public sealed partial class CommentRowView(
     private int _boundDepth;
     private bool _boundIsEditing;
     private bool _boundIsFirstSibling = true;
-    private bool _boundIsLastInThread = true;
     private bool _boundIsLastSibling = true;
     private bool _boundIsPostingReply;
     private bool _boundIsReplying;
@@ -162,7 +161,6 @@ public sealed partial class CommentRowView(
         _boundDepth = Math.Max(0, rowState.Depth);
         _boundIsFirstSibling = rowState.IsFirstSibling;
         _boundIsLastSibling = rowState.IsLastSibling;
-        _boundIsLastInThread = rowState.IsLastInThread;
         _boundThreadRootCommentId = rowState.ThreadRootCommentId;
         _boundAncestorHasMoreSiblings = rowState.AncestorHasMoreSiblings ?? [];
 
@@ -213,7 +211,7 @@ public sealed partial class CommentRowView(
             (isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread) ||
             (!isTopLevel && rowState.IsLastInThread);
         CommentRepliesButton.SetVisible(showFooterBar);
-        CommentRepliesButton.SetSensitive(isTopLevel ? !rowState.IsLoadingReplies : true);
+        CommentRepliesButton.SetSensitive(!isTopLevel || !rowState.IsLoadingReplies);
         if (showFooterBar)
         {
             var isExpandedBar = !isTopLevel || rowState.RepliesExpanded;
@@ -299,7 +297,6 @@ public sealed partial class CommentRowView(
         CommentBodyOverlay.SetVisible(true);
         _boundIsFirstSibling = true;
         _boundIsLastSibling = true;
-        _boundIsLastInThread = true;
         _boundAncestorHasMoreSiblings = [];
         CommentCard.RemoveCssClass("comment-row-top");
         CommentCard.RemoveCssClass("comment-row-middle");
@@ -400,7 +397,7 @@ public sealed partial class CommentRowView(
         }
     }
 
-    private bool OnCommentTextActivateLink(Label sender, Label.ActivateLinkSignalArgs args)
+    private bool OnCommentTextActivateLink(Label.ActivateLinkSignalArgs args)
     {
         return linkRouter.Activate(args.Uri);
     }
@@ -703,12 +700,18 @@ public sealed partial class CommentRowView(
         CommentCard.RemoveCssClass("comment-row-middle");
         CommentCard.RemoveCssClass("comment-row-bottom");
 
-        if (isTopLevel && !isLastInThread)
-            CommentCard.AddCssClass("comment-row-top");
-        else if (!isTopLevel && !isLastInThread)
-            CommentCard.AddCssClass("comment-row-middle");
-        else if (!isTopLevel && isLastInThread)
-            CommentCard.AddCssClass("comment-row-bottom");
+        switch (isTopLevel)
+        {
+            case true when !isLastInThread:
+                CommentCard.AddCssClass("comment-row-top");
+                break;
+            case false when !isLastInThread:
+                CommentCard.AddCssClass("comment-row-middle");
+                break;
+            case false when isLastInThread:
+                CommentCard.AddCssClass("comment-row-bottom");
+                break;
+        }
     }
 
     private void DrawTreeLines(DrawingArea area, Context cr, int width, int height)
@@ -814,11 +817,9 @@ public sealed partial class CommentRowView(
             sender.SetValue(0);
 
         var nextFullHeight = (int)Math.Ceiling(sender.Upper);
-        if (nextFullHeight != _fullTextHeight)
-        {
-            _fullTextHeight = nextFullHeight;
-            ApplyClipHeight();
-        }
+        if (nextFullHeight == _fullTextHeight) return;
+        _fullTextHeight = nextFullHeight;
+        ApplyClipHeight();
     }
 
     private void ApplyClipHeight()

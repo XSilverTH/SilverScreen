@@ -69,11 +69,9 @@ public sealed partial class PlayerLoadingView(LibMpvPlayer player) : View<Box>
             PlayerLoadingIndicator.SetVisible(false);
         }
 
-        if (_isBuffering != false)
-        {
-            _isBuffering = false;
-            _bufferingPercent = -1;
-            PlayerBufferingIndicator.SetVisible(false);
-        }
+        if (_isBuffering == false) return;
+        _isBuffering = false;
+        _bufferingPercent = -1;
+        PlayerBufferingIndicator.SetVisible(false);
     }
 }

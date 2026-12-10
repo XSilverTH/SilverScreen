@@ -90,12 +90,10 @@ public sealed partial class LibraryItemCardView(
             key.OnKeyPressed -= onKeyPressed;
             Card.RemoveController(key);
 
-            if (_popoverMenu is not null)
-            {
-                _popoverMenu.Popdown();
-                _popoverMenu.Unparent();
-                _popoverMenu = null;
-            }
+            if (_popoverMenu is null) return;
+            _popoverMenu.Popdown();
+            _popoverMenu.Unparent();
+            _popoverMenu = null;
         });
     }
 
@@ -143,9 +141,7 @@ public sealed partial class LibraryItemCardView(
             .OnStateChanged(_ =>
             {
                 if (!IsRetired)
-                    ThumbStack.VisibleChildName = ThumbPicture.Paintable is not null
-                        ? "picture"
-                        : "placeholder";
+                    ThumbStack.VisibleChildName = "picture";
             });
 
         BindingLifetime.OnRetire(() =>
@@ -306,17 +302,15 @@ public sealed partial class LibraryItemCardView(
                 Play(entry, false);
                 return true;
             case Constants.KEY_Menu or Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
-                if (_popoverMenu is not null)
+                if (_popoverMenu is null) return true;
+                _popoverMenu.SetPointingTo(new Rectangle
                 {
-                    _popoverMenu.SetPointingTo(new Rectangle
-                    {
-                        X = Math.Max(0, Card.GetWidth() / 2),
-                        Y = Math.Max(0, Card.GetHeight() / 2),
-                        Width = 1,
-                        Height = 1
-                    });
-                    _popoverMenu.Popup();
-                }
+                    X = Math.Max(0, Card.GetWidth() / 2),
+                    Y = Math.Max(0, Card.GetHeight() / 2),
+                    Width = 1,
+                    Height = 1
+                });
+                _popoverMenu.Popup();
 
                 return true;
             default:

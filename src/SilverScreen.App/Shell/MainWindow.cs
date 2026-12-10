@@ -30,7 +30,6 @@ public sealed partial class MainWindow(
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
     private EmbeddedPlayerView? _embeddedPlayer;
     private NavigationController? _navigationController;
-    private ShellPrimaryView? _primaryView;
     private bool _queueSidebarOpen;
     private Toasts? _toasts;
 
@@ -75,25 +74,22 @@ public sealed partial class MainWindow(
         SignalHandler<Object, Object.NotifySignalArgs> onSplitNotify = (_, _) =>
         {
             _queueSidebarOpen = QueueSplitView.ShowSidebar;
-            if (Actions.TryGetAction("toggle-queue", out var action) && action is not null)
-            {
-                using var state = Variant.NewBoolean(_queueSidebarOpen);
-                action.SetState(state);
-            }
+            if (!Actions.TryGetAction("toggle-queue", out var action) || action is null) return;
+            using var state = Variant.NewBoolean(_queueSidebarOpen);
+            action.SetState(state);
         };
         Object.NotifySignal.Connect(QueueSplitView, onSplitNotify, detail: "show-sidebar");
         Lifetime.OnRetire(() => Object.NotifySignal.Disconnect(QueueSplitView, onSplitNotify));
 
         // 3. Navigation: Adw.NavigationView (NavigationController) + ShellPrimaryView (DestinationSelector)
-        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions(16));
+        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions());
         playerPresenter.Bind(EnsureEmbeddedPlayerAsync, Context.Dispatcher);
-        Lifetime.OnRetire(() => playerPresenter.Detach());
+        Lifetime.OnRetire(playerPresenter.Detach);
 
         ViewAsync.Run(async ct =>
         {
             navigator.WhenPrimaryViewReady(primary =>
             {
-                _primaryView = primary;
                 if (HeaderBarHost.MountedView is ShellHeaderBarView header)
                     header.ViewSwitcher.Stack = primary.ViewStack;
                 ViewSwitcherBar.Stack = primary.ViewStack;
@@ -103,7 +99,7 @@ public sealed partial class MainWindow(
                     primary.Selector,
                     SetPlayerVisibleAsync,
                     Context.Dispatcher);
-                Lifetime.OnRetire(() => navigator.DetachHosts());
+                Lifetime.OnRetire(navigator.DetachHosts);
             });
 
             await _navigationController.PushAsync<ShellPrimaryView>("Home", NavigationCachePolicy.Retain, ct);
@@ -278,14 +274,10 @@ public sealed partial class MainWindow(
             return _embeddedPlayer;
 
         var mounted = await EmbeddedPlayerHost.LoadAsync();
-        if (mounted is EmbeddedPlayerView player)
-        {
-            _embeddedPlayer = player;
-            playerPresenter.Attach(player);
-            return player;
-        }
+        _embeddedPlayer = mounted;
+        playerPresenter.Attach(mounted);
+        return mounted;
 
-        return null;
     }
 
     private async Task SetPlayerVisibleAsync(bool visible)

@@ -200,12 +200,12 @@ static LogEventLevel ResolveLogLevel(string? logLevelOverride)
     };
 }
 
-internal partial class Program
+internal abstract partial class Program
 {
     [LibraryImport("auth_helper", EntryPoint = "run_auth_helper")]
     private static partial int RunAuthHelper();
 
-    internal static void LogExternalDependencyVersions(AppPreferences preferences)
+    private static void LogExternalDependencyVersions(AppPreferences preferences)
     {
         LogToolVersion("yt-dlp", preferences.YtDlpExecutablePath, AppPreferences.DefaultYtDlpExecutablePath,
             "--version",

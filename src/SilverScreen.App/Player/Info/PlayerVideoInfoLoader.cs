@@ -1,9 +1,7 @@
-using System.Globalization;
 using Giral;
 using Serilog;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
-using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Player.Info;
 
@@ -85,20 +83,5 @@ internal sealed class PlayerVideoInfoLoader
         });
 
         return true;
-    }
-
-    public static string FormatStats(YouTubeVideoDetails details)
-    {
-        var parts = new List<string>();
-        if (details.ViewCount is { } viewCount and >= 0)
-            parts.Add($"{viewCount.ToString("N0", CultureInfo.CurrentCulture)} views");
-        if (details.PublishedAt is { } publishedAt)
-            parts.Add($"Published {publishedAt.ToLocalTime():d}");
-        return string.Join(" · ", parts);
-    }
-
-    public static string FormatMarkup(string description)
-    {
-        return RichLabelMarkup.Build(description);
     }
 }

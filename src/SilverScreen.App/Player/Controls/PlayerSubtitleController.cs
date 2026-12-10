@@ -68,19 +68,13 @@ internal sealed class PlayerSubtitleController(
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-            if (a[i] != b[i])
-                return false;
-        return true;
+        return !a.Where((t, i) => t != b[i]).Any();
     }
 
     private static bool HaveSameTrackLabels(IReadOnlyList<LibMpvSubtitleTrack> a, IReadOnlyList<LibMpvSubtitleTrack> b)
     {
         if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-            if (a[i].Id != b[i].Id || !string.Equals(a[i].Label, b[i].Label, StringComparison.Ordinal))
-                return false;
-        return true;
+        return !a.Where((t, i) => t.Id != b[i].Id || !string.Equals(t.Label, b[i].Label, StringComparison.Ordinal)).Any();
     }
 
     public void OnSelectionChanged()
@@ -180,13 +174,7 @@ internal sealed class PlayerSubtitleController(
     private void UpdateButton(string preferredLanguage)
     {
         _lastPreferredLanguage = preferredLanguage;
-        LibMpvSubtitleTrack? track = null;
-        for (var i = 0; i < _tracks.Count; i++)
-        {
-            if (!SubtitleLanguageMatches(_tracks[i].Language, preferredLanguage)) continue;
-            track = _tracks[i];
-            break;
-        }
+        var track = _tracks.FirstOrDefault(t => SubtitleLanguageMatches(t.Language, preferredLanguage));
 
         var sensitive = track is not null;
         var tooltip = track is null

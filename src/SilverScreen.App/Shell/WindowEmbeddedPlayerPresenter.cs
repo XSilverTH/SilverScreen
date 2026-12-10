@@ -33,7 +33,7 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
         if (ensure is null || dispatcher is null)
             return "Window closed.";
 
-        EmbeddedPlayerView? player = null;
+        EmbeddedPlayerView? player;
         if (dispatcher.CheckAccess())
         {
             player = await ensure();
@@ -41,7 +41,7 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
         else
         {
             var tcs = new TaskCompletionSource<EmbeddedPlayerView?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            dispatcher.Post(async () =>
+            dispatcher.Post(async void () =>
             {
                 try
                 {

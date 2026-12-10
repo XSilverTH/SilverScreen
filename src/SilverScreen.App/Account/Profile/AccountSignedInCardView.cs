@@ -44,10 +44,7 @@ public sealed partial class AccountSignedInCardView(
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 128, 128, ct)
                 .ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

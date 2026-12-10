@@ -25,9 +25,4 @@ public sealed partial class QueueHeaderButtonView(QueueViewModel viewModel)
         Root.BindProperty("active", splitView, "show-sidebar",
             BindingFlags.Bidirectional | BindingFlags.SyncCreate);
     }
-
-    public void CloseQueue()
-    {
-        Root.Active = false;
-    }
 }

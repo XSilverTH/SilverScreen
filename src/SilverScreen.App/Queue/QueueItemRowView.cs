@@ -88,9 +88,7 @@ public sealed partial class QueueItemRowView(
             .OnStateChanged(_ =>
             {
                 if (!IsRetired)
-                    ThumbnailStack.VisibleChildName = ThumbnailPicture.Paintable is not null
-                        ? "picture"
-                        : "placeholder";
+                    ThumbnailStack.VisibleChildName = "picture";
             });
 
         BindingLifetime.OnRetire(() =>
@@ -121,12 +119,9 @@ public sealed partial class QueueItemRowView(
         var currentPlayingIndex = queueViewModel.State.CurrentPlayingIndex;
 
         Position.SetText((index + 1).ToString());
-        if (_playNowAction is not null)
-            _playNowAction.Enabled = coordinator.PlayRequested is not null && index != currentPlayingIndex;
-        if (_moveUpAction is not null)
-            _moveUpAction.Enabled = index > 0;
-        if (_moveDownAction is not null)
-            _moveDownAction.Enabled = index < count - 1;
+        _playNowAction?.Enabled = coordinator.PlayRequested is not null && index != currentPlayingIndex;
+        _moveUpAction?.Enabled = index > 0;
+        _moveDownAction?.Enabled = index < count - 1;
 
         var isPlaying = index == currentPlayingIndex;
         Position.SetVisible(!isPlaying);
@@ -177,10 +172,7 @@ public sealed partial class QueueItemRowView(
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
                 result.LocalPath, ThumbnailWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

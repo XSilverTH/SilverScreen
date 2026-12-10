@@ -34,7 +34,7 @@ public sealed partial class SearchHeaderButtonView : View<MenuButton>
 
         ViewAsync.Run(async ct =>
         {
-            if (await SearchPopoverHost.LoadAsync(ct) is SearchPopoverView loaded)
+            if (await SearchPopoverHost.LoadAsync(ct) is { } loaded)
                 loaded.OnOpened();
         });
     }

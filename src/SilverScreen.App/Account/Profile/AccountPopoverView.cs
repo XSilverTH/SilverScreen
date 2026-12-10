@@ -22,7 +22,7 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
         {
             ViewAsync.Run(async ct =>
             {
-                if (await ManualHost.LoadAsync(ct) is AccountManualSessionEditorView editor)
+                if (await ManualHost.LoadAsync(ct) is { } editor)
                 {
                     WireManualEditor(editor);
                     AccountStack.VisibleChildName = "manual";
@@ -41,7 +41,7 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
         else
             ViewAsync.Run(async ct =>
             {
-                if (await StatusHost.LoadAsync(ct) is AccountStatusPageView status)
+                if (await StatusHost.LoadAsync(ct) is { } status)
                 {
                     WireStatusPage(status);
                     AccountStack.VisibleChildName = "status";
@@ -72,7 +72,7 @@ public sealed partial class AccountPopoverView(AccountViewModel viewModel)
         _editing = true;
         ViewAsync.Run(async ct =>
         {
-            if (await ManualHost.LoadAsync(ct) is AccountManualSessionEditorView editor)
+            if (await ManualHost.LoadAsync(ct) is { } editor)
             {
                 WireManualEditor(editor);
                 editor.Reset();

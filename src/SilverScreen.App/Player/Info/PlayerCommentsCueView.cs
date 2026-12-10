@@ -46,11 +46,9 @@ public sealed partial class PlayerCommentsCueView : View<Revealer>
     private void SyncHostVisibility(bool visible)
     {
         Root.SetVisible(visible);
-        if (Root.GetParent() is ViewHost host)
-        {
-            host.SetVisible(visible);
-            host.CanTarget = visible;
-        }
+        if (Root.GetParent() is not ViewHost host) return;
+        host.SetVisible(visible);
+        host.CanTarget = visible;
     }
 
     private void OnCueButtonClicked()

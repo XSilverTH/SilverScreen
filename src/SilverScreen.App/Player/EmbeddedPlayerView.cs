@@ -270,11 +270,9 @@ public sealed partial class EmbeddedPlayerView(
             visible =>
             {
                 Osd.SetChromeVisible(visible);
-                if (visible && _lastState is { } st)
-                {
-                    Timeline.UpdatePosition(st);
-                    Timeline.UpdateChapters(st.Chapters, st.Duration);
-                }
+                if (!visible || _lastState is not { } st) return;
+                Timeline.UpdatePosition(st);
+                Timeline.UpdateChapters(st.Chapters, st.Duration);
             });
 
         // Number keys 1-4 page through Stats for Nerds only while stats overlay is open
@@ -950,7 +948,7 @@ public sealed partial class EmbeddedPlayerView(
             }
         }
 
-        return changed ? request with { Videos = ImmutableArray.Create(updated) } : request;
+        return changed ? request with { Videos = [.. updated] } : request;
     }
 
     private void SwitchCurrentVideoQuality(QualitySelectionOption option)
@@ -975,7 +973,7 @@ public sealed partial class EmbeddedPlayerView(
         {
             var videos = session.Request.Videos.ToArray();
             videos[index] = current with { LocalFilePath = nextLocalPath };
-            var updatedRequest = new PlaybackRequest(ImmutableArray.Create(videos), index);
+            var updatedRequest = new PlaybackRequest([.. videos], index);
             _syncingQueue = true;
             try
             {

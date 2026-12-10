@@ -80,7 +80,7 @@ public sealed class QueueViewModel : INotifyPropertyChanged, IDisposable
 
     public IReadOnlyList<VideoSummary> GetQueuedVideos()
     {
-        return _queue.Items.Select(static item => item.Video).ToArray();
+        return [.. _queue.Items.Select(static item => item.Video)];
     }
 
     public event EventHandler<QueuePresentationState>? StateChanged;

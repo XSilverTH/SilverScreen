@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Serilog;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -93,6 +92,6 @@ internal sealed class PlaybackModeRoutingService(
             QualityMismatchHelper.TryGetMismatchMessage(startEntry, prefs.Quality, out var mismatchMessage))
             notifications?.ShowToast(mismatchMessage);
 
-        return changed ? request with { Videos = ImmutableArray.Create(updated) } : request;
+        return changed ? request with { Videos = [.. updated] } : request;
     }
 }

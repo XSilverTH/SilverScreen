@@ -25,7 +25,7 @@ public sealed partial class ChannelHeaderView : View<Revealer>
         AttachScrollTracking(videoList.ScrolledWindow, videoList.Vadjustment);
     }
 
-    public void AttachScrollTracking(ScrolledWindow scrolledWindow, Adjustment? vadjustment)
+    private void AttachScrollTracking(ScrolledWindow scrolledWindow, Adjustment? vadjustment)
     {
         _vadjustment = vadjustment;
         if (vadjustment is not null)

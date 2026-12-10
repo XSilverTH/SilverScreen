@@ -292,14 +292,12 @@ public sealed partial class PlayerInfoPanelView(
         if (string.IsNullOrWhiteSpace(name))
             return string.Empty;
 
-        if (!string.IsNullOrWhiteSpace(details?.ChannelHandle))
-        {
-            var handle = details.ChannelHandle.StartsWith('@')
-                ? details.ChannelHandle
-                : $"@{details.ChannelHandle}";
-            if (!string.Equals(name, handle, StringComparison.OrdinalIgnoreCase))
-                return $"{name} · {handle}";
-        }
+        if (string.IsNullOrWhiteSpace(details?.ChannelHandle)) return name;
+        var handle = details.ChannelHandle.StartsWith('@')
+            ? details.ChannelHandle
+            : $"@{details.ChannelHandle}";
+        if (!string.Equals(name, handle, StringComparison.OrdinalIgnoreCase))
+            return $"{name} · {handle}";
 
         return name;
     }
@@ -531,13 +529,7 @@ public sealed partial class PlayerInfoPanelView(
         var combined = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (details.Hashtags is not null)
-            foreach (var raw in details.Hashtags)
-            {
-                var clean = raw.Trim().TrimStart('#');
-                if (!string.IsNullOrWhiteSpace(clean) && seen.Add(clean))
-                    combined.Add(clean);
-            }
+        if (details.Hashtags is not null) combined.AddRange(details.Hashtags.Select(raw => raw.Trim().TrimStart('#')).Where(clean => !string.IsNullOrWhiteSpace(clean) && seen.Add(clean)));
 
         if (details.Tags is not null)
             foreach (var raw in details.Tags)
@@ -549,7 +541,7 @@ public sealed partial class PlayerInfoPanelView(
                     break;
             }
 
-        _tagsModel?.SetItems(combined.Take(MaxDisplayedTags).ToArray());
+        _tagsModel?.SetItems([.. combined.Take(MaxDisplayedTags)]);
         PlayerInfoTagsSection.SetVisible(combined.Count > 0);
     }
 

@@ -106,6 +106,11 @@ public sealed partial class PreferencesDialog(
 
         RebuildShortcutRows(registry);
 
+        registry.ShortcutChanged += OnRegistryChanged;
+        Lifetime.OnRetire(() => registry.ShortcutChanged -= OnRegistryChanged);
+        UpdateResetAllSensitivity(registry);
+        return;
+
         void OnRegistryChanged(object? sender, EventArgs args)
         {
             ViewAsync.Post(() =>
@@ -114,10 +119,6 @@ public sealed partial class PreferencesDialog(
                     UpdateResetAllSensitivity(registry);
             });
         }
-
-        registry.ShortcutChanged += OnRegistryChanged;
-        Lifetime.OnRetire(() => registry.ShortcutChanged -= OnRegistryChanged);
-        UpdateResetAllSensitivity(registry);
     }
 
     private void RebuildShortcutRows(CommandRegistry registry)
@@ -251,11 +252,9 @@ public sealed partial class PreferencesDialog(
 
         CancelCapture();
         _capturingCommandId = commandId;
-        if (_shortcutRowHandles.TryGetValue(commandId, out var handle))
-        {
-            UpdateShortcutHandle(handle);
-            handle.CaptureButton.GrabFocus();
-        }
+        if (!_shortcutRowHandles.TryGetValue(commandId, out var handle)) return;
+        UpdateShortcutHandle(handle);
+        handle.CaptureButton.GrabFocus();
     }
 
     private void CancelCapture()
@@ -280,7 +279,7 @@ public sealed partial class PreferencesDialog(
         if (string.IsNullOrWhiteSpace(trigger))
             return true;
 
-        var result = registry.TrySetShortcut(commandId, trigger, false);
+        var result = registry.TrySetShortcut(commandId, trigger);
         CancelCapture();
 
         if (!result.Succeeded)
@@ -356,7 +355,7 @@ public sealed partial class PreferencesDialog(
 
     private static bool IsAsciiLetter(uint keyval)
     {
-        return keyval is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z');
+        return keyval is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
     }
 
     private void ApplyEditorState(PreferencesEditorState state)
@@ -422,7 +421,7 @@ public sealed partial class PreferencesDialog(
 
     private static void SetEntryTextIfChanged(EntryRow row, string value)
     {
-        var editable = (Editable)row;
+        Editable editable = row;
         if (!string.Equals(editable.GetText(), value, StringComparison.Ordinal))
             editable.SetText(value);
     }
@@ -677,7 +676,7 @@ public sealed partial class PreferencesDialog(
 
         var nextState = CreateEditorState() with
         {
-            DownloadPresets = new EquatableArray<DownloadPreset>([.. list])
+            DownloadPresets = [.. list]
         };
         var saveResult = _viewModel.Save(nextState);
         ApplyEditorState(saveResult.State);
@@ -690,7 +689,7 @@ public sealed partial class PreferencesDialog(
             .ToArray();
         var nextState = CreateEditorState() with
         {
-            DownloadPresets = new EquatableArray<DownloadPreset>(list)
+            DownloadPresets = [.. list]
         };
         var result = _viewModel.Save(nextState);
         ApplyEditorState(result.State);

@@ -20,11 +20,9 @@ public sealed partial class VideoCardThumbnailView(
 
     protected override void OnInitialized()
     {
-        if (library is not null)
-        {
-            library.LibraryChanged += OnLibraryChanged;
-            Lifetime.OnRetire(() => library.LibraryChanged -= OnLibraryChanged);
-        }
+        if (library is null) return;
+        library.LibraryChanged += OnLibraryChanged;
+        Lifetime.OnRetire(() => library.LibraryChanged -= OnLibraryChanged);
     }
 
     protected override void OnViewModelBound()
@@ -49,7 +47,7 @@ public sealed partial class VideoCardThumbnailView(
             {
                 if (!IsRetired)
                     ThumbnailStack.VisibleChildName =
-                        ThumbnailPicture.Paintable is not null ? "picture" : "placeholder";
+                        "picture";
             });
 
         BindingLifetime.OnRetire(() =>
@@ -76,10 +74,7 @@ public sealed partial class VideoCardThumbnailView(
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
                 localThumbPath, CardWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

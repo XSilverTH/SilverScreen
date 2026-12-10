@@ -27,7 +27,7 @@ public sealed partial class DependencyWarningButtonView(
         SetButtonVisible(false);
 
         _refreshOp = ViewAsync.LatestWins(
-            ct => Task.Run(() => diagnostics.GetStartupWarnings(), ct),
+            ct => Task.Run(diagnostics.GetStartupWarnings, ct),
             ApplyWarnings);
 
         if (sessionService is not null)

@@ -45,7 +45,10 @@ public static class SilverScreenCommands
 ///     <see cref="AppPreferences.Shortcuts" /> (preserving legacy user keybinds) and a NativeAOT-safe
 ///     <see cref="JsonShortcutOverrideStore" /> for arbitrary remapped window/application commands.
 /// </summary>
-public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
+public sealed class PreferencesShortcutOverrideStore(
+    Func<IPreferencesService> preferencesFactory,
+    string? jsonPath = null)
+    : IShortcutOverrideStore
 {
     private static readonly PlayerShortcutBindings Defaults = new();
 
@@ -80,17 +83,9 @@ public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
             (SilverScreenCommands.TogglePlayerQueue, static b => b.ToggleQueue, static (b, v) => b.ToggleQueue = v)
         ];
 
-    private readonly JsonShortcutOverrideStore _jsonStore;
-    private readonly Func<IPreferencesService> _preferencesFactory;
-
-    public PreferencesShortcutOverrideStore(
-        Func<IPreferencesService> preferencesFactory,
-        string? jsonPath = null)
-    {
-        _preferencesFactory = preferencesFactory ?? throw new ArgumentNullException(nameof(preferencesFactory));
-        _jsonStore = new JsonShortcutOverrideStore(
-            jsonPath ?? Path.Combine(ApplicationPaths.ConfigAppDirectory, "shortcuts.json"));
-    }
+    private readonly JsonShortcutOverrideStore _jsonStore = new(
+        jsonPath ?? Path.Combine(ApplicationPaths.ConfigAppDirectory, "shortcuts.json"));
+    private readonly Func<IPreferencesService> _preferencesFactory = preferencesFactory ?? throw new ArgumentNullException(nameof(preferencesFactory));
 
     public IReadOnlyDictionary<string, string?> Load()
     {
@@ -105,11 +100,9 @@ public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
 
             var current = get(bindings);
             var def = get(Defaults);
-            if (current != def)
-            {
-                var trigger = JoinTriggers(current);
-                result[commandId] = trigger;
-            }
+            if (current == def) continue;
+            var trigger = JoinTriggers(current);
+            result[commandId] = trigger;
         }
 
         return result;
@@ -132,18 +125,14 @@ public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
                 ? SplitTriggers(trigger)
                 : get(Defaults);
 
-            if (get(updated) != desired)
-            {
-                set(updated, desired);
-                changed = true;
-            }
+            if (get(updated) == desired) continue;
+            set(updated, desired);
+            changed = true;
         }
 
-        if (changed)
-        {
-            prefs.Shortcuts = updated;
-            prefsService.SavePreferences(prefs);
-        }
+        if (!changed) return;
+        prefs.Shortcuts = updated;
+        prefsService.SavePreferences(prefs);
     }
 
     private static string? JoinTriggers(EquatableArray<string> keys)
@@ -158,6 +147,6 @@ public sealed class PreferencesShortcutOverrideStore : IShortcutOverrideStore
             return EquatableArray<string>.Empty;
 
         var parts = trigger.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return parts.Length == 0 ? EquatableArray<string>.Empty : new EquatableArray<string>(parts);
+        return parts.Length == 0 ? EquatableArray<string>.Empty : [.. parts];
     }
 }

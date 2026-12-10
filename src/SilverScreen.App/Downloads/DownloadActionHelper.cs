@@ -41,11 +41,12 @@ public static class DownloadActionHelper
     {
         ArgumentNullException.ThrowIfNull(preferences);
         var count = preferences.DownloadPresets.Length;
-        if (count == 0)
-            return DownloadTriggerBehavior.OpenDialog;
-        if (count == 1 && !preferences.ShowCustomDownloadOption)
-            return DownloadTriggerBehavior.ImmediatePreset;
-        return DownloadTriggerBehavior.ShowPresetMenu;
+        return count switch
+        {
+            0 => DownloadTriggerBehavior.OpenDialog,
+            1 when !preferences.ShowCustomDownloadOption => DownloadTriggerBehavior.ImmediatePreset,
+            _ => DownloadTriggerBehavior.ShowPresetMenu
+        };
     }
 
     public static void HandleButtonTrigger(
@@ -65,7 +66,7 @@ public static class DownloadActionHelper
         switch (GetBehavior(prefs))
         {
             case DownloadTriggerBehavior.OpenDialog:
-                PresentOptionsDialog(anchorWidget, context, videos, preferencesService, downloadService, notifications);
+                PresentOptionsDialog(anchorWidget, context, videos, downloadService, notifications);
                 break;
 
             case DownloadTriggerBehavior.ImmediatePreset:
@@ -108,13 +109,13 @@ public static class DownloadActionHelper
             menuBuilder.Item(preset.Name, $"{actions.Prefix}.{actionName}");
         }
 
-        if (preferences.ShowCustomDownloadOption)
+        if (!preferences.ShowCustomDownloadOption) return;
         {
             actions.Add("dl-custom", () =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    PresentOptionsDialog(parentWidget, context, videos, preferencesService, downloadService,
+                    PresentOptionsDialog(parentWidget, context, videos, downloadService,
                         notifications);
             }, routeLifetime: routeLifetime);
             menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-custom");
@@ -125,7 +126,6 @@ public static class DownloadActionHelper
         Widget parentWidget,
         ViewContext context,
         IReadOnlyList<VideoSummary> videos,
-        IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications,
         DownloadOptions? initialOptions = null)
@@ -137,7 +137,7 @@ public static class DownloadActionHelper
             .FireAndForget(Logger);
     }
 
-    public static async Task PresentOptionsDialogAsync(
+    private static async Task PresentOptionsDialogAsync(
         Widget parentWidget,
         ViewContext context,
         IReadOnlyList<VideoSummary> videos,
@@ -155,7 +155,7 @@ public static class DownloadActionHelper
                 new DownloadOptionsRequest(videos, initialOptions),
                 cancellationToken: ct);
 
-        if (result.HasResponse && result.Value is { } confirmed)
+        if (result is { HasResponse: true, Value: { } confirmed })
             await EnqueueAsync(videos, confirmed.Options, null, downloadService, notifications).ConfigureAwait(false);
     }
 
@@ -226,15 +226,12 @@ public static class DownloadActionHelper
 
     public static string FormatSpeed(double bytesPerSecond)
     {
-        if (bytesPerSecond <= 0) return string.Empty;
-        return $"{FormatBytes((long)bytesPerSecond)}/s";
+        return bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
     }
 
     public static string FormatEta(TimeSpan eta)
     {
-        if (eta.TotalHours >= 1)
-            return $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}";
-        return $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
+        return eta.TotalHours >= 1 ? $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}" : $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
     }
 
     /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>

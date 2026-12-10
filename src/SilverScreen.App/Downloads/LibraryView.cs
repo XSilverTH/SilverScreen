@@ -48,14 +48,12 @@ public sealed partial class LibraryView(
 
     protected override void OnActivated()
     {
-        if (ActivationLifetime is { } active)
-        {
-            var reg = refreshCoordinator.RegisterActivePage(RefreshAsync, static () => false);
-            active.OnRetire(reg.Dispose);
-        }
+        if (ActivationLifetime is not { } active) return;
+        var reg = refreshCoordinator.RegisterActivePage(RefreshAsync, static () => false);
+        active.OnRetire(reg.Dispose);
     }
 
-    public async Task RefreshAsync()
+    private async Task RefreshAsync()
     {
         await library.ReloadAsync().ConfigureAwait(false);
         ViewAsync.Post(() =>
@@ -115,20 +113,19 @@ public sealed partial class LibraryView(
 
         var filtered = allEntries.Where(entry =>
         {
-            if (filterIdx == 1 && entry.MediaMode != DownloadMediaMode.VideoAndAudio)
-                return false;
-            if (filterIdx == 2 && entry.MediaMode != DownloadMediaMode.AudioOnly)
-                return false;
-            if (!string.IsNullOrEmpty(query) &&
-                !entry.Video.Title.Contains(query, StringComparison.OrdinalIgnoreCase) &&
-                !entry.Video.ChannelName.Contains(query, StringComparison.OrdinalIgnoreCase))
-                return false;
-            return true;
+            switch (filterIdx)
+            {
+                case 1 when entry.MediaMode != DownloadMediaMode.VideoAndAudio:
+                case 2 when entry.MediaMode != DownloadMediaMode.AudioOnly:
+                    return false;
+            }
+
+            return string.IsNullOrEmpty(query) ||
+                   entry.Video.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.Video.ChannelName.Contains(query, StringComparison.OrdinalIgnoreCase);
         }).ToArray();
 
-        long totalBytes = 0;
-        foreach (var e in allEntries)
-            totalBytes += Math.Max(0, e.FileSizeBytes);
+        var totalBytes = allEntries.Sum(e => Math.Max(0, e.FileSizeBytes));
         var noun = allEntries.Count == 1 ? "item" : "items";
         LibrarySummaryLabel.SetText(allEntries.Count == 0
             ? "0 items"

@@ -28,9 +28,7 @@ public sealed partial class ChannelProfileCardView(
             .OnStateChanged(_ =>
             {
                 if (!IsRetired)
-                    ChannelAvatarStack.VisibleChildName = ChannelAvatarPicture.Paintable is not null
-                        ? "picture"
-                        : "placeholder";
+                    ChannelAvatarStack.VisibleChildName = "picture";
             });
     }
 
@@ -68,10 +66,7 @@ public sealed partial class ChannelProfileCardView(
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
                 .ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

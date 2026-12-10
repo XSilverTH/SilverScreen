@@ -84,11 +84,9 @@ internal sealed class PlayerStreamDelayController
 
     private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (_revealer is { ChildRevealed: false, RevealChild: false })
-        {
-            CancelTimer();
-            _revealer.SetVisible(false);
-        }
+        if (_revealer is not { ChildRevealed: false, RevealChild: false }) return;
+        CancelTimer();
+        _revealer.SetVisible(false);
     }
 
     private void OnStreamDelayDetected(object? sender, TimeSpan delay)

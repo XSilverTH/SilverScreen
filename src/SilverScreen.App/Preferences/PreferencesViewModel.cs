@@ -51,7 +51,6 @@ public sealed record PreferencesSaveResult(
 
 public enum PreferencesMutuallyExclusiveOption
 {
-    YouTubePlaybackTelemetry,
     ResumePlaybackAutomatically,
     ResumePlaybackOnDemand
 }

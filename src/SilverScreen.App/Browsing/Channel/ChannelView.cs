@@ -23,7 +23,7 @@ public sealed partial class ChannelView(
     private static readonly ILogger Logger = Log.ForContext<ChannelView>();
     private bool _loaded;
 
-    public bool IsLoading => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
+    private bool IsLoading => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
 
     public static void ConfigureServices(IServiceCollection services)
     {
@@ -31,7 +31,7 @@ public sealed partial class ChannelView(
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<ChannelViewModel>());
     }
 
-    public object? SaveState()
+    public object SaveState()
     {
         return new ChannelPageState(
             viewModel.CaptureNavigationState(),
@@ -51,14 +51,12 @@ public sealed partial class ChannelView(
 
     protected override void OnInitialized()
     {
-        if (ChannelVideoListHost.MountedView is VideoListView videoList)
-        {
-            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
-                header.AttachVideoList(videoList);
+        if (ChannelVideoListHost.MountedView is not VideoListView videoList) return;
+        if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
+            header.AttachVideoList(videoList);
 
-            videoList.RefreshLoadingChanged += OnLoadingChanged;
-            Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
-        }
+        videoList.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
     protected override void OnActivated()
@@ -69,16 +67,14 @@ public sealed partial class ChannelView(
             active.OnRetire(reg.Dispose);
         }
 
-        if (!_loaded && !string.IsNullOrWhiteSpace(args.Url))
-        {
-            _loaded = true;
-            var batchSize = (ChannelVideoListHost.MountedView as VideoListView)?.GetBatchSize()
-                            ?? VideoFeedConstants.DefaultPageSize;
-            viewModel.OpenChannelAsync(args.Url, args.Name ?? string.Empty, batchSize).FireAndForget(Logger);
-        }
+        if (_loaded || string.IsNullOrWhiteSpace(args.Url)) return;
+        _loaded = true;
+        var batchSize = (ChannelVideoListHost.MountedView as VideoListView)?.GetBatchSize()
+                        ?? VideoFeedConstants.DefaultPageSize;
+        viewModel.OpenChannelAsync(args.Url, args.Name ?? string.Empty, batchSize).FireAndForget(Logger);
     }
 
-    public async Task RefreshAsync()
+    private async Task RefreshAsync()
     {
         if (ChannelVideoListHost.MountedView is not VideoListView videoList)
             return;

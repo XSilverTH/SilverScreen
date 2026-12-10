@@ -25,20 +25,16 @@ public sealed partial class HomeFeedView(IShellRefreshCoordinator refreshCoordin
 
     protected override void OnInitialized()
     {
-        if (VideoListHost.MountedView is VideoListView list)
-        {
-            list.RefreshLoadingChanged += OnLoadingChanged;
-            Lifetime.OnRetire(() => list.RefreshLoadingChanged -= OnLoadingChanged);
-        }
+        if (VideoListHost.MountedView is not VideoListView list) return;
+        list.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => list.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
     protected override void OnActivated()
     {
-        if (VideoListHost.MountedView is VideoListView list && ActivationLifetime is { } active)
-        {
-            var reg = refreshCoordinator.RegisterActivePage(list.RefreshAsync, () => list.IsLoading);
-            active.OnRetire(reg.Dispose);
-        }
+        if (VideoListHost.MountedView is not VideoListView list || ActivationLifetime is not { } active) return;
+        var reg = refreshCoordinator.RegisterActivePage(list.RefreshAsync, () => list.IsLoading);
+        active.OnRetire(reg.Dispose);
     }
 
     private void OnLoadingChanged(object? sender, bool _)

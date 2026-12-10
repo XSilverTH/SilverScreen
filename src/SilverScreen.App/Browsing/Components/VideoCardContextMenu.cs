@@ -232,7 +232,7 @@ public sealed class VideoCardContextMenu : IDisposable
                             DownloadActionHelper.EnqueueAsync([v], presets[0].Options, presets[0].Name, _downloads,
                                 _notifications).FireAndForget(Logger);
                         else if ((_parentWidget ?? _menuButton) is { } anchor)
-                            DownloadActionHelper.PresentOptionsDialog(anchor, _context, [v], _preferences, _downloads,
+                            DownloadActionHelper.PresentOptionsDialog(anchor, _context, [v], _downloads,
                                 _notifications);
                     }, routeLifetime: dlLifetime);
                     menu.Item("Download", "video.download-direct");

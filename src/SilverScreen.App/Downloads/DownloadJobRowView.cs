@@ -48,9 +48,7 @@ public sealed partial class DownloadJobRowView(
             .OnStateChanged(_ =>
             {
                 if (!IsRetired)
-                    ThumbStack.VisibleChildName = ThumbPicture.Paintable is not null
-                        ? "picture"
-                        : "placeholder";
+                    ThumbStack.VisibleChildName = "picture";
             });
     }
 
@@ -82,7 +80,7 @@ public sealed partial class DownloadJobRowView(
             case DownloadJobStatus.Queued:
                 return "Queued";
             case DownloadJobStatus.Paused:
-                return job.DownloadedBytes is > 0 && job.TotalBytes is > 0
+                return job is { DownloadedBytes: > 0, TotalBytes: > 0 }
                     ? $"Paused · {job.ProgressFraction * 100:0.#}% ({DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)})"
                     : "Paused";
             case DownloadJobStatus.PostProcessing:
@@ -97,7 +95,7 @@ public sealed partial class DownloadJobRowView(
                 return "Canceled";
             default:
                 var parts = new List<string>(4);
-                if (job.TotalBytes is > 0 && job.DownloadedBytes is >= 0)
+                if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
                 {
                     parts.Add($"{job.ProgressFraction * 100:0.#}%");
                     parts.Add(

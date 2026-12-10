@@ -50,7 +50,7 @@ public sealed partial class PlayerSurfaceView(LibMpvPlayer player) : View<Graphi
             PlayerSurface.QueueRender();
     }
 
-    private void OnSurfaceResize(GLArea sender, GLArea.ResizeSignalArgs args)
+    private void OnSurfaceResize(GLArea.ResizeSignalArgs args)
     {
         _surfacePixelWidth = args.Width;
         _surfacePixelHeight = args.Height;
@@ -80,7 +80,7 @@ public sealed partial class PlayerSurfaceView(LibMpvPlayer player) : View<Graphi
         Unrealized?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool OnSurfaceRender(GLArea sender, GLArea.RenderSignalArgs args)
+    private bool OnSurfaceRender()
     {
         if (IsRetired || !IsRendererReady)
             return false;

@@ -9,7 +9,7 @@ public sealed record PlayerErrorInfo(
     string IconName,
     string TechnicalDetail);
 
-public static class PlayerErrorClassifier
+public static partial class PlayerErrorClassifier
 {
     public static PlayerErrorInfo Classify(string? rawDetail)
     {
@@ -61,8 +61,8 @@ public static class PlayerErrorClassifier
         // Stream / Format extraction & CDN expiry
         if (Matches(lower,
                 @"\b(?:ytdl|yt-dlp|extractor|cipher solver|n-token|manifest expired|stream manifest|format not found|failed to extract|stream extraction|expired stream)\b") ||
-            Regex.IsMatch(lower, @"\bhttp(?:/[\d.]+)?\s+(?:error\s+)?(?:403|410)\b") ||
-            Regex.IsMatch(lower, @"\bhttp\s+status(?:\s+code)?\s*[:=]?\s*(?:403|410)\b"))
+            MyRegex.IsMatch(lower) ||
+            MyRegex1.IsMatch(lower))
             return new PlayerErrorInfo(
                 "Stream Extraction Failed",
                 "The media extractor could not resolve a compatible video stream.",
@@ -81,4 +81,10 @@ public static class PlayerErrorClassifier
     {
         return Regex.IsMatch(value, pattern, RegexOptions.CultureInvariant);
     }
+
+    [GeneratedRegex(@"\bhttp(?:/[\d.]+)?\s+(?:error\s+)?(?:403|410)\b")]
+    private static partial Regex MyRegex { get; }
+
+    [GeneratedRegex(@"\bhttp\s+status(?:\s+code)?\s*[:=]?\s*(?:403|410)\b")]
+    private static partial Regex MyRegex1 { get; }
 }

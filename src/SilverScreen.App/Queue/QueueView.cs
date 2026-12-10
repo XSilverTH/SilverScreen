@@ -31,7 +31,6 @@ public sealed partial class QueueView(
 
     public Action<int>? TrackJumpRequested
     {
-        get => _trackJumpRequested;
         set
         {
             _trackJumpRequested = value;

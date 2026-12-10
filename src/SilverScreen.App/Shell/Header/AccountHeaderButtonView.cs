@@ -62,7 +62,7 @@ public sealed partial class AccountHeaderButtonView(
 
         Bind(AccountAvatar, a => a.CustomImage)
             .FromAsync(
-                vm => vm.HasManualSession && vm.ProfileStatus == AccountProfilePresentationStatus.Ready
+                vm => vm is { HasManualSession: true, ProfileStatus: AccountProfilePresentationStatus.Ready }
                     ? vm.AvatarUrl
                     : null,
                 LoadAvatarAsync)
@@ -84,10 +84,7 @@ public sealed partial class AccountHeaderButtonView(
 
             using var pixbuf =
                 await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 48, 48, ct).ConfigureAwait(false);
-            if (pixbuf is null)
-                return null;
-
-            return Texture.NewForPixbuf(pixbuf);
+            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)
         {

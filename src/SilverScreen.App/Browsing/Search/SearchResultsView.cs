@@ -26,7 +26,7 @@ public sealed partial class SearchResultsView(
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<SearchViewModel>());
     }
 
-    public object? SaveState()
+    public object SaveState()
     {
         return new SearchPageState(
             viewModel.CaptureNavigationState(),
@@ -46,30 +46,26 @@ public sealed partial class SearchResultsView(
 
     protected override void OnInitialized()
     {
-        if (VideoListHost.MountedView is VideoListView list)
-        {
-            list.RefreshLoadingChanged += OnLoadingChanged;
-            Lifetime.OnRetire(() => list.RefreshLoadingChanged -= OnLoadingChanged);
-        }
+        if (VideoListHost.MountedView is not VideoListView list) return;
+        list.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => list.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
     protected override void OnActivated()
     {
-        if (VideoListHost.MountedView is VideoListView list && ActivationLifetime is { } active)
-        {
-            var reg = refreshCoordinator.RegisterActivePage(list.RefreshAsync, () => list.IsLoading);
-            active.OnRetire(reg.Dispose);
+        if (VideoListHost.MountedView is not VideoListView list || ActivationLifetime is not { } active) return;
+        var reg = refreshCoordinator.RegisterActivePage(list.RefreshAsync, () => list.IsLoading);
+        active.OnRetire(reg.Dispose);
 
-            if (!_loaded && !string.IsNullOrWhiteSpace(query) &&
-                !string.Equals(viewModel.CurrentQuery, query, StringComparison.Ordinal))
-            {
-                _loaded = true;
-                viewModel.SubmitAsync(query, list.GetBatchSize()).FireAndForget(Logger);
-            }
-            else
-            {
-                _loaded = true;
-            }
+        if (!_loaded && !string.IsNullOrWhiteSpace(query) &&
+            !string.Equals(viewModel.CurrentQuery, query, StringComparison.Ordinal))
+        {
+            _loaded = true;
+            viewModel.SubmitAsync(query, list.GetBatchSize()).FireAndForget(Logger);
+        }
+        else
+        {
+            _loaded = true;
         }
     }
 

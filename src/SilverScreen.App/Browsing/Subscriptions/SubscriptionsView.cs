@@ -29,7 +29,7 @@ public sealed partial class SubscriptionsView(
     private static readonly ILogger Logger = Log.ForContext<SubscriptionsView>();
     private bool _loaded;
 
-    public bool IsLoading =>
+    private bool IsLoading =>
         viewModel.State.IsLoading ||
         ((SubscriptionsVideoListHost.MountedView as VideoListView)?.IsLoading ?? false);
 
@@ -50,28 +50,22 @@ public sealed partial class SubscriptionsView(
     {
         ViewBindings.Observe(viewModel, static vm => vm.State, _ => refreshCoordinator.NotifyLoadingChanged());
 
-        if (SubscriptionsVideoListHost.MountedView is VideoListView videoList)
-        {
-            barActions.GetBatchSize = videoList.GetBatchSize;
-            videoList.RefreshLoadingChanged += OnLoadingChanged;
-            Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
-        }
+        if (SubscriptionsVideoListHost.MountedView is not VideoListView videoList) return;
+        barActions.GetBatchSize = videoList.GetBatchSize;
+        videoList.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
     protected override void OnActivated()
     {
-        if (ActivationLifetime is { } active &&
-            SubscriptionsVideoListHost.MountedView is VideoListView videoList)
-        {
-            var reg = refreshCoordinator.RegisterActivePage(videoList.RefreshAsync, () => IsLoading);
-            active.OnRetire(reg.Dispose);
+        if (ActivationLifetime is not { } active ||
+            SubscriptionsVideoListHost.MountedView is not VideoListView videoList) return;
+        var reg = refreshCoordinator.RegisterActivePage(videoList.RefreshAsync, () => IsLoading);
+        active.OnRetire(reg.Dispose);
 
-            if (!_loaded)
-            {
-                _loaded = true;
-                viewModel.LoadAsync(videoList.GetBatchSize()).FireAndForget(Logger);
-            }
-        }
+        if (_loaded) return;
+        _loaded = true;
+        viewModel.LoadAsync(videoList.GetBatchSize()).FireAndForget(Logger);
     }
 
     private void OnLoadingChanged(object? sender, bool _)

@@ -19,11 +19,9 @@ internal sealed class PlayerStatsController
     private static readonly ILogger Logger = Log.ForContext<PlayerStatsController>();
     private readonly AsyncScope _async;
 
-    private readonly Label _label;
     private readonly LifetimeScope _lifetime;
     private readonly ScopedOperation<(int Page, string Accent), (int Page, string Markup)> _refreshOp;
     private readonly Revealer _revealer;
-    private readonly Func<bool, PlaybackStats?> _statsProvider;
     private IDisposable? _refreshTimer;
 
     private PlayerStatsController(
@@ -35,9 +33,9 @@ internal sealed class PlayerStatsController
     {
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
-        _statsProvider = statsProvider ?? throw new ArgumentNullException(nameof(statsProvider));
+        var statsProvider1 = statsProvider ?? throw new ArgumentNullException(nameof(statsProvider));
         _revealer = revealer ?? throw new ArgumentNullException(nameof(revealer));
-        _label = label ?? throw new ArgumentNullException(nameof(label));
+        var label1 = label ?? throw new ArgumentNullException(nameof(label));
 
         _revealer.SetVisible(false);
         _revealer.RevealChild = false;
@@ -45,7 +43,7 @@ internal sealed class PlayerStatsController
         _refreshOp = _async.LatestWins<(int Page, string Accent), (int Page, string Markup)>(
             (input, ct) => Task.Run(() =>
             {
-                var stats = _statsProvider(input.Page == 3);
+                var stats = statsProvider1(input.Page == 3);
                 var markup = stats is null
                     ? "<span foreground=\"#9a9996\">No media loaded or playback inactive.</span>"
                     : input.Page switch
@@ -61,7 +59,7 @@ internal sealed class PlayerStatsController
             result =>
             {
                 if (_lifetime.IsActive && IsOpen && _revealer.GetVisible() && CurrentPage == result.Page)
-                    _label.SetMarkup(result.Markup);
+                    label1.SetMarkup(result.Markup);
             },
             onError: ex => Logger.Warning(ex, "Failed to refresh playback stats markup"));
 
@@ -98,11 +96,9 @@ internal sealed class PlayerStatsController
 
     private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (_revealer is { ChildRevealed: false, RevealChild: false })
-        {
-            _revealer.SetVisible(false);
-            StopTimer();
-        }
+        if (_revealer is not { ChildRevealed: false, RevealChild: false }) return;
+        _revealer.SetVisible(false);
+        StopTimer();
     }
 
     private void OnRevealerUnmap(Widget sender, EventArgs args)

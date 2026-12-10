@@ -411,11 +411,9 @@ internal sealed class PlayerTimelineController
 
             var maxSeconds = effectiveDuration.TotalSeconds;
             var value = Math.Clamp(state.Position.TotalSeconds, 0, Math.Max(0, maxSeconds));
-            if (!_lastTimelineValue.Equals(value))
-            {
-                _lastTimelineValue = value;
-                _timeline.SetValue(value);
-            }
+            if (_lastTimelineValue.Equals(value)) return;
+            _lastTimelineValue = value;
+            _timeline.SetValue(value);
         }
         finally
         {

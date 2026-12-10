@@ -32,7 +32,7 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
     {
         var canShow = !string.IsNullOrWhiteSpace(state.Url) && (state.IsSuccess || !state.IsLoading);
         ChannelSubscribeButton.Visible = canShow;
-        ChannelSubscribeButton.Sensitive = canShow && !state.IsLoading && !state.IsSubscriptionBusy && state.IsSuccess;
+        ChannelSubscribeButton.Sensitive = canShow && state is { IsLoading: false, IsSubscriptionBusy: false, IsSuccess: true };
 
         if (state.IsSubscriptionBusy)
         {
@@ -74,7 +74,7 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
         }
     }
 
-    private async Task OnSortDropdownSelected(CancellationToken ct)
+    private async Task OnSortDropdownSelected()
     {
         if (_updatingSortDropdown || IsRetired)
             return;

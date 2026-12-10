@@ -667,7 +667,7 @@ button.social-link-chip:active {
     color: @window_fg_color;
     font-size: 0.94em;
     font-weight: 700;
-    margin-start: 2px;
+    margin-left: 2px;
 }
 
 list.player-info-boxed-list {

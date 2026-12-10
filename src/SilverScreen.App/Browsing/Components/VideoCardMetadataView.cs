@@ -104,7 +104,7 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
         }
     }
 
-    public void NavigateToChannel()
+    private void NavigateToChannel()
     {
         if (TryGetViewModel(out var video) &&
             video is { ChannelUrl: { } url, ChannelName: { } name } &&

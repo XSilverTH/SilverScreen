@@ -21,18 +21,17 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
 {
     private readonly HashSet<CommentRowView> _activeRows = [];
     private readonly Dictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
-    private Texture? _composerAvatarTexture;
 
     public Action? ScheduleStickyCollapseUpdate { get; set; }
 
     public Texture? ComposerAvatarTexture
     {
-        get => _composerAvatarTexture;
+        get;
         internal set
         {
-            if (ReferenceEquals(_composerAvatarTexture, value))
+            if (ReferenceEquals(field, value))
                 return;
-            _composerAvatarTexture = value;
+            field = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ComposerAvatarTexture)));
         }
     }
@@ -221,11 +220,9 @@ public sealed partial class CommentsView(
                 var visibleBottom = Math.Min(viewportHeight, bodyBottom);
                 var visibleHeight = visibleBottom - visibleTop;
 
-                if (bodyBottom > viewportHeight + 8.0 && visibleHeight >= 48.0)
-                {
-                    nextTargetId = row.BoundCommentId;
-                    break;
-                }
+                if (!(bodyBottom > viewportHeight + 8.0) || !(visibleHeight >= 48.0)) continue;
+                nextTargetId = row.BoundCommentId;
+                break;
             }
 
         _stickyCollapseCommentId = nextTargetId;
@@ -256,7 +253,7 @@ public sealed partial class CommentsView(
             viewModel.ClearPostError();
     }
 
-    private async Task OnComposerSubmitClicked(CancellationToken ct)
+    private async Task OnComposerSubmitClicked()
     {
         if (IsRetired || CommentsComposerText.Buffer is not { } buffer)
             return;

@@ -110,7 +110,7 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
         }
     }
 
-    public void ScrollToTop()
+    private void ScrollToTop()
     {
         if (IsRetired || Vadjustment is not { } vadj)
             return;
