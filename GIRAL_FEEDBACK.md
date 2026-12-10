@@ -4,8 +4,8 @@ This document records verified defects, missing framework capabilities, API ergo
 
 ## Evaluated Giral Snapshot
 
-- **Package IDs & Version:** `Giral` `0.1.0-alpha.6`, `Giral.Adwaita` `0.1.0-alpha.6` (evaluated across `0.1.0-alpha.1` → `0.1.0-alpha.6`)
-- **Source Commit:** `745c52cc222fac01fc7f951b406c74973f395194` (`Bump preview package version to 0.1.0-alpha.6`, following `1a3e190` `Make View.ViewAsync/Async thread-safe after context attachment (GIRAL-014)`)
+- **Package IDs & Version:** `Giral` `0.1.0-alpha.8`, `Giral.Adwaita` `0.1.0-alpha.8` (evaluated across `0.1.0-alpha.1` → `0.1.0-alpha.8`)
+- **Source Commit:** `0f7eed2` (`Bump preview package version to 0.1.0-alpha.8`, following `f29abc6` `Use CollectionRow GType when preparing reorder drag ContentProvider (GIRAL-016)`)
 - **Working Tree Note:** `../Giral` retained the two pre-existing unstaged modifications (`build/Giral.Blueprint.targets`, `tests/ide-smoke.sh`); the Giral repository was treated strictly as read-only and packages were copied into `./artifacts/giral-feed`.
 - **Consumer Stack:** .NET SDK `11.0.100` (with `10.0.114` installed), `TargetFramework` `net11.0` (`runtime-async=on`, `PublishAot=true`, `TreatWarningsAsErrors=true`), GTK `4.24.2`, Libadwaita `1.10.0`, Blueprint `0.22.2`, `g-ir-compiler` `1.86.0`, Gir.Core `0.8.1`.
 
@@ -29,6 +29,8 @@ This document records verified defects, missing framework capabilities, API ergo
 | [GIRAL-012](#giral-012) | Bug / Source Generator Regression | Critical | Resolved (`0.1.0-alpha.4`) | `BindingGenerator` `CandidateSymbols` fallback falsely matches wrong `AddToggle<TSource>` / `Observe` overload whenever a callback references a Blueprint-generated widget property (`GIRAL032` / `GIRAL033`) |
 | [GIRAL-013](#giral-013) | Bug / Source Generator | Critical | Resolved (`0.1.0-alpha.5`) | Multi-source `.From(...)` chained onto `Bind(BlueprintGeneratedWidget, ...)` silently skipped interception for 3-source `.From` and block-bodied combine lambdas (runtime `NotSupportedException`), and degraded 2-source expression `.From` to `observeWholeRoot: true` |
 | [GIRAL-014](#giral-014) | Bug / Threading | Critical | Resolved (`0.1.0-alpha.6`) | Accessing `View<TRoot>.ViewAsync` / `Async` from a background thread (e.g. `ViewAsync.Post(...)`) threw `InvalidOperationException` via lazy `EnsureLifetime()` / `EnsureThread()` |
+| [GIRAL-015](#giral-015) | Bug / Shortcuts | High | Resolved (`0.1.0-alpha.7`) | `Shortcuts` hardcoded `PropagationPhase.Bubble`, causing `Left`/`Right`/`Up`/`Down`/`space`/`Return` playback shortcuts to be swallowed by focused widgets and `GtkWindow` `move-focus` |
+| [GIRAL-016](#giral-016) | Bug / Collections DnD | High | Resolved (`0.1.0-alpha.8`) | `BindItems(...).AllowReorder(...)` initialized `GObject.Value(row)` with `G_TYPE_OBJECT` instead of `CollectionRow.GetGType()`, causing `Gtk.DropTarget` to reject all reorder drops |
 
 ---
 
@@ -647,3 +649,21 @@ This document records verified defects, missing framework capabilities, API ergo
   `Shortcuts.GetOrCreateController` (`../Giral/src/Giral/Actions/Shortcuts.cs:651`) unconditionally hardcoded `PropagationPhase.Bubble`. In GTK4, `ShortcutScope.Managed` controllers run via `GtkWindow`'s `GtkShortcutManager` in Bubble phase *after* focused child widgets (`Gtk.Button` consumes `space`/`Return`; `Gtk.Scale` consumes arrow keys) and *after* `GtkWindow`'s own `move-focus` class bindings (`Left`/`Right`/`Up`/`Down`). As a result, plain letter keys (`l`, `d`, `j`, `k`, `f`, `m`) worked while `Left`, `Right`, `Up`, `Down`, `space`, and `Return` were silently swallowed.
 - **Resolution (`05d9cba` in `0.1.0-alpha.7`):**
   Added `PropagationPhase` to `ShortcutOptions`, `CommandMetadata`, `CommandDefinition`, `[Action]`, `[Shortcut]`, and `ActionGeneration.cs`, and defaulted `ShortcutOptions.Playback`, `ShortcutOptions.ActivePlayback`, and `Shortcuts.SetPlayback` to `Gtk.PropagationPhase.Capture`. For `Local + Capture`, Giral attaches a `Capture`-phase `Gtk.ShortcutController` directly on the widget. For `Managed + Capture` (since GTK4 ignores `Capture` on `ShortcutScope.Managed` controllers), Giral attaches a `Local + Capture` controller to the widget's `Gtk.Root` (tracked via `notify::root` and cleaned up on dispose) and guards activation against unmapped views, focused text inputs, and foreign `Gtk.Popover` / `Adw.Dialog` overlays.
+
+---
+
+### GIRAL-016
+
+- **ID:** `GIRAL-016`
+- **Category:** Bug / Collections Drag-and-Drop
+- **Priority:** High
+- **Status:** Resolved in `0.1.0-alpha.8` (`f29abc6`, verified in `Giral.Gallery` `hosting-smoke.sh` and SilverScreen build/tests)
+- **Affected functionality:** Drag-and-drop reordering in `QueueView` (`BindItems(QueueList).AllowReorder(...)`) and any Giral collection using `AllowReorder`.
+- **Expected behavior:**
+  Dragging a reorderable row over another row should show drop-before / drop-after feedback and reorder the items on release.
+- **Actual behavior:**
+  Holding and dragging a row started the drag and moved the drag preview with the pointer, but hovering and releasing over another row never triggered `DropTarget.OnEnter`, `OnMotion`, or `OnDrop`, so the items never switched places.
+- **Root cause:**
+  In `../Giral/src/Giral/Collections/ItemsBinding.cs:753`, `dragSource.OnPrepare` created `new GObject.Value(row)`. In Gir.Core, the `Value(GObject.Object)` constructor initializes the `GValue` with `GObject.Type.Object` (`GObject`) rather than the object's concrete `GType` (`GiralCollectionRow`). Meanwhile, `Gtk.DropTarget.New(CollectionRow.GetGType(), Gdk.DragAction.Move)` only accepts `GiralCollectionRow`. Because `GObject` is not a subtype of `GiralCollectionRow`, `Gdk.ContentFormats.Match` returned `false` and GTK4 rejected every drop target.
+- **Resolution (`f29abc6` in `0.1.0-alpha.8`):**
+  Initialized the `GValue` with `new GObject.Value(CollectionRow.GetGType())` followed by `val.SetObject(row)` before calling `Gdk.ContentProvider.NewForValue(val)`, and added an end-to-end `DragSource.prepare` → `ContentFormats.Match` → `DropTarget.drop` regression check in `samples/Giral.Gallery/CollectionChecks.cs`.
