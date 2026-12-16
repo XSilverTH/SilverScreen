@@ -174,9 +174,6 @@ public sealed class ExternalMpvPlaybackService(
             MpvExecutablePath = string.IsNullOrWhiteSpace(prefs.MpvExecutablePath)
                 ? AppPreferences.DefaultMpvExecutablePath
                 : prefs.MpvExecutablePath.Trim(),
-            YtDlpExecutablePath = string.IsNullOrWhiteSpace(prefs.YtDlpExecutablePath)
-                ? AppPreferences.DefaultYtDlpExecutablePath
-                : prefs.YtDlpExecutablePath.Trim(),
             VideoQuality = prefs.Quality.ToPersistedString(),
             PreferredCodec = prefs.PreferredCodec,
             Fullscreen = prefs.OpenInFullscreen,

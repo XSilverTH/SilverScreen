@@ -207,9 +207,6 @@ internal abstract partial class Program
 
     private static void LogExternalDependencyVersions(AppPreferences preferences)
     {
-        LogToolVersion("yt-dlp", preferences.YtDlpExecutablePath, AppPreferences.DefaultYtDlpExecutablePath,
-            "--version",
-            static output => output.Trim());
         if (PlaybackBackends.IsEmbedded(preferences.PlaybackBackendKind))
             return;
 

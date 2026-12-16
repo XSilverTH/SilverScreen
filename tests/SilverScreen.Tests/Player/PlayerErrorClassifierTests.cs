@@ -51,8 +51,8 @@ public sealed class PlayerErrorClassifierTests
     }
 
     [Theory]
-    [InlineData("yt-dlp failed to extract stream formats", "Stream Extraction Failed", "dialog-error-symbolic")]
-    [InlineData("ytdl_hook: format not found", "Stream Extraction Failed", "dialog-error-symbolic")]
+    [InlineData("Failed to extract stream formats", "Stream Extraction Failed", "dialog-error-symbolic")]
+    [InlineData("Extractor: format not found", "Stream Extraction Failed", "dialog-error-symbolic")]
     [InlineData("HTTP error 403 Forbidden", "Stream Extraction Failed", "dialog-error-symbolic")]
     [InlineData("Stream manifest expired", "Stream Extraction Failed", "dialog-error-symbolic")]
     [InlineData("Cipher solver failed for player script", "Stream Extraction Failed", "dialog-error-symbolic")]
@@ -66,9 +66,9 @@ public sealed class PlayerErrorClassifierTests
     }
 
     [Theory]
-    [InlineData("OpenGL context creation failed while yt-dlp reported format unavailable", "Graphics Context Error")]
+    [InlineData("OpenGL context creation failed while extractor reported format unavailable", "Graphics Context Error")]
     [InlineData("HTTP error 403: Connection refused while extracting stream", "Connection Failed")]
-    [InlineData("yt-dlp: HTTP error 403 Forbidden", "Stream Extraction Failed")]
+    [InlineData("Extractor: HTTP error 403 Forbidden", "Stream Extraction Failed")]
     [InlineData("Sign in required; connection timed out", "Connection Failed")]
     [InlineData("Video unavailable; sign in to confirm you’re not a bot", "Sign-in Required")]
     public void Classify_PrioritizesSpecificFailuresOverMixedIndicators(string detail, string expectedTitle)

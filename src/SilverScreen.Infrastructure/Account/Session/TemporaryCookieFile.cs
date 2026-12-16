@@ -16,10 +16,6 @@ namespace SilverScreen.Infrastructure.Account.Session;
 ///     than its consumer needs it:
 ///     <list type="bullet">
 ///         <item>
-///             yt-dlp resolve (<c>YtDlpMediaResolver</c>): <c>using</c>-scoped to a single
-///             resolve call; disposed when the call returns. Shortest lifetime.
-///         </item>
-///         <item>
 ///             External mpv (<c>ExternalMpvPlaybackService</c>): held only until the mpv
 ///             process exits (or start fails), then disposed; never longer than the process.
 ///         </item>

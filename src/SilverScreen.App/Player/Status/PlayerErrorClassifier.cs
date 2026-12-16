@@ -66,7 +66,7 @@ public static partial class PlayerErrorClassifier
 
         // Stream / Format extraction & CDN expiry
         if (Matches(lower,
-                @"\b(?:ytdl|yt-dlp|extractor|cipher solver|n-token|manifest expired|stream manifest|format not found|failed to extract|stream extraction|expired stream)\b") ||
+                @"\b(?:extractor|cipher solver|n-token|manifest expired|stream manifest|format not found|failed to extract|stream extraction|expired stream)\b") ||
             MyRegex.IsMatch(lower) ||
             MyRegex1.IsMatch(lower))
             return new PlayerErrorInfo(

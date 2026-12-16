@@ -22,7 +22,7 @@ public enum DownloadMediaMode
 }
 
 /// <summary>
-///     Target container / audio output format for yt-dlp downloads.
+///     Target container / audio output format for downloads.
 /// </summary>
 public enum DownloadContainerFormat
 {
@@ -243,7 +243,7 @@ public static class DownloadSubtitleModes
         return mode switch
         {
             DownloadSubtitleMode.Embedded => "Embedded",
-            DownloadSubtitleMode.Sidecar => "Sidecar (.srt)",
+            DownloadSubtitleMode.Sidecar => "Sidecar (.vtt)",
             _ => "Off"
         };
     }

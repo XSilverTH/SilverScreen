@@ -17,7 +17,7 @@ namespace SilverScreen.Infrastructure.Common;
 ///         <b>Platform Support & Arch Linux x86-64 Tier-1 Target:</b>
 ///         SilverScreen targets modern 64-bit Linux, with <b>Arch Linux x86-64</b> designated as the primary tier-1
 ///         reference platform.
-///         Dependencies such as <c>yt-dlp</c>, <c>mpv</c>, and <c>libmpv.so.2</c> are expected to
+///         Dependencies such as <c>mpv</c> and <c>libmpv.so.2</c> are expected to
 ///         follow standard
 ///         Arch package layouts and system search paths (<c>/usr/bin</c>, <c>/usr/lib</c>).
 ///     </para>
@@ -70,16 +70,7 @@ public sealed class RuntimeDependencyDiagnostics
     public IReadOnlyList<string> GetStartupWarnings()
     {
         var preferences = _preferencesService.GetPreferences();
-        var ytDlpPath = ResolveExecutablePath(preferences.YtDlpExecutablePath,
-            AppPreferences.DefaultYtDlpExecutablePath);
-        var warnings = new List<string>(3);
-
-        if (!IsExecutableAvailableCached(ytDlpPath))
-        {
-            var msg = RuntimeDependencyGuidance.YtDlpUnavailable(ytDlpPath);
-            Logger.Warning("Startup dependency warning: {Warning}", msg);
-            warnings.Add(msg);
-        }
+        var warnings = new List<string>(2);
 
         if (PlaybackBackends.IsEmbedded(preferences.PlaybackBackendKind))
         {

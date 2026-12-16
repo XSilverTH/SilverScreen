@@ -14,7 +14,6 @@ public sealed record PreferencesEditorState
     public ThemeMode Theme { get; init; } = Defaults.ThemeMode;
     public VideoQuality VideoQuality { get; init; } = Defaults.Quality;
     public PreferredVideoCodec PreferredCodec { get; init; } = Defaults.PreferredCodec;
-    public string YtDlpExecutablePath { get; init; } = Defaults.YtDlpExecutablePath;
     public string MpvExecutablePath { get; init; } = Defaults.MpvExecutablePath;
     public PlaybackBackendKind PlaybackBackend { get; init; } = Defaults.PlaybackBackendKind;
     public bool OpenInFullscreen { get; init; } = Defaults.OpenInFullscreen;
@@ -121,7 +120,6 @@ public sealed class PreferencesViewModel
             Theme = preferences.ThemeMode,
             VideoQuality = preferences.Quality,
             PreferredCodec = preferences.PreferredCodec,
-            YtDlpExecutablePath = preferences.YtDlpExecutablePath,
             MpvExecutablePath = preferences.MpvExecutablePath,
             PlaybackBackend = preferences.PlaybackBackendKind,
             OpenInFullscreen = preferences.OpenInFullscreen,
@@ -156,9 +154,6 @@ public sealed class PreferencesViewModel
             ThemeMode = state.Theme,
             Quality = state.VideoQuality,
             PreferredCodec = state.PreferredCodec,
-            YtDlpExecutablePath = string.IsNullOrWhiteSpace(state.YtDlpExecutablePath)
-                ? AppPreferences.DefaultYtDlpExecutablePath
-                : state.YtDlpExecutablePath.Trim(),
             MpvExecutablePath = string.IsNullOrWhiteSpace(state.MpvExecutablePath)
                 ? AppPreferences.DefaultMpvExecutablePath
                 : state.MpvExecutablePath.Trim(),

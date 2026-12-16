@@ -32,7 +32,6 @@ public sealed class RuntimeDependencyDiagnosticsTests
 
         Assert.Contains(RuntimeDependencyGuidance.LibMpvUnavailable, warnings);
         Assert.Contains(RuntimeDependencyGuidance.SecretServiceUnavailable, warnings);
-        Assert.Contains(warnings, warning => warning.Contains("yt-dlp could not be started", StringComparison.Ordinal));
         Assert.DoesNotContain(warnings,
             warning => warning.Contains("MPV could not be started", StringComparison.Ordinal));
     }
@@ -42,11 +41,10 @@ public sealed class RuntimeDependencyDiagnosticsTests
     {
         var preferences = new TestPreferences(PlaybackBackendKind.ExternalMpv)
         {
-            YtDlpExecutablePath = string.Empty,
             MpvExecutablePath = "   "
         };
         var diagnostics = new RuntimeDependencyDiagnostics(preferences, new TestSecretService(true),
-            path => path is "yt-dlp" or "mpv",
+            path => path is "mpv",
             () => true);
 
         Assert.Empty(diagnostics.GetStartupWarnings());
@@ -74,12 +72,12 @@ public sealed class RuntimeDependencyDiagnosticsTests
 
         Assert.Empty(diagnostics.GetStartupWarnings());
         Assert.Empty(await diagnostics.GetStartupWarningsAsync());
-        Assert.Equal(1, execCalls);
+        Assert.Equal(0, execCalls);
         Assert.Equal(1, libMpvCalls);
 
         diagnostics.InvalidateCache();
         Assert.Empty(diagnostics.GetStartupWarnings());
-        Assert.Equal(2, execCalls);
+        Assert.Equal(0, execCalls);
         Assert.Equal(2, libMpvCalls);
     }
 
@@ -89,20 +87,13 @@ public sealed class RuntimeDependencyDiagnosticsTests
         private readonly AppPreferences _preferences = new()
         {
             PlaybackBackendKind = playbackBackend,
-            MpvExecutablePath = "mpv",
-            YtDlpExecutablePath = "yt-dlp"
+            MpvExecutablePath = "mpv"
         };
 
         public string MpvExecutablePath
         {
             get => _preferences.MpvExecutablePath;
             set => _preferences.MpvExecutablePath = value;
-        }
-
-        public string YtDlpExecutablePath
-        {
-            get => _preferences.YtDlpExecutablePath;
-            set => _preferences.YtDlpExecutablePath = value;
         }
 
         public event EventHandler<AppPreferences>? PreferencesChanged;

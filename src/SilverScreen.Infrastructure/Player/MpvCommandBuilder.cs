@@ -57,9 +57,6 @@ public static partial class MpvCommandBuilder
             var ytdlFormat = BuildYtdlFormat(options.VideoQuality, options.PreferredCodec);
             if (ytdlFormat is not null)
                 arguments.Add($"--ytdl-format={ytdlFormat}");
-
-            if (!string.IsNullOrWhiteSpace(options.YtDlpExecutablePath))
-                arguments.Add($"--script-opts=ytdl_hook-ytdl_path={options.YtDlpExecutablePath}");
         }
 
         arguments.Add(options.AutoAdvanceNextVideo ? "--keep-open=yes" : "--keep-open=always");

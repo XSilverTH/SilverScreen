@@ -1,7 +1,7 @@
 namespace SilverScreen.Core.Downloads;
 
 /// <summary>
-///     Manages the app-wide yt-dlp download worker pool and persisted queue.
+///     Manages the app-wide download worker pool and persisted queue.
 /// </summary>
 public interface IDownloadService
 {

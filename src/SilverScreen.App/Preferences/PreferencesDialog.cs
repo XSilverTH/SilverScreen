@@ -33,12 +33,10 @@ public sealed partial class PreferencesDialog(
     private string? _capturingCommandId;
     private bool _initialized;
     private string? _lastValidatedMpvPath;
-    private string? _lastValidatedYtDlpPath;
     private string _libraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
     private bool _loading;
 
-    private ScopedOperation<(string YtDlp, string Mpv), (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>?
-        _pathValidation;
+    private ScopedOperation<string, ExecutablePathStatus>? _pathValidation;
 
     private IReadOnlyDictionary<string, SwitchRow> _sponsorBlockCategoryRows = null!;
 
@@ -56,18 +54,13 @@ public sealed partial class PreferencesDialog(
             [SponsorBlockCategories.Filler] = SponsorblockFillerRow
         };
 
-        _pathValidation = ViewAsync.LatestWins<
-            (string YtDlp, string Mpv),
-            (ExecutablePathStatus YtDlp, ExecutablePathStatus Mpv)>(
-            static (paths, ct) => Task.Run(() => (
-                PreferencesViewModel.ValidateExecutablePath(paths.YtDlp),
-                PreferencesViewModel.ValidateExecutablePath(paths.Mpv)), ct),
+        _pathValidation = ViewAsync.LatestWins<string, ExecutablePathStatus>(
+            static (mpvPath, ct) => Task.Run(() => PreferencesViewModel.ValidateExecutablePath(mpvPath), ct),
             result =>
             {
                 if (IsRetired)
                     return;
-                SetPathStatus(YtdlpStatusRow, YtdlpStatusLabel, result.YtDlp);
-                SetPathStatus(MpvStatusRow, MpvStatusLabel, result.Mpv);
+                SetPathStatus(MpvStatusRow, MpvStatusLabel, result);
             },
             debounce: TimeSpan.FromMilliseconds(150));
 
@@ -371,7 +364,6 @@ public sealed partial class PreferencesDialog(
             SetSwitchActiveIfChanged(FullscreenRow, state.OpenInFullscreen);
             SetSwitchActiveIfChanged(AutoAdvanceNextVideoRow, state.AutoAdvanceNextVideo);
             SetSwitchActiveIfChanged(DisableExperimentalFastStartupRow, state.DisableExperimentalFastStartup);
-            SetEntryTextIfChanged(YtdlpPathRow, state.YtDlpExecutablePath);
             SetEntryTextIfChanged(MpvPathRow, state.MpvExecutablePath);
             SetEntryTextIfChanged(SubtitleLanguageRow, state.PreferredSubtitleLanguage);
             SetEntryTextIfChanged(YoutubeLanguageRow, state.YouTubeLanguage);
@@ -479,15 +471,12 @@ public sealed partial class PreferencesDialog(
 
     private void UpdatePathStatus()
     {
-        var ytDlpPath = ((Editable)YtdlpPathRow).GetText();
         var mpvPath = ((Editable)MpvPathRow).GetText();
-        if (string.Equals(_lastValidatedYtDlpPath, ytDlpPath, StringComparison.Ordinal) &&
-            string.Equals(_lastValidatedMpvPath, mpvPath, StringComparison.Ordinal))
+        if (string.Equals(_lastValidatedMpvPath, mpvPath, StringComparison.Ordinal))
             return;
 
-        _lastValidatedYtDlpPath = ytDlpPath;
         _lastValidatedMpvPath = mpvPath;
-        _pathValidation?.Trigger((ytDlpPath, mpvPath));
+        _pathValidation?.Trigger(mpvPath);
     }
 
     private static void SetPathStatus(ActionRow row, Label label, ExecutablePathStatus status)
@@ -497,12 +486,6 @@ public sealed partial class PreferencesDialog(
         label.RemoveCssClass("success");
         label.RemoveCssClass("error");
         label.AddCssClass(status.Found ? "success" : "error");
-    }
-
-    private Task OnBrowseYtDlpClicked(CancellationToken ct)
-    {
-        return BrowseForExecutableAsync("Choose yt-dlp executable",
-            path => ((Editable)YtdlpPathRow).SetText(path), ct);
     }
 
     private Task OnBrowseMpvClicked(CancellationToken ct)
@@ -544,7 +527,6 @@ public sealed partial class PreferencesDialog(
             Theme = GetSelectedTheme(ThemeRow.Selected),
             VideoQuality = VideoQualityChoices.FromIndex(QualityRow.Selected),
             PreferredCodec = GetSelectedCodec(PreferredCodecRow.Selected),
-            YtDlpExecutablePath = ((Editable)YtdlpPathRow).GetText(),
             MpvExecutablePath = ((Editable)MpvPathRow).GetText(),
             PlaybackBackend = PlaybackBackendRow.Selected == 1
                 ? PlaybackBackendKind.Embedded

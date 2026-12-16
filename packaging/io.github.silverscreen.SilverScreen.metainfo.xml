@@ -9,8 +9,7 @@
         <p>
             SilverScreen is a native YouTube client for GNOME, built with GTK 4 and
             Libadwaita. Search YouTube or paste a video link, then play it through a
-            built-in libmpv player or an external MPV install, with stream extraction
-            handled by yt-dlp.
+            built-in libmpv player or an external MPV install.
         </p>
         <p>Supports both Wayland and X11 sessions through GTK 4.</p>
         <ul>

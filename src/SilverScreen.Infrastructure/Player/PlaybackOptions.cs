@@ -5,8 +5,6 @@ namespace SilverScreen.Infrastructure.Player;
 public sealed class PlaybackOptions
 {
     public string MpvExecutablePath { get; init; } = AppPreferences.DefaultMpvExecutablePath;
-    public string YtDlpExecutablePath { get; init; } = AppPreferences.DefaultYtDlpExecutablePath;
-
 
     public bool ExternalMpvEnabled { get; init; } = true;
 

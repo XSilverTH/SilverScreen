@@ -6,22 +6,8 @@ public static class RuntimeDependencyGuidance
     public const string SecretServiceUnavailable =
         "Secret Service is unavailable. Unlock or start a Secret Service provider, such as GNOME Keyring, KWallet, or KeePassXC, then retry.";
 
-    public const string YtDlpTimedOut =
-        "yt-dlp timed out. Verify your network connection, update yt-dlp, and retry.";
-
     public const string LibMpvUnavailable =
         "Embedded playback requires libmpv. Install the libmpv runtime library, then restart SilverScreen.";
-
-    public static string YtDlpUnavailable(string executablePath)
-    {
-        return
-            $"yt-dlp could not be started from '{FormatExecutablePath(executablePath)}'. Install yt-dlp, then set its executable path in Preferences → Dependencies.";
-    }
-
-    public static string YtDlpFailed(string detail)
-    {
-        return $"yt-dlp failed: {detail} Update yt-dlp, verify your network connection, and retry.";
-    }
 
     public static string MpvUnavailable(string executablePath)
     {

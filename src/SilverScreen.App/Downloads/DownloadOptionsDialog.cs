@@ -157,9 +157,14 @@ public sealed partial class DownloadOptionsDialog(
         SubtitleLangRow.Visible = hasSubtitles;
 
         var selectedContainer = GetSelectedContainer();
-        var isWebmVideo = !isAudioOnly && selectedContainer == DownloadContainerFormat.Webm;
-        EmbedThumbnailRow.Sensitive = !isWebmVideo;
-        EmbedThumbnailRow.Subtitle = isWebmVideo ? "Not supported in WebM video containers" : string.Empty;
+        var thumbUnsupported = (!isAudioOnly && selectedContainer == DownloadContainerFormat.Webm) ||
+                               (isAudioOnly && selectedContainer == DownloadContainerFormat.Opus);
+        EmbedThumbnailRow.Sensitive = !thumbUnsupported;
+        EmbedThumbnailRow.Subtitle = thumbUnsupported
+            ? isAudioOnly
+                ? "Not supported in Opus audio containers"
+                : "Not supported in WebM video containers"
+            : string.Empty;
     }
 
     private void UpdateCustomFolderDisplay()

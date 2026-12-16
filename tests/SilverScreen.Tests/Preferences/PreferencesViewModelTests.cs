@@ -60,18 +60,18 @@ public sealed class PreferencesViewModelTests
     [Fact]
     public void Save_WhenPersistenceFails_ReturnsRevertedStateAndExactStatusMessage()
     {
-        var original = new AppPreferences { ThemeMode = ThemeMode.Light, YtDlpExecutablePath = "/usr/bin/yt-dlp" };
+        var original = new AppPreferences { ThemeMode = ThemeMode.Light, MpvExecutablePath = "/usr/bin/mpv" };
         var service = new FakePreferencesService(original) { ThrowOnSave = true };
         var viewModel = new PreferencesViewModel(service);
 
         var result = viewModel.Save(viewModel.EditorState with
         {
-            Theme = ThemeMode.Dark, YtDlpExecutablePath = "/custom/yt-dlp"
+            Theme = ThemeMode.Dark, MpvExecutablePath = "/custom/mpv"
         });
 
         Assert.False(result.Succeeded);
         Assert.Equal(ThemeMode.Light, result.State.Theme);
-        Assert.Equal("/usr/bin/yt-dlp", result.State.YtDlpExecutablePath);
+        Assert.Equal("/usr/bin/mpv", result.State.MpvExecutablePath);
         Assert.Equal(PreferencesViewModel.PersistenceErrorMessage, result.ErrorMessage);
         Assert.Null(service.Saved);
     }
@@ -136,15 +136,12 @@ public sealed class PreferencesViewModelTests
 
         var result = viewModel.Save(viewModel.EditorState with
         {
-            MpvExecutablePath = "",
-            YtDlpExecutablePath = "  "
+            MpvExecutablePath = ""
         });
 
         Assert.True(result.Succeeded);
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, service.Saved!.MpvExecutablePath);
-        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, service.Saved.YtDlpExecutablePath);
         Assert.Equal("", result.State.MpvExecutablePath);
-        Assert.Equal("  ", result.State.YtDlpExecutablePath);
     }
 
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService

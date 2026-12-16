@@ -8,7 +8,6 @@ namespace SilverScreen.Core.Preferences;
 public sealed record AppPreferences
 {
     public const string DefaultMpvExecutablePath = "mpv";
-    public const string DefaultYtDlpExecutablePath = "yt-dlp";
     public const VideoQuality DefaultVideoQuality = VideoQuality.Best;
 
     public const int DefaultMaxConcurrentDownloads = 2;
@@ -40,7 +39,6 @@ public sealed record AppPreferences
     public string PreferredSubtitleLanguage { get; set; } = string.Empty;
     public bool SubtitlesEnabled { get; set; } = true;
     public string YouTubeLanguage { get; set; } = DefaultYouTubeLanguage;
-    public string YtDlpExecutablePath { get; set; } = DefaultYtDlpExecutablePath;
     public bool YouTubePlaybackTelemetryEnabled { get; set; }
     public bool DiscordRichPresenceEnabled { get; set; }
     public bool RydEnabled { get; set; }

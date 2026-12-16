@@ -1,39 +1,49 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Serilog;
-using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Common;
+using SilverScreen.Infrastructure.YouTube;
+using YoutubeAPI.Downloads;
+using ApiDownloadOptions = YoutubeAPI.Downloads.DownloadOptions;
+using ApiDownloadProgress = YoutubeAPI.Downloads.DownloadProgress;
+using ApiDownloadResult = YoutubeAPI.Downloads.DownloadResult;
+using CoreDownloadJob = SilverScreen.Core.Downloads.DownloadJob;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
-public sealed class DownloadJobEventArgs(DownloadJob job) : EventArgs
+public sealed class DownloadJobEventArgs(CoreDownloadJob job) : EventArgs
 {
-    public DownloadJob Job { get; } = job;
+    public CoreDownloadJob Job { get; } = job;
 }
 
 /// <summary>
-///     App-managed yt-dlp download worker pool with bounded concurrency, per-job progress/speed/ETA,
-///     pause/resume via <c>--continue</c>, cancel/retry, and persisted queue recovery across restarts.
+///     App-managed native <c>YoutubeAPI</c> download worker pool with bounded concurrency,
+///     per-job progress/speed/ETA, pause/resume via partial files, cancel/retry, and persisted
+///     queue recovery across restarts.
 /// </summary>
 public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 {
     private const int CurrentQueueSchemaVersion = 1;
     private static readonly ILogger Logger = Log.ForContext<DownloadCoordinatorService>();
-    private static readonly TimeSpan KillGracePeriod = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ProgressNotifyInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan QueuePersistInterval = TimeSpan.FromSeconds(2);
 
     private readonly Dictionary<Guid, CancellationTokenSource> _activeCts = [];
     private readonly Dictionary<Guid, Task> _activeTasks = [];
     private readonly HashSet<Guid> _cancelRequested = [];
-    private readonly ICookieFileProvider? _cookieFiles;
+    private readonly IYouTubeClientProvider? _clientProvider;
     private readonly CancellationTokenSource _disposeCts = new();
-    private readonly List<DownloadJob> _jobs = [];
+    private readonly bool _enablePostProcessing;
+
+    private readonly Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
+        Task<ApiDownloadResult>>? _executeDownloadAsync;
+
+    private readonly List<CoreDownloadJob> _jobs = [];
     private readonly ILibraryService _libraryService;
     private readonly Lock _lock = new();
     private readonly HashSet<Guid> _pauseRequested = [];
@@ -48,16 +58,18 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     public DownloadCoordinatorService(
         IPreferencesService preferencesService,
         ILibraryService libraryService,
-        ICookieFileProvider? cookieFiles = null,
+        IYouTubeClientProvider clientProvider,
         IThumbnailService? thumbnailService = null,
         ISponsorBlockService? sponsorBlockService = null)
         : this(
             preferencesService,
             libraryService,
             GetDefaultQueueFilePath(),
-            cookieFiles,
+            clientProvider ?? throw new ArgumentNullException(nameof(clientProvider)),
+            null,
             thumbnailService,
-            sponsorBlockService)
+            sponsorBlockService,
+            true)
     {
     }
 
@@ -65,18 +77,44 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         IPreferencesService preferencesService,
         ILibraryService libraryService,
         string queueFilePath,
-        ICookieFileProvider? cookieFiles = null,
+        Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
+            Task<ApiDownloadResult>> executeDownloadAsync,
         IThumbnailService? thumbnailService = null,
-        ISponsorBlockService? sponsorBlockService = null)
+        ISponsorBlockService? sponsorBlockService = null,
+        bool enablePostProcessing = false)
+        : this(
+            preferencesService,
+            libraryService,
+            queueFilePath,
+            null,
+            executeDownloadAsync ?? throw new ArgumentNullException(nameof(executeDownloadAsync)),
+            thumbnailService,
+            sponsorBlockService,
+            enablePostProcessing)
+    {
+    }
+
+    private DownloadCoordinatorService(
+        IPreferencesService preferencesService,
+        ILibraryService libraryService,
+        string queueFilePath,
+        IYouTubeClientProvider? clientProvider,
+        Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
+            Task<ApiDownloadResult>>? executeDownloadAsync,
+        IThumbnailService? thumbnailService,
+        ISponsorBlockService? sponsorBlockService,
+        bool enablePostProcessing)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _libraryService = libraryService ?? throw new ArgumentNullException(nameof(libraryService));
         _queueFilePath = string.IsNullOrWhiteSpace(queueFilePath)
             ? throw new ArgumentException("Queue file path is required.", nameof(queueFilePath))
             : queueFilePath;
-        _cookieFiles = cookieFiles;
+        _clientProvider = clientProvider;
+        _executeDownloadAsync = executeDownloadAsync;
         _thumbnailService = thumbnailService;
         _sponsorBlockService = sponsorBlockService;
+        _enablePostProcessing = enablePostProcessing;
 
         LoadQueueFromDisk();
         _preferencesService.PreferencesChanged += OnPreferencesChanged;
@@ -91,7 +129,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             _disposed = true;
             _preferencesService.PreferencesChanged -= OnPreferencesChanged;
 
-            // Convert active/queued jobs to Paused before killing processes so they can resume on next launch.
+            // Convert active/queued jobs to Paused before canceling tasks so they can resume on next launch.
             for (var i = 0; i < _jobs.Count; i++)
             {
                 var job = _jobs[i];
@@ -124,7 +162,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         _disposeCts.Dispose();
     }
 
-    public IReadOnlyList<DownloadJob> Jobs
+    public IReadOnlyList<CoreDownloadJob> Jobs
     {
         get
         {
@@ -176,7 +214,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     continue;
                 }
 
-                var job = new DownloadJob(
+                var job = new CoreDownloadJob(
                     Guid.NewGuid(),
                     video,
                     options,
@@ -419,7 +457,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private void ScheduleProcessing()
     {
-        List<(DownloadJob Job, CancellationToken Token)> toStart = [];
+        List<(CoreDownloadJob Job, CancellationToken Token)> toStart = [];
         var maxConcurrency = Math.Clamp(
             _preferencesService.GetPreferences().MaxConcurrentDownloads,
             AppPreferences.MinConcurrentDownloads,
@@ -476,123 +514,49 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         JobsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task RunJobAsync(DownloadJob initialJob, CancellationToken cancellationToken)
+    private async Task RunJobAsync(CoreDownloadJob initialJob, CancellationToken cancellationToken)
     {
         var jobId = initialJob.Id;
-        CookieFileLease? cookieLease = null;
         Task<IReadOnlyList<SponsorBlockSegment>>? sponsorBlockTask = null;
 
         try
         {
             var prefs = _preferencesService.GetPreferences();
             Directory.CreateDirectory(initialJob.TargetDirectory);
-            cookieLease = _cookieFiles?.CreateCookieFile();
 
-            var isLibrary = initialJob.Options.DestinationKind == DownloadDestinationKind.Library;
+            var options = initialJob.Options.Normalized();
+            var isLibrary = options.DestinationKind == DownloadDestinationKind.Library;
             var previousEntry = isLibrary ? _libraryService.TryGetEntry(initialJob.Video.Id) : null;
             var hasPartFiles = HasPartFiles(initialJob.TargetDirectory, initialJob.Video.Id);
             var forceOverwrite = isLibrary && previousEntry is not null && !hasPartFiles;
 
-            if (isLibrary && _sponsorBlockService is not null)
-                sponsorBlockTask = FetchSponsorBlockSegmentsBestEffortAsync(initialJob.Video.Id, cancellationToken);
+            if (_sponsorBlockService is not null &&
+                (isLibrary || options.SponsorBlockMode != SponsorBlockDownloadMode.Off))
+            {
+                var categories = isLibrary
+                    ? SponsorBlockCategories.All
+                    : prefs.SponsorBlockCategories.Count > 0
+                        ? (IReadOnlyList<string>)[.. prefs.SponsorBlockCategories]
+                        : SponsorBlockCategories.All;
+                sponsorBlockTask = FetchSponsorBlockSegmentsBestEffortAsync(
+                    initialJob.Video.Id, categories, cancellationToken);
+            }
 
-            var startInfo = YtDlpDownloadCommandBuilder.Build(
+            var result = await ExecuteWithCodecFallbackAsync(
                 initialJob,
-                prefs.YtDlpExecutablePath,
-                cookieLease?.Path,
-                [.. prefs.SponsorBlockCategories],
-                forceOverwrite);
+                forceOverwrite,
+                progress => ApplyProgress(jobId, progress),
+                cancellationToken).ConfigureAwait(false);
 
-            using var process = new Process { StartInfo = startInfo };
-            if (!process.Start())
-                throw new InvalidOperationException("Failed to start yt-dlp process.");
-
-            string? finalFilePath = null;
-            string? targetFilePath = null;
-            int? actualHeight = null;
-            string? actualExt = null;
-            var stderrLines = new Queue<string>(40);
-
-            var stdoutTask = Task.Run(async () =>
-            {
-                while (await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
-                    if (YtDlpDownloadCommandBuilder.TryParseProgressLine(line, out var sample))
-                    {
-                        ApplyProgressSample(jobId, sample);
-                    }
-                    else if (YtDlpDownloadCommandBuilder.TryParseFilePrintLine(
-                                 line, YtDlpDownloadCommandBuilder.FinalFilePrefix, out var finalPrint))
-                    {
-                        finalFilePath = finalPrint.FilePath;
-                        actualHeight ??= finalPrint.Height;
-                        actualExt ??= finalPrint.Extension;
-                    }
-                    else if (YtDlpDownloadCommandBuilder.TryParseFilePrintLine(
-                                 line, YtDlpDownloadCommandBuilder.TargetFilePrefix, out var targetPrint))
-                    {
-                        targetFilePath = targetPrint.FilePath;
-                        actualHeight ??= targetPrint.Height;
-                        actualExt ??= targetPrint.Extension;
-                    }
-                    else if (YtDlpDownloadCommandBuilder.IsPostProcessingLine(line))
-                    {
-                        MarkPostProcessing(jobId);
-                    }
-            }, CancellationToken.None);
-
-            var stderrTask = Task.Run(async () =>
-            {
-                while (await process.StandardError.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
-                {
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    if (YtDlpDownloadCommandBuilder.TryParseProgressLine(line, out var sample))
-                    {
-                        ApplyProgressSample(jobId, sample);
-                        continue;
-                    }
-
-                    lock (stderrLines)
-                    {
-                        if (stderrLines.Count >= 40)
-                            stderrLines.Dequeue();
-                        stderrLines.Enqueue(line);
-                    }
-
-                    if (YtDlpDownloadCommandBuilder.IsPostProcessingLine(line))
-                        MarkPostProcessing(jobId);
-                }
-            }, CancellationToken.None);
-
-            try
-            {
-                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                await KillProcessTreeAsync(process, stdoutTask, stderrTask).ConfigureAwait(false);
-                HandleJobCanceled(jobId, initialJob);
-                return;
-            }
-
-            await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
-
-            if (process.ExitCode != 0)
-            {
-                string stderrSummary;
-                lock (stderrLines)
-                {
-                    stderrSummary = stderrLines.Count > 0
-                        ? DiagnosticSanitizer.Sanitize(stderrLines.Last())
-                        : $"yt-dlp exited with code {process.ExitCode}.";
-                }
-
-                FailJob(jobId, stderrSummary);
-                return;
-            }
+            // YoutubeAPI writes subtitle sidecars whenever SubtitleLanguages is non-null.
+            // In Embedded mode, clean up the extra sidecars so only the embedded tracks remain.
+            if (options.SubtitleMode == DownloadSubtitleMode.Embedded && result.Sidecars.Count > 0)
+                foreach (var sidecar in result.Sidecars)
+                    if (sidecar.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase))
+                        TryDeleteFile(sidecar);
 
             var resolvedPath = ResolveOutputFilePath(
-                finalFilePath,
-                targetFilePath,
+                result.Path,
                 initialJob.TargetDirectory,
                 initialJob.Video.Id);
 
@@ -602,14 +566,34 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 return;
             }
 
+            var sponsorSegments = sponsorBlockTask is not null
+                ? await sponsorBlockTask.ConfigureAwait(false)
+                : [];
+
+            if (_enablePostProcessing)
+            {
+                MarkPostProcessing(jobId);
+                resolvedPath = await DownloadPostProcessor.ProcessAsync(
+                    initialJob,
+                    resolvedPath,
+                    sponsorSegments,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             if (isLibrary)
+            {
+                var actualHeight = options.MediaMode == DownloadMediaMode.AudioOnly
+                    ? null
+                    : options.Quality.GetTargetHeight();
+                var actualExt = Path.GetExtension(resolvedPath).TrimStart('.');
                 await FinalizeLibraryEntryAsync(
                     initialJob,
                     resolvedPath,
                     actualHeight,
                     actualExt,
                     previousEntry,
-                    sponsorBlockTask).ConfigureAwait(false);
+                    sponsorSegments).ConfigureAwait(false);
+            }
 
             CompleteJob(jobId, resolvedPath);
         }
@@ -624,7 +608,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
         finally
         {
-            cookieLease?.Dispose();
             lock (_lock)
             {
                 if (_activeCts.Remove(jobId, out var cts))
@@ -638,13 +621,60 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
     }
 
+    private async Task<ApiDownloadResult> ExecuteWithCodecFallbackAsync(
+        CoreDownloadJob job,
+        bool forceOverwrite,
+        Action<ApiDownloadProgress> onProgress,
+        CancellationToken cancellationToken)
+    {
+        var apiOptions = YoutubeApiDownloadOptionsMapper.Build(job, true, forceOverwrite);
+        try
+        {
+            return await ExecuteDownloadAsync(job, apiOptions, onProgress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+            when (apiOptions.VideoFilter is not null &&
+                  ex.Message.Contains("No video stream matches", StringComparison.OrdinalIgnoreCase))
+        {
+            Logger.Debug(
+                "Preferred codec {Codec} unavailable for {VideoId}; falling back to any codec",
+                job.Options.PreferredCodec, job.Video.Id);
+            var fallbackOptions = YoutubeApiDownloadOptionsMapper.Build(job, false, forceOverwrite);
+            return await ExecuteDownloadAsync(job, fallbackOptions, onProgress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ApiDownloadResult> ExecuteDownloadAsync(
+        CoreDownloadJob job,
+        ApiDownloadOptions options,
+        Action<ApiDownloadProgress> onProgress,
+        CancellationToken cancellationToken)
+    {
+        if (_executeDownloadAsync is not null)
+            return await _executeDownloadAsync(job, options, onProgress, cancellationToken).ConfigureAwait(false);
+
+        var client = _clientProvider!.GetClient();
+        var ytJob = client.Downloads.CreateJob(job.Video.Id, options);
+        ytJob.ProgressChanged += onProgress;
+        try
+        {
+            await ytJob.StartAsync(cancellationToken).ConfigureAwait(false);
+            return await ytJob.Completion.ConfigureAwait(false);
+        }
+        finally
+        {
+            ytJob.ProgressChanged -= onProgress;
+        }
+    }
+
     private async Task FinalizeLibraryEntryAsync(
-        DownloadJob job,
+        CoreDownloadJob job,
         string resolvedPath,
         int? actualHeight,
         string? actualExt,
         LibraryEntry? previousEntry,
-        Task<IReadOnlyList<SponsorBlockSegment>>? sponsorBlockTask)
+        IReadOnlyList<SponsorBlockSegment> sponsorSegments)
     {
         var libraryDir = _libraryService.LibraryDirectory;
         var relativeFilePath = Path.GetRelativePath(libraryDir, resolvedPath);
@@ -659,9 +689,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
         var relativeThumbPath = await CacheLibraryThumbnailAsync(job.Video, libraryDir).ConfigureAwait(false);
         var fileSize = new FileInfo(resolvedPath).Length;
-        var segments = sponsorBlockTask is not null
-            ? [.. await sponsorBlockTask.ConfigureAwait(false)]
-            : Array.Empty<SponsorBlockSegment>();
+        var segments = sponsorSegments.Count > 0 ? [.. sponsorSegments] : Array.Empty<SponsorBlockSegment>();
 
         var container = !string.IsNullOrWhiteSpace(actualExt)
             ? actualExt.TrimStart('.').ToUpperInvariant()
@@ -712,6 +740,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private async Task<IReadOnlyList<SponsorBlockSegment>> FetchSponsorBlockSegmentsBestEffortAsync(
         string videoId,
+        IReadOnlyList<string> categories,
         CancellationToken cancellationToken)
     {
         if (_sponsorBlockService is null)
@@ -722,7 +751,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
             return await _sponsorBlockService
-                .GetSegmentsAsync(videoId, SponsorBlockCategories.All, timeoutCts.Token)
+                .GetSegmentsAsync(videoId, categories, timeoutCts.Token)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -732,7 +761,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
     }
 
-    private void ApplyProgressSample(Guid jobId, YtDlpProgressSample sample)
+    private void ApplyProgress(Guid jobId, ApiDownloadProgress progress)
     {
         var shouldNotify = false;
         lock (_lock)
@@ -742,26 +771,31 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             if (index < 0) return;
 
             var job = _jobs[index];
-            var fraction = sample.TotalBytes is > 0 && sample.DownloadedBytes is >= 0
-                ? Math.Clamp((double)sample.DownloadedBytes.Value / sample.TotalBytes.Value, 0, 1)
+            var (nextStatus, statusText) = progress.State switch
+            {
+                DownloadState.Resolving => (DownloadJobStatus.Downloading, "Resolving…"),
+                DownloadState.Downloading => (DownloadJobStatus.Downloading, "Downloading…"),
+                DownloadState.Muxing or DownloadState.PostProcessing => (DownloadJobStatus.PostProcessing,
+                    "Processing…"),
+                _ => (job.Status, job.StatusText ?? "Downloading…")
+            };
+
+            var fraction = progress.TotalBytes is > 0 && progress.BytesDownloaded >= 0
+                ? Math.Clamp((double)progress.BytesDownloaded / progress.TotalBytes.Value, 0, 1)
                 : job.ProgressFraction;
 
-            var nextStatus = string.Equals(sample.Status, "finished", StringComparison.OrdinalIgnoreCase)
-                ? DownloadJobStatus.PostProcessing
-                : DownloadJobStatus.Downloading;
-
-            var statusText = nextStatus == DownloadJobStatus.PostProcessing
-                ? "Processing…"
-                : "Downloading…";
+            var speed = nextStatus == DownloadJobStatus.Downloading && progress.BytesPerSecond > 0
+                ? progress.BytesPerSecond
+                : (double?)null;
 
             _jobs[index] = job with
             {
                 Status = nextStatus,
                 ProgressFraction = fraction,
-                DownloadedBytes = sample.DownloadedBytes ?? job.DownloadedBytes,
-                TotalBytes = sample.TotalBytes ?? job.TotalBytes,
-                SpeedBytesPerSecond = nextStatus == DownloadJobStatus.Downloading ? sample.SpeedBytesPerSecond : null,
-                Eta = nextStatus == DownloadJobStatus.Downloading ? sample.Eta : null,
+                DownloadedBytes = progress.BytesDownloaded > 0 ? progress.BytesDownloaded : job.DownloadedBytes,
+                TotalBytes = progress.TotalBytes ?? job.TotalBytes,
+                SpeedBytesPerSecond = speed,
+                Eta = nextStatus == DownloadJobStatus.Downloading ? progress.Eta : null,
                 StatusText = statusText
             };
 
@@ -810,7 +844,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             JobsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void HandleJobCanceled(Guid jobId, DownloadJob initialJob)
+    private void HandleJobCanceled(Guid jobId, CoreDownloadJob initialJob)
     {
         DownloadJobStatus targetStatus;
         var shouldCleanup = false;
@@ -849,7 +883,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private void CompleteJob(Guid jobId, string resolvedPath)
     {
-        DownloadJob? completed = null;
+        CoreDownloadJob? completed = null;
         lock (_lock)
         {
             if (_disposed) return;
@@ -878,7 +912,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private void FailJob(Guid jobId, string errorMessage)
     {
-        DownloadJob? failed = null;
+        CoreDownloadJob? failed = null;
         lock (_lock)
         {
             if (_disposed) return;
@@ -977,15 +1011,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private static string? ResolveOutputFilePath(
         string? finalFilePath,
-        string? targetFilePath,
         string targetDirectory,
         string videoId)
     {
         if (!string.IsNullOrWhiteSpace(finalFilePath) && File.Exists(finalFilePath))
             return Path.GetFullPath(finalFilePath);
-
-        if (!string.IsNullOrWhiteSpace(targetFilePath) && File.Exists(targetFilePath))
-            return Path.GetFullPath(targetFilePath);
 
         if (!Directory.Exists(targetDirectory))
             return null;
@@ -999,9 +1029,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 if (!name.Contains(idToken, StringComparison.Ordinal))
                     continue;
 
+                if (name.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 var ext = Path.GetExtension(name);
                 if (ext.Equals(".part", StringComparison.OrdinalIgnoreCase) ||
-                    ext.Equals(".ytdl", StringComparison.OrdinalIgnoreCase) ||
                     ext.Equals(".srt", StringComparison.OrdinalIgnoreCase) ||
                     ext.Equals(".vtt", StringComparison.OrdinalIgnoreCase) ||
                     ext.Equals(".ass", StringComparison.OrdinalIgnoreCase))
@@ -1032,7 +1064,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     var name = Path.GetFileName(file);
                     return name.Contains(idToken, StringComparison.Ordinal) &&
                            (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
-                            name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase));
+                            name.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase));
                 });
         }
         catch
@@ -1053,42 +1085,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             {
                 var name = Path.GetFileName(file);
                 if (name.Contains(idToken, StringComparison.Ordinal) &&
-                    (name.Contains(".part", StringComparison.OrdinalIgnoreCase) ||
-                     name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase)))
+                    name.Contains(".part", StringComparison.OrdinalIgnoreCase))
                     TryDeleteFile(file);
             }
         }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to clean up .part files in {Directory}", directory);
-        }
-    }
-
-    private static async Task KillProcessTreeAsync(Process process, Task stdoutTask, Task stderrTask)
-    {
-        try
-        {
-            if (!process.HasExited)
-                process.Kill(true);
-        }
-        catch
-        {
-        }
-
-        try
-        {
-            await process.WaitForExitAsync().WaitAsync(KillGracePeriod).ConfigureAwait(false);
-        }
-        catch
-        {
-        }
-
-        try
-        {
-            await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(KillGracePeriod).ConfigureAwait(false);
-        }
-        catch
-        {
         }
     }
 

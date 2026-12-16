@@ -57,7 +57,6 @@ public sealed class PreferencesTests : IDisposable
         {
             ThemeMode = ThemeMode.Dark,
             MpvExecutablePath = "/custom/mpv",
-            YtDlpExecutablePath = "/custom/yt-dlp",
             Quality = VideoQuality.P1080,
             PreferredSubtitleLanguage = "en",
             SubtitlesEnabled = false,
@@ -89,7 +88,6 @@ public sealed class PreferencesTests : IDisposable
         Assert.NotNull(loaded);
         Assert.Equal(ThemeMode.Dark, loaded.ThemeMode);
         Assert.Equal("/custom/mpv", loaded.MpvExecutablePath);
-        Assert.Equal("/custom/yt-dlp", loaded.YtDlpExecutablePath);
         Assert.Equal(VideoQuality.P1080, loaded.Quality);
         Assert.Equal("en", loaded.PreferredSubtitleLanguage);
         Assert.False(loaded.SubtitlesEnabled);
@@ -332,7 +330,6 @@ public sealed class PreferencesTests : IDisposable
                                            "PlaybackBackend": "External MPV",
                                            "OpenInFullscreen": false,
                                            "MpvExecutablePath": "",
-                                           "YtDlpExecutablePath": "   ",
                                            "Shortcuts": null,
                                            "WindowMaximized": true
                                          }
@@ -342,7 +339,6 @@ public sealed class PreferencesTests : IDisposable
         var loaded = service.GetPreferences();
 
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, loaded.MpvExecutablePath);
-        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, loaded.YtDlpExecutablePath);
         Assert.Equal(["space", "k"], loaded.Shortcuts.TogglePause);
         Assert.Equal(ThemeMode.Dark, loaded.ThemeMode);
         Assert.Equal(PlaybackBackendKind.ExternalMpv, loaded.PlaybackBackendKind);
@@ -356,12 +352,10 @@ public sealed class PreferencesTests : IDisposable
         var service = new FilePreferencesService(_tempFilePath);
         service.SavePreferences(new AppPreferences
         {
-            MpvExecutablePath = "   ",
-            YtDlpExecutablePath = string.Empty
+            MpvExecutablePath = "   "
         });
 
         var loaded = new FilePreferencesService(_tempFilePath).GetPreferences();
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, loaded.MpvExecutablePath);
-        Assert.Equal(AppPreferences.DefaultYtDlpExecutablePath, loaded.YtDlpExecutablePath);
     }
 }
