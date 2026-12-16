@@ -2,12 +2,13 @@
 
 All notable changes to SilverScreen are documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-17
 
-### Player
-
-- **Experimental fast startup:** YouTube videos can start faster where supported. If videos have trouble starting,
-  turn on **Disable experimental fast startup** under **Preferences → Playback → Engine** to use standard startup.
+- **Giral UI migration:** Rebuilt the app's UI, navigation, preferences, keybinds, dialogs, and list virtualization on Giral.
+- **Native playback & downloads (`yt-dlp` removed):** Replaced `yt-dlp` with native `YoutubeAPI` stream extraction and downloading, removing the `yt-dlp` dependency.
+- **Redesigned video info pane:** Updated the description panel with a Libadwaita layout, structured metadata, and shortened social link chips.
+- **Privacy, ratings & comments:** Made Return YouTube Dislike lookups opt-in (used only for dislikes), fetched video likes directly via `YoutubeAPI`, and added comment replies.
+- **Playback fixes:** Fixed live replay seeking, desktop idle-lock inhibition, subtitle state persistence, expired-stream recovery, 0.25x speed slider snapping, 100% volume clamping, and telemetry throttling.
 
 ## [0.4.0] - 2026-11-27
 

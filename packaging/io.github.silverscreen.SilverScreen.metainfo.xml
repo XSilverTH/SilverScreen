@@ -42,6 +42,28 @@
     <url type="homepage">https://github.com/XSilverTH/SilverScreen</url>
     <url type="bugtracker">https://github.com/XSilverTH/SilverScreen/issues</url>
     <releases>
+        <release version="0.5.0" date="2026-12-17">
+            <description>
+                <ul>
+                    <li>Giral UI migration: rebuild the app's UI, navigation, preferences, keybinds, dialogs, and list
+                        virtualization on Giral.
+                    </li>
+                    <li>Native playback &amp; downloads: replace yt-dlp with native YoutubeAPI stream extraction and
+                        downloading, removing the yt-dlp dependency.
+                    </li>
+                    <li>Redesigned video info pane: update the description panel with a Libadwaita layout, structured
+                        metadata, and shortened social link chips.
+                    </li>
+                    <li>Privacy, ratings &amp; comments: make Return YouTube Dislike lookups opt-in (dislikes only),
+                        fetch likes directly via YoutubeAPI, and add comment replies.
+                    </li>
+                    <li>Playback fixes: fix live replay seeking, desktop idle-lock inhibition, subtitle state
+                        persistence, expired-stream recovery, 0.25x speed snapping, 100% volume clamping, and telemetry
+                        throttling.
+                    </li>
+                </ul>
+            </description>
+        </release>
         <release version="0.4.0" date="2026-11-27">
             <description>
                 <ul>
