@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <_UsingLocalGiral Condition="'$(UseLocalGiral)' == 'true' and Exists('$(GiralRepoPath)/src/Giral.Adwaita/Giral.Adwaita.csproj')">true</_UsingLocalGiral>
+    </PropertyGroup>
+
+    <Import Project="$(GiralRepoPath)/build/Giral.Blueprint.props" Condition="'$(_UsingLocalGiral)' == 'true'"/>
+
+    <PropertyGroup>
         <OutputType>Exe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
         <Features>$(Features);runtime-async=on</Features>
@@ -37,7 +43,8 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Giral.Adwaita"/>
+        <PackageReference Include="Giral.Adwaita" Condition="'$(_UsingLocalGiral)' != 'true'"/>
+        <ProjectReference Include="$(GiralRepoPath)/src/Giral.Adwaita/Giral.Adwaita.csproj" Condition="'$(_UsingLocalGiral)' == 'true'"/>
         <PackageReference Include="Serilog"/>
         <PackageReference Include="Serilog.Sinks.Console"/>
         <PackageReference Include="Serilog.Sinks.File"/>

@@ -374,4 +374,69 @@ public class PlayerTimelineStateTests
         Assert.Equal(TimeSpan.FromMinutes(7), state.Duration);
         Assert.Equal("7:00", PlayerTimelineState.FormatDurationLabel(state.Duration, state.IsLive));
     }
+
+    [Fact]
+    public void UpdatePlaybackState_SyncsLiveFlagWithoutResettingScrubbing()
+    {
+        var state = new PlayerTimelineState();
+        state.SetExpectedMedia(null, true);
+        Assert.True(state.IsLive);
+
+        // Live replay resolves to a finite non-live VOD stream
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(7), [], out var accepted, false);
+        Assert.True(accepted);
+        Assert.False(state.IsLive);
+        Assert.Equal(TimeSpan.FromMinutes(7), state.ExpectedDuration);
+        Assert.Equal("7:00", PlayerTimelineState.FormatDurationLabel(state.Duration, state.IsLive));
+
+        // Subsequent playback state updates during scrubbing do not disrupt scrubbing
+        state.BeginScrub(30);
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(31), TimeSpan.FromMinutes(7), [], out var scrubAccepted,
+            false);
+        Assert.False(scrubAccepted);
+        Assert.True(state.IsScrubbing);
+        Assert.False(state.IsLive);
+        Assert.Equal(TimeSpan.FromSeconds(30), state.PlaybackPosition);
+
+        // Live stream state updates clear expected duration and mark live
+        state.EndScrub(60);
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(60), TimeSpan.Zero, [], out var liveAccepted, true);
+        Assert.True(liveAccepted);
+        Assert.True(state.IsLive);
+        Assert.Null(state.ExpectedDuration);
+        Assert.Equal("Live", PlayerTimelineState.FormatDurationLabel(state.Duration, state.IsLive));
+    }
+
+    [Fact]
+    public void Scrubbing_TracksResumeAfterScrubBasedOnPausedState()
+    {
+        var state = new PlayerTimelineState();
+
+        // Playing before scrub -> should pause during scrub and resume afterward
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(45), TimeSpan.FromMinutes(5), [], out _, false, false);
+        Assert.False(state.IsPaused);
+
+        state.BeginScrub(45);
+        Assert.True(state.ResumeAfterScrub);
+
+        // Incoming pause notification from mpv while scrubbing does not overwrite pre-scrub state
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(45), TimeSpan.FromMinutes(5), [], out _, false, true);
+        Assert.False(state.IsPaused);
+        Assert.True(state.ResumeAfterScrub);
+
+        state.EndScrub(90);
+        Assert.False(state.IsScrubbing);
+        Assert.False(state.ResumeAfterScrub);
+
+        // Already paused before scrub -> should stay paused afterward
+        state.UpdatePlaybackState(true, TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(5), [], out _, false, true);
+        Assert.True(state.IsPaused);
+
+        state.BeginScrub(90);
+        Assert.False(state.ResumeAfterScrub);
+
+        state.CancelScrub();
+        Assert.False(state.IsScrubbing);
+        Assert.False(state.ResumeAfterScrub);
+    }
 }

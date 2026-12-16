@@ -26,6 +26,8 @@ public class PlayerTimelineState(
     private readonly Func<long> _getTickCount = tickCountProvider ?? (() => Environment.TickCount64);
 
     public bool IsScrubbing { get; private set; }
+    public bool IsPaused { get; private set; } = true;
+    public bool ResumeAfterScrub { get; private set; }
     public TimeSpan PlaybackPosition { get; private set; }
     public TimeSpan Duration { get; private set; }
     public IReadOnlyList<LibMpvChapter> Chapters { get; private set; } = [];
@@ -66,11 +68,24 @@ public class PlayerTimelineState(
         TimeSpan position,
         TimeSpan duration,
         IReadOnlyList<LibMpvChapter> chapters,
-        out bool positionAccepted)
+        out bool positionAccepted,
+        bool? isLive = null,
+        bool? isPaused = null)
     {
         HasMedia = hasMedia;
         Duration = duration;
         Chapters = chapters;
+        if (hasMedia && isLive is { } live)
+        {
+            IsLive = live;
+            if (live)
+                ExpectedDuration = null;
+            else if (duration > TimeSpan.Zero)
+                ExpectedDuration = duration;
+        }
+
+        if (!IsScrubbing && isPaused is { } paused)
+            IsPaused = paused;
 
         if (IsScrubbing)
         {
@@ -109,6 +124,8 @@ public class PlayerTimelineState(
     public void Reset()
     {
         IsScrubbing = false;
+        IsPaused = true;
+        ResumeAfterScrub = false;
         PlaybackPosition = TimeSpan.Zero;
         Duration = TimeSpan.Zero;
         Chapters = [];
@@ -125,6 +142,7 @@ public class PlayerTimelineState(
     public void BeginScrub(double initialTimelineValue)
     {
         IsScrubbing = true;
+        ResumeAfterScrub = !IsPaused;
         ScrubStartPosition = PlaybackPosition;
         LatestScrubPositionSeconds = initialTimelineValue;
     }
@@ -143,6 +161,7 @@ public class PlayerTimelineState(
     {
         if (!IsScrubbing) return PlaybackPosition;
         IsScrubbing = false;
+        ResumeAfterScrub = false;
         PlaybackPosition = ScrubStartPosition;
         return ScrubStartPosition;
     }
@@ -150,6 +169,7 @@ public class PlayerTimelineState(
     public double EndScrub(double finalTimelineValue)
     {
         IsScrubbing = false;
+        ResumeAfterScrub = false;
         RegisterSeek(finalTimelineValue);
         PlaybackPosition = TimeSpan.FromSeconds(finalTimelineValue);
         return finalTimelineValue;
@@ -251,6 +271,7 @@ internal sealed class PlayerTimelineController
     private readonly Label _scrubDeltaLabel;
     private readonly Label _scrubTimeLabel;
     private readonly Action<double, bool> _seekAbsolute;
+    private readonly Action<bool>? _setPaused;
 
     private readonly Scale _timeline;
     private readonly Overlay _timelineOverlay;
@@ -275,6 +296,7 @@ internal sealed class PlayerTimelineController
         Label durationLabel,
         Action<double, bool> seekAbsolute,
         Action registerActivity,
+        Action<bool>? setPaused = null,
         PlayerTimelineState? state = null)
     {
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
@@ -289,6 +311,7 @@ internal sealed class PlayerTimelineController
         _durationLabel = durationLabel;
         _seekAbsolute = seekAbsolute;
         _registerActivity = registerActivity;
+        _setPaused = setPaused;
         State = state ?? new PlayerTimelineState();
 
         var timelineMotionController = EventControllerMotion.New();
@@ -298,16 +321,12 @@ internal sealed class PlayerTimelineController
         timelineMotionController.OnLeave += onLeave;
         _timelineOverlay.AddController(timelineMotionController);
 
-        var timelineDragGesture = GestureDrag.New();
-        timelineDragGesture.Button = 1;
-        timelineDragGesture.SetPropagationPhase(PropagationPhase.Capture);
-        SignalHandler<GestureDrag, GestureDrag.DragBeginSignalArgs> onDragBegin = OnTimelineDragBegin;
-        SignalHandler<GestureDrag, GestureDrag.DragUpdateSignalArgs> onDragUpdate = OnTimelineDragUpdate;
-        SignalHandler<GestureDrag, GestureDrag.DragEndSignalArgs> onDragEnd = OnTimelineDragEnd;
-        timelineDragGesture.OnDragBegin += onDragBegin;
-        timelineDragGesture.OnDragUpdate += onDragUpdate;
-        timelineDragGesture.OnDragEnd += onDragEnd;
-        _timeline.AddController(timelineDragGesture);
+        var timelineEventController = EventControllerLegacy.New();
+        timelineEventController.SetPropagationPhase(PropagationPhase.Capture);
+        ReturningSignalHandler<EventControllerLegacy, EventControllerLegacy.EventSignalArgs, bool> onTimelineEvent =
+            OnTimelineEvent;
+        timelineEventController.OnEvent += onTimelineEvent;
+        _timeline.AddController(timelineEventController);
 
         SignalHandler<Range> onValueChanged = OnTimelineValueChanged;
         _timeline.OnValueChanged += onValueChanged;
@@ -319,10 +338,8 @@ internal sealed class PlayerTimelineController
             timelineMotionController.OnLeave -= onLeave;
             _timelineOverlay.RemoveController(timelineMotionController);
 
-            timelineDragGesture.OnDragBegin -= onDragBegin;
-            timelineDragGesture.OnDragUpdate -= onDragUpdate;
-            timelineDragGesture.OnDragEnd -= onDragEnd;
-            _timeline.RemoveController(timelineDragGesture);
+            timelineEventController.OnEvent -= onTimelineEvent;
+            _timeline.RemoveController(timelineEventController);
 
             _timeline.OnValueChanged -= onValueChanged;
         });
@@ -338,10 +355,12 @@ internal sealed class PlayerTimelineController
 
         var effectiveDuration = state.Duration > TimeSpan.Zero
             ? state.Duration
-            : State.ExpectedDuration ?? TimeSpan.Zero;
+            : state.HasMedia && state.IsLive
+                ? TimeSpan.Zero
+                : State.ExpectedDuration ?? TimeSpan.Zero;
 
         var accepted = State.UpdatePlaybackState(state.HasMedia, state.Position, effectiveDuration, state.Chapters,
-            out var positionAccepted) && positionAccepted;
+            out var positionAccepted, state.IsLive, state.IsPaused) && positionAccepted;
 
         if (!updateWidgets)
             return;
@@ -427,9 +446,10 @@ internal sealed class PlayerTimelineController
         _seekAbsolute(position, exact);
     }
 
-    public void CancelScrubbing()
+    public void CancelScrubbing(bool restorePlayback = true)
     {
         if (!IsScrubbing) return;
+        var shouldResume = State.ResumeAfterScrub;
         var restoredPosition = State.CancelScrub();
         CancelThrottledSeek();
         _positionLabel.RemoveCssClass("player-time-scrubbing");
@@ -447,11 +467,16 @@ internal sealed class PlayerTimelineController
         {
             _updatingControls = false;
         }
+
+        if (!restorePlayback) return;
+        State.RegisterSeek(restoredPosition.TotalSeconds);
+        _seekAbsolute(restoredPosition.TotalSeconds, true);
+        if (shouldResume) _setPaused?.Invoke(false);
     }
 
     public void Reset()
     {
-        CancelScrubbing();
+        CancelScrubbing(false);
         State.Reset();
         _scrubCue.SetVisible(false);
         _updatingControls = true;
@@ -581,35 +606,90 @@ internal sealed class PlayerTimelineController
         _scrubCue.SetVisible(true);
     }
 
-    private double ConvertScaleXToOverlayX(double scaleX)
+    private double? ConvertEventToOverlayX(Gdk.Event evt)
     {
-        var point = new Point { X = (float)scaleX, Y = 0 };
-        return _timeline.ComputePoint(_timelineOverlay, point, out var transformed)
+        if (!evt.GetPosition(out var surfaceX, out var surfaceY))
+            return null;
+
+        if (_timeline.GetNative() is not { } native || native is not Widget nativeWidget)
+            return surfaceX;
+
+        native.GetSurfaceTransform(out var offsetX, out var offsetY);
+        var point = new Point { X = (float)(surfaceX - offsetX), Y = (float)(surfaceY - offsetY) };
+        return nativeWidget.ComputePoint(_timelineOverlay, point, out var transformed)
             ? transformed.X
-            : scaleX;
+            : null;
     }
 
-    private void OnTimelineDragBegin(GestureDrag sender, GestureDrag.DragBeginSignalArgs args)
+    private static bool IsPrimaryButton(Gdk.Event evt)
+    {
+        return evt is not Gdk.ButtonEvent buttonEvent || buttonEvent.GetButton() == 1;
+    }
+
+    private bool OnTimelineEvent(EventControllerLegacy sender, EventControllerLegacy.EventSignalArgs args)
+    {
+        var evt = sender.GetCurrentEvent();
+        if (evt is null) return false;
+        switch (evt.GetEventType())
+        {
+            case Gdk.EventType.ButtonPress:
+                if (IsPrimaryButton(evt))
+                    BeginScrubbing(evt);
+                break;
+
+            case Gdk.EventType.TouchBegin:
+                BeginScrubbing(evt);
+                break;
+
+            case Gdk.EventType.MotionNotify:
+            case Gdk.EventType.TouchUpdate:
+                if (IsScrubbing)
+                {
+                    _registerActivity();
+                    if (ConvertEventToOverlayX(evt) is { } overlayX)
+                        UpdateScrubCue(overlayX);
+                }
+
+                break;
+
+            case Gdk.EventType.ButtonRelease:
+                if (IsScrubbing && IsPrimaryButton(evt))
+                    EndScrubbing();
+                break;
+
+            case Gdk.EventType.TouchEnd:
+                if (IsScrubbing)
+                    EndScrubbing();
+                break;
+
+            case Gdk.EventType.TouchCancel:
+            case Gdk.EventType.GrabBroken:
+                if (IsScrubbing)
+                    CancelScrubbing();
+                break;
+        }
+
+        return false;
+    }
+
+    private void BeginScrubbing(Gdk.Event evt)
     {
         if (!_lifetime.IsActive || !State.HasMedia || !_timeline.GetSensitive() || State.Duration <= TimeSpan.Zero)
             return;
 
+        if (IsScrubbing) return;
+
         State.BeginScrub(_timeline.GetValue());
+        if (State.ResumeAfterScrub)
+            _setPaused?.Invoke(true);
         _positionLabel.AddCssClass("player-time-scrubbing");
         _timeline.AddCssClass("dragging");
         _registerActivity();
-        UpdateScrubCue(ConvertScaleXToOverlayX(args.StartX));
+        if (ConvertEventToOverlayX(evt) is { } overlayX)
+            UpdateScrubCue(overlayX);
     }
 
-    private void OnTimelineDragUpdate(GestureDrag sender, GestureDrag.DragUpdateSignalArgs args)
-    {
-        if (!IsScrubbing) return;
-        _registerActivity();
-        sender.GetStartPoint(out var startX, out _);
-        UpdateScrubCue(ConvertScaleXToOverlayX(startX + args.OffsetX));
-    }
-
-    private void OnTimelineDragEnd(GestureDrag sender, GestureDrag.DragEndSignalArgs args)
+    private void EndScrubbing()
     {
         if (!IsScrubbing) return;
         _positionLabel.RemoveCssClass("player-time-scrubbing");
@@ -617,9 +697,12 @@ internal sealed class PlayerTimelineController
         _scrubCue.SetVisible(false);
         CancelThrottledSeek();
 
+        var shouldResume = State.ResumeAfterScrub;
         var finalPosition = _timeline.GetValue();
         State.EndScrub(finalPosition);
         _seekAbsolute(finalPosition, true);
+        if (shouldResume)
+            _setPaused?.Invoke(false);
         _positionLabel.SetText(PlayerTimelineState.FormatTime(State.PlaybackPosition));
         _registerActivity();
     }

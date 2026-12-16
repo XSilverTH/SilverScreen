@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="$(GiralRepoPath)/build/Giral.Blueprint.targets"
+          Condition="'$(_UsingLocalGiral)' == 'true'" />
+</Project>

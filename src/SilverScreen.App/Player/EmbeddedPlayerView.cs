@@ -258,7 +258,7 @@ public sealed partial class EmbeddedPlayerView(
             HeaderBarHost,
             CenterControlsHost,
             ControlsBarHost,
-            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen,
+            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing,
             () => Timeline.LayoutChapters(),
             (x, y) =>
             {
@@ -811,14 +811,14 @@ public sealed partial class EmbeddedPlayerView(
             return;
 
         _lastState = state;
-        IsPaused = state.IsPaused;
+        if (!Timeline.IsScrubbing)
+            IsPaused = state.IsPaused;
         session.UpdatePlayback(state);
         var count = isIdle ? 0 : dependencies.Queue.Items.Count;
 
         var chromeVisible = _chrome?.ControlsVisible ?? true;
-        CenterControls.SetPlaybackState(state is { HasMedia: true, IsPaused: false });
-        if (state.HasMedia)
-            Timeline.SetExpectedMedia(state.Duration, state.IsLive);
+        if (!Timeline.IsScrubbing)
+            CenterControls.SetPlaybackState(state is { HasMedia: true, IsPaused: false });
         Timeline.UpdatePosition(state, chromeVisible);
         Timeline.UpdateChapters(state.Chapters, state.Duration, chromeVisible);
         ControlsBar.SetVolume(state.Volume);

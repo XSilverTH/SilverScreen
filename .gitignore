@@ -480,3 +480,10 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local developer overrides & machine-specific agent setup
+Directory.Build.user.props
+AGENTS.md
+.agents/
+.omp/
+.gemini/

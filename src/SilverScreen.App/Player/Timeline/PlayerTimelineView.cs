@@ -34,7 +34,8 @@ public sealed partial class PlayerTimelineView(
             PlayerPositionLabel,
             PlayerDurationLabel,
             player.SeekAbsolute,
-            () => bridge.RegisterChromeActivity());
+            () => bridge.RegisterChromeActivity(),
+            player.SetPaused);
 
         _chapterOverlay = new PlayerChapterOverlay(
             Lifetime,

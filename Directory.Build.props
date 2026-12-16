@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.user.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.user.props')" />
+
+  <PropertyGroup>
+    <GiralRepoPath Condition="'$(GiralRepoPath)' == ''">$(MSBuildThisFileDirectory)../Giral</GiralRepoPath>
+  </PropertyGroup>
+</Project>
