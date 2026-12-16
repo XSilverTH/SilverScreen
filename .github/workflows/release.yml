@@ -23,6 +23,7 @@ jobs:
             clang \
             pkgconf \
             glib2 \
+            gobject-introspection \
             blueprint-compiler \
             gtk4 \
             libadwaita \

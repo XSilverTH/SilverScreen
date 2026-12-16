@@ -55,7 +55,7 @@ chmod +x SilverScreen-x86_64.AppImage
 ```
 ## Building manually
 
-you'll need .NET 11 SDK, blueprint-compiler, clang, glib2, gtk4, libadwaita, webkitgtk-6.0, libsoup3, and mpv (plus `ffmpeg` for muxing/transcoding downloads).
+you'll need .NET 11 SDK, blueprint-compiler, gobject-introspection, clang, glib2, gtk4, libadwaita, webkitgtk-6.0, libsoup3, and mpv (plus `ffmpeg` for muxing/transcoding downloads).
 
 ```sh
 git clone --recurse-submodules https://github.com/XSilverTH/SilverScreen.git
