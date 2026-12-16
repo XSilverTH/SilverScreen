@@ -37,7 +37,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Giral"/>
         <PackageReference Include="Giral.Adwaita"/>
         <PackageReference Include="Serilog"/>
         <PackageReference Include="Serilog.Sinks.Console"/>
