@@ -701,7 +701,8 @@ public sealed class CommentsViewModel(
                 return;
             }
 
-            var shouldLoadReplies = !hasLoadedReplies && comment.HasMoreReplies && !_loadingRepliesIds.Contains(commentId);
+            var shouldLoadReplies =
+                !hasLoadedReplies && comment.HasMoreReplies && !_loadingRepliesIds.Contains(commentId);
             if (!shouldLoadReplies)
             {
                 PublishVisibleState();
@@ -1176,7 +1177,8 @@ public sealed class CommentsViewModel(
         string? currentRootId = null;
         for (var index = 0; index < visibleNodes.Count; index++)
         {
-            var (commentId, depth, isFirstSibling, isLastSibling, ancestorHasMoreSiblings, loadMoreRepliesParentId) = visibleNodes[index];
+            var (commentId, depth, isFirstSibling, isLastSibling, ancestorHasMoreSiblings, loadMoreRepliesParentId) =
+                visibleNodes[index];
             if (depth == 0)
                 currentRootId = commentId;
 

@@ -1,3 +1,4 @@
+using Gdk;
 using Giral;
 using GObject;
 using Gtk;
@@ -606,7 +607,7 @@ internal sealed class PlayerTimelineController
         _scrubCue.SetVisible(true);
     }
 
-    private double? ConvertEventToOverlayX(Gdk.Event evt)
+    private double? ConvertEventToOverlayX(Event evt)
     {
         if (!evt.GetPosition(out var surfaceX, out var surfaceY))
             return null;
@@ -621,9 +622,9 @@ internal sealed class PlayerTimelineController
             : null;
     }
 
-    private static bool IsPrimaryButton(Gdk.Event evt)
+    private static bool IsPrimaryButton(Event evt)
     {
-        return evt is not Gdk.ButtonEvent buttonEvent || buttonEvent.GetButton() == 1;
+        return evt is not ButtonEvent buttonEvent || buttonEvent.GetButton() == 1;
     }
 
     private bool OnTimelineEvent(EventControllerLegacy sender, EventControllerLegacy.EventSignalArgs args)
@@ -632,17 +633,17 @@ internal sealed class PlayerTimelineController
         if (evt is null) return false;
         switch (evt.GetEventType())
         {
-            case Gdk.EventType.ButtonPress:
+            case EventType.ButtonPress:
                 if (IsPrimaryButton(evt))
                     BeginScrubbing(evt);
                 break;
 
-            case Gdk.EventType.TouchBegin:
+            case EventType.TouchBegin:
                 BeginScrubbing(evt);
                 break;
 
-            case Gdk.EventType.MotionNotify:
-            case Gdk.EventType.TouchUpdate:
+            case EventType.MotionNotify:
+            case EventType.TouchUpdate:
                 if (IsScrubbing)
                 {
                     _registerActivity();
@@ -652,18 +653,18 @@ internal sealed class PlayerTimelineController
 
                 break;
 
-            case Gdk.EventType.ButtonRelease:
+            case EventType.ButtonRelease:
                 if (IsScrubbing && IsPrimaryButton(evt))
                     EndScrubbing();
                 break;
 
-            case Gdk.EventType.TouchEnd:
+            case EventType.TouchEnd:
                 if (IsScrubbing)
                     EndScrubbing();
                 break;
 
-            case Gdk.EventType.TouchCancel:
-            case Gdk.EventType.GrabBroken:
+            case EventType.TouchCancel:
+            case EventType.GrabBroken:
                 if (IsScrubbing)
                     CancelScrubbing();
                 break;
@@ -672,7 +673,7 @@ internal sealed class PlayerTimelineController
         return false;
     }
 
-    private void BeginScrubbing(Gdk.Event evt)
+    private void BeginScrubbing(Event evt)
     {
         if (!_lifetime.IsActive || !State.HasMedia || !_timeline.GetSensitive() || State.Duration <= TimeSpan.Zero)
             return;

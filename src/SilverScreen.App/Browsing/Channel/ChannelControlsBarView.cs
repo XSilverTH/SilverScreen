@@ -32,7 +32,8 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
     {
         var canShow = !string.IsNullOrWhiteSpace(state.Url) && (state.IsSuccess || !state.IsLoading);
         ChannelSubscribeButton.Visible = canShow;
-        ChannelSubscribeButton.Sensitive = canShow && state is { IsLoading: false, IsSubscriptionBusy: false, IsSuccess: true };
+        ChannelSubscribeButton.Sensitive =
+            canShow && state is { IsLoading: false, IsSubscriptionBusy: false, IsSuccess: true };
 
         if (state.IsSubscriptionBusy)
         {

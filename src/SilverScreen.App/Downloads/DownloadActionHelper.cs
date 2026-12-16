@@ -231,7 +231,9 @@ public static class DownloadActionHelper
 
     public static string FormatEta(TimeSpan eta)
     {
-        return eta.TotalHours >= 1 ? $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}" : $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
+        return eta.TotalHours >= 1
+            ? $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}"
+            : $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
     }
 
     /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>

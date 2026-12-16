@@ -277,7 +277,6 @@ public sealed partial class MainWindow(
         _embeddedPlayer = mounted;
         playerPresenter.Attach(mounted);
         return mounted;
-
     }
 
     private async Task SetPlayerVisibleAsync(bool visible)

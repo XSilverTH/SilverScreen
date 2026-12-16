@@ -42,7 +42,7 @@ public sealed class NotificationService : INotificationService
                 toasts.Show(text);
         });
     }
-    
+
     public void ShowToast(Toast toast)
     {
         ArgumentNullException.ThrowIfNull(toast);

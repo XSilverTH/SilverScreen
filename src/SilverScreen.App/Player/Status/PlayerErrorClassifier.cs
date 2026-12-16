@@ -11,6 +11,12 @@ public sealed record PlayerErrorInfo(
 
 public static partial class PlayerErrorClassifier
 {
+    [GeneratedRegex(@"\bhttp(?:/[\d.]+)?\s+(?:error\s+)?(?:403|410)\b")]
+    private static partial Regex MyRegex { get; }
+
+    [GeneratedRegex(@"\bhttp\s+status(?:\s+code)?\s*[:=]?\s*(?:403|410)\b")]
+    private static partial Regex MyRegex1 { get; }
+
     public static PlayerErrorInfo Classify(string? rawDetail)
     {
         var sanitized = DiagnosticSanitizer.Sanitize(rawDetail?.Trim() ?? string.Empty);
@@ -81,10 +87,4 @@ public static partial class PlayerErrorClassifier
     {
         return Regex.IsMatch(value, pattern, RegexOptions.CultureInvariant);
     }
-
-    [GeneratedRegex(@"\bhttp(?:/[\d.]+)?\s+(?:error\s+)?(?:403|410)\b")]
-    private static partial Regex MyRegex { get; }
-
-    [GeneratedRegex(@"\bhttp\s+status(?:\s+code)?\s*[:=]?\s*(?:403|410)\b")]
-    private static partial Regex MyRegex1 { get; }
 }

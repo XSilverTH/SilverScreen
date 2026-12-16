@@ -127,7 +127,6 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         if (_dispatcher is null || _dispatcher.CheckAccess()) return NavigateInternal(target, true, false);
         _dispatcher.Post(() => NavigateTo(page, parameter));
         return true;
-
     }
 
     public bool NavigateToChannel(string channelUrl, string? channelName = null)

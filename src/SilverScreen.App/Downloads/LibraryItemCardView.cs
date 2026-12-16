@@ -12,7 +12,6 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Queue;
-using SilverScreen.Player;
 using Constants = Gdk.Constants;
 using File = System.IO.File;
 using Task = System.Threading.Tasks.Task;

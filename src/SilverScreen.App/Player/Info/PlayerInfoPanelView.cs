@@ -529,7 +529,9 @@ public sealed partial class PlayerInfoPanelView(
         var combined = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (details.Hashtags is not null) combined.AddRange(details.Hashtags.Select(raw => raw.Trim().TrimStart('#')).Where(clean => !string.IsNullOrWhiteSpace(clean) && seen.Add(clean)));
+        if (details.Hashtags is not null)
+            combined.AddRange(details.Hashtags.Select(raw => raw.Trim().TrimStart('#'))
+                .Where(clean => !string.IsNullOrWhiteSpace(clean) && seen.Add(clean)));
 
         if (details.Tags is not null)
             foreach (var raw in details.Tags)

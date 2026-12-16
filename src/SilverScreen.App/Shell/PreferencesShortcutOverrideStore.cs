@@ -85,7 +85,9 @@ public sealed class PreferencesShortcutOverrideStore(
 
     private readonly JsonShortcutOverrideStore _jsonStore = new(
         jsonPath ?? Path.Combine(ApplicationPaths.ConfigAppDirectory, "shortcuts.json"));
-    private readonly Func<IPreferencesService> _preferencesFactory = preferencesFactory ?? throw new ArgumentNullException(nameof(preferencesFactory));
+
+    private readonly Func<IPreferencesService> _preferencesFactory =
+        preferencesFactory ?? throw new ArgumentNullException(nameof(preferencesFactory));
 
     public IReadOnlyDictionary<string, string?> Load()
     {

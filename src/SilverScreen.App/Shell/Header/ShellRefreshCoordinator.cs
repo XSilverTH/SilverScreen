@@ -13,13 +13,6 @@ public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
 
     public event EventHandler<bool>? LoadingChanged;
 
-    public void RegisterHandler(Func<Task> refreshHandler, Func<bool> isLoadingHandler)
-    {
-        _fallbackRefreshHandler = refreshHandler ?? throw new ArgumentNullException(nameof(refreshHandler));
-        _fallbackIsLoadingHandler = isLoadingHandler ?? throw new ArgumentNullException(nameof(isLoadingHandler));
-        NotifyLoadingChanged();
-    }
-
     public IDisposable RegisterActivePage(Func<Task> refreshHandler, Func<bool> isLoadingHandler)
     {
         ArgumentNullException.ThrowIfNull(refreshHandler);
@@ -40,6 +33,13 @@ public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
     public void NotifyLoadingChanged()
     {
         LoadingChanged?.Invoke(this, IsLoading);
+    }
+
+    public void RegisterHandler(Func<Task> refreshHandler, Func<bool> isLoadingHandler)
+    {
+        _fallbackRefreshHandler = refreshHandler ?? throw new ArgumentNullException(nameof(refreshHandler));
+        _fallbackIsLoadingHandler = isLoadingHandler ?? throw new ArgumentNullException(nameof(isLoadingHandler));
+        NotifyLoadingChanged();
     }
 
     private void Remove(Registration reg)

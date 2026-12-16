@@ -345,9 +345,7 @@ public sealed class YouTubeStreamSelectorTests
             TimeSpan.FromMinutes(2),
             DateTimeOffset.FromUnixTimeSeconds(1757400000),
             "VisionOS/1.0",
-            "https://manifest.googlevideo.com/api/manifest/hls_vod/index.m3u8",
-            null,
-            false);
+            "https://manifest.googlevideo.com/api/manifest/hls_vod/index.m3u8");
 
         var media = YouTubeStreamSelector.SelectMedia(manifest, "1080p");
 
