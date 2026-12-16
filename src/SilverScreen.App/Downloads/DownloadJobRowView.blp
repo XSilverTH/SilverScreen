@@ -12,7 +12,10 @@ Gtk.Box DownloadJobRowView {
   Gtk.Stack thumb_stack {
     width-request: 96;
     height-request: 54;
+    halign: start;
     valign: center;
+    hexpand: false;
+    vexpand: false;
     overflow: hidden;
     transition-type: none;
 
@@ -28,8 +31,6 @@ Gtk.Box DownloadJobRowView {
         pixel-size: 24;
         halign: center;
         valign: center;
-        hexpand: true;
-        vexpand: true;
         accessible-role: presentation;
       };
     }
