@@ -1,9 +1,8 @@
-using YoutubeAPI;
 using System.Runtime.CompilerServices;
-
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.YouTube;
+using YoutubeAPI;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Channels;
 using YoutubeAPI.Models.Common;
@@ -103,7 +102,7 @@ public sealed class YoutubeApiMediaResolverTests
             {
                 var n = Interlocked.Increment(ref calls);
                 var expiry = clock.GetUtcNow() + TimeSpan.FromMinutes(10);
-                return Task.FromResult(CreateManifest(expiry, version: n));
+                return Task.FromResult(CreateManifest(expiry, n));
             },
             timeProvider: clock);
 
@@ -119,7 +118,7 @@ public sealed class YoutubeApiMediaResolverTests
 
         // Force refresh bypasses valid cache
         var forced = Assert.IsType<YouTubeMediaResolutionResult.Success>(
-            (await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p", forceRefresh: true)).Value);
+            (await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p", true)).Value);
         Assert.Contains("v=3", forced.Media.VideoUrl);
 
         // Invalidate evicts cache
@@ -170,16 +169,20 @@ public sealed class YoutubeApiMediaResolverTests
     [InlineData(typeof(ResourceUnavailableException), "unavailable")]
     [InlineData(typeof(HttpRequestException), "network error")]
     [InlineData(typeof(TimeoutException), "timed out")]
-    public async Task ResolveMediaAsync_MapsExceptionsToClassifiableErrorMessages(Type exceptionType, string expectedSubstring)
+    public async Task ResolveMediaAsync_MapsExceptionsToClassifiableErrorMessages(Type exceptionType,
+        string expectedSubstring)
     {
         using var resolver = CreateResolver((_, _) =>
         {
             Exception ex = exceptionType switch
             {
-                var t when t == typeof(AuthenticationRequiredException) => new AuthenticationRequiredException("Login required"),
-                var t when t == typeof(AuthenticationExpiredException) => new AuthenticationExpiredException("Session expired"),
+                var t when t == typeof(AuthenticationRequiredException) => new AuthenticationRequiredException(
+                    "Login required"),
+                var t when t == typeof(AuthenticationExpiredException) => new AuthenticationExpiredException(
+                    "Session expired"),
                 var t when t == typeof(ResourceNotFoundException) => new ResourceNotFoundException("Not found"),
-                var t when t == typeof(ResourceUnavailableException) => new ResourceUnavailableException("Private video"),
+                var t when t == typeof(ResourceUnavailableException) => new ResourceUnavailableException(
+                    "Private video"),
                 var t when t == typeof(HttpRequestException) => new HttpRequestException("DNS failed"),
                 _ => new TimeoutException("Timed out")
             };
@@ -229,7 +232,8 @@ public sealed class YoutubeApiMediaResolverTests
                     firstFetchEntered.TrySetResult();
                     await releaseFirstFetch.Task.WaitAsync(cancellationToken);
                 }
-                return CreateManifest(baseTime + TimeSpan.FromHours(6), version: call);
+
+                return CreateManifest(baseTime + TimeSpan.FromHours(6), call);
             },
             (_, _) => throw new InvalidOperationException("Details fetch should not run."),
             timeProvider: clock,
@@ -253,7 +257,9 @@ public sealed class YoutubeApiMediaResolverTests
 
             releaseFirstFetch.TrySetResult();
             if (preload)
+            {
                 await oldPreload!.WaitAsync(TimeSpan.FromSeconds(5));
+            }
             else
             {
                 var accountAResult = await oldResolve!.WaitAsync(TimeSpan.FromSeconds(5));
@@ -286,14 +292,18 @@ public sealed class YoutubeApiMediaResolverTests
         using var resolver = CreateResolver(
             (id, _) =>
             {
-                lock (calls) calls.Add(id.Value);
+                lock (calls)
+                {
+                    calls.Add(id.Value);
+                }
+
                 return Task.FromResult(CreateManifest(baseTime + TimeSpan.FromHours(6)));
             },
             timeProvider: clock);
 
         await resolver.PreloadUpcomingAsync(
             ["invalid-id", "vid11111111", "vid11111111", "vid22222222", "vid33333333", "vid44444444"],
-            maxCount: 2);
+            2);
 
         Assert.Equal(2, calls.Count);
         Assert.Contains("vid11111111", calls);
@@ -328,16 +338,16 @@ public sealed class YoutubeApiMediaResolverTests
             },
             timeProvider: clock);
 
-        await resolver.PreloadUpcomingAsync(["fail1111111", "good1111111"], maxCount: 2);
+        await resolver.PreloadUpcomingAsync(["fail1111111", "good1111111"], 2);
         Assert.Equal(1, callsById["good1111111"]);
 
         // Calling again while still valid skips network fetch
-        await resolver.PreloadUpcomingAsync(["good1111111"], maxCount: 2);
+        await resolver.PreloadUpcomingAsync(["good1111111"], 2);
         Assert.Equal(1, callsById["good1111111"]);
 
         // Advancing past expiry buffer triggers fresh preload
         clock.Advance(TimeSpan.FromMinutes(5));
-        await resolver.PreloadUpcomingAsync(["good1111111"], maxCount: 2);
+        await resolver.PreloadUpcomingAsync(["good1111111"], 2);
         Assert.Equal(2, callsById["good1111111"]);
     }
 
@@ -356,7 +366,7 @@ public sealed class YoutubeApiMediaResolverTests
             return CreateManifest(DateTimeOffset.UtcNow + TimeSpan.FromHours(6));
         });
 
-        var preloadTask = resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"], maxCount: 1);
+        var preloadTask = resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"], 1);
         try
         {
             await fetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -374,7 +384,6 @@ public sealed class YoutubeApiMediaResolverTests
         {
             allowFinish.TrySetResult();
         }
-
     }
 
     [Fact]
@@ -386,7 +395,7 @@ public sealed class YoutubeApiMediaResolverTests
         var manifest = CreateManifest(baseTime + TimeSpan.FromHours(6), availableAt: availableAt);
         using var resolver = CreateResolver((_, _) => Task.FromResult(manifest), timeProvider: clock);
 
-        await resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"], maxCount: 1);
+        await resolver.PreloadUpcomingAsync(["dQw4w9WgXcQ"], 1);
         var resolved = await resolver.ResolveMediaAsync("dQw4w9WgXcQ", "1080p");
 
         var success = Assert.IsType<YouTubeMediaResolutionResult.Success>(resolved.Value);
@@ -408,14 +417,15 @@ public sealed class YoutubeApiMediaResolverTests
             (_, allowExperimental, _) =>
             {
                 requests.Add(allowExperimental);
-                return Task.FromResult(CreateManifest(expiresAt, version: requests.Count,
+                return Task.FromResult(CreateManifest(expiresAt, requests.Count,
                     experimental: allowExperimental));
             },
             (_, _) => throw new InvalidOperationException("No details needed."),
             timeProvider: clock);
 
         await resolver.PreloadUpcomingAsync([videoId]);
-        var fast = Assert.IsType<YouTubeMediaResolutionResult.Success>((await resolver.ResolveMediaAsync(videoId)).Value);
+        var fast = Assert.IsType<YouTubeMediaResolutionResult.Success>(
+            (await resolver.ResolveMediaAsync(videoId)).Value);
         Assert.True(fast.Media.UsedExperimentalFastStartup);
         Assert.Equal("TVHTML5", fast.Media.ClientProfile);
         Assert.Contains("v=1", fast.Media.VideoUrl);
@@ -429,7 +439,8 @@ public sealed class YoutubeApiMediaResolverTests
         Assert.False(stock.Media.UsedExperimentalFastStartup);
         Assert.Contains("v=2", stock.Media.VideoUrl);
 
-        var cached = Assert.IsType<YouTubeMediaResolutionResult.Success>((await resolver.ResolveMediaAsync(videoId)).Value);
+        var cached =
+            Assert.IsType<YouTubeMediaResolutionResult.Success>((await resolver.ResolveMediaAsync(videoId)).Value);
         Assert.Equal(stock.Media.VideoUrl, cached.Media.VideoUrl);
         Assert.Equal([true, false], requests);
     }
@@ -556,18 +567,30 @@ public sealed class YoutubeApiMediaResolverTests
     {
         public YouTubeClient Current { get; set; } = initial;
 
-        public YouTubeClient GetClient() => Current;
+        public YouTubeClient GetClient()
+        {
+            return Current;
+        }
 
-        public YouTubeClient GetAuthenticatedClient() => Current;
+        public YouTubeClient GetAuthenticatedClient()
+        {
+            return Current;
+        }
     }
 
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService
     {
         public AppPreferences Current { get; set; } = initial;
 
-        public AppPreferences GetPreferences() => Current;
+        public AppPreferences GetPreferences()
+        {
+            return Current;
+        }
 
-        public void SavePreferences(AppPreferences preferences) => Current = preferences;
+        public void SavePreferences(AppPreferences preferences)
+        {
+            Current = preferences;
+        }
 
 #pragma warning disable CS0067
         public event EventHandler<AppPreferences>? PreferencesChanged;
@@ -578,8 +601,14 @@ public sealed class YoutubeApiMediaResolverTests
     {
         private DateTimeOffset _utcNow = initialUtcNow;
 
-        public override DateTimeOffset GetUtcNow() => _utcNow;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _utcNow;
+        }
 
-        public void Advance(TimeSpan delta) => _utcNow += delta;
+        public void Advance(TimeSpan delta)
+        {
+            _utcNow += delta;
+        }
     }
 }

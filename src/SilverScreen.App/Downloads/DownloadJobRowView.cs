@@ -1,111 +1,75 @@
 using Gdk;
-using GdkPixbuf;
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Downloads;
 
-public partial class DownloadJobRowView : ViewBase<Box>
+[View]
+public sealed partial class DownloadJobRowView(
+    IDownloadService downloads,
+    IThumbnailService thumbnails)
+    : View<Box, DownloadJob>
 {
     private static readonly ILogger Logger = Log.ForContext<DownloadJobRowView>();
-    private readonly IDownloadService _downloads;
-    private readonly IThumbnailService _thumbnails;
-    private DownloadJob? _job;
-    private string? _loadedThumbVideoId;
-    private Picture? _thumbPicture;
-    private Texture? _thumbTexture;
 
-    public DownloadJobRowView(IDownloadService downloads, IThumbnailService thumbnails)
+    protected override void OnViewModelBound()
     {
-        _downloads = downloads ?? throw new ArgumentNullException(nameof(downloads));
-        _thumbnails = thumbnails ?? throw new ArgumentNullException(nameof(thumbnails));
-    }
+        var job = ViewModel;
+        TitleLabel.SetText(job.Video.Title);
 
-    public void Bind(DownloadJob job)
-    {
-        ArgumentNullException.ThrowIfNull(job);
-        _job = job;
+        ProgressBar.Visible = !job.IsFinished;
+        ProgressBar.Fraction = job.Status == DownloadJobStatus.PostProcessing
+            ? 1.0
+            : Math.Clamp(job.ProgressFraction, 0, 1);
 
-        title_label.SetText(job.Video.Title);
-
-        progress_bar.Visible = !job.IsFinished;
-        if (job.Status is DownloadJobStatus.Queued or DownloadJobStatus.PostProcessing)
-        {
-            if (job.Status == DownloadJobStatus.PostProcessing)
-                progress_bar.Fraction = 1.0;
-            else
-                progress_bar.Fraction = job.ProgressFraction;
-        }
-        else
-        {
-            progress_bar.Fraction = Math.Clamp(job.ProgressFraction, 0, 1);
-        }
-
-        status_label.SetText(FormatStatusLine(job));
-        status_label.RemoveCssClass("error");
+        StatusLabel.SetText(FormatStatusLine(job));
         if (job.Status == DownloadJobStatus.Failed)
-            status_label.AddCssClass("error");
+            StatusLabel.AddCssClass("error");
+        else
+            StatusLabel.RemoveCssClass("error");
 
-        pause_button.Visible = job.CanPause;
-        resume_button.Visible = job.CanResume;
-        retry_button.Visible = job.CanRetry;
-        cancel_button.Visible = job.CanCancel;
-        remove_button.Visible = job.IsFinished;
+        PauseButton.Visible = job.CanPause;
+        ResumeButton.Visible = job.CanResume;
+        RetryButton.Visible = job.CanRetry;
+        CancelButton.Visible = job.CanCancel;
+        RemoveButton.Visible = job.IsFinished;
 
-        if (!string.Equals(_loadedThumbVideoId, job.Video.Id, StringComparison.Ordinal))
-        {
-            _loadedThumbVideoId = job.Video.Id;
-            LoadThumbnailAsync(job.Video).FireAndForget(Logger);
-        }
+        ThumbStack.VisibleChildName = "placeholder";
+        Bind(ThumbPicture, p => p.Paintable)
+            .FromAsync(ct => LoadThumbnailAsync(job.Video, ct))
+            .LatestWins()
+            .Owned()
+            .PendingValue(null)
+            .OnStateChanged(_ =>
+            {
+                if (!IsRetired)
+                    ThumbStack.VisibleChildName = "picture";
+            });
     }
 
-    private async Task LoadThumbnailAsync(VideoSummary video)
+    private async Task<Paintable?> LoadThumbnailAsync(VideoSummary video, CancellationToken ct)
     {
         try
         {
-            var result = await _thumbnails.GetThumbnailAsync(video).ConfigureAwait(false);
-            if (result is null || IsDisposed || !string.Equals(_loadedThumbVideoId, video.Id, StringComparison.Ordinal))
-                return;
+            var result = await thumbnails.GetThumbnailAsync(video, ct).ConfigureAwait(false);
+            if (result is null)
+                return null;
 
-            var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, 96, 54).ConfigureAwait(false);
-            if (pixbuf is null) return;
-
-            GtkUiDispatch.Run(
-                () => !IsDisposed && string.Equals(_loadedThumbVideoId, video.Id, StringComparison.Ordinal), () =>
-                {
-                    try
-                    {
-                        var texture = Texture.NewForPixbuf(pixbuf);
-                        if (_thumbPicture is null)
-                        {
-                            _thumbPicture = Picture.NewForPaintable(texture);
-                            _thumbPicture.ContentFit = ContentFit.Cover;
-                            _thumbPicture.WidthRequest = 96;
-                            _thumbPicture.HeightRequest = 54;
-                            thumb_frame.Remove(placeholder);
-                            thumb_frame.Append(_thumbPicture);
-                        }
-                        else
-                        {
-                            _thumbPicture.Paintable = texture;
-                        }
-
-                        _thumbTexture?.Dispose();
-                        _thumbTexture = texture;
-                    }
-                    finally
-                    {
-                        pixbuf.Dispose();
-                    }
-                });
+            using var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, 96, 54, ct).ConfigureAwait(false);
+            return pixbuf is not null ? Texture.NewForPixbuf(pixbuf) : null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
         catch
         {
+            return null;
         }
     }
 
@@ -116,7 +80,7 @@ public partial class DownloadJobRowView : ViewBase<Box>
             case DownloadJobStatus.Queued:
                 return "Queued";
             case DownloadJobStatus.Paused:
-                return job.DownloadedBytes is > 0 && job.TotalBytes is > 0
+                return job is { DownloadedBytes: > 0, TotalBytes: > 0 }
                     ? $"Paused · {job.ProgressFraction * 100:0.#}% ({DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)})"
                     : "Paused";
             case DownloadJobStatus.PostProcessing:
@@ -131,7 +95,7 @@ public partial class DownloadJobRowView : ViewBase<Box>
                 return "Canceled";
             default:
                 var parts = new List<string>(4);
-                if (job.TotalBytes is > 0 && job.DownloadedBytes is >= 0)
+                if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
                 {
                     parts.Add($"{job.ProgressFraction * 100:0.#}%");
                     parts.Add(
@@ -155,41 +119,33 @@ public partial class DownloadJobRowView : ViewBase<Box>
         }
     }
 
-    private void OnPauseClicked(object? sender, EventArgs args)
+    private void OnPauseClicked()
     {
-        if (_job is { } job) _downloads.PauseAsync(job.Id).FireAndForget(Logger);
+        if (TryGetViewModel(out var job))
+            downloads.PauseAsync(job.Id).FireAndForget(Logger);
     }
 
-    private void OnResumeClicked(object? sender, EventArgs args)
+    private void OnResumeClicked()
     {
-        if (_job is { } job) _downloads.ResumeAsync(job.Id).FireAndForget(Logger);
+        if (TryGetViewModel(out var job))
+            downloads.ResumeAsync(job.Id).FireAndForget(Logger);
     }
 
-    private void OnRetryClicked(object? sender, EventArgs args)
+    private void OnRetryClicked()
     {
-        if (_job is { } job) _downloads.RetryAsync(job.Id).FireAndForget(Logger);
+        if (TryGetViewModel(out var job))
+            downloads.RetryAsync(job.Id).FireAndForget(Logger);
     }
 
-    private void OnCancelClicked(object? sender, EventArgs args)
+    private void OnCancelClicked()
     {
-        if (_job is { } job) _downloads.CancelAsync(job.Id).FireAndForget(Logger);
+        if (TryGetViewModel(out var job))
+            downloads.CancelAsync(job.Id).FireAndForget(Logger);
     }
 
-    private void OnRemoveClicked(object? sender, EventArgs args)
+    private void OnRemoveClicked()
     {
-        if (_job is { } job) _downloads.RemoveAsync(job.Id).FireAndForget(Logger);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _thumbTexture?.Dispose();
-            _thumbTexture = null;
-            _thumbPicture?.Dispose();
-            _thumbPicture = null;
-        }
-
-        base.Dispose(disposing);
+        if (TryGetViewModel(out var job))
+            downloads.RemoveAsync(job.Id).FireAndForget(Logger);
     }
 }

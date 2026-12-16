@@ -14,12 +14,12 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 {
     private static readonly ILogger Logger = Log.ForContext<YouTubePlaybackTelemetryService>();
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(15);
-    private readonly IPreferencesService preferences;
-    private readonly ISessionService sessionService;
-    private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter;
-    private readonly TimeProvider clock;
     private readonly Lock _lock = new();
     private readonly HashSet<TelemetrySession> _sessions = [];
+    private readonly TimeProvider clock;
+    private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter;
+    private readonly IPreferencesService preferences;
+    private readonly ISessionService sessionService;
     private bool _disposed;
 
     public YouTubePlaybackTelemetryService(
@@ -27,8 +27,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         ISessionService sessionService,
         IYouTubeClientProvider? clientProvider = null)
         : this(preferences, sessionService, TimeProvider.System,
-            clientProvider is null ? null : async (id, token) =>
-                new PlaybackReporter(await clientProvider.GetClient().Videos.GetAsync(id, token).ConfigureAwait(false)))
+            clientProvider is null
+                ? null
+                : async (id, token) =>
+                    new PlaybackReporter(await clientProvider.GetClient().Videos.GetAsync(id, token)
+                        .ConfigureAwait(false)))
     {
     }
 
@@ -74,14 +77,20 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
     }
 
 
-    private bool IsEnabled() =>
-        preferences.GetPreferences().YouTubePlaybackTelemetryEnabled;
+    private bool IsEnabled()
+    {
+        return preferences.GetPreferences().YouTubePlaybackTelemetryEnabled;
+    }
 
     private void OnPreferencesChanged(object? sender, AppPreferences value)
     {
         if (value.YouTubePlaybackTelemetryEnabled) return;
         TelemetrySession[] sessions;
-        lock (_lock) sessions = [.. _sessions];
+        lock (_lock)
+        {
+            sessions = [.. _sessions];
+        }
+
         foreach (var session in sessions) session.DisableConsent();
     }
 
@@ -92,12 +101,16 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         {
             sessions = [.. _sessions];
         }
+
         foreach (var session in sessions) session.Cancel();
     }
 
     private void Remove(TelemetrySession session)
     {
-        lock (_lock) _sessions.Remove(session);
+        lock (_lock)
+        {
+            _sessions.Remove(session);
+        }
     }
 
     internal interface IPlaybackReporter
@@ -110,13 +123,18 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
     {
         private readonly PlaybackTracker tracker = video.CreatePlaybackTracker();
 
-        public Task StartAsync(CancellationToken token) => tracker.ReportPlaybackStartAsync(token);
+        public Task StartAsync(CancellationToken token)
+        {
+            return tracker.ReportPlaybackStartAsync(token);
+        }
 
-        public Task ReportAsync(PlaybackPresenceState state, CancellationToken token) =>
-            tracker.ReportProgressAsync(
+        public Task ReportAsync(PlaybackPresenceState state, CancellationToken token)
+        {
+            return tracker.ReportProgressAsync(
                 state.Position < TimeSpan.Zero ? TimeSpan.Zero : state.Position,
                 state.Duration > TimeSpan.Zero ? state.Duration : video.Duration,
                 !state.IsPaused, token);
+        }
     }
 
     private sealed class TelemetrySession(
@@ -124,34 +142,12 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         PlaybackRequest request) : IYouTubePlaybackTelemetrySession
     {
         private readonly Lock _lock = new();
-        private CancellationTokenSource _consent = new();
-        private PlaybackRequest _request = request;
-        private int _currentIndex = -1;
-        private Item? _item;
-        private bool _disposed;
         private bool _completing;
-
-        private sealed class Item
-        {
-            public Item(VideoId videoId, CancellationToken consentToken)
-            {
-                VideoId = videoId;
-                Cancellation = CancellationTokenSource.CreateLinkedTokenSource(consentToken);
-                Token = Cancellation.Token;
-            }
-
-            public VideoId VideoId { get; }
-            public CancellationTokenSource Cancellation { get; }
-            public CancellationToken Token { get; }
-            public PlaybackPresenceState? Pending;
-            public PlaybackPresenceState? Latest;
-            public PlaybackPresenceState? LastSelected;
-            public bool WorkerRunning;
-            public IPlaybackReporter? Reporter;
-            public bool Started;
-            public long? LastReport;
-            public bool LastPaused;
-        }
+        private CancellationTokenSource _consent = new();
+        private int _currentIndex = -1;
+        private bool _disposed;
+        private Item? _item;
+        private PlaybackRequest _request = request;
 
         public void UpdateQueue(PlaybackRequest updated, int currentIndex)
         {
@@ -201,8 +197,32 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             }
         }
 
-        private bool ShouldReport(Item item, PlaybackPresenceState state) =>
-            !item.Started
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                if (owner.IsEnabled() && _item is { Latest: { } latest } item)
+                {
+                    _disposed = true;
+                    _completing = true;
+                    item.Pending = latest;
+                    if (!item.WorkerRunning)
+                    {
+                        item.WorkerRunning = true;
+                        _ = Task.Run(() => ReportPendingAsync(item, item.Token));
+                    }
+
+                    return;
+                }
+
+                CancelLocked();
+            }
+        }
+
+        private bool ShouldReport(Item item, PlaybackPresenceState state)
+        {
+            return !item.Started
                 ? !state.IsPaused &&
                   (item.LastReport is not { } last ||
                    owner.clock.GetElapsedTime(last) >= ProgressInterval)
@@ -210,6 +230,8 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     ? !state.IsPaused
                     : item.LastPaused != state.IsPaused ||
                       (!state.IsPaused && owner.clock.GetElapsedTime(lastReport) >= ProgressInterval);
+        }
+
         private async Task ReportPendingAsync(Item item, CancellationToken token)
         {
             while (true)
@@ -218,10 +240,10 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                 lock (_lock)
                 {
                     var eligible = item.Pending is { } pending &&
-                        (ShouldReport(item, pending) ||
-                         (_completing && owner.IsEnabled() &&
-                          item.LastSelected != pending &&
-                          (item.Started || (!pending.IsPaused && item.LastSelected is null))));
+                                   (ShouldReport(item, pending) ||
+                                    (_completing && owner.IsEnabled() &&
+                                     item.LastSelected != pending &&
+                                     (item.Started || (!pending.IsPaused && item.LastSelected is null))));
                     if (!ReferenceEquals(_item, item) || (!_completing && _disposed) || !eligible)
                     {
                         item.Pending = null;
@@ -254,6 +276,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                             item.Started = true;
                         }
                     }
+
                     lock (_lock)
                     {
                         if (token.IsCancellationRequested || !ReferenceEquals(_item, item) ||
@@ -261,9 +284,12 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                             continue;
                         item.LastReport = owner.clock.GetTimestamp();
                     }
+
                     await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                }
                 catch (Exception exception)
                 {
                     Logger.Debug(exception, "Could not report YouTube playback progress");
@@ -274,7 +300,9 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         private bool CanReport(Item item, CancellationToken token)
         {
             lock (_lock)
+            {
                 return !token.IsCancellationRequested && ReferenceEquals(_item, item) && owner.IsEnabled();
+            }
         }
 
         private void ForgetItem()
@@ -296,6 +324,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     CancelLocked();
                     return;
                 }
+
                 if (_disposed) return;
                 previous = _consent;
                 _consent = new CancellationTokenSource();
@@ -305,30 +334,12 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             CancelAndDisposeAsync(previous).FireAndForget(Logger);
         }
 
-        public void Dispose()
+        public void Cancel()
         {
             lock (_lock)
             {
-                if (_disposed) return;
-                if (owner.IsEnabled() && _item is { Latest: { } latest } item)
-                {
-                    _disposed = true;
-                    _completing = true;
-                    item.Pending = latest;
-                    if (!item.WorkerRunning)
-                    {
-                        item.WorkerRunning = true;
-                        _ = Task.Run(() => ReportPendingAsync(item, item.Token));
-                    }
-                    return;
-                }
                 CancelLocked();
             }
-        }
-
-        public void Cancel()
-        {
-            lock (_lock) CancelLocked();
         }
 
         private void CancelLocked()
@@ -344,15 +355,49 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         private static async Task CancelAndDisposeAsync(CancellationTokenSource source)
         {
             using (source)
+            {
                 await source.CancelAsync().ConfigureAwait(false);
+            }
+        }
+
+        private sealed class Item
+        {
+            public bool LastPaused;
+            public long? LastReport;
+            public PlaybackPresenceState? LastSelected;
+            public PlaybackPresenceState? Latest;
+            public PlaybackPresenceState? Pending;
+            public IPlaybackReporter? Reporter;
+            public bool Started;
+            public bool WorkerRunning;
+
+            public Item(VideoId videoId, CancellationToken consentToken)
+            {
+                VideoId = videoId;
+                Cancellation = CancellationTokenSource.CreateLinkedTokenSource(consentToken);
+                Token = Cancellation.Token;
+            }
+
+            public VideoId VideoId { get; }
+            public CancellationTokenSource Cancellation { get; }
+            public CancellationToken Token { get; }
         }
     }
 
     private sealed class NoopTelemetrySession : IYouTubePlaybackTelemetrySession
     {
         public static NoopTelemetrySession Instance { get; } = new();
-        public void UpdateQueue(PlaybackRequest request, int currentIndex) { }
-        public void UpdateState(PlaybackPresenceState state) { }
-        public void Dispose() { }
+
+        public void UpdateQueue(PlaybackRequest request, int currentIndex)
+        {
+        }
+
+        public void UpdateState(PlaybackPresenceState state)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }

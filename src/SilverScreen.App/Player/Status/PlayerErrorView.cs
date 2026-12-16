@@ -1,57 +1,76 @@
 using Adw;
+using Giral;
 using SilverScreen.Core.Domain;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Status;
 
 /// <summary>
 ///     Encapsulates the player error page, error classification, retry trigger, and technical detail viewer.
 /// </summary>
-public partial class PlayerErrorView : ViewBase<StatusPage>
+[View(Composable = true)]
+public sealed partial class PlayerErrorView : View<StatusPage>
 {
     public PlayerErrorInfo? CurrentErrorInfo { get; private set; }
 
     public event EventHandler? RetryRequested;
     public event EventHandler? BrowserRequested;
 
+    protected override void OnInitialized()
+    {
+        SyncOverlayTarget(false);
+        Lifetime.OnRetire(() =>
+        {
+            RetryRequested = null;
+            BrowserRequested = null;
+        });
+    }
+
     public void ShowError(string detail, VideoSummary? failedVideo)
     {
         CurrentErrorInfo = PlayerErrorClassifier.Classify(detail);
 
-        Widget.IconName = CurrentErrorInfo.IconName;
-        Widget.Title = CurrentErrorInfo.Title;
-        Widget.Description = CurrentErrorInfo.Message;
-        player_error_detail_label.SetText(CurrentErrorInfo.TechnicalDetail);
-        player_error_detail_box.SetVisible(false);
-        player_error_toggle_detail_button.SetLabel("Show technical details");
+        Root.IconName = CurrentErrorInfo.IconName;
+        Root.Title = CurrentErrorInfo.Title;
+        Root.Description = CurrentErrorInfo.Message;
+        PlayerErrorDetailLabel.SetText(CurrentErrorInfo.TechnicalDetail);
+        PlayerErrorDetailBox.SetVisible(false);
+        PlayerErrorToggleDetailButton.SetLabel("Show technical details");
 
         var canOpenBrowser = failedVideo is not null && !string.IsNullOrWhiteSpace(failedVideo.Id);
-        player_error_browser_button.SetVisible(canOpenBrowser);
+        PlayerErrorBrowserButton.SetVisible(canOpenBrowser);
 
-        Widget.SetVisible(true);
+        SyncOverlayTarget(true);
     }
 
     public void ClearError()
     {
-        Widget.SetVisible(false);
+        SyncOverlayTarget(false);
         CurrentErrorInfo = null;
     }
 
-    private void OnRetryClicked(object? sender, EventArgs args)
+    private void SyncOverlayTarget(bool visible)
+    {
+        Root.SetVisible(visible);
+        if (Root.GetParent() is not ViewHost host) return;
+        host.SetVisible(visible);
+        host.CanTarget = visible;
+    }
+
+    private void OnRetryClicked()
     {
         ClearError();
         RetryRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnBrowserClicked(object? sender, EventArgs args)
+    private void OnBrowserClicked()
     {
         BrowserRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnToggleDetailClicked(object? sender, EventArgs args)
+    private void OnToggleDetailClicked()
     {
-        var isVisible = !player_error_detail_box.GetVisible();
-        player_error_detail_box.SetVisible(isVisible);
-        player_error_toggle_detail_button.SetLabel(isVisible ? "Hide technical details" : "Show technical details");
+        var isVisible = !PlayerErrorDetailBox.GetVisible();
+        PlayerErrorDetailBox.SetVisible(isVisible);
+        PlayerErrorToggleDetailButton.SetLabel(isVisible ? "Hide technical details" : "Show technical details");
     }
 }

@@ -327,16 +327,16 @@ public sealed class PreferencesTests : IDisposable
     public void LoadPreferences_WithEmptyExecutablePathsAndNullShortcuts_HealsDefaultsWithoutResettingOtherSettings()
     {
         File.WriteAllText(_tempFilePath, """
-            {
-              "Theme": "Dark",
-              "PlaybackBackend": "External MPV",
-              "OpenInFullscreen": false,
-              "MpvExecutablePath": "",
-              "YtDlpExecutablePath": "   ",
-              "Shortcuts": null,
-              "WindowMaximized": true
-            }
-            """);
+                                         {
+                                           "Theme": "Dark",
+                                           "PlaybackBackend": "External MPV",
+                                           "OpenInFullscreen": false,
+                                           "MpvExecutablePath": "",
+                                           "YtDlpExecutablePath": "   ",
+                                           "Shortcuts": null,
+                                           "WindowMaximized": true
+                                         }
+                                         """);
 
         var service = new FilePreferencesService(_tempFilePath);
         var loaded = service.GetPreferences();

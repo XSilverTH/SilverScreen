@@ -48,21 +48,21 @@ public sealed partial class LibMpvPlayer : IDisposable
     });
 
     private readonly Action<Action> _dispatch;
-    private readonly Func<TimeSpan, CancellationToken, Task>? _streamAvailabilityWait;
     private readonly TimeSpan _freshStreamRetryDelay;
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
     private readonly IYouTubeMediaResolver? _mediaResolver;
     private readonly Lock _seekGate = new();
+    private readonly Func<TimeSpan, CancellationToken, Task>? _streamAvailabilityWait;
     private string? _availabilityError;
     private Task? _commandPump;
     private ResolvedMedia? _currentResolvedMedia;
     private string? _currentVideoId;
     private Task? _eventPump;
+    private bool _fastStartupForbidden;
     private string? _ffmpegVersion;
     private nint _handle;
-    private bool _fastStartupForbidden;
     private bool _hasRetriedExpiredCurrentItem;
     private bool _initialized;
     private bool _isAvailable = true;
@@ -73,11 +73,9 @@ public sealed partial class LibMpvPlayer : IDisposable
     private long _lastTimePosEmitTimestamp;
     private CancellationTokenSource? _loadCts;
     private long _loadGeneration;
-    private long _submittedGeneration;
-    private long? _submittedEntryId;
-    private long? _playingEntryId;
     private string? _mpvVersion;
     private (double Seconds, bool Exact)? _pendingSeek;
+    private long? _playingEntryId;
     private int _playlistIndex = -1;
     private AppPreferences? _preferences;
     private string _quality = "Best";
@@ -89,6 +87,9 @@ public sealed partial class LibMpvPlayer : IDisposable
 
     private LibMpvPlaybackState _state = new(-1, TimeSpan.Zero, TimeSpan.Zero, true, false, 100, 1, false, false,
         false, [], []);
+
+    private long? _submittedEntryId;
+    private long _submittedGeneration;
 
     private GCHandle _updateCallbackHandle;
 
@@ -388,7 +389,9 @@ public sealed partial class LibMpvPlayer : IDisposable
     }
 
     public void PlayPlaylistIndex(int index)
-        => PlayPlaylistIndex(index, null);
+    {
+        PlayPlaylistIndex(index, null);
+    }
 
     private void PlayPlaylistIndex(int index, long? expectedGeneration)
     {
@@ -858,7 +861,6 @@ public sealed partial class LibMpvPlayer : IDisposable
 
         if (message.LogLevel <= LibMpvLogLevel.Error ||
             (message.LogLevel <= LibMpvLogLevel.Warn && text.Contains("ERROR", StringComparison.OrdinalIgnoreCase)))
-        {
             lock (_gate)
             {
                 if (IsCurrentNativeFileLocked())
@@ -871,7 +873,7 @@ public sealed partial class LibMpvPlayer : IDisposable
                         _fastStartupForbidden = true;
                 }
             }
-        }
+
         switch (message.LogLevel)
         {
             case LibMpvLogLevel.Fatal:
@@ -1124,9 +1126,9 @@ public sealed partial class LibMpvPlayer : IDisposable
                     _submittedEntryId = endFile.PlaylistInsertId;
                     break;
                 case LibMpvEndFileReason.Eof when _request is { } req &&
-                                                   _preferences is { AutoAdvanceNextVideo: true } &&
-                                                   _playlistIndex >= 0 &&
-                                                   _playlistIndex + 1 < req.Videos.Length:
+                                                  _preferences is { AutoAdvanceNextVideo: true } &&
+                                                  _playlistIndex >= 0 &&
+                                                  _playlistIndex + 1 < req.Videos.Length:
                     nextIndex = _playlistIndex + 1;
                     break;
                 case LibMpvEndFileReason.Error:
@@ -1145,9 +1147,11 @@ public sealed partial class LibMpvPlayer : IDisposable
             FailLoadGeneration(generation, detail);
     }
 
-    private bool IsCurrentNativeFileLocked() =>
-        _playingEntryId.HasValue && _playingEntryId == _submittedEntryId &&
-        _submittedGeneration == _loadGeneration;
+    private bool IsCurrentNativeFileLocked()
+    {
+        return _playingEntryId.HasValue && _playingEntryId == _submittedEntryId &&
+               _submittedGeneration == _loadGeneration;
+    }
 
     private long InvalidateLoadLocked()
     {
@@ -1275,7 +1279,9 @@ public sealed partial class LibMpvPlayer : IDisposable
                     return;
 
                 if (refreshed is YouTubeMediaResolutionResult.Success(var freshMedia))
+                {
                     media = freshMedia;
+                }
                 else if (refreshed is YouTubeMediaResolutionResult.Failure(var refreshError) &&
                          IsExpired(media.ExpiresAt))
                 {
@@ -1445,13 +1451,9 @@ public sealed partial class LibMpvPlayer : IDisposable
             {
                 if (_currentResolvedMedia?.AvailableAt is { } availableAt &&
                     availableAt > DateTimeOffset.UtcNow)
-                {
                     retryDelay = availableAt - DateTimeOffset.UtcNow;
-                }
                 else if (!_state.HasMedia && _freshStreamRetryDelay > TimeSpan.Zero)
-                {
                     retryDelay = _freshStreamRetryDelay;
-                }
             }
 
             generation = InvalidateLoadLocked();
@@ -1510,8 +1512,10 @@ public sealed partial class LibMpvPlayer : IDisposable
                Stopwatch.GetElapsedTime(_lastRecoveryTimestamp).TotalSeconds >= 10;
     }
 
-    internal static bool IsRecoverableStreamError(string? detail, ResolvedMedia? media) =>
-        IsExpiringSoon(media?.ExpiresAt) || GetHttpStreamErrorStatus(detail) is 403 or 404 or 410;
+    internal static bool IsRecoverableStreamError(string? detail, ResolvedMedia? media)
+    {
+        return IsExpiringSoon(media?.ExpiresAt) || GetHttpStreamErrorStatus(detail) is 403 or 404 or 410;
+    }
 
     private static int? GetHttpStreamErrorStatus(string? detail)
     {

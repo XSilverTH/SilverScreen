@@ -1,6 +1,9 @@
-using Gdk;
+using Adw;
 using Gtk;
+using Pango;
 using SilverScreen.Core.Common;
+using Object = GObject.Object;
+using WrapMode = Gtk.WrapMode;
 
 namespace SilverScreen.Player.RichText;
 
@@ -12,12 +15,12 @@ namespace SilverScreen.Player.RichText;
 /// </summary>
 internal sealed class RichTextViewController
 {
-    private readonly TextView _textView;
     private readonly TextBuffer _buffer;
-    private readonly TextTag _linkTag;
     private readonly TextTag _chipTag;
     private readonly Func<string, bool> _linkActivated;
     private readonly List<(int StartOffset, int EndOffset, string Href)> _linkSpans = [];
+    private readonly TextTag _linkTag;
+    private readonly TextView _textView;
     private string? _lastCursorName;
 
     public RichTextViewController(TextView textView, Func<string, bool> linkActivated)
@@ -34,7 +37,7 @@ internal sealed class RichTextViewController
         _buffer = _textView.Buffer ?? throw new InvalidOperationException("TextView has no TextBuffer.");
 
         _linkTag = TextTag.New("rich-link");
-        _linkTag.Underline = Pango.Underline.Single;
+        _linkTag.Underline = Underline.Single;
         UpdateLinkTagColor();
         _buffer.TagTable?.Add(_linkTag);
 
@@ -42,7 +45,7 @@ internal sealed class RichTextViewController
         _chipTag.Rise = ComputeChipRise();
         _buffer.TagTable?.Add(_chipTag);
 
-        var styleManager = Adw.StyleManager.GetDefault();
+        var styleManager = StyleManager.GetDefault();
         styleManager.OnNotify += OnStyleManagerNotify;
 
         var click = GestureClick.New();
@@ -185,7 +188,7 @@ internal sealed class RichTextViewController
         return false;
     }
 
-    private void OnStyleManagerNotify(GObject.Object sender, GObject.Object.NotifySignalArgs args)
+    private void OnStyleManagerNotify(Object sender, Object.NotifySignalArgs args)
     {
         var name = args.Pspec.GetName();
         if (name is "accent-color-rgba" or "dark")
@@ -203,40 +206,46 @@ internal sealed class RichTextViewController
     {
         try
         {
-            _linkTag.ForegroundRgba = Adw.StyleManager.GetDefault().AccentColorRgba;
+            _linkTag.ForegroundRgba = StyleManager.GetDefault().AccentColorRgba;
         }
         catch
         {
-            _linkTag.Foreground = Adw.StyleManager.GetDefault().Dark ? "#78aeed" : "#3584e4";
+            _linkTag.Foreground = StyleManager.GetDefault().Dark ? "#78aeed" : "#3584e4";
         }
     }
 
-    private static string ResolveHref(YouTubeRichTextToken token) => token.Kind switch
+    private static string ResolveHref(YouTubeRichTextToken token)
     {
-        YouTubeRichTextKind.Url => token.Value,
-        YouTubeRichTextKind.Timestamp =>
-            $"{RichLabelMarkup.SeekScheme}{(long)token.Timestamp.GetValueOrDefault().TotalSeconds}",
-        YouTubeRichTextKind.Hashtag => $"{RichLabelMarkup.HashtagScheme}{token.Value}",
-        YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + token.Value,
-        _ => token.Value
-    };
+        return token.Kind switch
+        {
+            YouTubeRichTextKind.Url => token.Value,
+            YouTubeRichTextKind.Timestamp =>
+                $"{RichLabelMarkup.SeekScheme}{(long)token.Timestamp.GetValueOrDefault().TotalSeconds}",
+            YouTubeRichTextKind.Hashtag => $"{RichLabelMarkup.HashtagScheme}{token.Value}",
+            YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + token.Value,
+            _ => token.Value
+        };
+    }
 
-    private static string GetIconName(SocialPlatform platform) => platform switch
+    private static string GetIconName(SocialPlatform platform)
     {
-        SocialPlatform.YouTube => "brand-youtube-symbolic",
-        SocialPlatform.XTwitter => "brand-x-symbolic",
-        SocialPlatform.Twitch => "brand-twitch-symbolic",
-        SocialPlatform.Instagram => "brand-instagram-symbolic",
-        SocialPlatform.TikTok => "brand-tiktok-symbolic",
-        SocialPlatform.Discord => "brand-discord-symbolic",
-        SocialPlatform.GitHub => "brand-github-symbolic",
-        SocialPlatform.Reddit => "brand-reddit-symbolic",
-        SocialPlatform.Bluesky => "brand-bluesky-symbolic",
-        SocialPlatform.Threads => "brand-threads-symbolic",
-        SocialPlatform.Facebook => "brand-facebook-symbolic",
-        SocialPlatform.Patreon => "brand-patreon-symbolic",
-        SocialPlatform.KoFi => "brand-kofi-symbolic",
-        SocialPlatform.Kick => "brand-kick-symbolic",
-        _ => "web-browser-symbolic"
-    };
+        return platform switch
+        {
+            SocialPlatform.YouTube => "brand-youtube-symbolic",
+            SocialPlatform.XTwitter => "brand-x-symbolic",
+            SocialPlatform.Twitch => "brand-twitch-symbolic",
+            SocialPlatform.Instagram => "brand-instagram-symbolic",
+            SocialPlatform.TikTok => "brand-tiktok-symbolic",
+            SocialPlatform.Discord => "brand-discord-symbolic",
+            SocialPlatform.GitHub => "brand-github-symbolic",
+            SocialPlatform.Reddit => "brand-reddit-symbolic",
+            SocialPlatform.Bluesky => "brand-bluesky-symbolic",
+            SocialPlatform.Threads => "brand-threads-symbolic",
+            SocialPlatform.Facebook => "brand-facebook-symbolic",
+            SocialPlatform.Patreon => "brand-patreon-symbolic",
+            SocialPlatform.KoFi => "brand-kofi-symbolic",
+            SocialPlatform.Kick => "brand-kick-symbolic",
+            _ => "web-browser-symbolic"
+        };
+    }
 }

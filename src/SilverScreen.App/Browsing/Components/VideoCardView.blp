@@ -1,5 +1,6 @@
 using Gtk 4.0;
 using Adw 1;
+using SilverScreen 1.0;
 
 Adw.Bin VideoCardView {
   width-request: 310;
@@ -18,9 +19,13 @@ Adw.Bin VideoCardView {
     valign: start;
     hexpand: true;
     focusable: true;
+    overflow: hidden;
+
     styles [
       "video-card",
     ]
-    overflow: hidden;
+
+    SilverScreen.VideoCardThumbnailView thumbnail_host {}
+    SilverScreen.VideoCardMetadataView metadata_host {}
   }
 }

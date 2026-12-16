@@ -6,7 +6,7 @@ This is an early alpha. Expect bugs. I build and test this on CachyOS, so other 
 
 It supports personalized feeds but you can also use it without an account. If you sign in, you get access to your Home feed, Subscriptions, and Watch History. if you don't you still can search videos, browse channels, or just paste links directly.  it'll store your session in your system keyring.
 
-It also has a basic queue, SponsorBlock support, comments, dislikes/likes (via RYD), and Discord Rich Presence.
+It also supports a watch queue, offline downloads, SponsorBlock, comments, likes, dislikes (via Return YouTube Dislike), and Discord Rich Presence.
 
 ## Screenshots
 
@@ -67,8 +67,6 @@ dotnet publish src/SilverScreen.App/SilverScreen.App.csproj /p:DebugType=None /p
 ## Todo
 
 * Posting comments (reading them in the sidebar already works)
-
-* Downloading videos for offline playback
 
 * Youtube playlist support
 

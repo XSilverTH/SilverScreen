@@ -93,6 +93,38 @@ Adw.Bin VideoListView {
             }
           };
         }
+
+        [overlay]
+        Gtk.Revealer video_list_pagination_error_revealer {
+          halign: center;
+          valign: end;
+          reveal-child: false;
+          transition-type: crossfade;
+          transition-duration: 200;
+          margin-bottom: 24;
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 10;
+            halign: center;
+            valign: center;
+
+            styles [
+              "pagination-loading-pill",
+            ]
+
+            Gtk.Label video_list_pagination_error_label {
+              wrap: true;
+              max-width-chars: 60;
+              xalign: 0;
+            }
+
+            Gtk.Button {
+              label: "Retry";
+              clicked => $OnPaginationRetryClicked();
+            }
+          };
+        }
       };
     }
 

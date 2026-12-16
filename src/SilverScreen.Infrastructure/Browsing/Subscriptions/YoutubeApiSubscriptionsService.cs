@@ -7,7 +7,6 @@ using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Channels;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.Feeds;
-using YoutubeAPI.Models.Videos;
 using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 
 namespace SilverScreen.Infrastructure.Browsing.Subscriptions;
@@ -171,7 +170,8 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         try
         {
             var page = continuation is null
-                ? await _clientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(cancellationToken)
+                ? await _clientProvider.GetAuthenticatedClient().Account
+                    .GetSubscriptionsFeedPageAsync(cancellationToken)
                     .ConfigureAwait(false)
                 : await _clientProvider.GetAuthenticatedClient().Account
                     .GetSubscriptionsFeedPageAsync(continuation, cancellationToken)
@@ -321,5 +321,4 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
             null,
             channel.SubscriberCount);
     }
-
 }

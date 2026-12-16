@@ -10,5 +10,7 @@ MenuButton DependencyWarningButtonView {
     "pill",
   ]
 
-  popover: Popover deps_popover {};
+  popover: Popover deps_popover {
+    notify::visible => $OnPopoverVisibleChanged();
+  };
 }

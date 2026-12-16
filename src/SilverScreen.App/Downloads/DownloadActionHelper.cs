@@ -1,11 +1,11 @@
-using Gio;
+using Giral;
+using Giral.Adwaita;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
-using Menu = Gio.Menu;
 using Task = System.Threading.Tasks.Task;
 
 namespace SilverScreen.Downloads;
@@ -16,6 +16,18 @@ public enum DownloadTriggerBehavior
     ImmediatePreset = 1,
     ShowPresetMenu = 2
 }
+
+/// <summary>Input parameter passed to <see cref="DownloadOptionsDialog" /> via Giral managed dialog presentation.</summary>
+public sealed record DownloadOptionsRequest(
+    IReadOnlyList<VideoSummary> Videos,
+    DownloadOptions? InitialOptions = null,
+    bool IsPresetEditor = false,
+    DownloadPreset? EditingPreset = null);
+
+/// <summary>Result returned by <see cref="DownloadOptionsDialog" /> upon confirmation.</summary>
+public sealed record DownloadOptionsResult(
+    DownloadOptions Options,
+    DownloadPreset? SavedPreset = null);
 
 /// <summary>
 ///     Shared adaptive download menu/trigger coordinator used across video cards,
@@ -29,21 +41,22 @@ public static class DownloadActionHelper
     {
         ArgumentNullException.ThrowIfNull(preferences);
         var count = preferences.DownloadPresets.Length;
-        if (count == 0)
-            return DownloadTriggerBehavior.OpenDialog;
-        if (count == 1 && !preferences.ShowCustomDownloadOption)
-            return DownloadTriggerBehavior.ImmediatePreset;
-        return DownloadTriggerBehavior.ShowPresetMenu;
+        return count switch
+        {
+            0 => DownloadTriggerBehavior.OpenDialog,
+            1 when !preferences.ShowCustomDownloadOption => DownloadTriggerBehavior.ImmediatePreset,
+            _ => DownloadTriggerBehavior.ShowPresetMenu
+        };
     }
 
     public static void HandleButtonTrigger(
         Widget anchorWidget,
+        ViewContext context,
         Func<IReadOnlyList<VideoSummary>> getVideos,
         IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications,
-        ref PopoverMenu? popoverMenu,
-        ref SimpleActionGroup? actionGroup)
+        ref PresetPopoverHandle? popoverHandle)
     {
         var videos = getVideos();
         if (videos.Count == 0)
@@ -53,7 +66,7 @@ public static class DownloadActionHelper
         switch (GetBehavior(prefs))
         {
             case DownloadTriggerBehavior.OpenDialog:
-                PresentOptionsDialog(anchorWidget, videos, preferencesService, downloadService, notifications);
+                PresentOptionsDialog(anchorWidget, context, videos, downloadService, notifications);
                 break;
 
             case DownloadTriggerBehavior.ImmediatePreset:
@@ -63,20 +76,20 @@ public static class DownloadActionHelper
                 break;
 
             case DownloadTriggerBehavior.ShowPresetMenu:
-                ShowPresetPopover(anchorWidget, getVideos, preferencesService, downloadService, notifications,
-                    ref popoverMenu, ref actionGroup);
+                ShowPresetPopover(anchorWidget, context, getVideos, preferencesService, downloadService, notifications,
+                    ref popoverHandle);
                 break;
         }
     }
 
     public static void PopulateMenuSection(
-        Menu targetMenu,
-        string actionNamespace,
+        MenuBuilder menuBuilder,
+        ActionScope actions,
+        LifetimeScope routeLifetime,
         AppPreferences preferences,
-        List<SimpleAction> createdActions,
-        SimpleActionGroup actionGroup,
         Func<IReadOnlyList<VideoSummary>> getVideos,
         Widget parentWidget,
+        ViewContext context,
         IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications)
@@ -86,38 +99,33 @@ public static class DownloadActionHelper
         {
             var preset = presets[i];
             var actionName = $"dl-preset-{i}";
-            var action = SimpleAction.New(actionName, null);
-            action.OnActivate += (_, _) =>
+            actions.Add(actionName, () =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
                     EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications)
                         .FireAndForget(Logger);
-            };
-            actionGroup.AddAction(action);
-            createdActions.Add(action);
-            targetMenu.Append(preset.Name, $"{actionNamespace}.{actionName}");
+            }, routeLifetime: routeLifetime);
+            menuBuilder.Item(preset.Name, $"{actions.Prefix}.{actionName}");
         }
 
-        if (preferences.ShowCustomDownloadOption)
+        if (!preferences.ShowCustomDownloadOption) return;
         {
-            var customAction = SimpleAction.New("dl-custom", null);
-            customAction.OnActivate += (_, _) =>
+            actions.Add("dl-custom", () =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    PresentOptionsDialog(parentWidget, videos, preferencesService, downloadService, notifications);
-            };
-            actionGroup.AddAction(customAction);
-            createdActions.Add(customAction);
-            targetMenu.Append("Custom…", $"{actionNamespace}.dl-custom");
+                    PresentOptionsDialog(parentWidget, context, videos, downloadService,
+                        notifications);
+            }, routeLifetime: routeLifetime);
+            menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-custom");
         }
     }
 
     public static void PresentOptionsDialog(
         Widget parentWidget,
+        ViewContext context,
         IReadOnlyList<VideoSummary> videos,
-        IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications,
         DownloadOptions? initialOptions = null)
@@ -125,13 +133,30 @@ public static class DownloadActionHelper
         if (videos.Count == 0)
             return;
 
-        var dialog = DownloadOptionsDialog.ForDownload(
-            videos,
-            preferencesService,
-            downloadService,
-            notifications,
-            initialOptions);
-        dialog.Widget.Present(parentWidget);
+        PresentOptionsDialogAsync(parentWidget, context, videos, downloadService, notifications, initialOptions)
+            .FireAndForget(Logger);
+    }
+
+    private static async Task PresentOptionsDialogAsync(
+        Widget parentWidget,
+        ViewContext context,
+        IReadOnlyList<VideoSummary> videos,
+        IDownloadService downloadService,
+        INotificationService? notifications,
+        DownloadOptions? initialOptions = null,
+        CancellationToken ct = default)
+    {
+        if (videos.Count == 0)
+            return;
+
+        var result = await parentWidget
+            .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
+                context,
+                new DownloadOptionsRequest(videos, initialOptions),
+                cancellationToken: ct);
+
+        if (result is { HasResponse: true, Value: { } confirmed })
+            await EnqueueAsync(videos, confirmed.Options, null, downloadService, notifications).ConfigureAwait(false);
     }
 
     public static async Task EnqueueAsync(
@@ -157,42 +182,35 @@ public static class DownloadActionHelper
 
     private static void ShowPresetPopover(
         Widget anchorWidget,
+        ViewContext context,
         Func<IReadOnlyList<VideoSummary>> getVideos,
         IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications,
-        ref PopoverMenu? popoverMenu,
-        ref SimpleActionGroup? actionGroup)
+        ref PresetPopoverHandle? popoverHandle)
     {
-        if (popoverMenu is not null)
-        {
-            popoverMenu.Popdown();
-            popoverMenu.Unparent();
-            popoverMenu.Dispose();
-            popoverMenu = null;
-        }
+        popoverHandle?.Dispose();
+        popoverHandle = null;
 
-        actionGroup?.Dispose();
-        actionGroup = SimpleActionGroup.New();
-
-        var menu = Menu.New();
-        var createdActions = new List<SimpleAction>();
+        var scope = context.Lifetime.CreateChild();
+        var actions = ActionScope.ForWidget(anchorWidget, "dlpop", scope, context.Dispatcher);
+        var builder = NativeMenu.Create();
         PopulateMenuSection(
-            menu,
-            "dlpop",
+            builder,
+            actions,
+            scope,
             preferencesService.GetPreferences(),
-            createdActions,
-            actionGroup,
             getVideos,
             anchorWidget,
+            context,
             preferencesService,
             downloadService,
             notifications);
 
-        popoverMenu = PopoverMenu.NewFromModel(menu);
-        popoverMenu.SetParent(anchorWidget);
-        popoverMenu.InsertActionGroup("dlpop", actionGroup);
-        popoverMenu.Popup();
+        var popover = PopoverMenu.NewFromModel(builder.Menu);
+        popover.SetParent(anchorWidget);
+        popoverHandle = new PresetPopoverHandle(popover, scope);
+        popover.Popup();
     }
 
     public static string FormatBytes(long bytes)
@@ -208,14 +226,39 @@ public static class DownloadActionHelper
 
     public static string FormatSpeed(double bytesPerSecond)
     {
-        if (bytesPerSecond <= 0) return string.Empty;
-        return $"{FormatBytes((long)bytesPerSecond)}/s";
+        return bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
     }
 
     public static string FormatEta(TimeSpan eta)
     {
-        if (eta.TotalHours >= 1)
-            return $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}";
-        return $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
+        return eta.TotalHours >= 1 ? $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}" : $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
+    }
+
+    /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>
+    public sealed class PresetPopoverHandle : IDisposable
+    {
+        private PopoverMenu? _popover;
+        private LifetimeScope? _scope;
+
+        internal PresetPopoverHandle(PopoverMenu popover, LifetimeScope scope)
+        {
+            _popover = popover;
+            _scope = scope;
+        }
+
+        public void Dispose()
+        {
+            if (_popover is { } popover)
+            {
+                _popover = null;
+                if (popover.Visible)
+                    popover.Popdown();
+                if (popover.GetParent() is not null)
+                    popover.Unparent();
+            }
+
+            _scope?.Retire();
+            _scope = null;
+        }
     }
 }

@@ -1,47 +1,46 @@
+using Giral;
 using Gtk;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Browsing.Channel;
 
-public partial class ChannelAboutPopoverView : ViewBase<Popover, ChannelViewModel>
+[View(Composable = true)]
+public sealed partial class ChannelAboutPopoverView(ChannelViewModel viewModel)
+    : View<Box, ChannelViewModel>(viewModel)
 {
-    protected override void BindViewModel(ChannelViewModel viewModel, BindingScope<ChannelViewModel> bindings)
+    protected override void OnViewModelBound()
     {
-        bindings.Bind(
-            nameof(ChannelViewModel.State),
-            this,
-            static vm => vm.State,
-            static (view, state) => view.Render(state));
+        Observe(static vm => vm.State, Render);
     }
 
     private void Render(ChannelViewState state)
     {
-        about_channel_title.SetText(state.Name);
+        AboutChannelTitle.SetText(state.Name);
 
         var handle = ChannelFormatter.ExtractHandle(state.Url);
-        about_handle_label.Visible = !string.IsNullOrWhiteSpace(handle);
-        if (!string.IsNullOrWhiteSpace(handle))
-            about_handle_label.SetText($"Handle: {handle}");
+        var hasHandle = !string.IsNullOrWhiteSpace(handle);
+        AboutHandleLabel.Visible = hasHandle;
+        if (hasHandle)
+            AboutHandleLabel.SetText($"Handle: {handle}");
 
-        about_subscribers_label.Visible = state.SubscriberCount is not null;
+        AboutSubscribersLabel.Visible = state.SubscriberCount is not null;
         if (state.SubscriberCount is { } subs)
-            about_subscribers_label.SetText($"Subscribers: {ChannelFormatter.FormatSubscribers(subs)}");
+            AboutSubscribersLabel.SetText($"Subscribers: {ChannelFormatter.FormatSubscribers(subs)}");
 
         var hasUrl = !string.IsNullOrWhiteSpace(state.Url);
-        about_channel_link.Visible = hasUrl;
-        about_links_section.Visible = hasUrl;
+        AboutChannelLink.Visible = hasUrl;
+        AboutLinksSection.Visible = hasUrl;
         if (hasUrl)
         {
-            about_channel_link.SetUri(state.Url!);
-            about_channel_link.SetLabel(state.Url!);
+            AboutChannelLink.SetUri(state.Url!);
+            AboutChannelLink.SetLabel(state.Url!);
         }
 
         var contactInfo = ChannelFormatter.ExtractContactInfo(state.Description);
-        about_contact_section.Visible = !string.IsNullOrWhiteSpace(contactInfo);
-        about_contact_label.SetText(contactInfo ?? string.Empty);
+        AboutContactSection.Visible = !string.IsNullOrWhiteSpace(contactInfo);
+        AboutContactLabel.SetText(contactInfo ?? string.Empty);
 
         var hasDescription = !string.IsNullOrWhiteSpace(state.Description);
-        about_description_section.Visible = hasDescription;
-        about_description_label.SetText(state.Description ?? string.Empty);
+        AboutDescriptionSection.Visible = hasDescription;
+        AboutDescriptionLabel.SetText(state.Description ?? string.Empty);
     }
 }

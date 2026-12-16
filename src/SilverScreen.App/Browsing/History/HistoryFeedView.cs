@@ -1,0 +1,51 @@
+using Adw;
+using Giral;
+using Microsoft.Extensions.DependencyInjection;
+using Serilog;
+using SilverScreen.Browsing.Components;
+using SilverScreen.Core.Common;
+
+namespace SilverScreen.Browsing.History;
+
+[View]
+public sealed partial class HistoryFeedView(
+    HistoryViewModel viewModel,
+    IShellRefreshCoordinator refreshCoordinator)
+    : View<Bin>, IFeatureScope
+{
+    private static readonly ILogger Logger = Log.ForContext<HistoryFeedView>();
+
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        services.AddScoped<HistoryViewModel>(static sp =>
+        {
+            var browsing = sp.GetRequiredService<BrowsingServices>();
+            var account = sp.GetRequiredService<AccountServices>();
+            return new HistoryViewModel(
+                browsing.History,
+                account.Session,
+                () => account.Auth.StartAuthAsync().FireAndForget(Logger));
+        });
+        services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<HistoryViewModel>());
+    }
+
+    protected override void OnInitialized()
+    {
+        if (VideoListHost.MountedView is not VideoListView list) return;
+        list.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => list.RefreshLoadingChanged -= OnLoadingChanged);
+    }
+
+    protected override void OnActivated()
+    {
+        if (VideoListHost.MountedView is not VideoListView list || ActivationLifetime is not { } active) return;
+        var reg = refreshCoordinator.RegisterActivePage(list.RefreshAsync, () => list.IsLoading);
+        active.OnRetire(reg.Dispose);
+        viewModel.LoadAsync(list.GetBatchSize()).FireAndForget(Logger);
+    }
+
+    private void OnLoadingChanged(object? sender, bool _)
+    {
+        refreshCoordinator.NotifyLoadingChanged();
+    }
+}

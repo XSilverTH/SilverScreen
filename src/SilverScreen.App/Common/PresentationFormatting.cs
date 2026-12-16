@@ -13,5 +13,8 @@ internal static class PresentationFormatting
                 : $"{duration.Seconds}s";
     }
 
-    public static string FormatCount(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
+    public static string FormatCount(long value)
+    {
+        return value.ToString("N0", CultureInfo.CurrentCulture);
+    }
 }

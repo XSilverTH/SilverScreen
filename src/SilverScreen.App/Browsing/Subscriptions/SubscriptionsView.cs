@@ -1,68 +1,75 @@
+using Giral;
 using Gtk;
+using Microsoft.Extensions.DependencyInjection;
+using Serilog;
+using SilverScreen.Account.Auth;
 using SilverScreen.Browsing.Components;
-using XSTH.Blueprint.Helpers;
+using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Browsing;
+using SilverScreen.Core.Browsing.Channel;
+using SilverScreen.Core.Browsing.Subscriptions;
+using SilverScreen.Core.Common;
 
 namespace SilverScreen.Browsing.Subscriptions;
 
-public partial class SubscriptionsView : ViewBase<Box, SubscriptionsViewModel>
+/// <summary>Feature-scoped bridge between the channel bar, channel pills, and video grid.</summary>
+public sealed class SubscriptionsBarActions
 {
-    private readonly SubscriptionsChannelBarView _channelBar;
-    private readonly VideoListView _videoList;
+    public Func<int> GetBatchSize { get; set; } = static () => VideoFeedConstants.DefaultPageSize;
+    public Action? FocusAllButton { get; set; }
+}
 
-    public SubscriptionsView(
-        SubscriptionsViewModel viewModel,
-        VideoCardServices cardServices)
+[View]
+public sealed partial class SubscriptionsView(
+    SubscriptionsViewModel viewModel,
+    SubscriptionsBarActions barActions,
+    IShellRefreshCoordinator refreshCoordinator)
+    : View<Box>, IFeatureScope
+{
+    private static readonly ILogger Logger = Log.ForContext<SubscriptionsView>();
+    private bool _loaded;
+
+    private bool IsLoading =>
+        viewModel.State.IsLoading ||
+        ((SubscriptionsVideoListHost.MountedView as VideoListView)?.IsLoading ?? false);
+
+    public static void ConfigureServices(IServiceCollection services)
     {
-        ArgumentNullException.ThrowIfNull(viewModel);
-        ArgumentNullException.ThrowIfNull(cardServices);
-
-        _videoList = Lifetime.Own(new VideoListView(viewModel, cardServices));
-        subscriptions_video_list_host.Append(_videoList.Widget);
-
-        _channelBar = Lifetime.Own(new SubscriptionsChannelBarView(
-            viewModel, cardServices.Thumbnails, cardServices.Navigation, () => _videoList.GetBatchSize()));
-        subscriptions_channel_bar_host.Append(_channelBar.Widget);
-
-        Lifetime.Track(
-            () => _videoList.RefreshLoadingChanged += OnVideoListRefreshLoadingChanged,
-            () => _videoList.RefreshLoadingChanged -= OnVideoListRefreshLoadingChanged);
-
-        ViewModel = viewModel;
+        services.AddScoped(static sp => new SubscriptionsViewModel(
+            sp.GetRequiredService<IAuthenticatedSubscriptionsService>(),
+            sp.GetRequiredService<IChannelService>(),
+            sp.GetRequiredService<ISessionService>(),
+            true,
+            null,
+            sp.GetService<INativeAuthService>()));
+        services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<SubscriptionsViewModel>());
+        services.AddScoped<SubscriptionsBarActions>();
     }
 
-    public bool IsLoading => (ViewModel?.State.IsLoading ?? false) || _videoList.IsLoading;
-
-    public event EventHandler<bool>? RefreshLoadingChanged;
-
-    public int GetBatchSize()
+    protected override void OnInitialized()
     {
-        return _videoList.GetBatchSize();
+        ViewBindings.Observe(viewModel, static vm => vm.State, _ => refreshCoordinator.NotifyLoadingChanged());
+
+        if (SubscriptionsVideoListHost.MountedView is not VideoListView videoList) return;
+        barActions.GetBatchSize = videoList.GetBatchSize;
+        videoList.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
-    public Task RefreshAsync()
+    protected override void OnActivated()
     {
-        return _videoList.RefreshAsync();
+        if (ActivationLifetime is not { } active ||
+            SubscriptionsVideoListHost.MountedView is not VideoListView videoList) return;
+        var reg = refreshCoordinator.RegisterActivePage(videoList.RefreshAsync, () => IsLoading);
+        active.OnRetire(reg.Dispose);
+
+        if (_loaded) return;
+        _loaded = true;
+        viewModel.LoadAsync(videoList.GetBatchSize()).FireAndForget(Logger);
     }
 
-    protected override void BindViewModel(SubscriptionsViewModel viewModel,
-        BindingScope<SubscriptionsViewModel> bindings)
+    private void OnLoadingChanged(object? sender, bool _)
     {
-        _channelBar.ViewModel = viewModel;
-        bindings.Bind(
-            nameof(SubscriptionsViewModel.State),
-            this,
-            static vm => vm.State,
-            static (view, state) => view.RefreshLoadingChanged?.Invoke(view, state.IsLoading || state.IsLoadingMore));
-    }
-
-    private void OnVideoListRefreshLoadingChanged(object? sender, bool isLoading)
-    {
-        RefreshLoadingChanged?.Invoke(this, isLoading);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) RefreshLoadingChanged = null;
-        base.Dispose(disposing);
+        refreshCoordinator.NotifyLoadingChanged();
     }
 }

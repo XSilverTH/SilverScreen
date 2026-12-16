@@ -68,37 +68,36 @@ public sealed class CommentsViewModel(
     private const string DefaultErrorMessage = "Comments could not be loaded. Try again shortly.";
     private static readonly ILogger Logger = Log.ForContext<CommentsViewModel>();
     private readonly IYouTubeCommentService _comments = comments ?? throw new ArgumentNullException(nameof(comments));
-    private readonly IPreferencesService? _preferences = preferences;
     private readonly Dictionary<string, YouTubeComment> _commentsById = [];
+    private readonly Dictionary<string, string> _deleteErrors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _deletingIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _editErrors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _editingIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _expandedCommentIds = [];
     private readonly HashSet<string> _expandedTextCommentIds = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _loadingRepliesIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _translatedTexts = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _showingTranslationIds = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _translatingIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _likingIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _translationErrors = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _editingIds = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _savingEditIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _editErrors = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _deletingIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _deleteErrors = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _replyingIds = new(StringComparer.Ordinal);
+    private readonly Lock _loadGate = new();
+    private readonly HashSet<string> _loadingRepliesIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _postingReplyIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<YouTubeComment>> _repliesByParentId = [];
     private readonly Dictionary<string, string> _replyDrafts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _replyErrors = new(StringComparer.Ordinal);
-    private readonly Lock _loadGate = new();
-    private readonly Dictionary<string, List<YouTubeComment>> _repliesByParentId = [];
+    private readonly HashSet<string> _replyingIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _savingEditIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _showingTranslationIds = new(StringComparer.Ordinal);
     private readonly List<string> _topLevelCommentIds = [];
+    private readonly Dictionary<string, string> _translatedTexts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _translatingIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _translationErrors = new(StringComparer.Ordinal);
     private bool _disposed;
     private bool _hasLoadedCurrentVideo;
     private bool _hasMore;
     private bool _isPostingComment;
-    private string? _postCommentError;
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
     private CancellationTokenSource? _loadMoreCancellation;
     private long _loadMoreGeneration;
+    private string? _postCommentError;
     private YouTubeCommentSort _sort = YouTubeCommentSort.Top;
     private string? _videoId;
 
@@ -198,7 +197,8 @@ public sealed class CommentsViewModel(
             lock (_loadGate)
             {
                 _isPostingComment = false;
-                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                if (!_disposed && generation == _loadGeneration &&
+                    string.Equals(_videoId, videoId, StringComparison.Ordinal))
                     PublishVisibleState();
             }
 
@@ -213,15 +213,16 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _isPostingComment = false;
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return false;
 
-            if (result.IsSuccess && result.Comment is { } posted)
+            if (result is { IsSuccess: true, Comment: { } posted })
             {
                 var resolvedAuthor = string.IsNullOrWhiteSpace(posted.AuthorName) ||
                                      string.Equals(posted.AuthorName, "YouTube user", StringComparison.Ordinal) ||
                                      string.Equals(posted.AuthorName, "You", StringComparison.Ordinal)
-                    ? (string.IsNullOrWhiteSpace(authorName) ? posted.AuthorName : authorName)
+                    ? string.IsNullOrWhiteSpace(authorName) ? posted.AuthorName : authorName
                     : posted.AuthorName;
                 var resolvedAvatar = string.IsNullOrWhiteSpace(posted.AuthorAvatarUrl)
                     ? authorAvatarUrl
@@ -315,7 +316,6 @@ public sealed class CommentsViewModel(
         if (string.IsNullOrWhiteSpace(commentId) || string.IsNullOrWhiteSpace(text))
             return false;
 
-        YouTubeComment target;
         long generation;
         string? videoId;
         var trimmedText = text.Trim();
@@ -325,7 +325,7 @@ public sealed class CommentsViewModel(
             if (_disposed ||
                 _postingReplyIds.Contains(commentId) ||
                 _deletingIds.Contains(commentId) ||
-                !_commentsById.TryGetValue(commentId, out target!) ||
+                !_commentsById.TryGetValue(commentId, out var target) ||
                 !target.CanReply)
                 return false;
             _postingReplyIds.Add(commentId);
@@ -346,7 +346,8 @@ public sealed class CommentsViewModel(
             lock (_loadGate)
             {
                 _postingReplyIds.Remove(commentId);
-                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                if (!_disposed && generation == _loadGeneration &&
+                    string.Equals(_videoId, videoId, StringComparison.Ordinal))
                     PublishVisibleState();
             }
 
@@ -361,15 +362,16 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _postingReplyIds.Remove(commentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return false;
 
-            if (result.IsSuccess && result.Comment is { } posted)
+            if (result is { IsSuccess: true, Comment: { } posted })
             {
                 var resolvedAuthor = string.IsNullOrWhiteSpace(posted.AuthorName) ||
                                      string.Equals(posted.AuthorName, "YouTube user", StringComparison.Ordinal) ||
                                      string.Equals(posted.AuthorName, "You", StringComparison.Ordinal)
-                    ? (string.IsNullOrWhiteSpace(authorName) ? posted.AuthorName : authorName)
+                    ? string.IsNullOrWhiteSpace(authorName) ? posted.AuthorName : authorName
                     : posted.AuthorName;
                 var resolvedAvatar = string.IsNullOrWhiteSpace(posted.AuthorAvatarUrl)
                     ? authorAvatarUrl
@@ -447,7 +449,6 @@ public sealed class CommentsViewModel(
         if (string.IsNullOrWhiteSpace(commentId) || string.IsNullOrWhiteSpace(newText))
             return false;
 
-        YouTubeComment original;
         long generation;
         string? videoId;
         var trimmedText = newText.Trim();
@@ -457,7 +458,7 @@ public sealed class CommentsViewModel(
             if (_disposed ||
                 _savingEditIds.Contains(commentId) ||
                 _deletingIds.Contains(commentId) ||
-                !_commentsById.TryGetValue(commentId, out original!) ||
+                !_commentsById.TryGetValue(commentId, out var original) ||
                 !original.CanEdit)
                 return false;
             _savingEditIds.Add(commentId);
@@ -477,7 +478,8 @@ public sealed class CommentsViewModel(
             lock (_loadGate)
             {
                 _savingEditIds.Remove(commentId);
-                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                if (!_disposed && generation == _loadGeneration &&
+                    string.Equals(_videoId, videoId, StringComparison.Ordinal))
                     PublishVisibleState();
             }
 
@@ -492,13 +494,13 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _savingEditIds.Remove(commentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return false;
 
-            if (result.IsSuccess && result.Comment is { } updated)
+            if (result is { IsSuccess: true, Comment: { } updated })
             {
                 if (_commentsById.TryGetValue(commentId, out var current))
-                {
                     _commentsById[commentId] = updated with
                     {
                         Id = current.Id,
@@ -515,7 +517,6 @@ public sealed class CommentsViewModel(
                         HasMoreReplies = current.HasMoreReplies,
                         IsEdited = true
                     };
-                }
 
                 _editingIds.Remove(commentId);
                 _editErrors.Remove(commentId);
@@ -567,7 +568,8 @@ public sealed class CommentsViewModel(
             lock (_loadGate)
             {
                 _deletingIds.Remove(commentId);
-                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                if (!_disposed && generation == _loadGeneration &&
+                    string.Equals(_videoId, videoId, StringComparison.Ordinal))
                     PublishVisibleState();
             }
 
@@ -582,7 +584,8 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _deletingIds.Remove(commentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return false;
 
             if (result.IsSuccess)
@@ -609,12 +612,10 @@ public sealed class CommentsViewModel(
         {
             siblingReplies.RemoveAll(r => string.Equals(r.Id, commentId, StringComparison.Ordinal));
             if (_commentsById.TryGetValue(removed.ParentId, out var parent))
-            {
                 _commentsById[removed.ParentId] = parent with
                 {
                     ReplyCount = Math.Max(0, parent.ReplyCount - 1)
                 };
-            }
         }
 
         var toRemove = new Queue<string>();
@@ -638,11 +639,9 @@ public sealed class CommentsViewModel(
             _deletingIds.Remove(id);
             _deleteErrors.Remove(id);
 
-            if (_repliesByParentId.Remove(id, out var children))
-            {
-                foreach (var child in children)
-                    toRemove.Enqueue(child.Id);
-            }
+            if (!_repliesByParentId.Remove(id, out var children)) continue;
+            foreach (var child in children)
+                toRemove.Enqueue(child.Id);
         }
     }
 
@@ -686,7 +685,6 @@ public sealed class CommentsViewModel(
 
     public void ToggleReplies(string commentId)
     {
-        bool shouldLoadReplies;
         lock (_loadGate)
         {
             if (_disposed || !_commentsById.TryGetValue(commentId, out var comment))
@@ -703,7 +701,7 @@ public sealed class CommentsViewModel(
                 return;
             }
 
-            shouldLoadReplies = !hasLoadedReplies && comment.HasMoreReplies && !_loadingRepliesIds.Contains(commentId);
+            var shouldLoadReplies = !hasLoadedReplies && comment.HasMoreReplies && !_loadingRepliesIds.Contains(commentId);
             if (!shouldLoadReplies)
             {
                 PublishVisibleState();
@@ -743,7 +741,8 @@ public sealed class CommentsViewModel(
             lock (_loadGate)
             {
                 _loadingRepliesIds.Remove(parentCommentId);
-                if (!_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal))
+                if (!_disposed && generation == _loadGeneration &&
+                    string.Equals(_videoId, videoId, StringComparison.Ordinal))
                     PublishVisibleState();
             }
 
@@ -758,7 +757,8 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _loadingRepliesIds.Remove(parentCommentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return;
 
             if (result.IsSuccess)
@@ -801,7 +801,7 @@ public sealed class CommentsViewModel(
 
         PublishVisibleState();
 
-        var targetLanguage = _preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
+        var targetLanguage = preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
                              ?? AppPreferences.DefaultYouTubeLanguage;
         YouTubeCommentTranslationResult result;
         try
@@ -816,6 +816,7 @@ public sealed class CommentsViewModel(
             {
                 _translatingIds.Remove(commentId);
             }
+
             return;
         }
         catch (Exception exception)
@@ -827,7 +828,8 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _translatingIds.Remove(commentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return;
 
             if (result.IsSuccess && !string.IsNullOrEmpty(result.TranslatedText))
@@ -893,6 +895,7 @@ public sealed class CommentsViewModel(
             {
                 _likingIds.Remove(commentId);
             }
+
             return;
         }
         catch (Exception exception)
@@ -903,7 +906,8 @@ public sealed class CommentsViewModel(
         lock (_loadGate)
         {
             _likingIds.Remove(commentId);
-            if (_disposed || generation != _loadGeneration || !string.Equals(_videoId, videoId, StringComparison.Ordinal))
+            if (_disposed || generation != _loadGeneration ||
+                !string.Equals(_videoId, videoId, StringComparison.Ordinal))
                 return;
 
             if (!success)
@@ -1151,14 +1155,6 @@ public sealed class CommentsViewModel(
         StateChanged?.Invoke(this, State);
     }
 
-    private readonly record struct VisibleCommentNode(
-        string CommentId,
-        int Depth,
-        bool IsFirstSibling,
-        bool IsLastSibling,
-        IReadOnlyList<bool> AncestorHasMoreSiblings,
-        string? LoadMoreRepliesParentId);
-
     private ReadOnlyCollection<CommentRowState> BuildVisibleComments()
     {
         if (_commentsById.Count == 0)
@@ -1170,18 +1166,18 @@ public sealed class CommentsViewModel(
         {
             var isFirstTopLevel = i == 0;
             var isLastTopLevel = i == _topLevelCommentIds.Count - 1;
-            AddVisibleComment(_topLevelCommentIds[i], 0, isFirstTopLevel, isLastTopLevel, [], visibleNodes, ancestors, null);
+            AddVisibleComment(_topLevelCommentIds[i], 0, isFirstTopLevel, isLastTopLevel, [], visibleNodes, ancestors,
+                null);
         }
 
-        var targetLanguage = _preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
+        var targetLanguage = preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
                              ?? AppPreferences.DefaultYouTubeLanguage;
         var visibleComments = new CommentRowState[visibleNodes.Count];
         string? currentRootId = null;
         for (var index = 0; index < visibleNodes.Count; index++)
         {
-            var node = visibleNodes[index];
-            var commentId = node.CommentId;
-            if (node.Depth == 0)
+            var (commentId, depth, isFirstSibling, isLastSibling, ancestorHasMoreSiblings, loadMoreRepliesParentId) = visibleNodes[index];
+            if (depth == 0)
                 currentRootId = commentId;
 
             var isLastInThread = index == visibleNodes.Count - 1 || visibleNodes[index + 1].Depth == 0;
@@ -1210,13 +1206,13 @@ public sealed class CommentsViewModel(
                 isTranslating,
                 translatedText,
                 translationError,
-                node.Depth,
-                node.IsLastSibling,
-                node.AncestorHasMoreSiblings,
+                depth,
+                isLastSibling,
+                ancestorHasMoreSiblings,
                 comment.HasMoreReplies,
                 _loadingRepliesIds.Contains(commentId),
-                node.LoadMoreRepliesParentId,
-                node.IsFirstSibling,
+                loadMoreRepliesParentId,
+                isFirstSibling,
                 isLastInThread,
                 currentRootId,
                 comment.CanEdit,
@@ -1300,4 +1296,12 @@ public sealed class CommentsViewModel(
             _loadMoreCancellation = null;
         }
     }
+
+    private readonly record struct VisibleCommentNode(
+        string CommentId,
+        int Depth,
+        bool IsFirstSibling,
+        bool IsLastSibling,
+        IReadOnlyList<bool> AncestorHasMoreSiblings,
+        string? LoadMoreRepliesParentId);
 }

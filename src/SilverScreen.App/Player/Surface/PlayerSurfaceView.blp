@@ -6,6 +6,7 @@ Gtk.GraphicsOffload PlayerSurfaceView {
 
   child: Gtk.GLArea player_surface {
     auto-render: false;
+    focusable: true;
     hexpand: true;
     vexpand: true;
     realize => $OnSurfaceRealize();

@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using SilverScreen 1.0;
 
 Gtk.Box ChannelControlsBarView {
   orientation: horizontal;
@@ -14,7 +15,7 @@ Gtk.Box ChannelControlsBarView {
   }
 
   Gtk.DropDown channel_sort_dropdown {
-    notify => $OnSortDropdownNotify();
+    notify::selected => $OnSortDropdownSelected();
 
     model: Gtk.StringList {
       strings: [
@@ -50,5 +51,10 @@ Gtk.Box ChannelControlsBarView {
     styles [
       "flat",
     ]
+
+    popover: Gtk.Popover {
+      child: SilverScreen.ChannelAboutPopoverView about_popover_host {
+      };
+    };
   }
 }

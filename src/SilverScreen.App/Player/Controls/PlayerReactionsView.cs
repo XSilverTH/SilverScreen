@@ -1,36 +1,36 @@
+using Giral;
 using Gtk;
 using SilverScreen.Core.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Controls;
 
 /// <summary>
 ///     Encapsulates like and dislike reaction buttons, count labels, and engagement state.
 /// </summary>
-public partial class PlayerReactionsView : ViewBase<Box>
+[View(Composable = true)]
+public sealed partial class PlayerReactionsView(PlaybackSession session) : View<Box>
 {
-    private PlaybackSession? _session;
-
-    internal void AttachSession(PlaybackSession session)
+    protected override void OnInitialized()
     {
-        _session = session ?? throw new ArgumentNullException(nameof(session));
-        Lifetime.Own(new PlayerEngagementController(
-            _session,
-            player_like_button,
-            player_like_image,
-            player_likes_label,
-            player_dislike_button,
-            player_dislike_image,
-            player_dislikes_label));
+        _ = new PlayerEngagementController(
+            Lifetime,
+            ViewAsync,
+            session,
+            PlayerLikeButton,
+            PlayerLikeImage,
+            PlayerLikesLabel,
+            PlayerDislikeButton,
+            PlayerDislikeImage,
+            PlayerDislikesLabel);
     }
 
-    private void OnLikeButtonClicked(object? sender, EventArgs args)
+    private void OnLikeButtonClicked()
     {
-        _session?.SubmitVote(VideoVote.Like);
+        session.SubmitVote(VideoVote.Like);
     }
 
-    private void OnDislikeButtonClicked(object? sender, EventArgs args)
+    private void OnDislikeButtonClicked()
     {
-        _session?.SubmitVote(VideoVote.Dislike);
+        session.SubmitVote(VideoVote.Dislike);
     }
 }

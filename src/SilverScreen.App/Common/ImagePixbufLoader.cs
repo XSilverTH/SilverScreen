@@ -14,11 +14,13 @@ internal static class ImagePixbufLoader
         var acquired = false;
         try
         {
-            if (decodeSemaphore is not null)
-            {
-                await decodeSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-                acquired = true;
-            }
+            if (decodeSemaphore is null)
+                return await Task.Run(
+                        () => Pixbuf.NewFromFileAtScale(path, width, height, true),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            await decodeSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
 
             return await Task.Run(
                     () => Pixbuf.NewFromFileAtScale(path, width, height, true),

@@ -75,10 +75,10 @@ public static class YouTubeStreamSelector
                     normalizedQuality,
                     GetStreamExpiry(liveUrl, manifest.ExpiresAt),
                     details,
-                    IsLive: true,
-                    UserAgent: manifest.UserAgent,
-                    Subtitles: subtitles,
-                    AvailableAt: manifest.AvailableAt)
+                    true,
+                    manifest.UserAgent,
+                    subtitles,
+                    manifest.AvailableAt)
                 {
                     ClientProfile = manifest.ClientProfile,
                     UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
@@ -95,15 +95,16 @@ public static class YouTubeStreamSelector
         // Prefer adaptive streams that satisfy the quality cap before relaxing to over-cap adaptive streams.
         if (videoOnly.Count > 0 && selectedAudio is not null)
         {
-            var compliantVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, allowRelaxation: false, preferredCodec);
+            var compliantVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, false, preferredCodec);
             if (compliantVideo is not null)
-                return BuildAdaptiveResult(compliantVideo, selectedAudio, normalizedQuality, manifest, details, subtitles);
+                return BuildAdaptiveResult(compliantVideo, selectedAudio, normalizedQuality, manifest, details,
+                    subtitles);
         }
 
         // Compliant muxed stream is preferable to an over-cap adaptive video stream.
         if (muxed.Count > 0)
         {
-            var compliantMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, allowRelaxation: false, preferredCodec);
+            var compliantMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, false, preferredCodec);
             if (compliantMuxed is not null)
                 return BuildSingleStreamResult(compliantMuxed.Url, normalizedQuality, manifest, details, subtitles);
         }
@@ -112,14 +113,15 @@ public static class YouTubeStreamSelector
         IVideoStreamInfo? fallbackVideo = null;
         if (videoOnly.Count > 0)
         {
-            fallbackVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, allowRelaxation: true, preferredCodec);
+            fallbackVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, true, preferredCodec);
             if (fallbackVideo is not null && selectedAudio is not null)
-                return BuildAdaptiveResult(fallbackVideo, selectedAudio, normalizedQuality, manifest, details, subtitles);
+                return BuildAdaptiveResult(fallbackVideo, selectedAudio, normalizedQuality, manifest, details,
+                    subtitles);
         }
 
         if (muxed.Count > 0)
         {
-            var fallbackMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, allowRelaxation: true, preferredCodec);
+            var fallbackMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, true, preferredCodec);
             if (fallbackMuxed is not null)
                 return BuildSingleStreamResult(fallbackMuxed.Url, normalizedQuality, manifest, details, subtitles);
         }
@@ -152,10 +154,10 @@ public static class YouTubeStreamSelector
             quality,
             expiry,
             details,
-            IsLive: manifest.IsLive,
-            UserAgent: manifest.UserAgent,
-            Subtitles: subtitles,
-            AvailableAt: manifest.AvailableAt)
+            manifest.IsLive,
+            manifest.UserAgent,
+            subtitles,
+            manifest.AvailableAt)
         {
             ClientProfile = manifest.ClientProfile,
             UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
@@ -175,10 +177,10 @@ public static class YouTubeStreamSelector
             quality,
             GetStreamExpiry(url, manifest.ExpiresAt),
             details,
-            IsLive: manifest.IsLive,
-            UserAgent: manifest.UserAgent,
-            Subtitles: subtitles,
-            AvailableAt: manifest.AvailableAt)
+            manifest.IsLive,
+            manifest.UserAgent,
+            subtitles,
+            manifest.AvailableAt)
         {
             ClientProfile = manifest.ClientProfile,
             UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
@@ -254,7 +256,8 @@ public static class YouTubeStreamSelector
                 codecMatch > bestCodecMatch ||
                 (codecMatch == bestCodecMatch && (height > bestHeight ||
                                                   (height == bestHeight && (fps > bestFps ||
-                                                                            (fps == bestFps && bitrate > bestBitrate))))))
+                                                                            (fps == bestFps &&
+                                                                             bitrate > bestBitrate))))))
             {
                 best = candidate;
                 bestCodecMatch = codecMatch;
@@ -305,8 +308,8 @@ public static class YouTubeStreamSelector
                 isDefault > bestIsDefault ||
                 (isDefault == bestIsDefault && (isItag251 > bestIsItag251 ||
                                                 (isItag251 == bestIsItag251 && (isOpus > bestIsOpus ||
-                                                                                (isOpus == bestIsOpus &&
-                                                                                 bitrate > bestBitrate))))))
+                                                    (isOpus == bestIsOpus &&
+                                                     bitrate > bestBitrate))))))
             {
                 best = candidate;
                 bestIsDefault = isDefault;

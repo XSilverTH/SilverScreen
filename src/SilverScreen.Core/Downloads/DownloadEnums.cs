@@ -402,41 +402,89 @@ public static class QualityMismatchHelper
 public sealed class DownloadDestinationKindConverter : PersistedEnumJsonConverter<DownloadDestinationKind>
 {
     protected override DownloadDestinationKind DefaultValue => DownloadDestinationKind.Library;
-    protected override DownloadDestinationKind ParseValue(string? value) => DownloadDestinationKinds.Parse(value);
-    protected override string FormatValue(DownloadDestinationKind value) => value.ToPersistedString();
+
+    protected override DownloadDestinationKind ParseValue(string? value)
+    {
+        return DownloadDestinationKinds.Parse(value);
+    }
+
+    protected override string FormatValue(DownloadDestinationKind value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class DownloadMediaModeConverter : PersistedEnumJsonConverter<DownloadMediaMode>
 {
     protected override DownloadMediaMode DefaultValue => DownloadMediaMode.VideoAndAudio;
-    protected override DownloadMediaMode ParseValue(string? value) => DownloadMediaModes.Parse(value);
-    protected override string FormatValue(DownloadMediaMode value) => value.ToPersistedString();
+
+    protected override DownloadMediaMode ParseValue(string? value)
+    {
+        return DownloadMediaModes.Parse(value);
+    }
+
+    protected override string FormatValue(DownloadMediaMode value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class DownloadContainerFormatConverter : PersistedEnumJsonConverter<DownloadContainerFormat>
 {
     protected override DownloadContainerFormat DefaultValue => DownloadContainerFormat.Auto;
-    protected override DownloadContainerFormat ParseValue(string? value) => DownloadContainerFormats.Parse(value);
-    protected override string FormatValue(DownloadContainerFormat value) => value.ToPersistedString();
+
+    protected override DownloadContainerFormat ParseValue(string? value)
+    {
+        return DownloadContainerFormats.Parse(value);
+    }
+
+    protected override string FormatValue(DownloadContainerFormat value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class DownloadSubtitleModeConverter : PersistedEnumJsonConverter<DownloadSubtitleMode>
 {
     protected override DownloadSubtitleMode DefaultValue => DownloadSubtitleMode.None;
-    protected override DownloadSubtitleMode ParseValue(string? value) => DownloadSubtitleModes.Parse(value);
-    protected override string FormatValue(DownloadSubtitleMode value) => value.ToPersistedString();
+
+    protected override DownloadSubtitleMode ParseValue(string? value)
+    {
+        return DownloadSubtitleModes.Parse(value);
+    }
+
+    protected override string FormatValue(DownloadSubtitleMode value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class SponsorBlockDownloadModeConverter : PersistedEnumJsonConverter<SponsorBlockDownloadMode>
 {
     protected override SponsorBlockDownloadMode DefaultValue => SponsorBlockDownloadMode.MarkAsChapters;
-    protected override SponsorBlockDownloadMode ParseValue(string? value) => SponsorBlockDownloadModes.Parse(value);
-    protected override string FormatValue(SponsorBlockDownloadMode value) => value.ToPersistedString();
+
+    protected override SponsorBlockDownloadMode ParseValue(string? value)
+    {
+        return SponsorBlockDownloadModes.Parse(value);
+    }
+
+    protected override string FormatValue(SponsorBlockDownloadMode value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class DownloadJobStatusConverter : PersistedEnumJsonConverter<DownloadJobStatus>
 {
     protected override DownloadJobStatus DefaultValue => DownloadJobStatus.Queued;
-    protected override DownloadJobStatus ParseValue(string? value) => DownloadJobStatuses.Parse(value);
-    protected override string FormatValue(DownloadJobStatus value) => value.ToPersistedString();
+
+    protected override DownloadJobStatus ParseValue(string? value)
+    {
+        return DownloadJobStatuses.Parse(value);
+    }
+
+    protected override string FormatValue(DownloadJobStatus value)
+    {
+        return value.ToPersistedString();
+    }
 }

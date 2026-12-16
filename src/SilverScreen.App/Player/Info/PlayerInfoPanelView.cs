@@ -1,16 +1,17 @@
 using System.Globalization;
 using Gdk;
 using GdkPixbuf;
+using Giral;
+using Giral.Adwaita;
+using GObject;
 using Gtk;
+using Pango;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
-using SilverScreen.Infrastructure.Common;
 using SilverScreen.Player.RichText;
-using XSTH.Blueprint.Helpers;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Info;
 
@@ -18,66 +19,95 @@ namespace SilverScreen.Player.Info;
 ///     Encapsulates the video info details slide-up panel, backdrop dismissal,
 ///     and bottom-edge hover cue.
 /// </summary>
-public partial class PlayerInfoPanelView : ViewBase<Overlay>
+[View(Composable = true)]
+public sealed partial class PlayerInfoPanelView(
+    IYouTubeMediaResolver mediaResolver,
+    IThumbnailService thumbnails,
+    INavigationService navigation,
+    PlayerLinkRouter linkRouter)
+    : View<Overlay>
 {
     private const int MaxDisplayedTags = 18;
     private static readonly ILogger Logger = Log.ForContext<PlayerInfoPanelView>();
-    private readonly Action? _closed;
-    private readonly Func<string, bool> _linkActivated;
-    private readonly PlayerVideoInfoLoader _loader;
-    private readonly INavigationService _navigation;
-    private readonly IThumbnailService _thumbnails;
+
     private readonly List<Texture> _loadedTextures = [];
-    private readonly RichTextViewController _descriptionController;
-    private CancellationTokenSource? _metadataCts;
     private bool _bottomEdgeActive;
     private VideoSummary? _currentVideo;
+    private RichTextViewController? _descriptionController;
+    private PlayerVideoInfoLoader? _loader;
+    private CancellationTokenSource? _metadataCts;
+    private CollectionModel<string, string>? _tagsModel;
 
-    public PlayerInfoPanelView(
-        IYouTubeMediaResolver mediaResolver,
-        IThumbnailService thumbnails,
-        INavigationService navigation,
-        Func<string, bool> linkActivated,
-        Action? closed = null)
+    public Widget CueWidget => PlayerInfoCueRevealer;
+    public bool IsOpen { get; private set; }
+    public event EventHandler? Closed;
+
+    protected override void OnInitialized()
     {
-        _thumbnails = thumbnails ?? throw new ArgumentNullException(nameof(thumbnails));
-        _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
-        _linkActivated = linkActivated ?? throw new ArgumentNullException(nameof(linkActivated));
-        _closed = closed;
-        _loader = Lifetime.Own(new PlayerVideoInfoLoader(mediaResolver));
+        _loader = new PlayerVideoInfoLoader(mediaResolver, Lifetime, ViewAsync);
 
-        player_info_backdrop.SetVisible(false);
-        player_info_revealer.SetVisible(false);
-        player_info_revealer.RevealChild = false;
-        player_info_cue_revealer.SetVisible(false);
-        player_info_cue_revealer.RevealChild = false;
-        Widget.RemoveOverlay(player_info_cue_revealer);
-        Widget.CanTarget = false;
-        _descriptionController = new RichTextViewController(player_info_description, _linkActivated);
-        Lifetime.Track(() => { }, CancelAndClearMetadataAssets);
+        PlayerInfoBackdrop.SetVisible(false);
+        PlayerInfoRevealer.SetVisible(false);
+        PlayerInfoRevealer.RevealChild = false;
+        PlayerInfoCueRevealer.SetVisible(false);
+        PlayerInfoCueRevealer.RevealChild = false;
+        Root.RemoveOverlay(PlayerInfoCueRevealer);
+        SyncOverlayTarget(false);
+
+        _descriptionController = new RichTextViewController(PlayerInfoDescription, linkRouter.Activate);
+
+        _tagsModel = new CollectionModel<string, string>(Lifetime, static tag => tag);
+        ViewBindings.BindItems(PlayerInfoTagsFlow)
+            .ItemsSource(_tagsModel)
+            .Template(new ItemTemplate<string, Button>(
+                static () =>
+                {
+                    var chip = Button.New();
+                    chip.AddCssClass("player-info-tag-chip");
+                    return chip;
+                },
+                (chip, itemCtx) =>
+                {
+                    var tag = itemCtx.Item;
+                    chip.SetLabel($"#{tag}");
+                    SignalHandler<Button> onClicked = (_, _) =>
+                        linkRouter.Activate($"{RichLabelMarkup.HashtagScheme}{tag}");
+                    chip.OnClicked += onClicked;
+                    itemCtx.Lifetime.OnRetire(() => chip.OnClicked -= onClicked);
+                }))
+            .Connect();
+
+        Lifetime.OnRetire(() =>
+        {
+            CancelAndClearMetadataAssets();
+            Closed = null;
+        });
 
         SetInfoContent(null);
     }
 
-    public Widget CueWidget => player_info_cue_revealer;
-
-    public bool IsOpen { get; private set; }
+    private void SyncOverlayTarget(bool canTarget)
+    {
+        Root.CanTarget = canTarget;
+        if (Root.GetParent() is ViewHost host)
+            host.CanTarget = canTarget;
+    }
 
     private void Show(VideoSummary video)
     {
-        if (IsDisposed) return;
+        if (IsRetired || _loader is null) return;
         _currentVideo = video;
         IsOpen = true;
         _bottomEdgeActive = false;
-        player_info_cue_revealer.RevealChild = false;
-        player_info_cue_revealer.SetVisible(false);
-        player_info_backdrop.SetVisible(true);
-        player_info_revealer.SetVisible(true);
-        player_info_revealer.RevealChild = true;
-        Widget.CanTarget = true;
-        player_info_title_label.SetText(video.Title);
-        player_info_channel_label.SetText(video.ChannelName);
-        player_info_close_button.GrabFocus();
+        PlayerInfoCueRevealer.RevealChild = false;
+        PlayerInfoCueRevealer.SetVisible(false);
+        PlayerInfoBackdrop.SetVisible(true);
+        PlayerInfoRevealer.SetVisible(true);
+        PlayerInfoRevealer.RevealChild = true;
+        SyncOverlayTarget(true);
+        PlayerInfoTitleLabel.SetText(video.Title);
+        PlayerInfoChannelLabel.SetText(video.ChannelName);
+        PlayerInfoCloseButton.GrabFocus();
 
         if (_loader.LoadedDetails is { } details)
         {
@@ -89,9 +119,9 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         }
         else
         {
-            player_info_status_label.SetText("Loading video details…");
-            player_info_status_label.SetVisible(true);
-            player_info_description_scroller.SetVisible(false);
+            PlayerInfoStatusLabel.SetText("Loading video details…");
+            PlayerInfoStatusLabel.SetVisible(true);
+            PlayerInfoDescriptionScroller.SetVisible(false);
             ClearMetadataSections();
             _loader.LoadAsync(video.Id, () =>
             {
@@ -104,17 +134,17 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
 
     public void Close()
     {
-        if (!IsOpen && !player_info_revealer.RevealChild) return;
+        if (!IsOpen && !PlayerInfoRevealer.RevealChild) return;
         IsOpen = false;
-        player_info_revealer.RevealChild = false;
-        if (!player_info_revealer.ChildRevealed) player_info_revealer.SetVisible(false);
-        player_info_backdrop.SetVisible(false);
-        player_info_cue_revealer.RevealChild = false;
-        if (!player_info_cue_revealer.ChildRevealed) player_info_cue_revealer.SetVisible(false);
+        PlayerInfoRevealer.RevealChild = false;
+        if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
+        PlayerInfoBackdrop.SetVisible(false);
+        PlayerInfoCueRevealer.RevealChild = false;
+        if (!PlayerInfoCueRevealer.ChildRevealed) PlayerInfoCueRevealer.SetVisible(false);
         _bottomEdgeActive = false;
-        Widget.CanTarget = false;
+        SyncOverlayTarget(false);
         SetInfoContent(null);
-        _closed?.Invoke();
+        Closed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Toggle(VideoSummary? video = null)
@@ -129,10 +159,10 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
     {
         if (string.Equals(_currentVideo?.Id, video?.Id, StringComparison.Ordinal)) return;
         if (IsOpen) Close();
-        _loader.Reset();
+        _loader?.Reset();
         _currentVideo = video;
         if (!IsOpen) SetInfoContent(null);
-        if (video is not null)
+        if (video is not null && _loader is not null)
             _loader.LoadAsync(video.Id, () =>
             {
                 if (IsOpen && _loader.LoadedDetails is { } d) SetInfoContent(d);
@@ -145,54 +175,58 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         {
             if (!_bottomEdgeActive) return;
             _bottomEdgeActive = false;
-            player_info_cue_revealer.RevealChild = false;
+            PlayerInfoCueRevealer.RevealChild = false;
             return;
         }
 
         var inZone = PlayerCueGeometry.IsInfoCueActive(x, y, width, height, _bottomEdgeActive);
         if (_bottomEdgeActive == inZone) return;
         _bottomEdgeActive = inZone;
-        if (inZone) player_info_cue_revealer.SetVisible(true);
-        player_info_cue_revealer.RevealChild = inZone;
+        if (inZone) PlayerInfoCueRevealer.SetVisible(true);
+        PlayerInfoCueRevealer.RevealChild = inZone;
     }
 
-    private void OnBackdropClicked(object? sender, EventArgs args) => Close();
+    private void OnBackdropClicked()
+    {
+        Close();
+    }
 
-    private void OnCloseButtonClicked(object? sender, EventArgs args) => Close();
+    private void OnCloseButtonClicked()
+    {
+        Close();
+    }
 
-    private void OnCueButtonClicked(object? sender, EventArgs args)
+    private void OnCueButtonClicked()
     {
         if (_currentVideo is { } v) Show(v);
     }
 
-    private void OnChannelButtonClicked(object? sender, EventArgs args)
+    private void OnChannelButtonClicked()
     {
-        var channelUrl = _loader.LoadedDetails?.ChannelUrl ?? _currentVideo?.ChannelUrl;
-        var channelName = _loader.LoadedDetails?.ChannelName ?? _currentVideo?.ChannelName ?? string.Empty;
+        var channelUrl = _loader?.LoadedDetails?.ChannelUrl ?? _currentVideo?.ChannelUrl;
+        var channelName = _loader?.LoadedDetails?.ChannelName ?? _currentVideo?.ChannelName ?? string.Empty;
         if (string.IsNullOrWhiteSpace(channelUrl)) return;
         Close();
-        _navigation.NavigateToChannel(channelUrl, channelName);
+        navigation.NavigateToChannel(channelUrl, channelName);
     }
 
-    private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
+    private void OnRevealerChildRevealed()
     {
-        if (args.Pspec.GetName() == "child-revealed" &&
-            player_info_revealer is { ChildRevealed: false, RevealChild: false })
-            player_info_revealer.SetVisible(false);
+        if (PlayerInfoRevealer is { ChildRevealed: false, RevealChild: false })
+            PlayerInfoRevealer.SetVisible(false);
     }
 
-    private void OnCueRevealerNotify(Object sender, Object.NotifySignalArgs args)
+    private void OnCueRevealerChildRevealed()
     {
-        if (args.Pspec.GetName() == "child-revealed" &&
-            player_info_cue_revealer is { ChildRevealed: false, RevealChild: false })
-            player_info_cue_revealer.SetVisible(false);
+        if (PlayerInfoCueRevealer is { ChildRevealed: false, RevealChild: false })
+            PlayerInfoCueRevealer.SetVisible(false);
     }
 
     private void ShowError(string error)
     {
-        player_info_status_label.SetText(error);
-        player_info_status_label.SetVisible(true);
-        player_info_description_scroller.SetVisible(false);
+        PlayerInfoStatusLabel.SetText(error);
+        PlayerInfoStatusLabel.SetVisible(true);
+        PlayerInfoDescriptionScroller.SetVisible(false);
         ClearMetadataSections();
     }
 
@@ -200,15 +234,15 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
     {
         CancelAndClearMetadataAssets();
 
-        player_info_title_label.SetText(details?.Title ?? _currentVideo?.Title ?? "Video details");
-        player_info_channel_label.SetText(FormatChannelSubtitle(details));
+        PlayerInfoTitleLabel.SetText(details?.Title ?? _currentVideo?.Title ?? "Video details");
+        PlayerInfoChannelLabel.SetText(FormatChannelSubtitle(details));
 
         var hasDescription = details is not null && !string.IsNullOrWhiteSpace(details.Description);
-        player_info_status_label.SetText(details is null
+        PlayerInfoStatusLabel.SetText(details is null
             ? "Move to the bottom edge to reveal video details."
             : "This video has no description.");
-        player_info_status_label.SetVisible(!hasDescription);
-        player_info_description_scroller.SetVisible(hasDescription);
+        PlayerInfoStatusLabel.SetVisible(!hasDescription);
+        PlayerInfoDescriptionScroller.SetVisible(hasDescription);
 
         if (details is null)
         {
@@ -221,33 +255,33 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             var description = details.Description!;
             try
             {
-                _descriptionController.SetText(description);
+                _descriptionController?.SetText(description);
             }
             catch (Exception ex)
             {
                 Logger.Warning(ex, "Failed to render video description rich text; falling back to plain text");
-                player_info_description.Buffer?.SetText(description, -1);
+                PlayerInfoDescription.Buffer?.SetText(description, -1);
             }
         }
 
         var ct = (_metadataCts = new CancellationTokenSource()).Token;
         PopulateDetailsSection(details);
         PopulateAttributeSection(
-            player_info_games_section,
-            player_info_games_list,
+            PlayerInfoGamesSection,
+            PlayerInfoGamesList,
             details.Games,
             "input-gaming-symbolic",
-            isPortrait: true,
+            true,
             ct,
-            player_info_games_heading,
+            PlayerInfoGamesHeading,
             "Game",
             "Games");
         PopulateAttributeSection(
-            player_info_music_section,
-            player_info_music_list,
+            PlayerInfoMusicSection,
+            PlayerInfoMusicList,
             details.Music,
             "folder-music-symbolic",
-            isPortrait: false,
+            false,
             ct);
         PopulateTagsSection(details);
     }
@@ -258,21 +292,19 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         if (string.IsNullOrWhiteSpace(name))
             return string.Empty;
 
-        if (!string.IsNullOrWhiteSpace(details?.ChannelHandle))
-        {
-            var handle = details.ChannelHandle.StartsWith('@')
-                ? details.ChannelHandle
-                : $"@{details.ChannelHandle}";
-            if (!string.Equals(name, handle, StringComparison.OrdinalIgnoreCase))
-                return $"{name} · {handle}";
-        }
+        if (string.IsNullOrWhiteSpace(details?.ChannelHandle)) return name;
+        var handle = details.ChannelHandle.StartsWith('@')
+            ? details.ChannelHandle
+            : $"@{details.ChannelHandle}";
+        if (!string.Equals(name, handle, StringComparison.OrdinalIgnoreCase))
+            return $"{name} · {handle}";
 
         return name;
     }
 
     private void PopulateDetailsSection(YouTubeVideoDetails details)
     {
-        ClearListBox(player_info_details_list);
+        ClearListBox(PlayerInfoDetailsList);
         var count = 0;
 
         if (details.ViewCount is { } views and >= 0)
@@ -295,7 +327,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             count++;
         }
 
-        player_info_details_section.SetVisible(count > 0);
+        PlayerInfoDetailsSection.SetVisible(count > 0);
     }
 
     private void AddDetailRow(string iconName, string labelText, string valueText)
@@ -317,7 +349,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         var valLabel = Label.New(valueText);
         valLabel.Xalign = 1;
         valLabel.Valign = Align.Center;
-        valLabel.Ellipsize = Pango.EllipsizeMode.End;
+        valLabel.Ellipsize = EllipsizeMode.End;
         valLabel.AddCssClass("player-info-detail-value");
 
         rowBox.Append(icon);
@@ -328,7 +360,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         row.Activatable = false;
         row.Selectable = false;
         row.SetChild(rowBox);
-        player_info_details_list.Append(row);
+        PlayerInfoDetailsList.Append(row);
     }
 
     private void PopulateAttributeSection(
@@ -391,7 +423,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
 
         var titleLabel = Label.New(item.Title);
         titleLabel.Xalign = 0;
-        titleLabel.Ellipsize = Pango.EllipsizeMode.End;
+        titleLabel.Ellipsize = EllipsizeMode.End;
         titleLabel.AddCssClass("player-info-attr-title");
         textBox.Append(titleLabel);
 
@@ -400,7 +432,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         {
             var subLabel = Label.New(subtitleText);
             subLabel.Xalign = 0;
-            subLabel.Ellipsize = Pango.EllipsizeMode.End;
+            subLabel.Ellipsize = EllipsizeMode.End;
             subLabel.AddCssClass("caption");
             subLabel.AddCssClass("dim-label");
             textBox.Append(subLabel);
@@ -425,7 +457,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             button.AddCssClass("player-info-attr-button");
             button.SetChild(content);
             var targetUrl = item.TargetUrl;
-            button.OnClicked += (_, _) => _linkActivated(targetUrl);
+            button.OnClicked += (_, _) => linkRouter.Activate(targetUrl);
 
             row.Activatable = false;
             row.SetChild(button);
@@ -449,7 +481,7 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
         Pixbuf? pixbuf = null;
         try
         {
-            var result = await _thumbnails.GetThumbnailAsync(imageUrl, ct).ConfigureAwait(false);
+            var result = await thumbnails.GetThumbnailAsync(imageUrl, ct).ConfigureAwait(false);
             if (result is not null)
                 pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, width * 2, height * 2, ct)
                     .ConfigureAwait(false);
@@ -464,18 +496,18 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             return;
         }
 
-        if (pixbuf is null || IsDisposed || ct.IsCancellationRequested)
+        if (pixbuf is null || IsRetired || ct.IsCancellationRequested)
         {
             pixbuf?.Dispose();
             return;
         }
 
         var decoded = pixbuf;
-        Lifetime.Idle(() =>
+        ViewAsync.Post(() =>
         {
             try
             {
-                if (IsDisposed || ct.IsCancellationRequested) return false;
+                if (IsRetired || ct.IsCancellationRequested) return;
                 var texture = Texture.NewForPixbuf(decoded);
                 _loadedTextures.Add(texture);
                 var picture = Picture.NewForPaintable(texture);
@@ -489,30 +521,17 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
             {
                 decoded.Dispose();
             }
-
-            return false;
         });
     }
 
     private void PopulateTagsSection(YouTubeVideoDetails details)
     {
-        ClearWrapBox(player_info_tags_flow);
-
         var combined = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (details.Hashtags is not null)
-        {
-            foreach (var raw in details.Hashtags)
-            {
-                var clean = raw.Trim().TrimStart('#');
-                if (!string.IsNullOrWhiteSpace(clean) && seen.Add(clean))
-                    combined.Add(clean);
-            }
-        }
+        if (details.Hashtags is not null) combined.AddRange(details.Hashtags.Select(raw => raw.Trim().TrimStart('#')).Where(clean => !string.IsNullOrWhiteSpace(clean) && seen.Add(clean)));
 
         if (details.Tags is not null)
-        {
             foreach (var raw in details.Tags)
             {
                 var clean = raw.Trim().TrimStart('#');
@@ -521,36 +540,21 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
                 if (combined.Count >= MaxDisplayedTags)
                     break;
             }
-        }
 
-        if (combined.Count == 0)
-        {
-            player_info_tags_section.SetVisible(false);
-            return;
-        }
-
-        foreach (var tag in combined.Take(MaxDisplayedTags))
-        {
-            var chip = Button.NewWithLabel($"#{tag}");
-            chip.AddCssClass("player-info-tag-chip");
-            var targetTag = tag;
-            chip.OnClicked += (_, _) => _linkActivated($"{RichLabelMarkup.HashtagScheme}{targetTag}");
-            player_info_tags_flow.Append(chip);
-        }
-
-        player_info_tags_section.SetVisible(true);
+        _tagsModel?.SetItems([.. combined.Take(MaxDisplayedTags)]);
+        PlayerInfoTagsSection.SetVisible(combined.Count > 0);
     }
 
     private void ClearMetadataSections()
     {
-        ClearListBox(player_info_details_list);
-        ClearListBox(player_info_games_list);
-        ClearListBox(player_info_music_list);
-        ClearWrapBox(player_info_tags_flow);
-        player_info_details_section.SetVisible(false);
-        player_info_games_section.SetVisible(false);
-        player_info_music_section.SetVisible(false);
-        player_info_tags_section.SetVisible(false);
+        ClearListBox(PlayerInfoDetailsList);
+        ClearListBox(PlayerInfoGamesList);
+        ClearListBox(PlayerInfoMusicList);
+        _tagsModel?.SetItems([]);
+        PlayerInfoDetailsSection.SetVisible(false);
+        PlayerInfoGamesSection.SetVisible(false);
+        PlayerInfoMusicSection.SetVisible(false);
+        PlayerInfoTagsSection.SetVisible(false);
     }
 
     private void CancelAndClearMetadataAssets()
@@ -578,11 +582,5 @@ public partial class PlayerInfoPanelView : ViewBase<Overlay>
     {
         while (list.GetFirstChild() is { } child)
             list.Remove(child);
-    }
-
-    private static void ClearWrapBox(Adw.WrapBox wrapBox)
-    {
-        while (wrapBox.GetFirstChild() is { } child)
-            wrapBox.Remove(child);
     }
 }

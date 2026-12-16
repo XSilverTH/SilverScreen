@@ -1,107 +1,127 @@
 using Adw;
 using Gdk;
+using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Domain;
-using XSTH.Blueprint.Helpers;
 using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Components;
 
-public partial class VideoCardView : ViewBase<Bin>
+[View]
+public sealed partial class VideoCardView(VideoCardServices services)
+    : View<Bin, VideoSummary>
 {
-    private readonly VideoCardContextMenu _contextMenu;
-    private readonly VideoCardMetadataView _metadata;
-    private readonly VideoCardThumbnailView _thumbnail;
-    private VideoSummary? _video;
+    private VideoCardContextMenu? _contextMenu;
 
-    public VideoCardView(VideoCardServices services)
+    protected override void OnInitialized()
     {
-        ArgumentNullException.ThrowIfNull(services);
-        _thumbnail = Lifetime.Own(new VideoCardThumbnailView(services.Thumbnails, services.Library));
-        _metadata = Lifetime.Own(new VideoCardMetadataView(services.Navigation));
-        _contextMenu = Lifetime.Own(new VideoCardContextMenu(services.Navigation, services.Playback, services.Queue,
-            services.Notifications, services.Downloads, services.Preferences));
+        _contextMenu = new VideoCardContextMenu(
+            Context,
+            services.Navigation,
+            services.Playback,
+            services.Queue,
+            services.Notifications,
+            Clipboard,
+            services.Downloads,
+            services.Preferences);
 
-        card.Append(_thumbnail.Widget);
-        card.Append(_metadata.Widget);
-        _contextMenu.AttachTo(card, _metadata.MenuButton);
-        Lifetime.Track(
-            () => _metadata.ContextMenuRequested += OnContextMenuRequested,
-            () => _metadata.ContextMenuRequested -= OnContextMenuRequested);
+        if (MetadataHost.MountedView is VideoCardMetadataView metadata)
+        {
+            _contextMenu.AttachTo(Card, metadata.MenuButton);
+            metadata.ContextMenuRequested += OnContextMenuRequested;
+            Lifetime.OnRetire(() => metadata.ContextMenuRequested -= OnContextMenuRequested);
+        }
 
         var click = GestureClick.New();
         click.Button = 0;
-        Lifetime.Attach(card, click, c => c.OnReleased += OnCardReleased, c => c.OnReleased -= OnCardReleased);
+        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = OnCardReleased;
+        click.OnReleased += onReleased;
+        Card.AddController(click);
+
         var rightClick = GestureClick.New();
         rightClick.Button = 3;
-        Lifetime.Attach(card, rightClick, c => c.OnPressed += OnCardRightClicked,
-            c => c.OnPressed -= OnCardRightClicked);
+        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onRightClick = OnCardRightClicked;
+        rightClick.OnPressed += onRightClick;
+        Card.AddController(rightClick);
+
         var keyController = EventControllerKey.New();
-        Lifetime.Attach(card, keyController, c => c.OnKeyPressed += OnKeyPressed, c => c.OnKeyPressed -= OnKeyPressed);
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnKeyPressed;
+        keyController.OnKeyPressed += onKey;
+        Card.AddController(keyController);
+
+        Lifetime.OnRetire(() =>
+        {
+            click.OnReleased -= onReleased;
+            Card.RemoveController(click);
+            rightClick.OnPressed -= onRightClick;
+            Card.RemoveController(rightClick);
+            keyController.OnKeyPressed -= onKey;
+            Card.RemoveController(keyController);
+            _contextMenu.Dispose();
+            _contextMenu = null;
+        });
     }
 
-    public void Bind(VideoSummary video, CancellationToken ct = default)
+    protected override void OnViewModelBound()
     {
-        ObjectDisposedException.ThrowIf(IsDisposed, this);
-        _contextMenu.Dismiss();
-        _video = video;
-        card.TooltipText = VideoCardFormatting.FormatCardTooltip(video);
-        _thumbnail.Bind(video, ct);
-        _metadata.Bind(video);
-        _contextMenu.SetVideo(video);
+        var video = ViewModel;
+        _contextMenu?.Dismiss();
+        _contextMenu?.SetVideo(video);
+        Card.TooltipText = VideoCardFormatting.FormatCardTooltip(video);
+
+        Bind(ThumbnailHost).From(vm => vm);
+        Bind(MetadataHost).From(vm => vm);
+
+        BindingLifetime.OnRetire(() =>
+        {
+            _contextMenu?.Dismiss();
+            _contextMenu?.SetVideo(null);
+            Card.TooltipText = string.Empty;
+        });
     }
 
     private void OnContextMenuRequested()
     {
-        _contextMenu.ShowAt();
-    }
-
-    public void Unbind()
-    {
-        _video = null;
-        card.TooltipText = string.Empty;
-        _contextMenu.Dismiss();
-        _contextMenu.SetVideo(null);
-        _metadata.Unbind();
-        _thumbnail.Unbind();
+        _contextMenu?.ShowAt();
     }
 
     private void OnCardReleased(GestureClick sender, GestureClick.ReleasedSignalArgs args)
     {
-        if (_video is not { } v) return;
-        if (sender.GetCurrentButton() == 1) _contextMenu.Play(v);
-        else if (sender.GetCurrentButton() == 2) _contextMenu.AddToQueue(v);
+        if (!TryGetViewModel(out var video))
+            return;
+
+        if (sender.GetCurrentButton() == 1) _contextMenu?.Play(video);
+        else if (sender.GetCurrentButton() == 2) _contextMenu?.AddToQueue(video);
     }
 
     private void OnCardRightClicked(GestureClick sender, GestureClick.PressedSignalArgs args)
     {
-        if (_video is null) return;
+        if (!HasViewModel)
+            return;
         sender.SetState(EventSequenceState.Claimed);
-        _contextMenu.ShowAt((int)args.X, (int)args.Y);
+        _contextMenu?.ShowAt((int)args.X, (int)args.Y);
     }
 
     private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
     {
-        if (IsDisposed || _video is null) return false;
+        if (IsRetired || !TryGetViewModel(out var video))
+            return false;
+
         switch (args.Keyval)
         {
             case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
-                _contextMenu.Play(_video);
+                _contextMenu?.Play(video);
                 return true;
-            case Constants.KEY_Menu or Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
-                _contextMenu.ShowAt();
+            case Constants.KEY_Menu:
+            case Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
+                _contextMenu?.ShowAt();
                 return true;
             case Constants.KEY_c or Constants.KEY_C:
-                _contextMenu.OpenChannel(_video);
+                _contextMenu?.OpenChannel(video);
                 return true;
             default:
                 return false;
         }
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Unbind();
-        base.Dispose(disposing);
     }
 }

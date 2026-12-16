@@ -16,10 +16,7 @@ internal static class RichLabelMarkup
 
     public static string Build(string? text)
     {
-        if (string.IsNullOrEmpty(text))
-            return string.Empty;
-
-        return Build(YouTubeRichText.Parse(text));
+        return string.IsNullOrEmpty(text) ? string.Empty : Build(YouTubeRichText.Parse(text));
     }
 
     private static string Build(IReadOnlyList<YouTubeRichTextSegment> segments)
@@ -62,14 +59,15 @@ internal static class RichLabelMarkup
         while (!span.IsEmpty)
         {
             var nextSpecial = span.IndexOfAny(XmlEscapeChars);
-            if (nextSpecial < 0)
+            switch (nextSpecial)
             {
-                builder.Append(span);
-                return;
+                case < 0:
+                    builder.Append(span);
+                    return;
+                case > 0:
+                    builder.Append(span[..nextSpecial]);
+                    break;
             }
-
-            if (nextSpecial > 0)
-                builder.Append(span[..nextSpecial]);
 
             builder.Append(span[nextSpecial] switch
             {

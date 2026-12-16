@@ -1,19 +1,25 @@
 using System.Diagnostics;
 using System.Text;
-using GLib;
+using Giral;
+using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.DBus;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player;
 using Tmds.DBus.Protocol;
+using Functions = GLib.Functions;
 using TimeSpan = System.TimeSpan;
 
 namespace SilverScreen.Shell;
 
 /// <summary>Publishes embedded playback to desktop media controls and keeps the display awake while it is playing.</summary>
-internal sealed class DesktopMediaIntegration : IDisposable
+public sealed class DesktopMediaIntegration(
+    LibMpvPlayer player,
+    Action raiseRequested,
+    Func<Window?>? windowProvider = null,
+    IUiDispatcher? dispatcher = null)
+    : IDisposable
 {
     private const string MprisObjectPath = "/org/mpris/MediaPlayer2";
     private const string MprisServiceName = "org.mpris.MediaPlayer2.SilverScreen";
@@ -27,24 +33,13 @@ internal sealed class DesktopMediaIntegration : IDisposable
 
     private static readonly ILogger Logger = Log.ForContext<DesktopMediaIntegration>();
     private readonly Lock _gate = new();
-    private readonly DesktopIdleInhibitor _idleInhibitor;
-    private readonly LibMpvPlayer _player;
-    private readonly Action _raiseRequested;
+    private readonly DesktopIdleInhibitor _idleInhibitor = new(windowProvider, dispatcher);
+    private readonly LibMpvPlayer _player = player;
     private DBusConnection? _connection;
     private bool _connectionStarted;
     private bool _disposed;
     private MprisHandler? _mprisHandler;
     private DesktopPlaybackSnapshot _snapshot = DesktopPlaybackSnapshot.Stopped;
-
-    public DesktopMediaIntegration(
-        LibMpvPlayer player,
-        Action raiseRequested,
-        Func<Gtk.Window?>? windowProvider = null)
-    {
-        _player = player;
-        _raiseRequested = raiseRequested;
-        _idleInhibitor = new DesktopIdleInhibitor(windowProvider);
-    }
 
     public void Dispose()
     {
@@ -176,7 +171,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 if (_disposed) return false;
             }
 
-            _raiseRequested();
+            raiseRequested();
             return false;
         });
     }
@@ -201,34 +196,59 @@ internal sealed class DesktopMediaIntegration : IDisposable
                || exception.Message.Contains("Object does not exist", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static bool TryGetSeekedPosition(DesktopPlaybackSnapshot previous, DesktopPlaybackSnapshot current,
+        out long positionMicroseconds)
+    {
+        positionMicroseconds = current.PositionMicroseconds;
+        if (!current.HasMedia)
+            return false;
+
+        var trackChanged = !Equals(previous.TrackId, current.TrackId);
+        if (trackChanged) return previous.HasMedia || current.PositionMicroseconds > 0;
+
+        if (!previous.HasMedia)
+            return false;
+
+        if (!previous.IsPlaying)
+            return Math.Abs(current.PositionMicroseconds - previous.PositionMicroseconds) > 100_000;
+
+        var elapsed = previous.Timestamp > 0 && current.Timestamp >= previous.Timestamp
+            ? Stopwatch.GetElapsedTime(previous.Timestamp, current.Timestamp)
+            : TimeSpan.Zero;
+        var expected = previous.PositionMicroseconds + (long)(elapsed.TotalSeconds * previous.Rate * 1_000_000);
+        return Math.Abs(current.PositionMicroseconds - expected) > 1_000_000;
+    }
+
     internal readonly record struct PortalInhibitAttemptResult(bool Accepted, ObjectPath Handle);
 
     internal sealed class DesktopIdleInhibitor : IDisposable
     {
         private readonly SemaphoreSlim _dbusGate = new(1, 1);
+        private readonly IUiDispatcher? _dispatcher;
         private readonly Lock _gate = new();
-        private readonly Func<Gtk.Window?>? _windowProvider;
         private readonly Action<bool>? _overrideGtkSync;
-        private long _dbusGeneration;
+        private readonly Func<Window?>? _windowProvider;
+        private Func<ObjectPath, Task>? _closePortalRequestAsync;
         private bool _dbusConnected;
+        private long _dbusGeneration;
         private bool _disposed;
-        private Gtk.Application? _gtkInhibitApp;
+        private Application? _gtkInhibitApp;
         private bool _gtkInhibitAttempted;
         private uint _gtkInhibitCookie;
-        private Func<ObjectPath, Task>? _closePortalRequestAsync;
         private Func<string, uint, string, Task<PortalInhibitAttemptResult>>? _inhibitPortalAsync;
         private Func<string, string, Task<uint>>? _inhibitScreenSaverAsync;
-        private Func<uint, Task>? _unInhibitScreenSaverAsync;
         private bool _isPlaying;
         private bool _portalAvailable = true;
         private ObjectPath? _portalInhibitRequest;
         private long _requestTokenCounter;
         private bool _screenSaverAvailable = true;
         private uint? _screenSaverCookie;
+        private Func<uint, Task>? _unInhibitScreenSaverAsync;
 
-        public DesktopIdleInhibitor(Func<Gtk.Window?>? windowProvider = null)
+        public DesktopIdleInhibitor(Func<Window?>? windowProvider = null, IUiDispatcher? dispatcher = null)
         {
             _windowProvider = windowProvider;
+            _dispatcher = dispatcher;
         }
 
         internal DesktopIdleInhibitor(
@@ -241,6 +261,22 @@ internal sealed class DesktopMediaIntegration : IDisposable
             _overrideGtkSync = overrideGtkSync;
             AttachDBusHandlers(inhibitPortalAsync, closePortalRequestAsync, inhibitScreenSaverAsync,
                 unInhibitScreenSaverAsync);
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _isPlaying = false;
+                _dbusGeneration++;
+                _dbusConnected = false;
+                _portalInhibitRequest = null;
+                _screenSaverCookie = null;
+            }
+
+            SyncGtkInhibit(false);
         }
 
         public void SetPlaying(bool isPlaying)
@@ -268,22 +304,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 SyncGtkInhibit(isPlaying);
             if (runDbusSync)
                 SyncDbusAsync().FireAndForget(Logger);
-        }
-
-        public void Dispose()
-        {
-            lock (_gate)
-            {
-                if (_disposed) return;
-                _disposed = true;
-                _isPlaying = false;
-                _dbusGeneration++;
-                _dbusConnected = false;
-                _portalInhibitRequest = null;
-                _screenSaverCookie = null;
-            }
-
-            SyncGtkInhibit(false);
         }
 
         public void AttachDBusConnection(DBusConnection connection)
@@ -343,7 +363,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 ObjectPath? request;
                 uint? cookie;
                 bool portalAvailable;
-                bool screenSaverAvailable;
                 Func<string, uint, string, Task<PortalInhibitAttemptResult>>? inhibitPortalAsync;
                 Func<ObjectPath, Task>? closePortalRequestAsync;
                 Func<string, string, Task<uint>>? inhibitScreenSaverAsync;
@@ -359,7 +378,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
                     request = _portalInhibitRequest;
                     cookie = _screenSaverCookie;
                     portalAvailable = _portalAvailable;
-                    screenSaverAvailable = _screenSaverAvailable;
                     inhibitPortalAsync = _inhibitPortalAsync;
                     closePortalRequestAsync = _closePortalRequestAsync;
                     inhibitScreenSaverAsync = _inhibitScreenSaverAsync;
@@ -377,7 +395,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 if (shouldInhibit)
                 {
                     if (portalAvailable)
-                    {
                         try
                         {
                             var token = $"silverscreen_{Interlocked.Increment(ref _requestTokenCounter)}";
@@ -394,17 +411,15 @@ internal sealed class DesktopMediaIntegration : IDisposable
                                         _portalInhibitRequest = result.Handle;
                                 }
 
-                                if (releaseImmediately)
+                                if (!releaseImmediately) return;
+                                bool sameGeneration;
+                                lock (_gate)
                                 {
-                                    bool sameGeneration;
-                                    lock (_gate)
-                                    {
-                                        sameGeneration = _dbusGeneration == generation;
-                                    }
-
-                                    if (sameGeneration)
-                                        await closePortalRequestAsync(result.Handle).ConfigureAwait(false);
+                                    sameGeneration = _dbusGeneration == generation;
                                 }
+
+                                if (sameGeneration)
+                                    await closePortalRequestAsync(result.Handle).ConfigureAwait(false);
 
                                 return;
                             }
@@ -425,7 +440,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
 
                             Logger.Warning(exception, "Could not inhibit desktop idle lock through the portal");
                         }
-                    }
 
                     lock (_gate)
                     {
@@ -435,8 +449,9 @@ internal sealed class DesktopMediaIntegration : IDisposable
 
                     try
                     {
-                        var newCookie = await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
-                            .ConfigureAwait(false);
+                        var newCookie =
+                            await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
+                                .ConfigureAwait(false);
                         var releaseImmediately = false;
                         lock (_gate)
                         {
@@ -511,41 +526,61 @@ internal sealed class DesktopMediaIntegration : IDisposable
             if (_windowProvider is null)
                 return;
 
-            GtkUiDispatch.Run(() =>
+            if (_dispatcher is not null)
+            {
+                if (_dispatcher.CheckAccess())
+                    Work();
+                else
+                    try
+                    {
+                        _dispatcher.Post(Work);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // UI dispatcher stopping during application shutdown.
+                    }
+            }
+            else
+            {
+                Functions.IdleAdd(0, () =>
+                {
+                    Work();
+                    return false;
+                });
+            }
+
+            return;
+
+            void Work()
             {
                 bool desired;
                 lock (_gate)
                 {
                     desired = !_disposed && _isPlaying;
-                    if (!desired)
-                        _gtkInhibitAttempted = false;
+                    if (!desired) _gtkInhibitAttempted = false;
                 }
 
                 if (desired)
                 {
-                    if (_gtkInhibitCookie != 0)
-                        return;
+                    if (_gtkInhibitCookie != 0) return;
 
                     lock (_gate)
                     {
-                        if (_gtkInhibitAttempted)
-                            return;
+                        if (_gtkInhibitAttempted) return;
                     }
 
                     var window = _windowProvider();
-                    if (window?.Application is not { } app)
-                        return;
+                    if (window?.Application is not { } app) return;
 
                     lock (_gate)
                     {
-                        if (_disposed || !_isPlaying)
-                            return;
+                        if (_disposed || !_isPlaying) return;
                         _gtkInhibitAttempted = true;
                     }
 
                     try
                     {
-                        var cookie = app.Inhibit(window, Gtk.ApplicationInhibitFlags.Idle, InhibitReason);
+                        var cookie = app.Inhibit(window, ApplicationInhibitFlags.Idle, InhibitReason);
                         if (cookie == 0)
                         {
                             Logger.Debug("GTK idle inhibition returned cookie 0");
@@ -588,7 +623,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
                         Logger.Warning(exception, "Could not release GTK Application idle inhibition");
                     }
                 }
-            });
+            }
         }
 
         private static async Task<PortalInhibitAttemptResult> InhibitViaPortalAsync(
@@ -614,7 +649,7 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 var requestProxy = portalService.CreateRequest(requestPath);
                 responseSubscription = await requestProxy.WatchResponseAsync(
                     args => responseTcs.TrySetResult(args.Response),
-                    emitOnCapturedContext: false).ConfigureAwait(false);
+                    false).ConfigureAwait(false);
             }
 
             try
@@ -622,26 +657,24 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 var portal = portalService.CreateInhibit(PortalObjectPath);
                 var handle = await portal.InhibitAsync(string.Empty, flags, options).ConfigureAwait(false);
 
-                if (responseTcs is not null && handle == expectedPath)
+                if (responseTcs is null || handle != expectedPath) return new PortalInhibitAttemptResult(true, handle);
+                using var timeoutCts = new CancellationTokenSource(PortalResponseTimeout);
+                try
                 {
-                    using var timeoutCts = new CancellationTokenSource(PortalResponseTimeout);
-                    try
+                    var responseCode = await responseTcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                    if (responseCode != 0)
                     {
-                        var responseCode = await responseTcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
-                        if (responseCode != 0)
-                        {
-                            Logger.Warning(
-                                "Portal idle-inhibit request was rejected with response code {ResponseCode}; falling back to ScreenSaver",
-                                responseCode);
-                            return new PortalInhibitAttemptResult(false, default);
-                        }
+                        Logger.Warning(
+                            "Portal idle-inhibit request was rejected with response code {ResponseCode}; falling back to ScreenSaver",
+                            responseCode);
+                        return new PortalInhibitAttemptResult(false, default);
                     }
-                    catch (OperationCanceledException)
-                    {
-                        Logger.Debug(
-                            "Timed out waiting for portal idle-inhibit response at {Path}; assuming request handle is active",
-                            handle);
-                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    Logger.Debug(
+                        "Timed out waiting for portal idle-inhibit response at {Path}; assuming request handle is active",
+                        handle);
                 }
 
                 return new PortalInhibitAttemptResult(true, handle);
@@ -671,7 +704,8 @@ internal sealed class DesktopMediaIntegration : IDisposable
 
         private static Task<uint> InhibitViaScreenSaverAsync(DBusConnection connection, string appName, string reason)
         {
-            var screenSaver = new DBusService(connection, ScreenSaverServiceName).CreateScreenSaver(ScreenSaverObjectPath);
+            var screenSaver =
+                new DBusService(connection, ScreenSaverServiceName).CreateScreenSaver(ScreenSaverObjectPath);
             return screenSaver.InhibitAsync(appName, reason);
         }
 
@@ -688,29 +722,6 @@ internal sealed class DesktopMediaIntegration : IDisposable
                 Logger.Warning(exception, "Could not release the ScreenSaver idle-inhibit cookie");
             }
         }
-    }
-
-    internal static bool TryGetSeekedPosition(DesktopPlaybackSnapshot previous, DesktopPlaybackSnapshot current,
-        out long positionMicroseconds)
-    {
-        positionMicroseconds = current.PositionMicroseconds;
-        if (!current.HasMedia)
-            return false;
-
-        var trackChanged = !Equals(previous.TrackId, current.TrackId);
-        if (trackChanged) return previous.HasMedia || current.PositionMicroseconds > 0;
-
-        if (!previous.HasMedia)
-            return false;
-
-        if (!previous.IsPlaying)
-            return Math.Abs(current.PositionMicroseconds - previous.PositionMicroseconds) > 100_000;
-
-        var elapsed = previous.Timestamp > 0 && current.Timestamp >= previous.Timestamp
-            ? Stopwatch.GetElapsedTime(previous.Timestamp, current.Timestamp)
-            : TimeSpan.Zero;
-        var expected = previous.PositionMicroseconds + (long)(elapsed.TotalSeconds * previous.Rate * 1_000_000);
-        return Math.Abs(current.PositionMicroseconds - expected) > 1_000_000;
     }
 
     private sealed class MprisHandler(DesktopMediaIntegration owner, DBusConnection connection) : DBusHandler(

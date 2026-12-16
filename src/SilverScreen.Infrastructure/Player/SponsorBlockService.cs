@@ -206,7 +206,6 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         return start >= 0 && end > start && !double.IsNaN(start) && !double.IsInfinity(start) &&
                !double.IsNaN(end) && !double.IsInfinity(end) && end <= TimeSpan.MaxValue.TotalSeconds;
     }
-
 }
 
 internal sealed record SponsorBlockVideoResponse(

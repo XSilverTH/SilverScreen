@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using SilverScreen 1.0;
 
 Gtk.Box ChannelView {
   orientation: vertical;
@@ -9,10 +10,10 @@ Gtk.Box ChannelView {
     "channel-view",
   ]
 
-  Gtk.Box channel_header_host {
+  SilverScreen.ChannelHeaderView channel_header_host {
   }
 
-  Gtk.Box channel_video_list_host {
+  SilverScreen.VideoListView channel_video_list_host {
     hexpand: true;
     vexpand: true;
   }

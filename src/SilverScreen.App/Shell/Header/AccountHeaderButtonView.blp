@@ -1,5 +1,6 @@
 using Gtk 4.0;
 using Adw 1;
+using SilverScreen 1.0;
 
 MenuButton AccountHeaderButtonView {
   tooltip-text: "Account";
@@ -46,5 +47,10 @@ MenuButton AccountHeaderButtonView {
     }
   };
 
-  popover: Popover account_popover {};
+  popover: Popover account_popover {
+    notify::visible => $OnPopoverVisibleChanged();
+    child: SilverScreen.AccountPopoverView account_popover_host {
+      lazy: true;
+    };
+  };
 }

@@ -15,7 +15,7 @@ Adw.HeaderBar PlayerHeaderBarView {
   [start]
   Gtk.Button player_back_button {
     icon-name: "go-previous-symbolic";
-    tooltip-text: "Back to browsing (Escape)";
+    tooltip-text: "Back to browsing";
     clicked => $OnBackButtonClicked();
 
     styles [
@@ -27,8 +27,8 @@ Adw.HeaderBar PlayerHeaderBarView {
   [end]
   Gtk.Button player_fullscreen_button {
     icon-name: "view-fullscreen-symbolic";
-    tooltip-text: "Toggle fullscreen (F)";
-    clicked => $OnFullscreenButtonClicked();
+    tooltip-text: "Toggle fullscreen";
+    action-name: "view.toggle-fullscreen";
 
     styles [
       "flat",

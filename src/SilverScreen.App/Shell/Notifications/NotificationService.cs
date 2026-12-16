@@ -1,20 +1,24 @@
 using Adw;
+using Giral;
+using Giral.Adwaita;
 using Serilog;
 using SilverScreen.Core.Common;
-using Functions = GLib.Functions;
 
 namespace SilverScreen.Shell.Notifications;
 
 /// <summary>
-///     Thread-safe presentation notification service that marshals toast notifications to the Libadwaita ToastOverlay.
+///     Thread-safe presentation notification service delegating to Giral's <see cref="Toasts" />
+///     and <see cref="IUiDispatcher" />, while applying <see cref="DiagnosticSanitizer" /> to text messages.
 /// </summary>
 public sealed class NotificationService : INotificationService
 {
     private static readonly ILogger Logger = Log.ForContext<NotificationService>();
-    private ToastOverlay? _toastOverlay;
+    private IUiDispatcher? _dispatcher;
+    private ToastOverlay? _overlay;
+    private Toasts? _toasts;
 
-    /// <summary>Gets a value indicating whether a ToastOverlay is currently attached.</summary>
-    public bool IsOverlayAttached => _toastOverlay is not null;
+    /// <summary>Gets a value indicating whether a ToastOverlay / Giral Toasts host is currently attached.</summary>
+    public bool IsOverlayAttached => _toasts is not null || _overlay is not null;
 
     /// <inheritdoc />
     public void ShowToast(string message)
@@ -22,8 +26,9 @@ public sealed class NotificationService : INotificationService
         if (string.IsNullOrWhiteSpace(message))
             return;
 
-        var overlay = _toastOverlay;
-        if (overlay is null)
+        var toasts = _toasts;
+        var dispatcher = _dispatcher;
+        if (toasts is null || dispatcher is null)
         {
             Logger.Debug("Toast dropped (no overlay attached): {Message}", message);
             return;
@@ -31,55 +36,98 @@ public sealed class NotificationService : INotificationService
 
         var text = DiagnosticSanitizer.Sanitize(message.Trim());
         Logger.Debug("Enqueuing toast notification: {Message}", text);
-        Functions.IdleAdd(0, () =>
+        PostOnUiThread(dispatcher, () =>
         {
-            if (ReferenceEquals(_toastOverlay, overlay))
-                overlay.AddToast(Toast.New(text));
-
-            return false;
+            if (ReferenceEquals(_toasts, toasts))
+                toasts.Show(text);
         });
     }
-
-    /// <inheritdoc />
+    
     public void ShowToast(Toast toast)
     {
         ArgumentNullException.ThrowIfNull(toast);
 
-        var overlay = _toastOverlay;
-        if (overlay is null)
+        var overlay = _overlay;
+        var dispatcher = _dispatcher;
+        if (overlay is null || dispatcher is null)
         {
             Logger.Debug("Toast dropped (no overlay attached)");
             return;
         }
 
         Logger.Debug("Enqueuing toast instance");
-        Functions.IdleAdd(0, () =>
+        PostOnUiThread(dispatcher, () =>
         {
-            if (ReferenceEquals(_toastOverlay, overlay))
+            if (ReferenceEquals(_overlay, overlay))
                 overlay.AddToast(toast);
-
-            return false;
         });
     }
 
     /// <summary>
-    ///     Attaches an active <see cref="ToastOverlay" /> to display notifications.
+    ///     Shows a toast with a scoped action button using Giral's
+    ///     <see cref="Toasts.ShowAction(string, string, Action, uint, ToastPriority)" />.
     /// </summary>
-    public void AttachToastOverlay(ToastOverlay overlay)
+    public void ShowActionToast(string message, string buttonLabel, Action onClicked,
+        uint timeout = 5, ToastPriority priority = ToastPriority.Normal)
     {
-        ArgumentNullException.ThrowIfNull(overlay);
-        _toastOverlay = overlay;
-        Logger.Debug("Attached ToastOverlay to NotificationService");
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        var toasts = _toasts;
+        var dispatcher = _dispatcher;
+        if (toasts is null || dispatcher is null)
+        {
+            Logger.Debug("Action toast dropped (no overlay attached): {Message}", message);
+            return;
+        }
+
+        var text = DiagnosticSanitizer.Sanitize(message.Trim());
+        PostOnUiThread(dispatcher, () =>
+        {
+            if (ReferenceEquals(_toasts, toasts))
+                toasts.ShowAction(text, buttonLabel, onClicked, timeout, priority);
+        });
     }
 
     /// <summary>
-    ///     Detaches the current <see cref="ToastOverlay" />, preventing further notifications from being displayed on closed
-    ///     views.
+    ///     Attaches a Giral <see cref="Toasts" /> host and its backing <see cref="ToastOverlay" />.
     /// </summary>
-    public void DetachToastOverlay(ToastOverlay? overlay = null)
+    public void Attach(ToastOverlay overlay, Toasts toasts, IUiDispatcher dispatcher)
     {
-        if (overlay is not null && !ReferenceEquals(_toastOverlay, overlay)) return;
-        _toastOverlay = null;
-        Logger.Debug("Detached ToastOverlay from NotificationService");
+        ArgumentNullException.ThrowIfNull(overlay);
+        ArgumentNullException.ThrowIfNull(toasts);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        _overlay = overlay;
+        _toasts = toasts;
+        _dispatcher = dispatcher;
+        Logger.Debug("Attached Giral Toasts to NotificationService");
+    }
+
+    /// <summary>
+    ///     Detaches the current toast host, preventing further notifications on retired views.
+    /// </summary>
+    public void Detach(Toasts? toasts = null)
+    {
+        if (toasts is not null && !ReferenceEquals(_toasts, toasts))
+            return;
+        _toasts = null;
+        _overlay = null;
+        _dispatcher = null;
+        Logger.Debug("Detached Giral Toasts from NotificationService");
+    }
+
+    private static void PostOnUiThread(IUiDispatcher dispatcher, Action action)
+    {
+        try
+        {
+            if (dispatcher.CheckAccess())
+                action();
+            else
+                dispatcher.Post(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // Dispatcher sealed or view lifetime already retired during shutdown; drop late toast cleanly.
+        }
     }
 }

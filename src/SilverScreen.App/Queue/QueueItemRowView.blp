@@ -52,11 +52,31 @@ Gtk.Box QueueItemRowView {
 
     overflow: hidden;
 
-    child: Image placeholder {
-      icon-name: "media-playback-start-symbolic";
-      halign: center;
-      valign: center;
-      accessible-role: presentation;
+    child: Gtk.Stack thumbnail_stack {
+      transition-type: none;
+
+      Gtk.StackPage {
+        name: "placeholder";
+
+        child: Image placeholder {
+          icon-name: "media-playback-start-symbolic";
+          halign: center;
+          valign: center;
+          accessible-role: presentation;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "picture";
+
+        child: Gtk.Picture thumbnail_picture {
+          content-fit: cover;
+          width-request: 96;
+          height-request: 54;
+          hexpand: true;
+          vexpand: true;
+        };
+      }
     };
 
     [overlay]
@@ -146,7 +166,7 @@ Gtk.Box QueueItemRowView {
     }
   }
 
-  Box actions {
+  Box actions_box {
     orientation: vertical;
     spacing: 2;
     valign: center;

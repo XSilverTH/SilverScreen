@@ -1,5 +1,6 @@
 using Gtk 4.0;
 using Adw 1;
+using SilverScreen 1.0;
 
 Adw.ApplicationWindow MainWindow {
   default-width: 1180;
@@ -24,17 +25,19 @@ Adw.ApplicationWindow MainWindow {
           collapsed: true;
 
           content: Adw.ToolbarView toolbar_view {
-            content: Gtk.Box navigation_host {
-              hexpand: true;
-              vexpand: true;
+            [top]
+            SilverScreen.ShellHeaderBarView header_bar_host {}
+
+            content: Adw.NavigationView shell_navigation_view {
+              animate-transitions: true;
+              pop-on-escape: false;
             };
 
             [bottom]
-            Adw.ViewSwitcherBar view_switcher_bar {
-            }
+            Adw.ViewSwitcherBar view_switcher_bar {}
           };
 
-          sidebar: Gtk.Box queue_sidebar_host {
+          sidebar: SilverScreen.QueueView queue_view_host {
             hexpand: false;
             vexpand: true;
           };
@@ -44,9 +47,10 @@ Adw.ApplicationWindow MainWindow {
       Gtk.StackPage {
         name: "player";
 
-        child: Gtk.Box player_host {
+        child: SilverScreen.EmbeddedPlayerView embedded_player_host {
           hexpand: true;
           vexpand: true;
+          lazy: true;
         };
       }
     };

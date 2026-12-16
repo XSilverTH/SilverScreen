@@ -59,4 +59,41 @@ public sealed class ShellRefreshCoordinatorTests
 
         Assert.Equal([true, false], receivedStates);
     }
+
+    [Fact]
+    public async Task RegisterActivePage_UsesMostRecentRegistrationAndRestoresPreviousOnDispose()
+    {
+        var coordinator = new ShellRefreshCoordinator();
+        var calls = new List<string>();
+        var pageALoading = false;
+        var pageBLoading = true;
+
+        using var regA = coordinator.RegisterActivePage(
+            () =>
+            {
+                calls.Add("A");
+                return Task.CompletedTask;
+            },
+            () => pageALoading);
+
+        Assert.False(coordinator.IsLoading);
+
+        var regB = coordinator.RegisterActivePage(
+            () =>
+            {
+                calls.Add("B");
+                return Task.CompletedTask;
+            },
+            () => pageBLoading);
+
+        Assert.True(coordinator.IsLoading);
+        await coordinator.RefreshActivePageAsync();
+
+        regB.Dispose();
+
+        Assert.False(coordinator.IsLoading);
+        await coordinator.RefreshActivePageAsync();
+
+        Assert.Equal(["B", "A"], calls);
+    }
 }

@@ -255,7 +255,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
             ? AppPreferences.GetDefaultLibraryDirectory()
             : configuredDirectory.Trim();
         return Path.GetFullPath(raw);
-        }
+    }
 
     private static void TryDeleteFile(string path)
     {

@@ -1,219 +1,327 @@
-using Gdk;
-using Gio;
+using Adw;
+using Giral;
+using Giral.Adwaita;
 using GLib;
+using GObject;
 using Gtk;
 using Serilog;
-using SilverScreen.Account.Profile;
-using SilverScreen.Browsing.Search;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
-using SilverScreen.Core.Player;
-using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.Downloads;
 using SilverScreen.Queue;
-using XSTH.Blueprint.Helpers;
-using Action = System.Action;
 using ApplicationWindow = Adw.ApplicationWindow;
-using Constants = Gdk.Constants;
-using Functions = GLib.Functions;
+using Object = GObject.Object;
 using PreferencesDialog = SilverScreen.Preferences.PreferencesDialog;
-using Task = System.Threading.Tasks.Task;
-using Window = Gtk.Window;
 
 namespace SilverScreen.Shell;
 
-public partial class MainWindow : WindowBase<ApplicationWindow>
+[View]
+public sealed partial class MainWindow(
+    AccountServices account,
+    ShellNavigator navigator,
+    NotificationService notifications,
+    IShellRefreshCoordinator refreshCoordinator,
+    IWindowStateStore windowStateStore,
+    WindowEmbeddedPlayerPresenter playerPresenter,
+    InitialQueryState initialQueryState,
+    IDownloadService? downloads = null)
+    : Window<ApplicationWindow>
 {
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
-    private readonly AccountServices _account;
-    private readonly Action _disposeApplicationServices;
-    private readonly LazyEmbeddedPlayerPresenter _embeddedPlayerPresenter;
-    private readonly ShellNavigationHostView _navigationHost;
-    private readonly INavigationService _navigationService;
-    private readonly INotificationService _notificationService;
-    private readonly Lazy<PlayerDependencies> _playerDependencies;
-    private readonly QueueView _queueView;
-    private readonly QueueViewModel _queueViewModel;
-    private readonly SearchViewModel _searchViewModel;
-    private readonly ShellHeaderBarView _shellHeaderBar;
-    private bool _closed;
     private EmbeddedPlayerView? _embeddedPlayer;
+    private NavigationController? _navigationController;
+    private bool _queueSidebarOpen;
+    private Toasts? _toasts;
 
-    public MainWindow(
-        BrowsingServices browsing, AccountServices account, IPlaybackService playback,
-        PlayerDependencies player, RuntimeDependencyDiagnostics diagnostics,
-        INavigationService navigationService, INotificationService notificationService,
-        AccountViewModel accountViewModel,
-        IShellRefreshCoordinator refreshCoordinator, Action disposeApplicationServices,
-        string? initialQuery = null,
-        ILibraryService? library = null,
-        IDownloadService? downloads = null)
-        : this(
-            browsing,
-            account,
-            new Lazy<IPlaybackService>(() => playback ?? throw new ArgumentNullException(nameof(playback))),
-            new Lazy<PlayerDependencies>(() => player ?? throw new ArgumentNullException(nameof(player))),
-            diagnostics,
-            navigationService,
-            notificationService,
-            accountViewModel,
-            refreshCoordinator,
-            disposeApplicationServices,
-            initialQuery,
-            library,
-            downloads)
+    protected override void OnInitialized()
     {
-    }
+        Logger.Debug("Initializing MainWindow (Giral)");
 
-    public MainWindow(
-        BrowsingServices browsing, AccountServices account, Lazy<IPlaybackService> playback,
-        Lazy<PlayerDependencies> player, RuntimeDependencyDiagnostics diagnostics,
-        INavigationService navigationService, INotificationService notificationService,
-        AccountViewModel accountViewModel,
-        IShellRefreshCoordinator refreshCoordinator, Action disposeApplicationServices,
-        string? initialQuery = null,
-        ILibraryService? library = null,
-        IDownloadService? downloads = null)
-    {
-        Logger.Debug("Initializing MainWindow");
-        ArgumentNullException.ThrowIfNull(playback);
-        (_account, _disposeApplicationServices, _navigationService, _notificationService, _playerDependencies) = (
-            account,
-            disposeApplicationServices,
-            navigationService,
-            notificationService,
-            player ?? throw new ArgumentNullException(nameof(player)));
-        if (_notificationService is NotificationService notify) notify.AttachToastOverlay(toast_overlay);
+        // 1. Desktop services: Toasts & Window State (without persisting transient fullscreen)
+        _toasts = ToastOverlay.CreateToasts(Context);
+        notifications.Attach(ToastOverlay, _toasts, Context.Dispatcher);
+        Lifetime.OnRetire(() => notifications.Detach(_toasts));
 
-        _embeddedPlayerPresenter = new LazyEmbeddedPlayerPresenter(this);
-        var playback1 = new PlaybackModeRoutingService(
-            account.Preferences,
-            new LazyPlaybackService(playback),
-            _embeddedPlayerPresenter,
-            library,
-            _notificationService);
+        TrackWindowState(windowStateStore, "main", WindowStateOptions.WithoutFullscreen);
 
-        _queueViewModel = new QueueViewModel(account.Queue, playback1, account.Preferences, downloads,
-            _notificationService);
-        _searchViewModel = new SearchViewModel(browsing.Search, playback1, browsing.SearchSuggestions);
-        _queueView = new QueueView(_queueViewModel, browsing.Thumbnails);
-        _queueView.CloseRequested += (_, _) => queue_split_view.ShowSidebar = false;
-        _queueView.PlayFailed += (_, err) => _notificationService.ShowToast(err);
-        queue_sidebar_host.Append(_queueView.Widget);
+        // 2. Composed Queue sidebar & HeaderBar wiring
+        if (QueueViewHost.MountedView is QueueView queueView)
+        {
+            queueView.CloseRequested += OnQueueCloseRequested;
+            queueView.PlayFailed += OnQueuePlayFailed;
+            Lifetime.OnRetire(() =>
+            {
+                queueView.CloseRequested -= OnQueueCloseRequested;
+                queueView.PlayFailed -= OnQueuePlayFailed;
+            });
+        }
 
-        _shellHeaderBar = new ShellHeaderBarView(_navigationService, playback1, account, accountViewModel,
-            _searchViewModel, refreshCoordinator, diagnostics, _notificationService, _queueViewModel,
-            browsing.Thumbnails);
-        toolbar_view.AddTopBar(_shellHeaderBar.Widget);
-        _shellHeaderBar.QueueButton.BindToSplitView(queue_split_view);
+        if (HeaderBarHost.MountedView is ShellHeaderBarView headerBar)
+        {
+            headerBar.QueueButton?.BindToSplitView(QueueSplitView);
+            SignalHandler<Breakpoint> onApply = (_, _) => headerBar.SetTitleWidgetRevealed(false);
+            SignalHandler<Breakpoint> onUnapply = (_, _) => headerBar.SetTitleWidgetRevealed(true);
+            Breakpoint.OnApply += onApply;
+            Breakpoint.OnUnapply += onUnapply;
+            Lifetime.OnRetire(() =>
+            {
+                Breakpoint.OnApply -= onApply;
+                Breakpoint.OnUnapply -= onUnapply;
+            });
+        }
 
-        _navigationHost = new ShellNavigationHostView(browsing, account, _navigationService, playback1,
-            _notificationService, _searchViewModel, refreshCoordinator, initialQuery, library, downloads);
-        navigation_host.Append(_navigationHost.Widget);
+        // Keep QueueSplitView.ShowSidebar synced with our stateful win.toggle-queue action
+        SignalHandler<Object, Object.NotifySignalArgs> onSplitNotify = (_, _) =>
+        {
+            _queueSidebarOpen = QueueSplitView.ShowSidebar;
+            if (!Actions.TryGetAction("toggle-queue", out var action) || action is null) return;
+            using var state = Variant.NewBoolean(_queueSidebarOpen);
+            action.SetState(state);
+        };
+        Object.NotifySignal.Connect(QueueSplitView, onSplitNotify, detail: "show-sidebar");
+        Lifetime.OnRetire(() => Object.NotifySignal.Disconnect(QueueSplitView, onSplitNotify));
 
+        // 3. Navigation: Adw.NavigationView (NavigationController) + ShellPrimaryView (DestinationSelector)
+        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions());
+        playerPresenter.Bind(EnsureEmbeddedPlayerAsync, Context.Dispatcher);
+        Lifetime.OnRetire(playerPresenter.Detach);
+
+        ViewAsync.Run(async ct =>
+        {
+            navigator.WhenPrimaryViewReady(primary =>
+            {
+                if (HeaderBarHost.MountedView is ShellHeaderBarView header)
+                    header.ViewSwitcher.Stack = primary.ViewStack;
+                ViewSwitcherBar.Stack = primary.ViewStack;
+
+                navigator.AttachHosts(
+                    _navigationController,
+                    primary.Selector,
+                    SetPlayerVisibleAsync,
+                    Context.Dispatcher);
+                Lifetime.OnRetire(navigator.DetachHosts);
+            });
+
+            await _navigationController.PushAsync<ShellPrimaryView>("Home", NavigationCachePolicy.Retain, ct);
+
+            initialQueryState.AttachHandler(OnExternalQuerySubmitted);
+            Lifetime.OnRetire(() => initialQueryState.DetachHandler(OnExternalQuerySubmitted));
+        });
+
+        // 4. Download notifications
         if (downloads is DownloadCoordinatorService coordinator)
         {
-            Lifetime.Track(
-                () => coordinator.JobCompleted += OnDownloadJobCompleted,
-                () => coordinator.JobCompleted -= OnDownloadJobCompleted);
-            Lifetime.Track(
-                () => coordinator.JobFailed += OnDownloadJobFailed,
-                () => coordinator.JobFailed -= OnDownloadJobFailed);
+            coordinator.JobCompleted += OnDownloadJobCompleted;
+            coordinator.JobFailed += OnDownloadJobFailed;
+            Lifetime.OnRetire(() =>
+            {
+                coordinator.JobCompleted -= OnDownloadJobCompleted;
+                coordinator.JobFailed -= OnDownloadJobFailed;
+            });
         }
 
-        _shellHeaderBar.ViewSwitcher.Stack = view_switcher_bar.Stack = _navigationHost.ViewStack;
-        breakpoint.OnApply += (_, _) => _shellHeaderBar.SetTitleWidgetRevealed(false);
-        breakpoint.OnUnapply += (_, _) => _shellHeaderBar.SetTitleWidgetRevealed(true);
-
-        var prefs = account.Preferences.GetPreferences();
-        if (prefs is { WindowWidth: > 0, WindowHeight: > 0 })
-            Widget.SetDefaultSize(prefs.WindowWidth, prefs.WindowHeight);
-        if (prefs.WindowMaximized) Widget.Maximize();
-
-        SetupDesktopBackShortcuts();
-        if (_navigationService is NavigationService concreteNav)
+        // 5. Mouse button 8 (desktop back button)
+        var mouse = GestureClick.New();
+        mouse.SetButton(0);
+        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onMousePressed = (sender, _) =>
         {
-            concreteNav.AttachMainStack(main_stack);
-            concreteNav.Initialize();
-        }
+            if (sender.GetCurrentButton() != 8 || !navigator.CanGoBack)
+                return;
+            navigator.GoBack();
+            sender.SetState(EventSequenceState.Claimed);
+        };
+        mouse.OnPressed += onMousePressed;
+        Root.AddController(mouse);
+        Lifetime.OnRetire(() =>
+        {
+            mouse.OnPressed -= onMousePressed;
+            Root.RemoveController(mouse);
+        });
 
-        Lifetime.Track(() => _navigationService.PageChanged += OnNavigationPageChanged,
-            () => _navigationService.PageChanged -= OnNavigationPageChanged);
-        RegisterApplicationActions();
-        Lifetime.Track(() => Widget.OnCloseRequest += OnCloseRequest, () => Widget.OnCloseRequest -= OnCloseRequest);
+        // 6. Shell Escape -> GoBack (active only while in shell; Player owns its own ActiveOnly Escape command)
+        EnableShellEscapeShortcut();
     }
 
-    private EmbeddedPlayerView EnsureEmbeddedPlayer()
+    private void EnableShellEscapeShortcut()
     {
+        ViewShortcuts.Set(
+            "shell-escape-back",
+            "Escape",
+            "win.go-back",
+            new ShortcutOptions(ShortcutScope.Local, true, ShortcutEditingPolicy.IgnoreWhenEditing),
+            new CommandMetadata
+            {
+                Id = "shell.escape-back",
+                VisibleInOverview = false,
+                Remappable = false,
+                ContextGroup = "shell",
+                AllowBareKeys = true,
+                EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
+                SyncMenuAccelerator = false
+            });
+    }
+
+    protected override void BindActions()
+    {
+        Actions.AddToggle(
+            "toggle-queue",
+            false,
+            active =>
+            {
+                _queueSidebarOpen = active;
+                QueueSplitView.ShowSidebar = active;
+            },
+            shortcut: "<Control><Shift>q",
+            metadata: new CommandMetadata
+            {
+                Id = SilverScreenCommands.ToggleShellQueue,
+                Title = "Toggle Queue Sidebar",
+                Category = "Queue and playlists",
+                CategoryOrder = 60,
+                Order = 1
+            });
+    }
+
+    // --- Unified Window Commands (single source of truth for menus, buttons, and Adw.ShortcutsDialog) ---
+
+    [Action("win.preferences",
+        ShortcutId = SilverScreenCommands.Preferences,
+        Title = "Preferences",
+        Category = "General",
+        CategoryOrder = 0,
+        Order = 10,
+        Shortcut = "<Control>comma")]
+    private void OpenPreferences()
+    {
+        Root.PresentDialog<PreferencesDialog>(Context);
+    }
+
+    [Action("win.shortcuts",
+        ShortcutId = SilverScreenCommands.Shortcuts,
+        Title = "Keyboard Shortcuts",
+        Category = "General",
+        CategoryOrder = 0,
+        Order = 20,
+        Shortcut = "<Control>question")]
+    private void OpenShortcutsDialog()
+    {
+        Root.PresentShortcutsDialog(Context, new AdwaitaShortcutsOptions
+        {
+            IncludeUnassigned = false,
+            OnlyActive = false
+        });
+    }
+
+    [Action("win.about",
+        ShortcutId = SilverScreenCommands.About,
+        Title = "About SilverScreen",
+        Category = "General",
+        CategoryOrder = 0,
+        Order = 30,
+        VisibleInOverview = false)]
+    private void OpenAbout()
+    {
+        ApplicationMetadata.PresentAboutDialog(Root);
+    }
+
+    [Action("win.go-back",
+        ShortcutId = SilverScreenCommands.GoBack,
+        Title = "Go Back",
+        Category = "Navigation",
+        CategoryOrder = 10,
+        Order = 1,
+        Shortcut = "<Alt>Left")]
+    private void GoBack()
+    {
+        if (navigator.IsInPlayer || !navigator.CanGoBack)
+            return;
+        navigator.GoBack();
+    }
+
+    [Action("win.refresh",
+        ShortcutId = SilverScreenCommands.Refresh,
+        Title = "Refresh Active Page",
+        Category = "Navigation",
+        CategoryOrder = 10,
+        Order = 2,
+        Shortcut = "<Control>r|F5")]
+    private void RefreshActivePage()
+    {
+        refreshCoordinator.RefreshActivePageAsync().FireAndForget(Logger);
+    }
+
+    [Action("win.focus-search",
+        ShortcutId = SilverScreenCommands.FocusSearch,
+        Title = "Search YouTube",
+        Category = "Navigation",
+        CategoryOrder = 10,
+        Order = 3,
+        Shortcut = "<Control>l|<Control>f")]
+    private void FocusSearch()
+    {
+        if (navigator.IsInPlayer)
+            return;
+        if (HeaderBarHost.MountedView is ShellHeaderBarView header)
+            header.OpenSearch();
+    }
+
+    private async Task<EmbeddedPlayerView?> EnsureEmbeddedPlayerAsync()
+    {
+        if (IsRetired)
+            return null;
+
         if (_embeddedPlayer is not null)
             return _embeddedPlayer;
 
-        App.EnsurePlayerStylesInstalled();
-        var embedded = new EmbeddedPlayerView(_navigationService, _playerDependencies.Value, _notificationService);
-        _embeddedPlayer = embedded;
-        _embeddedPlayerPresenter.Attach(embedded);
-        player_host.Append(embedded.Widget);
-        return embedded;
+        var mounted = await EmbeddedPlayerHost.LoadAsync();
+        _embeddedPlayer = mounted;
+        playerPresenter.Attach(mounted);
+        return mounted;
+
     }
 
-    private void SetupDesktopBackShortcuts()
+    private async Task SetPlayerVisibleAsync(bool visible)
     {
-        var key = EventControllerKey.New();
-        key.SetPropagationPhase(PropagationPhase.Bubble);
-        Lifetime.Attach(Widget, key, c => c.OnKeyPressed += OnKeyPressed, c => c.OnKeyPressed -= OnKeyPressed);
+        if (IsRetired)
+            return;
 
-        var mouse = GestureClick.New();
-        mouse.SetButton(0);
-        Lifetime.Attach(Widget, mouse, c => c.OnPressed += OnMousePressed, c => c.OnPressed -= OnMousePressed);
-    }
-
-    private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
-    {
-        return Widget.GetFocus() is not (Editable or TextView) &&
-               (((args.State & ModifierType.AltMask) != 0 && args.Keyval == Constants.KEY_Left) ||
-                (args.Keyval == Constants.KEY_Escape && _navigationService.CurrentPage != NavigationPage.Player)) &&
-               _navigationService.CanGoBack && _navigationService.GoBack();
-    }
-
-    private void OnMousePressed(GestureClick sender, GestureClick.PressedSignalArgs args)
-    {
-        if (sender.GetCurrentButton() != 8 || !_navigationService.CanGoBack) return;
-        _navigationService.GoBack();
-        sender.SetState(EventSequenceState.Claimed);
-    }
-
-    private void OnNavigationPageChanged(object? sender, NavigationPageChangedEventArgs e)
-    {
-        if (_closed) return;
-        if (e.CurrentPage == NavigationPage.Player)
+        if (visible)
         {
-            EnsureEmbeddedPlayer();
-            if (_account.Preferences.GetPreferences().OpenInFullscreen)
-                Widget.Fullscreen();
+            ViewShortcuts.Remove("shell-escape-back");
+            var player = await EnsureEmbeddedPlayerAsync();
+            MainStack.VisibleChildName = "player";
+            player?.Activate();
+            if (account.Preferences.GetPreferences().OpenInFullscreen)
+                Root.Fullscreen();
         }
-        else if (e.PreviousPage == NavigationPage.Player)
+        else
         {
-            Widget.Unfullscreen();
+            _embeddedPlayer?.Deactivate();
+            MainStack.VisibleChildName = "shell";
+            Root.Unfullscreen();
+            EnableShellEscapeShortcut();
         }
     }
 
-    private void RegisterApplicationActions()
+    private void OnExternalQuerySubmitted(string query)
     {
-        Add("preferences", () =>
+        ViewAsync.Post(() =>
         {
-            var d = new PreferencesDialog(_account.Preferences);
-            d.SaveFailed += (_, msg) => _notificationService.ShowToast(msg);
-            d.Widget.Present(Widget);
+            if (IsRetired)
+                return;
+            navigator.NavigateToSearch(query);
+            Root.Present();
         });
-        Add("about", () => ApplicationMetadata.PresentAboutDialog(Widget));
-        Add("quit", Widget.Close);
-        return;
+    }
 
-        void Add(string name, Action act)
-        {
-            var a = Lifetime.Own(SimpleAction.New(name, null));
-            a.OnActivate += (_, _) => act();
-            Widget.AddAction(a);
-        }
+    private void OnQueueCloseRequested(object? sender, EventArgs e)
+    {
+        QueueSplitView.ShowSidebar = false;
+    }
+
+    private void OnQueuePlayFailed(object? sender, string error)
+    {
+        notifications.ShowToast(error);
     }
 
     private void OnDownloadJobCompleted(object? sender, DownloadJobEventArgs e)
@@ -221,138 +329,11 @@ public partial class MainWindow : WindowBase<ApplicationWindow>
         var dest = e.Job.Options.DestinationKind == DownloadDestinationKind.Library
             ? "Library"
             : e.Job.TargetDirectory;
-        _notificationService.ShowToast($"Downloaded “{e.Job.Video.Title}” to {dest}");
+        notifications.ShowToast($"Downloaded “{e.Job.Video.Title}” to {dest}");
     }
 
     private void OnDownloadJobFailed(object? sender, DownloadJobEventArgs e)
     {
-        _notificationService.ShowToast($"Download failed for “{e.Job.Video.Title}”");
-    }
-
-    private bool OnCloseRequest(Window sender, EventArgs args)
-    {
-        if (_closed) return false;
-        _closed = true;
-        var p = _account.Preferences.GetPreferences();
-        p.WindowMaximized = Widget.Maximized;
-        if (!Widget.Maximized && Widget.GetWidth() is var w and > 0 && Widget.GetHeight() is var h and > 0)
-            (p.WindowWidth, p.WindowHeight) = (w, h);
-        _account.Preferences.SavePreferences(p);
-        Dispose();
-        return false;
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            if (_notificationService is NotificationService notify) notify.DetachToastOverlay(toast_overlay);
-            (_navigationService as IDisposable)?.Dispose();
-            _shellHeaderBar.Dispose();
-            _navigationHost.Dispose();
-            _queueView.Dispose();
-            _queueViewModel.Dispose();
-            _searchViewModel.Dispose();
-            _embeddedPlayerPresenter.Detach();
-            _embeddedPlayer?.Dispose();
-            _embeddedPlayer = null;
-            _disposeApplicationServices();
-        }
-
-        base.Dispose(disposing);
-    }
-
-    private sealed class LazyPlaybackService(Lazy<IPlaybackService> inner) : IPlaybackService
-    {
-        public Task<string> PlayAsync(PlaybackRequest request)
-        {
-            return inner.Value.PlayAsync(request);
-        }
-
-        public Task<string> PlayAlternateAsync(PlaybackRequest request)
-        {
-            return inner.Value.PlayAlternateAsync(request);
-        }
-    }
-
-    private sealed class LazyEmbeddedPlayerPresenter(MainWindow owner) : IEmbeddedPlayerPresenter
-    {
-        private EmbeddedPlayerView? _attached;
-        private EventHandler? _playbackStateChanged;
-
-        public bool HasMedia => _attached?.HasMedia ?? false;
-        public bool IsPaused => _attached?.IsPaused ?? true;
-
-        public event EventHandler? PlaybackStateChanged
-        {
-            add => _playbackStateChanged += value;
-            remove => _playbackStateChanged -= value;
-        }
-
-        public Task<string> PresentAsync(PlaybackRequest request)
-        {
-            if (_attached is not null || MainContext.Default().IsOwner())
-                return owner.EnsureEmbeddedPlayer().PresentAsync(request);
-
-            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Functions.IdleAdd(0, () =>
-            {
-                if (owner._closed)
-                {
-                    tcs.TrySetResult("Window closed.");
-                    return false;
-                }
-
-                try
-                {
-                    var task = owner.EnsureEmbeddedPlayer().PresentAsync(request);
-                    task.ContinueWith(completed =>
-                    {
-                        if (completed.IsFaulted)
-                            tcs.TrySetException(completed.Exception!.InnerExceptions);
-                        else if (completed.IsCanceled)
-                            tcs.TrySetCanceled();
-                        else
-                            tcs.TrySetResult(completed.Result);
-                    }, TaskScheduler.Default);
-                }
-                catch (Exception ex)
-                {
-                    tcs.TrySetException(ex);
-                }
-
-                return false;
-            });
-            return tcs.Task;
-        }
-
-        public Task TogglePauseAsync()
-        {
-            return _attached is not null ? _attached.TogglePauseAsync() : Task.CompletedTask;
-        }
-
-        public void Attach(EmbeddedPlayerView embeddedPlayer)
-        {
-            if (ReferenceEquals(_attached, embeddedPlayer))
-                return;
-
-            _attached = embeddedPlayer;
-            embeddedPlayer.PlaybackStateChanged += OnInnerPlaybackStateChanged;
-        }
-
-        public void Detach()
-        {
-            if (_attached is null)
-                return;
-
-            _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
-            _attached = null;
-            _playbackStateChanged = null;
-        }
-
-        private void OnInnerPlaybackStateChanged(object? sender, EventArgs e)
-        {
-            _playbackStateChanged?.Invoke(sender, e);
-        }
+        notifications.ShowToast($"Download failed for “{e.Job.Video.Title}”");
     }
 }

@@ -1,5 +1,3 @@
-using Adw;
-
 namespace SilverScreen.Shell.Notifications;
 
 /// <summary>
@@ -11,9 +9,4 @@ public interface INotificationService
     ///     Shows a transient text toast to the user, sanitizing sensitive content and marshalling to the main thread.
     /// </summary>
     void ShowToast(string message);
-
-    /// <summary>
-    ///     Shows an existing Libadwaita toast instance, marshalling to the main thread.
-    /// </summary>
-    void ShowToast(Toast toast);
 }

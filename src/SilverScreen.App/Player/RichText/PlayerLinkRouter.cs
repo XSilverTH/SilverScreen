@@ -3,7 +3,6 @@ using System.Globalization;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Player;
 
 namespace SilverScreen.Player.RichText;
 
@@ -12,7 +11,7 @@ namespace SilverScreen.Player.RichText;
 ///     hashtags search in-app, supported YouTube links navigate in-app, and
 ///     everything else opens in the system browser.
 /// </summary>
-internal sealed class PlayerLinkRouter(
+public sealed class PlayerLinkRouter(
     Action<double> seekRequested,
     Action<VideoSummary> videoRequested,
     Action<string, string> channelRequested,
@@ -20,20 +19,6 @@ internal sealed class PlayerLinkRouter(
     Action<string> externalRequested)
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerLinkRouter>();
-
-    public PlayerLinkRouter(
-        INavigationService navigation,
-        IPlaybackService playback,
-        Action<double> seekRequested,
-        Action<string>? externalRequested = null)
-        : this(
-            seekRequested,
-            video => playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger),
-            (url, name) => navigation.NavigateToChannel(url, name),
-            tag => navigation.NavigateToSearch("#" + tag),
-            externalRequested ?? (_ => { }))
-    {
-    }
 
     public bool Activate(string? uri)
     {

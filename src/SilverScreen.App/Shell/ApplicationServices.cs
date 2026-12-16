@@ -1,8 +1,10 @@
-using GLib;
+using Giral;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using SilverScreen.Account.Auth;
 using SilverScreen.Account.Profile;
+using SilverScreen.Browsing.Components;
 using SilverScreen.Browsing.Home;
 using SilverScreen.Browsing.Search;
 using SilverScreen.Core.Account.Profile;
@@ -33,6 +35,7 @@ using SilverScreen.Infrastructure.Player.Comments;
 using SilverScreen.Infrastructure.Preferences;
 using SilverScreen.Infrastructure.Queue;
 using SilverScreen.Infrastructure.YouTube;
+using SilverScreen.Queue;
 
 namespace SilverScreen.Shell;
 
@@ -54,7 +57,7 @@ public sealed record AccountServices(
     IQueueService Queue,
     INativeAuthService Auth);
 
-/// <summary>Registers the application's production services.</summary>
+/// <summary>Registers SilverScreen's domain, infrastructure, and window-scoped presentation services.</summary>
 public static class ApplicationServiceCollectionExtensions
 {
     public static IServiceCollection AddSilverScreenServices(
@@ -64,15 +67,12 @@ public static class ApplicationServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        // --- Application-wide singletons (domain & infrastructure) ---
         services.AddSingleton(configuration);
-        services.AddSingleton<IPreferencesService, FilePreferencesService>();
+        services.TryAddSingleton<IPreferencesService, FilePreferencesService>();
+        services.AddSingleton<IWindowStateStore, PreferencesWindowStateStore>();
         services.AddSingleton<IQueueService, QueueService>();
-        services.AddSingleton<NavigationService>(static _ => new NavigationService());
-        services.AddSingleton<INavigationService>(static provider =>
-            provider.GetRequiredService<NavigationService>());
-        services.AddSingleton<NotificationService>(static _ => new NotificationService());
-        services.AddSingleton<INotificationService>(static provider =>
-            provider.GetRequiredService<NotificationService>());
+
         services.AddSingleton<SecretServiceSessionService>(static provider =>
             new SecretServiceSessionService(provider.GetRequiredService<IAccountProfileService>));
         services.AddSingleton<ISessionService>(static provider =>
@@ -81,6 +81,7 @@ public static class ApplicationServiceCollectionExtensions
             provider.GetRequiredService<SecretServiceSessionService>());
         services.AddSingleton<ICookieFileProvider>(static provider =>
             provider.GetRequiredService<SecretServiceSessionService>());
+
         services.AddSingleton<YouTubeClientProvider>();
         services.AddSingleton<IYouTubeClientProvider>(static provider =>
             provider.GetRequiredService<YouTubeClientProvider>());
@@ -95,6 +96,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IPlaybackService, ExternalMpvPlaybackService>();
         services.AddSingleton(static provider =>
             new Lazy<IPlaybackService>(provider.GetRequiredService<IPlaybackService>));
+
         services.AddSingleton<ISearchService, YoutubeApiSearchService>();
         services.AddSingleton<ISearchSuggestionService, YoutubeApiSearchSuggestionService>();
         services.AddSingleton<IChannelService, YoutubeApiChannelService>();
@@ -115,6 +117,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IAuthenticatedSubscriptionsService, YoutubeApiSubscriptionsService>();
         services.AddSingleton<HomeFeedCoordinator>();
         services.AddSingleton<RuntimeDependencyDiagnostics>();
+
         services.AddSingleton(static provider => new BrowsingServices(
             provider.GetRequiredService<ISearchService>(),
             provider.GetRequiredService<ISearchSuggestionService>(),
@@ -130,32 +133,99 @@ public static class ApplicationServiceCollectionExtensions
             provider.GetRequiredService<IPreferencesService>(),
             provider.GetRequiredService<IQueueService>(),
             provider.GetRequiredService<INativeAuthService>()));
-        services.AddSingleton<PlayerDependencies>();
-        services.AddSingleton(static provider =>
+        // --- Window-scoped presentation services (one isolated set per MainWindow) ---
+        services.AddScoped<PlayerDependencies>();
+        services.AddScoped(static provider =>
             new Lazy<PlayerDependencies>(provider.GetRequiredService<PlayerDependencies>));
-        services.AddSingleton<ShellRefreshCoordinator>();
-        services.AddSingleton<IShellRefreshCoordinator>(static provider =>
+        services.AddScoped<NotificationService>();
+        services.AddScoped<INotificationService>(static provider =>
+            provider.GetRequiredService<NotificationService>());
+        services.AddScoped<ShellNavigator>();
+        services.AddScoped<INavigationService>(static provider =>
+            provider.GetRequiredService<ShellNavigator>());
+        services.AddScoped<ShellRefreshCoordinator>();
+        services.AddScoped<IShellRefreshCoordinator>(static provider =>
             provider.GetRequiredService<ShellRefreshCoordinator>());
-        services.AddSingleton(static provider => new AccountViewModel(
-            provider.GetRequiredService<IAccountProfileService>(),
-            provider.GetRequiredService<ISessionService>(),
-            DispatchToMainThread));
+        services.AddScoped<WindowEmbeddedPlayerPresenter>();
+        services.AddScoped<IEmbeddedPlayerPresenter>(static provider =>
+            provider.GetRequiredService<WindowEmbeddedPlayerPresenter>());
+        services.AddScoped<IPlaybackModeRoutingService>(static provider =>
+            new PlaybackModeRoutingService(
+                provider.GetRequiredService<IPreferencesService>(),
+                new LazyPlaybackService(provider.GetRequiredService<Lazy<IPlaybackService>>()),
+                provider.GetRequiredService<IEmbeddedPlayerPresenter>(),
+                provider.GetRequiredService<ILibraryService>(),
+                provider.GetRequiredService<INotificationService>()));
+        services.AddScoped<AccountViewModel>(static provider =>
+        {
+            var dispatcher = provider.GetService<IUiDispatcher>();
+            Action<Action>? dispatch = dispatcher is not null
+                ? action =>
+                {
+                    try
+                    {
+                        if (dispatcher.CheckAccess()) action();
+                        else dispatcher.Post(action);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                }
+                : null;
+            return new AccountViewModel(
+                provider.GetRequiredService<IAccountProfileService>(),
+                provider.GetRequiredService<ISessionService>(),
+                dispatch);
+        });
+        services.AddScoped<QueueViewModel>(static provider => new QueueViewModel(
+            provider.GetRequiredService<IQueueService>(),
+            provider.GetRequiredService<IPlaybackModeRoutingService>(),
+            provider.GetRequiredService<IPreferencesService>(),
+            provider.GetRequiredService<IDownloadService>(),
+            provider.GetRequiredService<INotificationService>()));
+        services.AddScoped<SearchViewModel>(static provider =>
+        {
+            var nav = provider.GetRequiredService<INavigationService>();
+            var vm = new SearchViewModel(
+                provider.GetRequiredService<ISearchService>(),
+                provider.GetRequiredService<IPlaybackModeRoutingService>(),
+                provider.GetRequiredService<ISearchSuggestionService>())
+            {
+                OpenChannelRequested = channelTarget =>
+                {
+                    var url = channelTarget.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                        ? channelTarget
+                        : $"https://www.youtube.com/{channelTarget.TrimStart('/')}";
+                    nav.NavigateToChannel(url);
+                    return Task.CompletedTask;
+                }
+            };
+            return vm;
+        });
+        services.AddScoped<VideoCardServices>(static provider => new VideoCardServices(
+            provider.GetRequiredService<IThumbnailService>(),
+            provider.GetRequiredService<INavigationService>(),
+            provider.GetRequiredService<IPlaybackModeRoutingService>(),
+            provider.GetRequiredService<IQueueService>(),
+            provider.GetRequiredService<INotificationService>(),
+            provider.GetRequiredService<ILibraryService>(),
+            provider.GetRequiredService<IDownloadService>(),
+            provider.GetRequiredService<IPreferencesService>()));
+
         return services;
     }
 
-    private static void DispatchToMainThread(Action action)
+    private sealed class LazyPlaybackService(Lazy<IPlaybackService> inner) : IPlaybackService
     {
-        if (MainContext.Default().IsOwner())
+        public Task<string> PlayAsync(PlaybackRequest request)
         {
-            action();
-            return;
+            return inner.Value.PlayAsync(request);
         }
 
-        Functions.IdleAdd(0, () =>
+        public Task<string> PlayAlternateAsync(PlaybackRequest request)
         {
-            action();
-            return false;
-        });
+            return inner.Value.PlayAlternateAsync(request);
+        }
     }
 
     private sealed class LazyDiscordPresenceService(
@@ -195,7 +265,7 @@ public static class ApplicationServiceCollectionExtensions
     }
 }
 
-/// <summary>Builds the application's production service provider.</summary>
+/// <summary>Builds a standalone service provider (primarily for unit testing).</summary>
 public static class ApplicationComposition
 {
     public static ServiceProvider CreateServiceProvider(ApplicationConfiguration configuration)
@@ -215,7 +285,6 @@ public static class ApplicationComposition
 
     internal static void SweepStaleTemporaryFiles()
     {
-        // Best-effort orphan cleanup for crashed/short-lived cookie and IPC entries; never fails startup.
         try
         {
             TemporaryCookieFile.SweepStale();

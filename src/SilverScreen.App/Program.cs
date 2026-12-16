@@ -1,45 +1,27 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Adw;
+using Gdk;
+using Giral;
+using Giral.Adwaita;
+using Gtk;
+using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using Serilog.Events;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Core.Common;
-using XSTH.Blueprint.Helpers;
+using SilverScreen.Infrastructure.Preferences;
+using ApplicationMetadata = SilverScreen.Shell.ApplicationMetadata;
 
-if (args.Length > 0 && args.Contains("--auth")) return RunAuthHelper();
+if (args.Length > 0 && args.Contains("--auth"))
+    return RunAuthHelper();
 
 var applicationConfiguration = ApplicationConfiguration.FromEnvironment();
-var applicationStateDirectory = ApplicationPaths.StateAppDirectory;
-var logDirectory = Path.Combine(applicationStateDirectory, "logs");
-try
-{
-    Directory.CreateDirectory(logDirectory);
-    Log.Logger = new LoggerConfiguration()
-        .MinimumLevel.Is(ResolveLogLevel(applicationConfiguration.LogLevelOverride))
-        .WriteTo.Console()
-        .WriteTo.File(
-            Path.Combine(logDirectory, $"{ApplicationPaths.Slug}-.log"),
-            rollingInterval: RollingInterval.Day,
-            retainedFileCountLimit: 14)
-        .CreateLogger();
-}
-catch (Exception setupException)
-{
-    // Headless/read-only homes must never fail startup: fall back to console-only logging.
-    Console.Error.WriteLine(
-        $"{ApplicationPaths.Name}: file log setup failed ({setupException.Message}); continuing with console logging.");
-    Log.Logger = new LoggerConfiguration()
-        .MinimumLevel.Is(ResolveLogLevel(applicationConfiguration.LogLevelOverride))
-        .CreateLogger();
-}
+ConfigureLogging(applicationConfiguration);
 
-IServiceProvider? serviceProvider = null;
-var servicesHandedToApplication = false;
 try
 {
-    serviceProvider = ApplicationComposition.CreateServiceProvider(applicationConfiguration);
     Log.Information(
         "Starting SilverScreen {Version} on {RuntimeIdentifier} ({OSArchitecture}, {Framework})",
         ApplicationMetadata.Version,
@@ -47,16 +29,118 @@ try
         RuntimeInformation.OSArchitecture,
         RuntimeInformation.FrameworkDescription);
 
-    Module.Initialize();
-    GResourceHelper.RegisterAssemblyResources(typeof(Program).Assembly);
+    var preferencesService = new FilePreferencesService();
+    var shortcutStore = new PreferencesShortcutOverrideStore(() => preferencesService);
 
-    var app = App.NewWithProperties([]);
-    app.UseServices(serviceProvider);
-    var initialQuery = args.FirstOrDefault(static a => !a.StartsWith('-'));
-    if (!string.IsNullOrWhiteSpace(initialQuery))
-        app.SetInitialQuery(initialQuery);
-    servicesHandedToApplication = true;
-    return app.RunWithSynchronizationContext(args);
+    var builder = AdwaitaApplication.CreateBuilder(ApplicationMetadata.ApplicationId, args);
+    builder.Services.AddSingleton<IPreferencesService>(preferencesService);
+    builder.Services.AddSilverScreenServices(applicationConfiguration);
+    builder.Services.AddSingleton<InitialQueryState>();
+
+    builder
+        .UseMetadata(
+            ApplicationMetadata.ApplicationName,
+            ApplicationMetadata.Version,
+            ApplicationMetadata.IconName)
+        .UseCss("Styles/main.css")
+        .UseCss("Styles/player.css")
+        .UseIconPath("Assets")
+        .UseShortcutOverrides(shortcutStore)
+        .UseErrorHandling(static errors => errors
+            .OnError(static report =>
+            {
+                Log.Error(
+                    report.Exception,
+                    "Unhandled Giral error in {Subsystem}/{Operation} ({Phase})",
+                    report.Subsystem,
+                    report.Operation,
+                    report.Phase);
+            })
+            .WithPolicy(static report => report.Phase == ErrorPhase.Startup
+                ? ErrorDisposition.StopApplication
+                : ErrorDisposition.Continue))
+        .ConfigureActions(static (actions, context) =>
+        {
+            actions.Add(
+                "quit",
+                () => context.Get<RunningApplication>().RequestStop(),
+                shortcut: "<Control>q",
+                metadata: new CommandMetadata
+                {
+                    Id = SilverScreenCommands.Quit,
+                    Title = "Quit",
+                    Description = "Quit SilverScreen",
+                    Category = "General",
+                    CategoryOrder = 0,
+                    Order = 99
+                });
+        })
+        .UseStartup((context, ct) =>
+        {
+            var appearance = new Appearance(context);
+            var currentTheme = preferencesService.GetPreferences().ThemeMode;
+            ApplyTheme(appearance, currentTheme);
+
+            EventHandler<AppPreferences> onPrefsChanged = (_, updated) =>
+            {
+                if (!context.Lifetime.IsActive || updated.ThemeMode == currentTheme)
+                    return;
+                currentTheme = updated.ThemeMode;
+                if (context.Dispatcher.CheckAccess())
+                {
+                    ApplyTheme(appearance, updated.ThemeMode);
+                    return;
+                }
+
+                try
+                {
+                    context.Async.Post(() => ApplyTheme(appearance, updated.ThemeMode));
+                }
+                catch (InvalidOperationException)
+                {
+                    // Dispatcher stopping during shutdown.
+                }
+            };
+            preferencesService.PreferencesChanged += onPrefsChanged;
+            context.Lifetime.OnRetire(() => preferencesService.PreferencesChanged -= onPrefsChanged);
+
+            if (Display.GetDefault() is { } display)
+                // KDE Plasma writes gtk-primary-button-warps-slider=false into gtk-4.0/settings.ini.
+                // Restore GTK's default click-to-seek behavior for timeline and volume sliders.
+                Settings.GetForDisplay(display).GtkPrimaryButtonWarpsSlider = true;
+
+            var initialPreferences = preferencesService.GetPreferences();
+            _ = Task.Run(() =>
+            {
+                ApplicationComposition.SweepStaleTemporaryFiles();
+                LogExternalDependencyVersions(initialPreferences);
+            }, ct);
+
+            return Task.CompletedTask;
+        })
+        .UseCommandLine(static (app, commandArgs) =>
+        {
+            if (commandArgs.Contains("--smoke"))
+            {
+                app.OpenWindow();
+                app.StartupContext.Async.Delay(TimeSpan.FromMilliseconds(350), () =>
+                {
+                    Console.WriteLine("silverscreen: smoke ok");
+                    app.RequestStop();
+                });
+                return 0;
+            }
+
+            var query = commandArgs.FirstOrDefault(static a => !a.StartsWith('-'));
+            if (!string.IsNullOrWhiteSpace(query))
+                app.StartupContext.Services.GetRequiredService<InitialQueryState>().Submit(query);
+
+            app.Activate();
+            return 0;
+        })
+        .UseMainWindow<MainWindow>();
+
+    return builder.Build().Run();
 }
 catch (Exception exception)
 {
@@ -65,10 +149,43 @@ catch (Exception exception)
 }
 finally
 {
-    if (!servicesHandedToApplication)
-        (serviceProvider as IDisposable)?.Dispose();
     Log.Information("Stopping {ApplicationName}", ApplicationPaths.Name);
     Log.CloseAndFlush();
+}
+
+static void ApplyTheme(Appearance appearance, ThemeMode mode)
+{
+    appearance.Scheme = mode switch
+    {
+        ThemeMode.Light => ColorScheme.ForceLight,
+        ThemeMode.Dark => ColorScheme.ForceDark,
+        _ => ColorScheme.Default
+    };
+}
+
+static void ConfigureLogging(ApplicationConfiguration configuration)
+{
+    var logDirectory = Path.Combine(ApplicationPaths.StateAppDirectory, "logs");
+    try
+    {
+        Directory.CreateDirectory(logDirectory);
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Is(ResolveLogLevel(configuration.LogLevelOverride))
+            .WriteTo.Console()
+            .WriteTo.File(
+                Path.Combine(logDirectory, $"{ApplicationPaths.Slug}-.log"),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14)
+            .CreateLogger();
+    }
+    catch (Exception setupException)
+    {
+        Console.Error.WriteLine(
+            $"{ApplicationPaths.Name}: file log setup failed ({setupException.Message}); continuing with console logging.");
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Is(ResolveLogLevel(configuration.LogLevelOverride))
+            .CreateLogger();
+    }
 }
 
 static LogEventLevel ResolveLogLevel(string? logLevelOverride)
@@ -83,12 +200,12 @@ static LogEventLevel ResolveLogLevel(string? logLevelOverride)
     };
 }
 
-internal partial class Program
+internal abstract partial class Program
 {
     [LibraryImport("auth_helper", EntryPoint = "run_auth_helper")]
     private static partial int RunAuthHelper();
 
-    internal static void LogExternalDependencyVersions(AppPreferences preferences)
+    private static void LogExternalDependencyVersions(AppPreferences preferences)
     {
         LogToolVersion("yt-dlp", preferences.YtDlpExecutablePath, AppPreferences.DefaultYtDlpExecutablePath,
             "--version",
@@ -154,7 +271,6 @@ internal partial class Program
         }
         catch
         {
-            // Missing binary, permission denied, etc. The caller logs a warning.
             return null;
         }
     }

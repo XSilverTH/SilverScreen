@@ -12,22 +12,38 @@ Gtk.Box SubscriptionsChannelPillView {
     "subscriptions-channel-item",
   ]
 
-  Gtk.Overlay avatar_overlay {
+  Gtk.Stack avatar_stack {
     width-request: 56;
     height-request: 56;
     halign: center;
     valign: center;
+    transition-type: none;
 
     styles [
       "subscriptions-channel-avatar",
     ]
 
-    child: Gtk.Image placeholder_avatar {
-      icon-name: "avatar-default-symbolic";
-      pixel-size: 32;
-      halign: center;
-      valign: center;
-    };
+    Gtk.StackPage {
+      name: "placeholder";
+
+      child: Gtk.Image placeholder_avatar {
+        icon-name: "avatar-default-symbolic";
+        pixel-size: 32;
+        halign: center;
+        valign: center;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "picture";
+
+      child: Gtk.Picture avatar_picture {
+        content-fit: cover;
+        width-request: 56;
+        height-request: 56;
+        can-shrink: true;
+      };
+    }
   }
 
   Gtk.Label name_label {

@@ -1,8 +1,10 @@
+using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Common;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 using Point = Graphene.Point;
+using Range = Gtk.Range;
 
 namespace SilverScreen.Player.Timeline;
 
@@ -43,8 +45,6 @@ public class PlayerTimelineState(
         IsLive = isLive;
         if (expectedDuration is { } duration && duration > TimeSpan.Zero) Duration = duration;
     }
-
-    // --- Timeline State Management & Seeking Reconciliation ---
 
     public void SetDuration(TimeSpan duration)
     {
@@ -122,8 +122,6 @@ public class PlayerTimelineState(
         ExpectedDuration = null;
     }
 
-    // --- Scrubbing Lifecycle ---
-
     public void BeginScrub(double initialTimelineValue)
     {
         IsScrubbing = true;
@@ -177,8 +175,6 @@ public class PlayerTimelineState(
         LastThrottledSeekTime = _getTickCount();
     }
 
-    // --- Chapter Hit-Testing ---
-
     public LibMpvChapter? GetChapterAt(TimeSpan position)
     {
         return GetChapterAt(position, Chapters);
@@ -207,8 +203,6 @@ public class PlayerTimelineState(
         return Math.Clamp(Math.Round(trackPos - markerWidth / 2d), 0, Math.Max(0, hostWidth - markerWidth));
     }
 
-    // --- Scrub Cue Badge Geometry ---
-
     public static double CalculateScrubCueBadgePosition(
         double pointerX,
         double cueWidth,
@@ -219,9 +213,10 @@ public class PlayerTimelineState(
         return Math.Clamp(pointerX - cueWidth / 2d, margin, Math.Max(margin, hostWidth - cueWidth - margin));
     }
 
-    // --- Time Formatting & Progress Fraction Math ---
-
-    public static string FormatTime(TimeSpan value) => TimeFormatting.FormatClockDuration(value, clampNegative: true);
+    public static string FormatTime(TimeSpan value)
+    {
+        return TimeFormatting.FormatClockDuration(value, true);
+    }
 
     public static string FormatDelta(TimeSpan delta)
     {
@@ -244,11 +239,11 @@ public class PlayerTimelineState(
     }
 }
 
-internal sealed class PlayerTimelineController : IDisposable
+internal sealed class PlayerTimelineController
 {
+    private readonly AsyncScope _async;
     private readonly Label _durationLabel;
-
-    private readonly DisposeScope _lifetime = new();
+    private readonly LifetimeScope _lifetime;
     private readonly Label _positionLabel;
     private readonly Action _registerActivity;
     private readonly Label _scrubChapterLabel;
@@ -264,10 +259,12 @@ internal sealed class PlayerTimelineController : IDisposable
     private double _lastRangeMax = double.NaN;
     private bool? _lastSensitive;
     private double _lastTimelineValue = double.NaN;
-    private uint _throttledSeekSource;
+    private ScopedDelay? _throttledSeekDelay;
     private bool _updatingControls;
 
     public PlayerTimelineController(
+        LifetimeScope lifetime,
+        AsyncScope asyncScope,
         Scale timeline,
         Overlay timelineOverlay,
         Box scrubCue,
@@ -280,6 +277,8 @@ internal sealed class PlayerTimelineController : IDisposable
         Action registerActivity,
         PlayerTimelineState? state = null)
     {
+        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _timeline = timeline;
         _timelineOverlay = timelineOverlay;
         _scrubCue = scrubCue;
@@ -293,56 +292,49 @@ internal sealed class PlayerTimelineController : IDisposable
         State = state ?? new PlayerTimelineState();
 
         var timelineMotionController = EventControllerMotion.New();
-        _lifetime.Attach(_timelineOverlay, timelineMotionController,
-            c =>
-            {
-                c.OnMotion += OnTimelineMotion;
-                c.OnLeave += OnTimelineLeave;
-            },
-            c =>
-            {
-                c.OnMotion -= OnTimelineMotion;
-                c.OnLeave -= OnTimelineLeave;
-            });
+        SignalHandler<EventControllerMotion, EventControllerMotion.MotionSignalArgs> onMotion = OnTimelineMotion;
+        SignalHandler<EventControllerMotion> onLeave = OnTimelineLeave;
+        timelineMotionController.OnMotion += onMotion;
+        timelineMotionController.OnLeave += onLeave;
+        _timelineOverlay.AddController(timelineMotionController);
 
         var timelineDragGesture = GestureDrag.New();
         timelineDragGesture.Button = 1;
         timelineDragGesture.SetPropagationPhase(PropagationPhase.Capture);
-        _lifetime.Attach(_timeline, timelineDragGesture,
-            c =>
-            {
-                c.OnDragBegin += OnTimelineDragBegin;
-                c.OnDragUpdate += OnTimelineDragUpdate;
-                c.OnDragEnd += OnTimelineDragEnd;
-            },
-            c =>
-            {
-                c.OnDragBegin -= OnTimelineDragBegin;
-                c.OnDragUpdate -= OnTimelineDragUpdate;
-                c.OnDragEnd -= OnTimelineDragEnd;
-            });
+        SignalHandler<GestureDrag, GestureDrag.DragBeginSignalArgs> onDragBegin = OnTimelineDragBegin;
+        SignalHandler<GestureDrag, GestureDrag.DragUpdateSignalArgs> onDragUpdate = OnTimelineDragUpdate;
+        SignalHandler<GestureDrag, GestureDrag.DragEndSignalArgs> onDragEnd = OnTimelineDragEnd;
+        timelineDragGesture.OnDragBegin += onDragBegin;
+        timelineDragGesture.OnDragUpdate += onDragUpdate;
+        timelineDragGesture.OnDragEnd += onDragEnd;
+        _timeline.AddController(timelineDragGesture);
 
-        _lifetime.Track(
-            () => _timeline.OnValueChanged += OnTimelineValueChanged,
-            () => _timeline.OnValueChanged -= OnTimelineValueChanged);
+        SignalHandler<Range> onValueChanged = OnTimelineValueChanged;
+        _timeline.OnValueChanged += onValueChanged;
+
+        _lifetime.OnRetire(() =>
+        {
+            CancelThrottledSeek();
+            timelineMotionController.OnMotion -= onMotion;
+            timelineMotionController.OnLeave -= onLeave;
+            _timelineOverlay.RemoveController(timelineMotionController);
+
+            timelineDragGesture.OnDragBegin -= onDragBegin;
+            timelineDragGesture.OnDragUpdate -= onDragUpdate;
+            timelineDragGesture.OnDragEnd -= onDragEnd;
+            _timeline.RemoveController(timelineDragGesture);
+
+            _timeline.OnValueChanged -= onValueChanged;
+        });
     }
 
     public bool IsScrubbing => State.IsScrubbing;
-
     public TimeSpan PlaybackPosition => State.PlaybackPosition;
-
     private PlayerTimelineState State { get; }
-
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-        CancelThrottledSeek();
-    }
 
     public void UpdatePosition(LibMpvPlaybackState state, bool updateWidgets = true)
     {
-        if (_lifetime.IsDisposed) return;
+        if (!_lifetime.IsActive) return;
 
         var effectiveDuration = state.Duration > TimeSpan.Zero
             ? state.Duration
@@ -419,11 +411,9 @@ internal sealed class PlayerTimelineController : IDisposable
 
             var maxSeconds = effectiveDuration.TotalSeconds;
             var value = Math.Clamp(state.Position.TotalSeconds, 0, Math.Max(0, maxSeconds));
-            if (!_lastTimelineValue.Equals(value))
-            {
-                _lastTimelineValue = value;
-                _timeline.SetValue(value);
-            }
+            if (_lastTimelineValue.Equals(value)) return;
+            _lastTimelineValue = value;
+            _timeline.SetValue(value);
         }
         finally
         {
@@ -531,7 +521,7 @@ internal sealed class PlayerTimelineController : IDisposable
 
     private void OnTimelineMotion(EventControllerMotion sender, EventControllerMotion.MotionSignalArgs args)
     {
-        if (_lifetime.IsDisposed || !State.HasMedia || State.Duration <= TimeSpan.Zero || !_timeline.GetSensitive())
+        if (!_lifetime.IsActive || !State.HasMedia || State.Duration <= TimeSpan.Zero || !_timeline.GetSensitive())
         {
             _scrubCue.SetVisible(false);
             return;
@@ -601,7 +591,7 @@ internal sealed class PlayerTimelineController : IDisposable
 
     private void OnTimelineDragBegin(GestureDrag sender, GestureDrag.DragBeginSignalArgs args)
     {
-        if (_lifetime.IsDisposed || !State.HasMedia || !_timeline.GetSensitive() || State.Duration <= TimeSpan.Zero)
+        if (!_lifetime.IsActive || !State.HasMedia || !_timeline.GetSensitive() || State.Duration <= TimeSpan.Zero)
             return;
 
         State.BeginScrub(_timeline.GetValue());
@@ -647,16 +637,15 @@ internal sealed class PlayerTimelineController : IDisposable
         if (IsScrubbing)
         {
             State.UpdateScrub(targetSeconds);
-            if (State.ShouldDispatchThrottledSeek(out var delay) && _throttledSeekSource == 0)
+            if (State.ShouldDispatchThrottledSeek(out var delay) && _throttledSeekDelay is null)
                 SeekAbsolute(State.LatestScrubPositionSeconds, false);
-            else if (_throttledSeekSource == 0)
-                _throttledSeekSource = _lifetime.Timeout(delay, () =>
+            else if (_throttledSeekDelay is null)
+                _throttledSeekDelay = _async.Delay(TimeSpan.FromMilliseconds(delay), () =>
                 {
-                    _throttledSeekSource = 0;
-                    if (_lifetime.IsDisposed || !IsScrubbing) return false;
+                    _throttledSeekDelay = null;
+                    if (!_lifetime.IsActive || !IsScrubbing) return;
                     State.RecordThrottledSeekDispatched();
                     SeekAbsolute(State.LatestScrubPositionSeconds, false);
-                    return false;
                 });
         }
         else
@@ -668,8 +657,7 @@ internal sealed class PlayerTimelineController : IDisposable
 
     private void CancelThrottledSeek()
     {
-        if (_throttledSeekSource == 0) return;
-        _lifetime.Cancel(_throttledSeekSource);
-        _throttledSeekSource = 0;
+        _throttledSeekDelay?.Cancel();
+        _throttledSeekDelay = null;
     }
 }

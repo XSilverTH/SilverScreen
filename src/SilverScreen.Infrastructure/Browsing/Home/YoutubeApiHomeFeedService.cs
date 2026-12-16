@@ -6,7 +6,6 @@ using SilverScreen.Infrastructure.YouTube;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.Feeds;
-using YoutubeAPI.Models.Videos;
 using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 
 namespace SilverScreen.Infrastructure.Browsing.Home;
@@ -274,6 +273,4 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
     {
         InvalidateAndClearCachedResults();
     }
-
-
 }

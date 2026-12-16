@@ -1,23 +1,24 @@
+using Giral;
 using Gtk;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Status;
 
 /// <summary>
 ///     Encapsulates the player loading spinner, YouTube stream delay indicator, and buffering pill badge.
 /// </summary>
-public partial class PlayerLoadingView : ViewBase<Box>
+[View(Composable = true)]
+public sealed partial class PlayerLoadingView(LibMpvPlayer player) : View<Box>
 {
     private int _bufferingPercent = -1;
     private bool? _isBuffering;
     private bool? _isLoading;
     private PlayerStreamDelayController? _streamDelayController;
 
-    public void AttachPlayer(LibMpvPlayer player)
+    protected override void OnInitialized()
     {
-        _streamDelayController = Lifetime.Own(
-            new PlayerStreamDelayController(player, player_delay_revealer, player_delay_bar));
+        _streamDelayController = new PlayerStreamDelayController(
+            Lifetime, ViewAsync, player, PlayerDelayRevealer, PlayerDelayBar);
     }
 
     public void SetLoading(bool loading)
@@ -31,7 +32,7 @@ public partial class PlayerLoadingView : ViewBase<Box>
         else if (_isBuffering == true)
             SetBuffering(false, 0);
 
-        player_loading_indicator.SetVisible(loading);
+        PlayerLoadingIndicator.SetVisible(loading);
     }
 
     public void SetBuffering(bool buffering, int percent)
@@ -47,15 +48,15 @@ public partial class PlayerLoadingView : ViewBase<Box>
             if (_isLoading == true)
             {
                 _isLoading = false;
-                player_loading_indicator.SetVisible(false);
+                PlayerLoadingIndicator.SetVisible(false);
             }
 
-            player_buffering_label.SetText(percent > 0 ? $"Buffering {percent}%" : "Buffering…");
-            player_buffering_indicator.SetVisible(true);
+            PlayerBufferingLabel.SetText(percent > 0 ? $"Buffering {percent}%" : "Buffering…");
+            PlayerBufferingIndicator.SetVisible(true);
         }
         else
         {
-            player_buffering_indicator.SetVisible(false);
+            PlayerBufferingIndicator.SetVisible(false);
         }
     }
 
@@ -65,14 +66,12 @@ public partial class PlayerLoadingView : ViewBase<Box>
         if (_isLoading != false)
         {
             _isLoading = false;
-            player_loading_indicator.SetVisible(false);
+            PlayerLoadingIndicator.SetVisible(false);
         }
 
-        if (_isBuffering != false)
-        {
-            _isBuffering = false;
-            _bufferingPercent = -1;
-            player_buffering_indicator.SetVisible(false);
-        }
+        if (_isBuffering == false) return;
+        _isBuffering = false;
+        _bufferingPercent = -1;
+        PlayerBufferingIndicator.SetVisible(false);
     }
 }

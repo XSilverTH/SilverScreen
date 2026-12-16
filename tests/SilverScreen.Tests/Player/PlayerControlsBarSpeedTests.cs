@@ -1,5 +1,3 @@
-using SilverScreen.Player.Controls;
-
 namespace SilverScreen.Tests.Player;
 
 public class PlayerControlsBarSpeedTests

@@ -1,32 +1,43 @@
 using System.Globalization;
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Controls;
 
 public sealed record QualitySelectionOption(string Quality, bool IsOffline);
 
 /// <summary>
-///     Encapsulates the bottom controls bar, including video metadata, queue navigation,
-///     embedded reactions and timeline widgets, volume/settings popovers, and subtitles.
+///     Encapsulates the bottom controls bar, declaratively composing <see cref="PlayerReactionsView" />
+///     and <see cref="PlayerTimelineView" />, with volume/settings popovers and subtitle controls.
 /// </summary>
-public partial class PlayerControlsBarView : ViewBase<Box>
+[View(Composable = true)]
+public sealed partial class PlayerControlsBarView(
+    INavigationService navigation,
+    IPreferencesService preferences,
+    LibMpvPlayer player,
+    IYouTubeMediaResolver mediaResolver)
+    : View<Box>
 {
     private const double SpeedStep = 0.25;
     private const double MinSpeed = 0.25;
     private const double MaxSpeed = 4.0;
-    private static readonly string[] DefaultQualities = VideoQualities.All
-        .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
-        .Select(static quality => quality.ToPersistedString())
-        .ToArray();
+
+    private static readonly string[] DefaultQualities =
+    [
+        .. VideoQualities.All
+            .Where(static quality => quality == VideoQuality.Best || quality.GetTargetHeight() is <= 1080)
+            .Select(static quality => quality.ToPersistedString())
+    ];
+
     private static readonly ILogger Logger = Log.ForContext<PlayerControlsBarView>();
-    private readonly INavigationService _navigation;
+
     private readonly List<QualitySelectionOption> _qualityOptions = [new("Best", false)];
+
     private string? _channelUrl;
     private string? _currentLocalLabel;
     private bool _currentQualityIsLocal;
@@ -35,44 +46,47 @@ public partial class PlayerControlsBarView : ViewBase<Box>
     private double _lastSpeed = double.NaN;
     private double _lastVolume = double.NaN;
     private string? _lastVolumeIcon;
-    private CancellationTokenSource? _qualityCancellation;
-    private int _qualityGeneration;
+    private ScopedOperation<QualityLoadRequest, QualityLoadResult>? _qualityLoadOp;
     private PlayerSubtitleController? _subtitleController;
     private bool _suppressQualityNotification;
     private bool _suppressSpeedNotification;
     private bool _suppressVolumeNotification;
 
-    public PlayerControlsBarView(
-        INavigationService navigation,
-        PlayerTimelineView timeline,
-        PlayerReactionsView reactions)
-    {
-        _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
-        Timeline = timeline ?? throw new ArgumentNullException(nameof(timeline));
-        Reactions = reactions ?? throw new ArgumentNullException(nameof(reactions));
-        player_reactions_host.Append(Reactions.Widget);
-        player_timeline_host.Append(Timeline.Widget);
-    }
+    public PlayerTimelineView? Timeline => PlayerTimelineHost.MountedView as PlayerTimelineView;
+    public bool IsPopoverOpen => PlayerVolumePopover.GetVisible() || PlayerSettingsPopover.GetVisible();
+    public bool IsQueueActive => PlayerQueueButton.Active;
 
-    private PlayerTimelineView Timeline { get; }
-    private PlayerReactionsView Reactions { get; }
-    public bool IsPopoverOpen => player_volume_popover.GetVisible() || player_settings_popover.GetVisible();
-
-    public bool IsQueueActive => player_queue_button.Active;
-
-    public event EventHandler? PreviousQueueClicked;
-    public event EventHandler? NextQueueClicked;
     public event EventHandler<bool>? QueueToggled;
     public event EventHandler<double>? VolumeChanged;
     public event EventHandler<double>? SpeedChanged;
-    public event EventHandler<string>? QualitySelected;
     public event EventHandler<QualitySelectionOption>? QualityOptionSelected;
-    public event EventHandler<string>? SubtitleToggled;
 
-    public void AttachSubtitleController(IPreferencesService preferences, Action<long> selectTrack)
+    protected override void OnInitialized()
     {
-        _subtitleController = Lifetime.Own(new PlayerSubtitleController(
-            preferences, player_subtitle_dropdown, player_subtitle_model, player_subtitle_button, selectTrack));
+        _subtitleController = new PlayerSubtitleController(
+            Lifetime,
+            preferences,
+            PlayerSubtitleDropdown,
+            PlayerSubtitleModel,
+            PlayerSubtitleButton,
+            player.SelectSubtitleTrack);
+
+        _qualityLoadOp = ViewAsync.LatestWins<QualityLoadRequest, QualityLoadResult>(
+            async (req, ct) =>
+            {
+                var tracks = await mediaResolver.GetQualityTracksAsync(req.VideoId, ct).ConfigureAwait(false);
+                return new QualityLoadResult(tracks, req.TargetQuality, req.LocalEntry, req.IsPlayingLocal);
+            },
+            result => ApplyQualityTracks(result.Tracks, result.TargetQuality, result.LocalEntry, result.IsPlayingLocal),
+            onError: ex => Logger.Debug(ex, "Failed to fetch quality tracks"));
+
+        Lifetime.OnRetire(() =>
+        {
+            QueueToggled = null;
+            VolumeChanged = null;
+            SpeedChanged = null;
+            QualityOptionSelected = null;
+        });
     }
 
     public void UpdateSubtitleTracks(IReadOnlyList<LibMpvSubtitleTrack> tracks, bool suppress = false)
@@ -87,34 +101,34 @@ public partial class PlayerControlsBarView : ViewBase<Box>
 
     public void ToggleQueue()
     {
-        player_queue_button.Active = !player_queue_button.Active;
+        PlayerQueueButton.Active = !PlayerQueueButton.Active;
     }
 
     public void SetQueueActive(bool active)
     {
-        player_queue_button.Active = active;
+        PlayerQueueButton.Active = active;
     }
 
     public void SetMetadata(string title, string channelName, string? channelUrl)
     {
         _channelUrl = channelUrl;
-        player_title_label.SetText(string.IsNullOrWhiteSpace(title) ? "Nothing playing" : title);
-        player_channel_label.SetText(string.IsNullOrWhiteSpace(channelName)
+        PlayerTitleLabel.SetText(string.IsNullOrWhiteSpace(title) ? "Nothing playing" : title);
+        PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(channelName)
             ? "Choose a video to preview the embedded player."
             : channelName);
-        player_channel_button.Sensitive = !string.IsNullOrWhiteSpace(channelUrl);
+        PlayerChannelButton.Sensitive = !string.IsNullOrWhiteSpace(channelUrl);
     }
 
     public void SetQueueControls(bool visible, bool canPrevious, bool canNext, bool isQueueOpen)
     {
         var next = (visible, canPrevious, canNext, isQueueOpen);
-        if (_lastQueueControls == next && player_queue_button.Active == isQueueOpen) return;
+        if (_lastQueueControls == next && PlayerQueueButton.Active == isQueueOpen) return;
         _lastQueueControls = next;
-        player_queue_controls.SetVisible(visible);
-        player_previous_queue_button.Sensitive = canPrevious;
-        player_next_queue_button.Sensitive = canNext;
-        if (player_queue_button.Active != isQueueOpen)
-            player_queue_button.Active = isQueueOpen;
+        PlayerQueueControls.SetVisible(visible);
+        PlayerPreviousQueueButton.Sensitive = canPrevious;
+        PlayerNextQueueButton.Sensitive = canNext;
+        if (PlayerQueueButton.Active != isQueueOpen)
+            PlayerQueueButton.Active = isQueueOpen;
     }
 
     public void SetVolume(double volume)
@@ -122,7 +136,7 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         if (_lastVolume.Equals(volume)) return;
         _lastVolume = volume;
         _suppressVolumeNotification = true;
-        player_volume_scale.SetValue(volume);
+        PlayerVolumeScale.SetValue(volume);
         _suppressVolumeNotification = false;
         UpdateVolumeIcon(volume);
     }
@@ -132,14 +146,13 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         if (_lastSpeed.Equals(speed)) return;
         _lastSpeed = speed;
         _suppressSpeedNotification = true;
-        player_speed_scale.SetValue(speed);
-        player_speed_label.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
+        PlayerSpeedScale.SetValue(speed);
+        PlayerSpeedLabel.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
         _suppressSpeedNotification = false;
     }
 
     public void LoadQualityTracks(
         string videoId,
-        IYouTubeMediaResolver resolver,
         string targetQuality,
         LibraryEntry? localEntry = null,
         bool isPlayingLocal = false)
@@ -153,9 +166,6 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         _currentQualityVideoId = videoId;
         _currentQualityIsLocal = isPlayingLocal;
         _currentLocalLabel = localLabel;
-        _qualityCancellation?.Cancel();
-        _qualityCancellation?.Dispose();
-        _qualityCancellation = null;
 
         if (localEntry is not null)
             ApplyQualityTracks([], targetQuality, localEntry, isPlayingLocal);
@@ -167,17 +177,7 @@ public partial class PlayerControlsBarView : ViewBase<Box>
             return;
         }
 
-        var cancellation = new CancellationTokenSource();
-        _qualityCancellation = cancellation;
-        var generation = ++_qualityGeneration;
-        resolver.GetQualityTracksAsync(videoId, cancellation.Token).ContinueWith(task =>
-        {
-            if (task.IsCompletedSuccessfully && !cancellation.IsCancellationRequested &&
-                generation == _qualityGeneration)
-                GtkUiDispatch.Run(
-                    () => !IsDisposed && !cancellation.IsCancellationRequested && generation == _qualityGeneration,
-                    () => ApplyQualityTracks(task.Result, targetQuality, localEntry, isPlayingLocal));
-        }, TaskScheduler.Default);
+        _qualityLoadOp?.Trigger(new QualityLoadRequest(videoId, targetQuality, localEntry, isPlayingLocal));
     }
 
     private void ApplyQualityTracks(
@@ -226,13 +226,13 @@ public partial class PlayerControlsBarView : ViewBase<Box>
             }
         }
 
-        player_quality_model.Splice(0, player_quality_model.GetNItems(), [.. displayLabels]);
+        PlayerQualityModel.Splice(0, PlayerQualityModel.GetNItems(), [.. displayLabels]);
 
         var selectedIndex = isPlayingLocal && localEntry is not null
             ? 0
             : _qualityOptions.FindIndex(o =>
                 !o.IsOffline && string.Equals(o.Quality, targetQuality, StringComparison.OrdinalIgnoreCase));
-        player_quality_dropdown.SetSelected((uint)Math.Max(0, selectedIndex));
+        PlayerQualityDropdown.SetSelected((uint)Math.Max(0, selectedIndex));
         _suppressQualityNotification = false;
     }
 
@@ -247,47 +247,31 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         };
         if (string.Equals(_lastVolumeIcon, icon, StringComparison.Ordinal)) return;
         _lastVolumeIcon = icon;
-        player_volume_button.SetIconName(icon);
+        PlayerVolumeButton.SetIconName(icon);
     }
 
-    private void OnChannelButtonClicked(object? sender, EventArgs args)
+    private void OnChannelButtonClicked()
     {
         if (!string.IsNullOrWhiteSpace(_channelUrl))
-            _navigation.NavigateToChannel(_channelUrl, player_channel_label.GetText());
+            navigation.NavigateToChannel(_channelUrl, PlayerChannelLabel.GetText());
     }
 
-    private void OnPreviousQueueButtonClicked(object? sender, EventArgs args)
+    private void OnQueueButtonToggled()
     {
-        PreviousQueueClicked?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnQueueButtonToggled(object? sender, EventArgs args)
-    {
-        var active = player_queue_button.Active;
+        var active = PlayerQueueButton.Active;
         if (_lastQueueControls is { } prev)
             _lastQueueControls = prev with { IsQueueOpen = active };
         QueueToggled?.Invoke(this, active);
     }
 
-    private void OnNextQueueButtonClicked(object? sender, EventArgs args)
-    {
-        NextQueueClicked?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnSubtitleButtonClicked(object? sender, EventArgs args)
-    {
-        var subtitle = ShowPreferredSubtitle();
-        SubtitleToggled?.Invoke(this, subtitle);
-    }
-
-    private void OnSubtitleDropdownNotify(object? sender, EventArgs args)
+    private void OnSubtitleDropdownSelected()
     {
         _subtitleController?.OnSelectionChanged();
     }
 
-    private void OnVolumeScaleValueChanged(object? sender, EventArgs args)
+    private void OnVolumeScaleValueChanged()
     {
-        var volume = player_volume_scale.GetValue();
+        var volume = PlayerVolumeScale.GetValue();
         _lastVolume = volume;
         UpdateVolumeIcon(volume);
         if (!_suppressVolumeNotification) VolumeChanged?.Invoke(this, volume);
@@ -300,13 +284,13 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         return Math.Clamp(snapped, MinSpeed, MaxSpeed);
     }
 
-    private void OnSpeedScaleValueChanged(object? sender, EventArgs args)
+    private void OnSpeedScaleValueChanged()
     {
-        var rawSpeed = player_speed_scale.GetValue();
+        var rawSpeed = PlayerSpeedScale.GetValue();
         if (_suppressSpeedNotification)
         {
             _lastSpeed = rawSpeed;
-            player_speed_label.SetText($"{rawSpeed.ToString("0.##", CultureInfo.InvariantCulture)}×");
+            PlayerSpeedLabel.SetText($"{rawSpeed.ToString("0.##", CultureInfo.InvariantCulture)}×");
             return;
         }
 
@@ -315,36 +299,34 @@ public partial class PlayerControlsBarView : ViewBase<Box>
         if (Math.Abs(rawSpeed - speed) > 1e-6)
         {
             _suppressSpeedNotification = true;
-            player_speed_scale.SetValue(speed);
+            PlayerSpeedScale.SetValue(speed);
             _suppressSpeedNotification = false;
         }
 
         _lastSpeed = speed;
-        player_speed_label.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
+        PlayerSpeedLabel.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
         if (!previousSpeed.Equals(speed))
             SpeedChanged?.Invoke(this, speed);
     }
 
-    private void OnQualityDropdownNotify(object? sender, EventArgs args)
+    private void OnQualityDropdownSelected()
     {
         if (_suppressQualityNotification) return;
-        var selected = (int)player_quality_dropdown.GetSelected();
+        var selected = (int)PlayerQualityDropdown.GetSelected();
         if (selected < 0 || selected >= _qualityOptions.Count) return;
 
-        var option = _qualityOptions[selected];
-        QualityOptionSelected?.Invoke(this, option);
-        QualitySelected?.Invoke(this, option.Quality);
+        QualityOptionSelected?.Invoke(this, _qualityOptions[selected]);
     }
 
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _qualityCancellation?.Cancel();
-            _qualityCancellation?.Dispose();
-            _qualityCancellation = null;
-        }
+    private sealed record QualityLoadRequest(
+        string VideoId,
+        string TargetQuality,
+        LibraryEntry? LocalEntry,
+        bool IsPlayingLocal);
 
-        base.Dispose(disposing);
-    }
+    private sealed record QualityLoadResult(
+        IReadOnlyList<string> Tracks,
+        string TargetQuality,
+        LibraryEntry? LocalEntry,
+        bool IsPlayingLocal);
 }

@@ -53,8 +53,8 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     public ThumbnailCacheService()
         : this(DefaultHttpClientFactory.Create(
             DefaultTimeout,
-            maxConnectionsPerServer: 16,
-            responseDrainTimeout: TimeSpan.FromSeconds(2)), GetDefaultCacheDirectory(), disposeHttpClient: true)
+            16,
+            TimeSpan.FromSeconds(2)), GetDefaultCacheDirectory(), disposeHttpClient: true)
     {
     }
 

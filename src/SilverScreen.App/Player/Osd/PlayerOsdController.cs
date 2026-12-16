@@ -1,7 +1,8 @@
 using System.Globalization;
+using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Preferences;
-using XSTH.Blueprint.Helpers;
 using Object = GObject.Object;
 
 namespace SilverScreen.Player.Osd;
@@ -202,19 +203,21 @@ public class PlayerOsdState(
     }
 }
 
-internal sealed class PlayerOsdController : IDisposable
+internal sealed class PlayerOsdController
 {
-    private readonly uint _holdDurationMilliseconds;
-    private readonly DisposeScope _lifetime = new();
+    private readonly AsyncScope _async;
+    private readonly TimeSpan _holdDuration;
+    private readonly LifetimeScope _lifetime;
     private readonly Image _osdIcon;
     private readonly Label _osdLabel;
     private readonly Revealer _osdRevealer;
-    private readonly IPreferencesService _preferences;
     private readonly PlayerOsdState _state;
     private bool _enabled;
-    private uint _hideTimeoutSource;
+    private ScopedDelay? _hideDelay;
 
     public PlayerOsdController(
+        LifetimeScope lifetime,
+        AsyncScope asyncScope,
         IPreferencesService preferences,
         Revealer osdRevealer,
         Image osdIcon,
@@ -222,132 +225,104 @@ internal sealed class PlayerOsdController : IDisposable
         PlayerOsdState? state = null,
         uint holdDurationMilliseconds = PlayerOsdState.DefaultHoldDurationMilliseconds)
     {
-        _preferences = preferences;
+        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _osdRevealer = osdRevealer;
         _osdIcon = osdIcon;
         _osdLabel = osdLabel;
         _state = state ?? new PlayerOsdState();
-        _holdDurationMilliseconds = holdDurationMilliseconds;
+        _holdDuration = TimeSpan.FromMilliseconds(holdDurationMilliseconds);
 
-        _enabled = _preferences.GetPreferences().ShortcutOsdEnabled;
+        _enabled = preferences.GetPreferences().ShortcutOsdEnabled;
         _osdRevealer.SetVisible(false);
         _osdRevealer.RevealChild = false;
-        _lifetime.Track(
-            () => _osdRevealer.OnNotify += OnOsdRevealerNotify,
-            () => _osdRevealer.OnNotify -= OnOsdRevealerNotify);
-        _lifetime.Track(
-            () => _preferences.PreferencesChanged += OnPreferencesChanged,
-            () => _preferences.PreferencesChanged -= OnPreferencesChanged);
-    }
 
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-        HideImmediate();
+        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnOsdRevealerNotify;
+        Object.NotifySignal.Connect(_osdRevealer, onNotify, detail: "child-revealed");
+        preferences.PreferencesChanged += OnPreferencesChanged;
+
+        _lifetime.OnRetire(() =>
+        {
+            Object.NotifySignal.Disconnect(_osdRevealer, onNotify);
+            preferences.PreferencesChanged -= OnPreferencesChanged;
+            HideImmediate();
+        });
     }
 
     private void OnOsdRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (args.Pspec.GetName() == "child-revealed" && _osdRevealer is { ChildRevealed: false, RevealChild: false })
+        if (_osdRevealer is { ChildRevealed: false, RevealChild: false })
             _osdRevealer.SetVisible(false);
     }
 
     public void ShowSeek(int deltaSeconds)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessSeek(deltaSeconds);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessSeek(deltaSeconds));
     }
 
     public void ShowVolume(double volume, bool isMuted)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessVolume(volume, isMuted);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessVolume(volume, isMuted));
     }
 
     public void ShowPlayPause(bool isPaused)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessPlayPause(isPaused);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessPlayPause(isPaused));
     }
 
     public void ShowSpeed(double speed)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessSpeed(speed);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessSpeed(speed));
     }
 
     public void ShowSeekToBeginning()
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessSeekToBeginning();
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(_state.ProcessSeekToBeginning);
     }
 
     public void ShowSubtitles(string trackOrOff)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessSubtitles(trackOrOff);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessSubtitles(trackOrOff));
     }
 
     public void ShowQueue(bool isOpen)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessQueue(isOpen);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessQueue(isOpen));
     }
 
     public void ShowVideoInfo(bool isOpen)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessVideoInfo(isOpen);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessVideoInfo(isOpen));
     }
-
 
     public void ShowFullscreen(bool isFullscreen)
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessFullscreen(isFullscreen);
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(() => _state.ProcessFullscreen(isFullscreen));
     }
 
     public void ShowNextVideo()
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessNextVideo();
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(_state.ProcessNextVideo);
     }
 
     public void ShowPreviousVideo()
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessPreviousVideo();
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(_state.ProcessPreviousVideo);
     }
 
     public void ShowResumed()
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessResumed();
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(_state.ProcessResumed);
     }
 
     public void ShowSkippedSponsor()
     {
-        if (!_enabled || _lifetime.IsDisposed) return;
-        var model = _state.ProcessSkippedSponsor();
-        ApplyAndScheduleHide(model);
+        ShowIfEnabled(_state.ProcessSkippedSponsor);
     }
 
     public void SetChromeVisible(bool visible)
     {
-        if (_lifetime.IsDisposed) return;
+        if (!_lifetime.IsActive) return;
         if (visible)
             _osdRevealer.RemoveCssClass("player-osd-chrome-hidden");
         else
@@ -356,15 +331,18 @@ internal sealed class PlayerOsdController : IDisposable
 
     public void HideImmediate()
     {
-        if (_hideTimeoutSource != 0)
-        {
-            _lifetime.Cancel(_hideTimeoutSource);
-            _hideTimeoutSource = 0;
-        }
-
+        _hideDelay?.Cancel();
+        _hideDelay = null;
         _osdRevealer.RevealChild = false;
         _osdRevealer.SetVisible(false);
         _state.Reset();
+    }
+
+    private void ShowIfEnabled(Func<OsdDisplayModel> buildModel)
+    {
+        if (!_enabled || !_lifetime.IsActive)
+            return;
+        ApplyAndScheduleHide(buildModel());
     }
 
     private void ApplyAndScheduleHide(OsdDisplayModel model)
@@ -374,26 +352,23 @@ internal sealed class PlayerOsdController : IDisposable
         _osdRevealer.SetVisible(true);
         _osdRevealer.RevealChild = true;
 
-        if (_hideTimeoutSource != 0)
+        _hideDelay?.Cancel();
+        _hideDelay = _async.Delay(_holdDuration, () =>
         {
-            _lifetime.Cancel(_hideTimeoutSource);
-            _hideTimeoutSource = 0;
-        }
-
-        _hideTimeoutSource = _lifetime.Timeout(_holdDurationMilliseconds, () =>
-        {
-            _hideTimeoutSource = 0;
-            if (_lifetime.IsDisposed) return false;
+            _hideDelay = null;
+            if (!_lifetime.IsActive) return;
             _osdRevealer.RevealChild = false;
             _state.Reset();
-
-            return false;
         });
     }
 
     private void OnPreferencesChanged(object? sender, AppPreferences preferences)
     {
-        _enabled = preferences.ShortcutOsdEnabled;
-        if (!_enabled) HideImmediate();
+        _async.Post(() =>
+        {
+            _enabled = preferences.ShortcutOsdEnabled;
+            if (!_enabled)
+                HideImmediate();
+        });
     }
 }

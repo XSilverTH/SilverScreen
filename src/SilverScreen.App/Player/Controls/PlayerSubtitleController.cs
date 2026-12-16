@@ -1,21 +1,20 @@
+using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Controls;
 
 internal sealed class PlayerSubtitleController(
+    LifetimeScope lifetime,
     IPreferencesService preferences,
     DropDown dropdown,
     StringList model,
     Button button,
     Action<long> selectTrack)
-    : IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerSubtitleController>();
-    private readonly DisposeScope _lifetime = new();
     private bool _buttonInitialized;
     private bool _lastButtonSensitive;
     private string? _lastButtonTooltip;
@@ -23,15 +22,9 @@ internal sealed class PlayerSubtitleController(
     private bool _suppressSelectionChanged;
     private IReadOnlyList<LibMpvSubtitleTrack> _tracks = [];
 
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-    }
-
     public void UpdateTracks(IReadOnlyList<LibMpvSubtitleTrack> tracks, bool suppressSelectionChanged)
     {
-        if (_lifetime.IsDisposed) return;
+        if (!lifetime.IsActive) return;
         if (AreTracksEqual(_tracks, tracks))
         {
             UpdateButtonIfPreferenceChanged();
@@ -49,7 +42,6 @@ internal sealed class PlayerSubtitleController(
             break;
         }
 
-        // Replacing the model can itself emit notify::selected before SetSelected.
         _suppressSelectionChanged = suppressSelectionChanged;
         try
         {
@@ -76,24 +68,18 @@ internal sealed class PlayerSubtitleController(
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-            if (a[i] != b[i])
-                return false;
-        return true;
+        return !a.Where((t, i) => t != b[i]).Any();
     }
 
     private static bool HaveSameTrackLabels(IReadOnlyList<LibMpvSubtitleTrack> a, IReadOnlyList<LibMpvSubtitleTrack> b)
     {
         if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-            if (a[i].Id != b[i].Id || !string.Equals(a[i].Label, b[i].Label, StringComparison.Ordinal))
-                return false;
-        return true;
+        return !a.Where((t, i) => t.Id != b[i].Id || !string.Equals(t.Label, b[i].Label, StringComparison.Ordinal)).Any();
     }
 
     public void OnSelectionChanged()
     {
-        if (_lifetime.IsDisposed || _suppressSelectionChanged || _tracks.Count == 0) return;
+        if (!lifetime.IsActive || _suppressSelectionChanged || _tracks.Count == 0) return;
 
         var selected = dropdown.GetSelected();
         if (selected == 0)
@@ -102,6 +88,7 @@ internal sealed class PlayerSubtitleController(
             SaveSubtitlePreference(false);
             return;
         }
+
         if (selected > _tracks.Count) return;
 
         var track = _tracks[(int)selected - 1];
@@ -111,7 +98,7 @@ internal sealed class PlayerSubtitleController(
 
     public string ShowPreferredSubtitle()
     {
-        if (_lifetime.IsDisposed) return "Off";
+        if (!lifetime.IsActive) return "Off";
 
         var preferredLanguage = preferences.GetPreferences().PreferredSubtitleLanguage;
         var track = _tracks.FirstOrDefault(track =>
@@ -187,20 +174,14 @@ internal sealed class PlayerSubtitleController(
     private void UpdateButton(string preferredLanguage)
     {
         _lastPreferredLanguage = preferredLanguage;
-        LibMpvSubtitleTrack? track = null;
-        for (var i = 0; i < _tracks.Count; i++)
-        {
-            if (!SubtitleLanguageMatches(_tracks[i].Language, preferredLanguage)) continue;
-            track = _tracks[i];
-            break;
-        }
+        var track = _tracks.FirstOrDefault(t => SubtitleLanguageMatches(t.Language, preferredLanguage));
 
         var sensitive = track is not null;
         var tooltip = track is null
             ? "Choose a subtitle in player settings to set your preference"
             : track.IsSelected
-                ? "Turn off preferred subtitles (C)"
-                : $"Use preferred subtitles: {preferredLanguage} (C)";
+                ? "Turn off preferred subtitles"
+                : $"Use preferred subtitles: {preferredLanguage}";
 
         if (!_buttonInitialized || _lastButtonSensitive != sensitive)
         {

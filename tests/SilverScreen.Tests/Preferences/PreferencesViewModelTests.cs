@@ -5,7 +5,6 @@ namespace SilverScreen.Tests.Preferences;
 
 public sealed class PreferencesViewModelTests
 {
-
     [Fact]
     public void Save_WhenResumeAutomaticallyIsEnabled_DisablesResumeOnDemand()
     {

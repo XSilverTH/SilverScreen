@@ -32,8 +32,12 @@ internal static class QueuePlaylistMove
             // appears in the new order. Only that identity can explain a
             // single drag reorder; this also handles moves in either direction
             // and swaps.
-            var expected = new List<string>(current.Count - 1);
-            expected.AddRange(current.Where((_, index) => index != candidateIndex).Select(t => t.Id));
+            var index1 = candidateIndex;
+            List<string> expected =
+            [
+                with(current.Count - 1),
+                .. current.Where((_, index) => index != index1).Select(t => t.Id)
+            ];
             expected.Insert(destinationIndex, candidateId);
 
             var matches = !next.Where((t, index) => !string.Equals(expected[index], t.Id, StringComparison.Ordinal))

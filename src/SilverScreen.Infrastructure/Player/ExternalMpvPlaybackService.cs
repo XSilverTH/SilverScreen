@@ -382,6 +382,7 @@ public sealed class ExternalMpvPlaybackService(
             .ConfigureAwait(false);
         Logger.Information("MPV fallback relaunch finished: {Status}", status);
     }
+
     internal static async Task<bool> WaitForFallbackAvailabilityAsync(
         DateTimeOffset availableAt,
         TimeProvider timeProvider)

@@ -1,8 +1,8 @@
 using System.Reflection;
 using SilverScreen.Infrastructure.Browsing.Channel;
 using YoutubeAPI.Clients;
-using ApiChannel = YoutubeAPI.Models.Channels.Channel;
 using YoutubeAPI.Models.ValueTypes;
+using ApiChannel = YoutubeAPI.Models.Channels.Channel;
 
 namespace SilverScreen.Tests.Browsing.Channel;
 
@@ -17,7 +17,7 @@ public sealed class YoutubeApiChannelSubscriptionTests
     public async Task MutateSubscriptionAsync_ResolvesHandleBeforeMutating(bool subscribe, string mutation)
     {
         var channels = DispatchProxy.Create<IChannelsClient, ChannelsProxy>();
-        var proxy = (ChannelsProxy)(object)channels;
+        var proxy = (ChannelsProxy)channels;
         var resolvedId = new ChannelId(ChannelIdValue);
         proxy.GetChannel = (reference, _) => Task.FromResult(new ApiChannel(
             resolvedId, "Example", Handle, new Uri("https://www.youtube.com/@example"),
@@ -35,7 +35,7 @@ public sealed class YoutubeApiChannelSubscriptionTests
     public async Task MutateSubscriptionAsync_DoesNotMutateWhenResolutionFails()
     {
         var channels = DispatchProxy.Create<IChannelsClient, ChannelsProxy>();
-        var proxy = (ChannelsProxy)(object)channels;
+        var proxy = (ChannelsProxy)channels;
         proxy.GetChannel = (_, _) => throw new InvalidOperationException("resolution failed");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>

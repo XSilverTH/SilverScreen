@@ -4,8 +4,8 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.YouTube;
-using YoutubeAPI.Clients;
 using YoutubeAPI;
+using YoutubeAPI.Clients;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.ValueTypes;
@@ -36,10 +36,6 @@ public sealed class YoutubeApiChannelService(
     private readonly IYouTubeClientProvider _clientProvider =
         clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
 
-    private readonly ISessionService? _sessionService = sessionService;
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly SemaphoreSlim _subscribedChannelsGate = new(1, 1);
-
     private readonly BoundedLruCache<(string ChannelKey, ChannelVideoSort Sort), CachedFirstPage> _firstPageCache =
         new(MaxCachedFirstPages, timeProvider: timeProvider);
 
@@ -48,6 +44,10 @@ public sealed class YoutubeApiChannelService(
 
     private readonly BoundedLruCache<string, CachedChannelMetadata> _metadataCache =
         new(MaxCachedChannels, StringComparer.Ordinal, timeProvider);
+
+    private readonly ISessionService? _sessionService = sessionService;
+    private readonly SemaphoreSlim _subscribedChannelsGate = new(1, 1);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     private CachedSubscribedChannels? _subscribedChannelsCache;
 
@@ -358,7 +358,8 @@ public sealed class YoutubeApiChannelService(
                 return cached.ChannelIds;
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            var page = await client.Account.GetSubscribedChannelsPageAsync(CancellationToken.None).ConfigureAwait(false);
+            var page = await client.Account.GetSubscribedChannelsPageAsync(CancellationToken.None)
+                .ConfigureAwait(false);
             foreach (var item in page.Items)
                 ids.Add(item.Id.Value);
 

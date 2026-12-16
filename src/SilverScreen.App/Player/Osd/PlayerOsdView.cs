@@ -1,19 +1,20 @@
+using Giral;
 using Gtk;
 using SilverScreen.Core.Preferences;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Player.Osd;
 
 /// <summary>
 ///     Encapsulates the on-screen display (OSD) notification pill for volume, seek, speed, and state changes.
 /// </summary>
-public partial class PlayerOsdView : ViewBase<Revealer>
+[View(Composable = true)]
+public sealed partial class PlayerOsdView(IPreferencesService preferences) : View<Revealer>
 {
     private PlayerOsdController? _osd;
 
-    public void AttachPreferences(IPreferencesService preferences)
+    protected override void OnInitialized()
     {
-        _osd = Lifetime.Own(new PlayerOsdController(preferences, Widget, player_osd_icon, player_osd_label));
+        _osd = new PlayerOsdController(Lifetime, ViewAsync, preferences, Root, PlayerOsdIcon, PlayerOsdLabel);
     }
 
     public void ShowPlayPause(bool isPaused)

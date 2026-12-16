@@ -13,10 +13,10 @@ public sealed class NotificationServiceTests
     }
 
     [Fact]
-    public void AttachToastOverlay_WithNull_ThrowsArgumentNullException()
+    public void Attach_WithNullArguments_ThrowsArgumentNullException()
     {
         var service = new NotificationService();
-        Assert.Throws<ArgumentNullException>(() => service.AttachToastOverlay(null!));
+        Assert.Throws<ArgumentNullException>(() => service.Attach(null!, null!, null!));
     }
 
     [Theory]
@@ -34,48 +34,48 @@ public sealed class NotificationServiceTests
     {
         var service = new NotificationService();
         service.ShowToast("A notification message");
+        service.ShowActionToast("Action message", "Undo", () => { });
     }
 
     [Fact]
-    public void DetachToastOverlay_ClearsOverlay()
+    public void Detach_ClearsOverlay()
     {
         var service = new NotificationService();
-        service.DetachToastOverlay();
+        service.Detach();
         Assert.False(service.IsOverlayAttached);
     }
 
     [Fact]
-    public void DependencyInjection_RegistersNavigationAndNotificationSingletons()
+    public void DependencyInjection_RegistersWindowScopedNavigationAndNotificationServices()
     {
-        var services = new ServiceCollection();
-        var config = new ApplicationConfiguration();
-        services.AddSilverScreenServices(config);
+        using var provider = ApplicationComposition.CreateServiceProvider(new ApplicationConfiguration());
+        using var scopeA = provider.CreateScope();
+        using var scopeB = provider.CreateScope();
 
-        using var provider = services.BuildServiceProvider();
+        var navInterfaceA = scopeA.ServiceProvider.GetRequiredService<INavigationService>();
+        var navConcreteA = scopeA.ServiceProvider.GetRequiredService<ShellNavigator>();
+        Assert.Same(navInterfaceA, navConcreteA);
 
-        var navInterface = provider.GetRequiredService<INavigationService>();
-        var navConcrete = provider.GetRequiredService<NavigationService>();
-        Assert.NotNull(navInterface);
-        Assert.Same(navInterface, navConcrete);
+        var navConcreteB = scopeB.ServiceProvider.GetRequiredService<ShellNavigator>();
+        Assert.NotSame(navConcreteA, navConcreteB);
 
-        var notifyInterface = provider.GetRequiredService<INotificationService>();
-        var notifyConcrete = provider.GetRequiredService<NotificationService>();
-        Assert.NotNull(notifyInterface);
-        Assert.Same(notifyInterface, notifyConcrete);
+        var notifyInterfaceA = scopeA.ServiceProvider.GetRequiredService<INotificationService>();
+        var notifyConcreteA = scopeA.ServiceProvider.GetRequiredService<NotificationService>();
+        Assert.Same(notifyInterfaceA, notifyConcreteA);
+
+        var notifyConcreteB = scopeB.ServiceProvider.GetRequiredService<NotificationService>();
+        Assert.NotSame(notifyConcreteA, notifyConcreteB);
     }
 
     [Fact]
     public void DependencyInjection_RegistersLazyPlaybackAndPlayerDependencies()
     {
-        var services = new ServiceCollection();
-        var config = new ApplicationConfiguration();
-        services.AddSilverScreenServices(config);
+        using var provider = ApplicationComposition.CreateServiceProvider(new ApplicationConfiguration());
+        using var scope = provider.CreateScope();
 
-        using var provider = services.BuildServiceProvider();
-
-        var lazyPlayback = provider.GetRequiredService<Lazy<IPlaybackService>>();
-        var lazyPlayerDeps = provider.GetRequiredService<Lazy<PlayerDependencies>>();
-        var presence = provider.GetRequiredService<IPlaybackPresenceService>();
+        var lazyPlayback = scope.ServiceProvider.GetRequiredService<Lazy<IPlaybackService>>();
+        var lazyPlayerDeps = scope.ServiceProvider.GetRequiredService<Lazy<PlayerDependencies>>();
+        var presence = scope.ServiceProvider.GetRequiredService<IPlaybackPresenceService>();
 
         Assert.False(lazyPlayback.IsValueCreated);
         Assert.False(lazyPlayerDeps.IsValueCreated);

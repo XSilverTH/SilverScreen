@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using SilverScreen 1.0;
 
 Gtk.Box SubscriptionsView {
   orientation: vertical;
@@ -9,11 +10,11 @@ Gtk.Box SubscriptionsView {
     "subscriptions-view",
   ]
 
-  Gtk.Box subscriptions_channel_bar_host {
+  SilverScreen.SubscriptionsChannelBarView subscriptions_channel_bar_host {
     hexpand: true;
   }
 
-  Gtk.Box subscriptions_video_list_host {
+  SilverScreen.VideoListView subscriptions_video_list_host {
     hexpand: true;
     vexpand: true;
   }

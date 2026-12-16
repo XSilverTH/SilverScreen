@@ -16,16 +16,6 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
     public TaskCompletionSource<YouTubeMediaResolutionResult>? ResolutionGate { get; init; }
     public ResolvedMedia? StockMedia { get; init; }
 
-    public void SetMedia(string videoId, ResolvedMedia media)
-    {
-        _byId[videoId] = media;
-    }
-
-    public void SetForceRefreshMedia(string videoId, ResolvedMedia media)
-    {
-        _forceRefreshById[videoId] = media;
-    }
-
     public async Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
         string videoId,
         string? preferredQuality = null,
@@ -88,5 +78,15 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
     public void Invalidate(string videoId)
     {
         InvalidatedIds.Enqueue(videoId);
+    }
+
+    public void SetMedia(string videoId, ResolvedMedia media)
+    {
+        _byId[videoId] = media;
+    }
+
+    public void SetForceRefreshMedia(string videoId, ResolvedMedia media)
+    {
+        _forceRefreshById[videoId] = media;
     }
 }

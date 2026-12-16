@@ -124,7 +124,8 @@ public sealed class YouTubeStreamSelectorTests
                     "AUDIO_QUALITY_MEDIUM")
             ],
             [
-                new ClosedCaptionTrack("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt", "en", "English", false),
+                new ClosedCaptionTrack("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt", "en", "English",
+                    false),
                 new ClosedCaptionTrack("", "es", "Spanish", true)
             ],
             TimeSpan.FromMinutes(3),
@@ -148,8 +149,10 @@ public sealed class YouTubeStreamSelectorTests
         var manifest = new StreamManifest(
             [],
             [
-                new VideoStreamInfo(1, "https://cdn.example/8k", "mp4", "video/mp4", 10_000, null, "av01", 7680, 4320, 60, "4320p60", "av01"),
-                new VideoStreamInfo(2, "https://cdn.example/weird", "mp4", "video/mp4", 2_000, null, "avc1", 1536, 864, 30, "864p", "avc1")
+                new VideoStreamInfo(1, "https://cdn.example/8k", "mp4", "video/mp4", 10_000, null, "av01", 7680, 4320,
+                    60, "4320p60", "av01"),
+                new VideoStreamInfo(2, "https://cdn.example/weird", "mp4", "video/mp4", 2_000, null, "avc1", 1536, 864,
+                    30, "864p", "avc1")
             ],
             [],
             []);
@@ -270,9 +273,9 @@ public sealed class YouTubeStreamSelectorTests
             ],
             [
                 new AudioStreamInfo(251, "https://cdn.example/dubbed.webm", "webm", "audio/webm", 256_000, null,
-                    "opus", "opus", 48000, 2, null, IsDefault: false, AudioLanguage: "es"),
+                    "opus", "opus", 48000, 2, null, false, "es"),
                 new AudioStreamInfo(140, "https://cdn.example/original.m4a", "m4a", "audio/mp4", 128_000, null,
-                    "mp4a.40.2", "mp4a.40.2", 44100, 2, null, IsDefault: true, AudioLanguage: "en")
+                    "mp4a.40.2", "mp4a.40.2", 44100, 2, null, true, "en")
             ],
             []);
 
@@ -293,9 +296,9 @@ public sealed class YouTubeStreamSelectorTests
             null,
             null,
             "AppleCoreMedia/1.0",
-            hlsManifestUrl: "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1757300000/source/yt_live_broadcast/file/index.m3u8",
-            dashManifestUrl: "https://manifest.googlevideo.com/api/manifest/dash/expire/1757300000/file/manifest.mpd",
-            isLive: true);
+            "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1757300000/source/yt_live_broadcast/file/index.m3u8",
+            "https://manifest.googlevideo.com/api/manifest/dash/expire/1757300000/file/manifest.mpd",
+            true);
 
         var media = YouTubeStreamSelector.SelectMedia(manifest, "720p");
 
@@ -318,9 +321,9 @@ public sealed class YouTubeStreamSelectorTests
             null,
             DateTimeOffset.FromUnixTimeSeconds(1757300000),
             "Mozilla/5.0",
-            hlsManifestUrl: null,
-            dashManifestUrl: "https://manifest.googlevideo.com/api/manifest/dash/index.mpd",
-            isLive: true);
+            null,
+            "https://manifest.googlevideo.com/api/manifest/dash/index.mpd",
+            true);
 
         var media = YouTubeStreamSelector.SelectMedia(manifest, "Best");
 
@@ -342,9 +345,9 @@ public sealed class YouTubeStreamSelectorTests
             TimeSpan.FromMinutes(2),
             DateTimeOffset.FromUnixTimeSeconds(1757400000),
             "VisionOS/1.0",
-            hlsManifestUrl: "https://manifest.googlevideo.com/api/manifest/hls_vod/index.m3u8",
-            dashManifestUrl: null,
-            isLive: false);
+            "https://manifest.googlevideo.com/api/manifest/hls_vod/index.m3u8",
+            null,
+            false);
 
         var media = YouTubeStreamSelector.SelectMedia(manifest, "1080p");
 
@@ -389,13 +392,16 @@ public sealed class YouTubeStreamSelectorTests
 
     [Theory]
     [InlineData("https://rr1.googlevideo.com/videoplayback?expire=1757200000&itag=137", 1757200000L)]
-    [InlineData("https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1757300000/file/index.m3u8", 1757300000L)]
+    [InlineData("https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1757300000/file/index.m3u8",
+        1757300000L)]
     [InlineData("https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1757300000", 1757300000L)]
     [InlineData("https://example.com/video.mp4", null)]
     public void YouTubeMediaExpiryParser_ExtractsQueryAndPathExpiries(string url, long? expectedUnix)
     {
         var actual = YouTubeMediaExpiryParser.TryExtractExpiry(url);
-        var expected = expectedUnix.HasValue ? DateTimeOffset.FromUnixTimeSeconds(expectedUnix.Value) : (DateTimeOffset?)null;
+        var expected = expectedUnix.HasValue
+            ? DateTimeOffset.FromUnixTimeSeconds(expectedUnix.Value)
+            : (DateTimeOffset?)null;
         Assert.Equal(expected, actual);
     }
 }

@@ -1,18 +1,19 @@
+using Giral;
+using GObject;
 using Gtk;
 using SilverScreen.Core.Player;
-using XSTH.Blueprint.Helpers;
 using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
 
-/// <summary>
-///     Lightweight presentation controller that binds UI resume/restart prompt revealers
-///     and buttons to the underlying <see cref="PlaybackSession" /> resume state and events.
-/// </summary>
-internal sealed class PlayerResumeController : IDisposable
+internal sealed class PlayerResumeController
 {
-    private const uint PromptDurationMilliseconds = PlayerResumeState.DefaultResumePromptDurationMilliseconds;
-    private readonly DisposeScope _lifetime = new();
+    private static readonly TimeSpan PromptDuration =
+        TimeSpan.FromMilliseconds(PlayerResumeState.DefaultResumePromptDurationMilliseconds);
+
+    private readonly AsyncScope _async;
+
+    private readonly LifetimeScope _lifetime;
     private readonly Button _restartButton;
     private readonly Label _restartLabel;
     private readonly Revealer _restartRevealer;
@@ -20,10 +21,12 @@ internal sealed class PlayerResumeController : IDisposable
     private readonly Label _resumeLabel;
     private readonly Revealer _resumeRevealer;
     private readonly PlaybackSession _session;
-    private uint _promptHideSource;
+    private ScopedDelay? _promptHideDelay;
     private TimeSpan? _seekPromptPosition;
 
     public PlayerResumeController(
+        LifetimeScope lifetime,
+        AsyncScope asyncScope,
         PlaybackSession session,
         Revealer resumeRevealer,
         Button resumeButton,
@@ -32,6 +35,8 @@ internal sealed class PlayerResumeController : IDisposable
         Button restartButton,
         Label restartLabel)
     {
+        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _resumeRevealer = resumeRevealer;
         _resumeButton = resumeButton;
@@ -45,41 +50,41 @@ internal sealed class PlayerResumeController : IDisposable
         _restartRevealer.SetVisible(false);
         _restartRevealer.RevealChild = false;
 
-        _lifetime.Track(
-            () => _resumeRevealer.OnNotify += OnResumeRevealerNotify,
-            () => _resumeRevealer.OnNotify -= OnResumeRevealerNotify);
-        _lifetime.Track(
-            () => _restartRevealer.OnNotify += OnRestartRevealerNotify,
-            () => _restartRevealer.OnNotify -= OnRestartRevealerNotify);
+        SignalHandler<Object, Object.NotifySignalArgs> onResumeNotify = OnResumeRevealerNotify;
+        SignalHandler<Object, Object.NotifySignalArgs> onRestartNotify = OnRestartRevealerNotify;
+        Object.NotifySignal.Connect(_resumeRevealer, onResumeNotify, detail: "child-revealed");
+        Object.NotifySignal.Connect(_restartRevealer, onRestartNotify, detail: "child-revealed");
 
-        _lifetime.Track(() => _session.ResumePromptChanged += OnResumePromptChanged,
-            () => _session.ResumePromptChanged -= OnResumePromptChanged);
-        _lifetime.Track(() => _session.SessionEnded += OnSessionEnded, () => _session.SessionEnded -= OnSessionEnded);
-        _lifetime.Track(() => _session.Failed += OnSessionFailed, () => _session.Failed -= OnSessionFailed);
-    }
+        _session.ResumePromptChanged += OnResumePromptChanged;
+        _session.SessionEnded += OnSessionEnded;
+        _session.Failed += OnSessionFailed;
 
-    public void Dispose()
-    {
-        if (_lifetime.IsDisposed) return;
-        _lifetime.Dispose();
-        HidePrompt();
+        _lifetime.OnRetire(() =>
+        {
+            Object.NotifySignal.Disconnect(_resumeRevealer, onResumeNotify);
+            Object.NotifySignal.Disconnect(_restartRevealer, onRestartNotify);
+            _session.ResumePromptChanged -= OnResumePromptChanged;
+            _session.SessionEnded -= OnSessionEnded;
+            _session.Failed -= OnSessionFailed;
+            HidePrompt();
+        });
     }
 
     private void OnResumeRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (args.Pspec.GetName() == "child-revealed" && _resumeRevealer is { ChildRevealed: false, RevealChild: false })
+        if (_resumeRevealer is { ChildRevealed: false, RevealChild: false })
             _resumeRevealer.SetVisible(false);
     }
 
     private void OnRestartRevealerNotify(Object sender, Object.NotifySignalArgs args)
     {
-        if (args.Pspec.GetName() == "child-revealed" &&
-            _restartRevealer is { ChildRevealed: false, RevealChild: false }) _restartRevealer.SetVisible(false);
+        if (_restartRevealer is { ChildRevealed: false, RevealChild: false })
+            _restartRevealer.SetVisible(false);
     }
 
     private void OnResumePromptChanged(ResumePromptMode mode, TimeSpan position)
     {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, () =>
+        _async.Post(() =>
         {
             switch (mode)
             {
@@ -89,7 +94,6 @@ internal sealed class PlayerResumeController : IDisposable
                 case ResumePromptMode.Restart:
                     ShowRestartPrompt();
                     break;
-                case ResumePromptMode.None:
                 default:
                     HidePrompt();
                     break;
@@ -99,28 +103,26 @@ internal sealed class PlayerResumeController : IDisposable
 
     private void OnSessionEnded()
     {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, HidePrompt);
+        _async.Post(HidePrompt);
     }
 
     private void OnSessionFailed(string detail)
     {
-        GtkUiDispatch.Run(() => !_lifetime.IsDisposed, HidePrompt);
+        _async.Post(HidePrompt);
     }
 
     private void SchedulePromptHide(bool dismissSessionPrompt = true)
     {
         ClearPromptTimeout();
-        _promptHideSource = _lifetime.Timeout(PromptDurationMilliseconds, () =>
+        _promptHideDelay = _async.Delay(PromptDuration, () =>
         {
-            _promptHideSource = 0;
-            if (_lifetime.IsDisposed) return false;
+            _promptHideDelay = null;
+            if (!_lifetime.IsActive) return;
             _resumeRevealer.RevealChild = false;
             _restartRevealer.RevealChild = false;
             _seekPromptPosition = null;
             if (dismissSessionPrompt)
                 _session.DismissResumePrompt();
-
-            return false;
         });
     }
 
@@ -162,8 +164,6 @@ internal sealed class PlayerResumeController : IDisposable
     private void HidePrompt()
     {
         ClearPromptTimeout();
-
-        if (_lifetime.IsDisposed) return;
         _seekPromptPosition = null;
         _resumeRevealer.RevealChild = false;
         _restartRevealer.RevealChild = false;
@@ -173,8 +173,7 @@ internal sealed class PlayerResumeController : IDisposable
 
     private void ClearPromptTimeout()
     {
-        if (_promptHideSource == 0) return;
-        _lifetime.Cancel(_promptHideSource);
-        _promptHideSource = 0;
+        _promptHideDelay?.Cancel();
+        _promptHideDelay = null;
     }
 }

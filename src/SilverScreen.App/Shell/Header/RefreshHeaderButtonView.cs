@@ -1,47 +1,31 @@
+using Giral;
 using Gtk;
-using Serilog;
-using SilverScreen.Core.Common;
-using XSTH.Blueprint.Helpers;
 
 namespace SilverScreen.Shell.Header;
 
 /// <summary>
-///     Encapsulates the shell refresh button and spinner for the active page.
+///     Shell refresh button bound to the unified <c>win.refresh</c> action with a loading spinner.
 /// </summary>
-public partial class RefreshHeaderButtonView : ViewBase<Button>
+[View(Composable = true)]
+public sealed partial class RefreshHeaderButtonView(IShellRefreshCoordinator refreshCoordinator)
+    : View<Button>
 {
-    private static readonly ILogger Logger = Log.ForContext<RefreshHeaderButtonView>();
-    private readonly IShellRefreshCoordinator _refreshCoordinator;
-
-    public RefreshHeaderButtonView(IShellRefreshCoordinator refreshCoordinator)
+    protected override void OnInitialized()
     {
-        _refreshCoordinator = refreshCoordinator ?? throw new ArgumentNullException(nameof(refreshCoordinator));
-
-        Lifetime.Track(
-            () => _refreshCoordinator.LoadingChanged += OnLoadingChanged,
-            () => _refreshCoordinator.LoadingChanged -= OnLoadingChanged);
-
-        UpdateState(_refreshCoordinator.IsLoading);
-    }
-
-    private void OnClicked(Button sender, EventArgs args)
-    {
-        _refreshCoordinator.RefreshActivePageAsync().FireAndForget(Logger);
+        refreshCoordinator.LoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => refreshCoordinator.LoadingChanged -= OnLoadingChanged);
+        UpdateState(refreshCoordinator.IsLoading);
     }
 
     private void OnLoadingChanged(object? sender, bool isLoading)
     {
-        Lifetime.Idle(() =>
-        {
-            if (!IsDisposed) UpdateState(isLoading);
-            return false;
-        });
+        ViewAsync.Post(() => UpdateState(isLoading));
     }
 
     private void UpdateState(bool isLoading)
     {
-        Widget.Sensitive = !isLoading;
-        home_refresh_stack.VisibleChildName = isLoading ? "loading" : "idle";
-        home_refresh_spinner.Spinning = isLoading;
+        Root.Sensitive = !isLoading;
+        HomeRefreshStack.VisibleChildName = isLoading ? "loading" : "idle";
+        HomeRefreshSpinner.Spinning = isLoading;
     }
 }
