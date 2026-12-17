@@ -41,8 +41,8 @@ public sealed class PlayerLinkRouter(
         var parsed = YouTubeUrlParser.Parse(uri);
         return parsed switch
         {
-            YouTubeUrlParseResult.Video(var videoId) => ActivateVideo(videoId, parsed.CanonicalWatchUrl),
-            YouTubeUrlParseResult.Shorts(var videoId) => ActivateVideo(videoId, parsed.CanonicalWatchUrl),
+            YouTubeUrlParseResult.Video(var videoId) => ActivateVideo(videoId, false, parsed.CanonicalWatchUrl),
+            YouTubeUrlParseResult.Shorts(var videoId) => ActivateVideo(videoId, true, parsed.CanonicalWatchUrl),
             YouTubeUrlParseResult.Channel(var channelPath) => ActivateChannel(channelPath),
             YouTubeUrlParseResult.NotYouTube or YouTubeUrlParseResult.Playlist
                 or YouTubeUrlParseResult.UnknownYouTube or YouTubeUrlParseResult.Invalid => ActivateExternal(uri),
@@ -50,16 +50,9 @@ public sealed class PlayerLinkRouter(
         };
     }
 
-    private bool ActivateVideo(string videoId, string? canonicalWatchUrl)
+    private bool ActivateVideo(string videoId, bool isShort, string? canonicalWatchUrl)
     {
-        videoRequested(new VideoSummary(
-            videoId,
-            $"YouTube video {videoId}",
-            "YouTube",
-            TimeSpan.Zero,
-            string.Empty,
-            false,
-            canonicalWatchUrl));
+        videoRequested(VideoSummary.CreatePlaceholder(videoId, isShort, canonicalWatchUrl));
         return true;
     }
 

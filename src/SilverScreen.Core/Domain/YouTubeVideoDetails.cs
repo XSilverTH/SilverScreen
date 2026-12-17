@@ -31,4 +31,5 @@ public sealed record YouTubeVideoDetails(
     string? ChannelUrl = null,
     long? SubscriberCount = null,
     bool IsChannelVerified = false,
-    IReadOnlyList<YouTubeVideoChapter>? Chapters = null);
+    IReadOnlyList<YouTubeVideoChapter>? Chapters = null,
+    string? ThumbnailUrl = null);

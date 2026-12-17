@@ -745,6 +745,123 @@ public sealed class PlaybackSessionTests : IDisposable
         Assert.False(result);
     }
 
+    [Fact]
+    public async Task Start_DirectLinkPlaceholder_EnrichesMetadataWhenDetailsLoad()
+    {
+        const string videoId = "6nrrN-xp2yM";
+        var publishedAt = new DateTimeOffset(2026, 3, 15, 12, 0, 0, TimeSpan.Zero);
+        var placeholder = VideoSummary.CreatePlaceholder(videoId, false, $"https://www.youtube.com/watch?v={videoId}");
+        var pending = new TaskCompletionSource<YouTubeVideoDetailsResult>();
+        _mediaResolver.PendingDetails[videoId] = pending;
+
+        VideoSummary? updatedVideo = null;
+        YouTubeVideoDetails? updatedDetails = null;
+        _session.VideoMetadataUpdated += (video, details) =>
+        {
+            updatedVideo = video;
+            updatedDetails = details;
+        };
+
+        _session.Start(new PlaybackRequest([placeholder]));
+
+        Assert.Equal($"YouTube video {videoId}", _session.CurrentVideo?.Title);
+        Assert.Equal("YouTube", _session.CurrentVideo?.ChannelName);
+        Assert.Equal(TimeSpan.Zero, _session.CurrentVideo?.Duration);
+
+        var loadedDetails = new YouTubeVideoDetails(
+            "Full description",
+            50_000,
+            publishedAt,
+            "Actual Video Title",
+            "Actual Channel",
+            8197,
+            Duration: TimeSpan.FromMinutes(12),
+            IsLive: false,
+            ChannelUrl: "https://www.youtube.com/@actualchannel",
+            ThumbnailUrl: "https://i.ytimg.com/vi/6nrrN-xp2yM/hqdefault.jpg");
+        pending.SetResult(new YouTubeVideoDetailsResult(loadedDetails, true, "Loaded"));
+
+        await WaitForAsync(() => updatedVideo is not null);
+
+        Assert.NotNull(updatedVideo);
+        Assert.Equal("Actual Video Title", updatedVideo.Title);
+        Assert.Equal("Actual Channel", updatedVideo.ChannelName);
+        Assert.Equal("https://www.youtube.com/@actualchannel", updatedVideo.ChannelUrl);
+        Assert.Equal(TimeSpan.FromMinutes(12), updatedVideo.Duration);
+        Assert.Equal("https://i.ytimg.com/vi/6nrrN-xp2yM/hqdefault.jpg", updatedVideo.ThumbnailUrl);
+        Assert.Equal(publishedAt, updatedVideo.PublishedAt);
+        Assert.Equal(new DateOnly(2026, 3, 15), updatedVideo.ApproximateUploadDate);
+        Assert.Equal(updatedVideo, _session.CurrentVideo);
+        Assert.Equal(updatedVideo, _session.Request?.Videos[0]);
+        Assert.False(updatedDetails?.IsLive);
+    }
+
+    [Fact]
+    public async Task Start_DirectLinkLiveStream_ReportsLiveFromDetailsAndKeepsZeroDuration()
+    {
+        const string videoId = "live1234567";
+        var placeholder = VideoSummary.CreatePlaceholder(videoId, false, $"https://www.youtube.com/watch?v={videoId}");
+        var pending = new TaskCompletionSource<YouTubeVideoDetailsResult>();
+        _mediaResolver.PendingDetails[videoId] = pending;
+
+        VideoSummary? updatedVideo = null;
+        YouTubeVideoDetails? updatedDetails = null;
+        _session.VideoMetadataUpdated += (video, details) =>
+        {
+            updatedVideo = video;
+            updatedDetails = details;
+        };
+
+        _session.Start(new PlaybackRequest([placeholder]));
+
+        var liveDetails = new YouTubeVideoDetails(
+            "Live description",
+            1200,
+            null,
+            "24/7 Live Radio",
+            "Live Channel",
+            500,
+            Duration: TimeSpan.FromHours(1),
+            IsLive: true,
+            ChannelUrl: "https://www.youtube.com/@livechannel");
+        pending.SetResult(new YouTubeVideoDetailsResult(liveDetails, true, "Loaded"));
+
+        await WaitForAsync(() => updatedVideo is not null);
+
+        Assert.NotNull(updatedVideo);
+        Assert.Equal("24/7 Live Radio", updatedVideo.Title);
+        Assert.Equal("Live Channel", updatedVideo.ChannelName);
+        Assert.Equal(TimeSpan.Zero, updatedVideo.Duration);
+        Assert.True(updatedDetails?.IsLive);
+    }
+
+    [Fact]
+    public void VideoSummary_WithDetails_PreservesExistingNonPlaceholderMetadata()
+    {
+        var existing = new VideoSummary(
+            "dQw4w9WgXcQ",
+            "Original Title",
+            "Original Channel",
+            TimeSpan.FromMinutes(3),
+            "https://thumb.example/existing.jpg",
+            false,
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            ChannelUrl: "https://www.youtube.com/@original");
+        var details = new YouTubeVideoDetails(
+            "Desc",
+            100,
+            null,
+            "Different Title",
+            "Different Channel",
+            Duration: TimeSpan.FromMinutes(9),
+            ChannelUrl: "https://www.youtube.com/@different",
+            ThumbnailUrl: "https://thumb.example/different.jpg");
+
+        var result = existing.WithDetails(details);
+
+        Assert.Same(existing, result);
+    }
+
     private static VideoSummary CreateVideo(string id, string title)
     {
         return new VideoSummary(id, title, "Channel", TimeSpan.FromMinutes(3), "placeholder://thumb", false);
@@ -869,6 +986,8 @@ public sealed class PlaybackSessionTests : IDisposable
     private sealed class FakeYouTubeMediaResolver : IYouTubeMediaResolver
     {
         public Dictionary<string, long?> LikeCounts { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, TaskCompletionSource<YouTubeVideoDetailsResult>> PendingDetails { get; } =
+            new(StringComparer.Ordinal);
         public bool LastForceRefresh { get; private set; }
 
         public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(string videoId, string? preferredQuality = null,
@@ -887,6 +1006,8 @@ public sealed class PlaybackSessionTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             LastForceRefresh = forceRefresh;
+            if (PendingDetails.TryGetValue(videoId, out var pending))
+                return pending.Task;
             LikeCounts.TryGetValue(videoId, out var likeCount);
             return Task.FromResult(new YouTubeVideoDetailsResult(
                 new YouTubeVideoDetails("Desc", 100, null, "Title", "Channel", likeCount),

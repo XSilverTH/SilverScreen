@@ -121,6 +121,7 @@ public sealed class PlaybackSession : IDisposable
     }
 
     public event Action<VideoSummary, int>? VideoChanged;
+    public event Action<VideoSummary, YouTubeVideoDetails>? VideoMetadataUpdated;
     public event Action? SessionEnded;
     public event Action<string>? Failed;
     public event Action<PlaybackRequest>? QueueUpdated;
@@ -400,7 +401,7 @@ public sealed class PlaybackSession : IDisposable
                 : YouTubeRatingState.Dislike;
 
         RatingStateChanged?.Invoke(RatingState);
-        FetchLikesAsync(video.Id, version, true, CancellationToken.None).FireAndForget(Logger);
+        FetchVideoDetailsAsync(video.Id, version, true, CancellationToken.None).FireAndForget(Logger);
         if (RydEnabled)
             FetchDislikesAsync(video.Id, version, CancellationToken.None).FireAndForget(Logger);
 
@@ -483,7 +484,7 @@ public sealed class PlaybackSession : IDisposable
             }
         }
 
-        FetchLikesAsync(video.Id, version, false, cts.Token).FireAndForget(Logger);
+        FetchVideoDetailsAsync(video.Id, version, false, cts.Token).FireAndForget(Logger);
         if (prefs.RydEnabled)
             FetchDislikesAsync(video.Id, version, cts.Token).FireAndForget(Logger);
         FetchRatingAsync(video.Id, version, cts.Token).FireAndForget(Logger);
@@ -667,7 +668,7 @@ public sealed class PlaybackSession : IDisposable
             EvaluateSponsorBlock(state);
     }
 
-    private async Task FetchLikesAsync(
+    private async Task FetchVideoDetailsAsync(
         string videoId,
         long version,
         bool forceRefresh,
@@ -687,20 +688,43 @@ public sealed class PlaybackSession : IDisposable
         }
         catch (Exception ex)
         {
-            Logger.Debug(ex, "Unable to load like count from YoutubeAPI");
+            Logger.Debug(ex, "Unable to load video details from YoutubeAPI");
             return;
         }
 
         if (_disposed || cancellationToken.IsCancellationRequested || version != _loadVersion ||
-            !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
+            CurrentVideo is not { } current ||
+            !string.Equals(current.Id, videoId, StringComparison.Ordinal))
             return;
 
-        if (!result.IsSuccess || result.Details is null) return;
+        if (!result.IsSuccess || result.Details is not { } details) return;
 
-        MergeEngagement(result.Details.LikeCount, true, null, false);
+        var enriched = current.WithDetails(details);
+        if (!ReferenceEquals(enriched, current))
+        {
+            CurrentVideo = enriched;
+            var request = Request;
+            var index = CurrentPlaylistIndex;
+            if (request is not null &&
+                index >= 0 &&
+                index < request.Videos.Length &&
+                string.Equals(request.Videos[index].Id, videoId, StringComparison.Ordinal))
+            {
+                var updatedRequest = request with { Videos = request.Videos.SetItem(index, enriched) };
+                Request = updatedRequest;
+                if (_playbackId != 0)
+                    _coordinator.UpdateActivePlaybackQueue(_playbackId, updatedRequest, index);
+                if (LastPlaybackState is { HasMedia: true } lastState)
+                    _desktopMedia?.UpdatePlayback(updatedRequest, lastState);
+            }
+        }
+
+        VideoMetadataUpdated?.Invoke(enriched, details);
+
+        MergeEngagement(details.LikeCount, true, null, false);
 
         LibMpvChapter[] chapters;
-        if (result.Details.Chapters is { Count: > 0 } apiChapters)
+        if (details.Chapters is { Count: > 0 } apiChapters)
         {
             chapters = apiChapters
                 .Select(static c => new LibMpvChapter(c.Start, c.Title))
@@ -708,7 +732,7 @@ public sealed class PlaybackSession : IDisposable
         }
         else
         {
-            var parsedChapters = YouTubeChapterParser.ParseFromDescription(result.Details.Description);
+            var parsedChapters = YouTubeChapterParser.ParseFromDescription(details.Description);
             chapters = parsedChapters
                 .Select(static c => new LibMpvChapter(c.Start, c.Title))
                 .ToArray();

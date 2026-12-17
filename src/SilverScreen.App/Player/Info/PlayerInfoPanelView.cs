@@ -169,6 +169,17 @@ public sealed partial class PlayerInfoPanelView(
             }).FireAndForget();
     }
 
+    public void UpdateVideoMetadata(VideoSummary video)
+    {
+        if (!string.Equals(_currentVideo?.Id, video.Id, StringComparison.Ordinal)) return;
+        _currentVideo = video;
+        if (IsOpen && _loader?.LoadedDetails is null)
+        {
+            PlayerInfoTitleLabel.SetText(video.Title);
+            PlayerInfoChannelLabel.SetText(video.ChannelName);
+        }
+    }
+
     public void UpdatePointer(double x, double y, double width, double height, bool hasMedia)
     {
         if (!hasMedia || IsOpen || width <= 0 || height <= 0)

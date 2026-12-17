@@ -287,8 +287,10 @@ public sealed class SearchViewModel : IVideoListSource
             return UnsupportedUrlMessage;
         }
 
-        var video = new VideoSummary(videoId, $"YouTube video {videoId}", "YouTube", TimeSpan.Zero,
-            string.Empty, false, parsedUrl.CanonicalWatchUrl);
+        var video = VideoSummary.CreatePlaceholder(
+            videoId,
+            parsedUrl is YouTubeUrlParseResult.Shorts,
+            parsedUrl.CanonicalWatchUrl);
         try
         {
             var result = await _playbackService.PlayAsync(new PlaybackRequest([video])).ConfigureAwait(false);

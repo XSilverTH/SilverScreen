@@ -114,24 +114,25 @@ public sealed partial class EmbeddedPlayerView(
             _loadedRequest = null;
             _lastPlaybackRequest = request;
             session.Start(request);
+            var activeRequest = session.Request ?? request;
             _syncingQueue = true;
             try
             {
-                dependencies.Queue.Replace(request.Videos);
+                dependencies.Queue.Replace(activeRequest.Videos);
             }
             finally
             {
                 _syncingQueue = false;
             }
 
-            var startIndex = request.EffectiveStartIndex;
+            var startIndex = activeRequest.EffectiveStartIndex;
             queueViewModel.SetCurrentPlayingIndex(startIndex);
-            var first = request.Videos[startIndex];
+            var first = session.CurrentVideo ?? activeRequest.Videos[startIndex];
             _failedVideo = null;
-            _lastPlaybackRequest = request;
+            _lastPlaybackRequest = activeRequest;
             Error.ClearError();
             Timeline.Reset();
-            Timeline.SetExpectedMedia(first.Duration, first.Duration <= TimeSpan.Zero);
+            Timeline.SetExpectedMedia(first.Duration, false);
             InfoPanel.SetVideo(first);
             SetLoading(true);
             _chrome?.RegisterActivity();
@@ -665,6 +666,7 @@ public sealed partial class EmbeddedPlayerView(
 
         session.SeekRequested += OnSessionSeekRequested;
         session.VideoChanged += OnSessionVideoChanged;
+        session.VideoMetadataUpdated += OnSessionVideoMetadataUpdated;
         session.SessionEnded += OnSessionEnded;
         session.Failed += OnSessionFailed;
         player.StateChanged += OnStateChanged;
@@ -676,6 +678,7 @@ public sealed partial class EmbeddedPlayerView(
         {
             session.SeekRequested -= OnSessionSeekRequested;
             session.VideoChanged -= OnSessionVideoChanged;
+            session.VideoMetadataUpdated -= OnSessionVideoMetadataUpdated;
             session.SessionEnded -= OnSessionEnded;
             session.Failed -= OnSessionFailed;
             player.StateChanged -= OnStateChanged;
@@ -839,7 +842,7 @@ public sealed partial class EmbeddedPlayerView(
         queueViewModel.SetCurrentPlayingIndex(playlistIndex);
         InfoPanel.SetVideo(video);
         ControlsBar.SetMetadata(video.Title, video.ChannelName, video.ChannelUrl);
-        Timeline.SetExpectedMedia(video.Duration, video.Duration <= TimeSpan.Zero);
+        Timeline.SetExpectedMedia(video.Duration, false);
         var localEntry = dependencies.Library?.TryGetPlayableEntry(video.Id);
         var isPlayingLocal = !string.IsNullOrWhiteSpace(video.LocalFilePath);
         ControlsBar.LoadQualityTracks(video.Id,
@@ -848,6 +851,39 @@ public sealed partial class EmbeddedPlayerView(
         HeaderBar.UpdateCurrentVideo(video);
         Comments.SetVideo(video.Id);
         if (Root.ShowSidebar) Comments.EnsureLoaded();
+    }
+
+    private void OnSessionVideoMetadataUpdated(VideoSummary video, YouTubeVideoDetails details)
+    {
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired || !string.Equals(session.CurrentVideo?.Id, video.Id, StringComparison.Ordinal))
+                return;
+
+            ControlsBar.SetMetadata(video.Title, video.ChannelName, video.ChannelUrl);
+            HeaderBar.UpdateCurrentVideo(video);
+            InfoPanel.UpdateVideoMetadata(video);
+
+            if (!session.HasMedia)
+                Timeline.SetExpectedMedia(video.Duration, details.IsLive);
+
+            if (session.Request is { } updatedRequest)
+            {
+                _lastPlaybackRequest = updatedRequest;
+                if (!dependencies.Queue.Items.Select(static i => i.Video).SequenceEqual(updatedRequest.Videos))
+                {
+                    _syncingQueue = true;
+                    try
+                    {
+                        dependencies.Queue.Replace(updatedRequest.Videos);
+                    }
+                    finally
+                    {
+                        _syncingQueue = false;
+                    }
+                }
+            }
+        });
     }
 
     private void OnPlaybackFailed(object? sender, string detail)
