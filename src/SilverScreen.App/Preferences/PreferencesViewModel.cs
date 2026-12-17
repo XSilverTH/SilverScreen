@@ -1,186 +1,556 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Preferences;
 
 public sealed record ExecutablePathStatus(bool Found, string Detail);
 
-public sealed record PreferencesEditorState
+public enum ResumePlaybackMode
 {
-    private static readonly AppPreferences Defaults = new();
-
-    public ThemeMode Theme { get; init; } = Defaults.ThemeMode;
-    public VideoQuality VideoQuality { get; init; } = Defaults.Quality;
-    public PreferredVideoCodec PreferredCodec { get; init; } = Defaults.PreferredCodec;
-    public string MpvExecutablePath { get; init; } = Defaults.MpvExecutablePath;
-    public PlaybackBackendKind PlaybackBackend { get; init; } = Defaults.PlaybackBackendKind;
-    public bool OpenInFullscreen { get; init; } = Defaults.OpenInFullscreen;
-    public bool AutoAdvanceNextVideo { get; init; } = Defaults.AutoAdvanceNextVideo;
-    public bool DisableExperimentalFastStartup { get; init; } = Defaults.DisableExperimentalFastStartup;
-    public bool YouTubePlaybackTelemetryEnabled { get; init; } = Defaults.YouTubePlaybackTelemetryEnabled;
-    public bool DiscordRichPresenceEnabled { get; init; } = Defaults.DiscordRichPresenceEnabled;
-    public bool RydEnabled { get; init; } = Defaults.RydEnabled;
-    public bool SponsorBlockAutoSkipEnabled { get; init; } = Defaults.SponsorBlockAutoSkipEnabled;
-    public bool SponsorBlockSegmentDisplayEnabled { get; init; } = Defaults.SponsorBlockSegmentDisplayEnabled;
-    public bool ResumePlaybackAutomatically { get; init; } = Defaults.ResumePlaybackAutomatically;
-    public bool ResumePlaybackOnDemand { get; init; } = Defaults.ResumePlaybackOnDemand;
-    public bool ShortcutOsdEnabled { get; init; } = Defaults.ShortcutOsdEnabled;
-    public PlayerShortcutBindings Shortcuts { get; init; } = Defaults.Shortcuts;
-    public int WindowWidth { get; init; } = Defaults.WindowWidth;
-    public int WindowHeight { get; init; } = Defaults.WindowHeight;
-    public bool WindowMaximized { get; init; } = Defaults.WindowMaximized;
-
-    public IReadOnlyList<string> SponsorBlockCategories { get; init; } =
-        [.. Defaults.SponsorBlockCategories];
-
-    public string PreferredSubtitleLanguage { get; init; } = Defaults.PreferredSubtitleLanguage;
-    public string YouTubeLanguage { get; init; } = Defaults.YouTubeLanguage;
-    public string LibraryDirectory { get; init; } = Defaults.LibraryDirectory;
-    public int MaxConcurrentDownloads { get; init; } = Defaults.MaxConcurrentDownloads;
-    public bool ShowCustomDownloadOption { get; init; } = Defaults.ShowCustomDownloadOption;
-    public EquatableArray<DownloadPreset> DownloadPresets { get; init; } = Defaults.DownloadPresets;
+    Off = 0,
+    Ask = 1,
+    Automatic = 2
 }
 
-public sealed record PreferencesSaveResult(
-    bool Succeeded,
-    PreferencesEditorState State,
-    string? ErrorMessage = null);
-
-public enum PreferencesMutuallyExclusiveOption
+public enum PreferencesPageId
 {
-    ResumePlaybackAutomatically,
-    ResumePlaybackOnDemand
+    General,
+    Playback,
+    Downloads,
+    Shortcuts
 }
 
-public sealed class PreferencesViewModel
+public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
 {
     public const string PersistenceErrorMessage = "Unable to save preferences. Your changes were not applied.";
     private static readonly ILogger Logger = Log.ForContext<PreferencesViewModel>();
 
     private readonly IPreferencesService _preferencesService;
     private AppPreferences _preferences;
+    private string _mpvExecutablePathDraft;
+    private string _preferredSubtitleLanguageDraft;
+    private string _youTubeLanguageDraft;
+    private bool _disposed;
 
     public PreferencesViewModel(IPreferencesService preferencesService)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _preferences = _preferencesService.GetPreferences();
-        EditorState = FromPreferences(_preferences);
+        _mpvExecutablePathDraft = _preferences.MpvExecutablePath;
+        _preferredSubtitleLanguageDraft = _preferences.PreferredSubtitleLanguage;
+        _youTubeLanguageDraft = _preferences.YouTubeLanguage;
+        _preferencesService.PreferencesChanged += OnExternalPreferencesChanged;
     }
 
-    public PreferencesEditorState EditorState { get; private set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
+    public event EventHandler<string>? PersistenceError;
 
-    public PreferencesSaveResult Save(PreferencesEditorState editorState,
-        PreferencesMutuallyExclusiveOption? changedOption = null)
+    // --- General: Appearance ---
+
+    public ThemeMode Theme
     {
-        ArgumentNullException.ThrowIfNull(editorState);
+        get => _preferences.ThemeMode;
+        set
+        {
+            if (_preferences.ThemeMode == value)
+                return;
+            UpdateAndSave(p => p with { ThemeMode = value }, nameof(Theme));
+        }
+    }
 
-        var normalizedState = Normalize(editorState, changedOption);
-        _preferences = _preferencesService.GetPreferences();
-        var preferences = ToPreferences(normalizedState, _preferences);
+    // --- General: Region & Privacy ---
+
+    public string YouTubeLanguage
+    {
+        get => _youTubeLanguageDraft;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_youTubeLanguageDraft, next, StringComparison.Ordinal))
+                return;
+            _youTubeLanguageDraft = next;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool YouTubePlaybackTelemetryEnabled
+    {
+        get => _preferences.YouTubePlaybackTelemetryEnabled;
+        set
+        {
+            if (_preferences.YouTubePlaybackTelemetryEnabled == value)
+                return;
+            UpdateAndSave(p => p with { YouTubePlaybackTelemetryEnabled = value },
+                nameof(YouTubePlaybackTelemetryEnabled));
+        }
+    }
+
+    // --- General: Integrations ---
+
+    public bool DiscordRichPresenceEnabled
+    {
+        get => _preferences.DiscordRichPresenceEnabled;
+        set
+        {
+            if (_preferences.DiscordRichPresenceEnabled == value)
+                return;
+            UpdateAndSave(p => p with { DiscordRichPresenceEnabled = value },
+                nameof(DiscordRichPresenceEnabled));
+        }
+    }
+
+    public bool RydEnabled
+    {
+        get => _preferences.RydEnabled;
+        set
+        {
+            if (_preferences.RydEnabled == value)
+                return;
+            UpdateAndSave(p => p with { RydEnabled = value }, nameof(RydEnabled));
+        }
+    }
+
+    // --- SponsorBlock ---
+
+    public bool SponsorBlockAutoSkipEnabled
+    {
+        get => _preferences.SponsorBlockAutoSkipEnabled;
+        set
+        {
+            if (_preferences.SponsorBlockAutoSkipEnabled == value)
+                return;
+            UpdateAndSave(
+                p => p with { SponsorBlockAutoSkipEnabled = value },
+                nameof(SponsorBlockAutoSkipEnabled),
+                nameof(IsSponsorBlockActive),
+                nameof(SponsorBlockSummary));
+        }
+    }
+
+    public bool SponsorBlockSegmentDisplayEnabled
+    {
+        get => _preferences.SponsorBlockSegmentDisplayEnabled;
+        set
+        {
+            if (_preferences.SponsorBlockSegmentDisplayEnabled == value)
+                return;
+            UpdateAndSave(
+                p => p with { SponsorBlockSegmentDisplayEnabled = value },
+                nameof(SponsorBlockSegmentDisplayEnabled),
+                nameof(IsSponsorBlockActive),
+                nameof(SponsorBlockSummary));
+        }
+    }
+
+    public bool IsSponsorBlockActive =>
+        SponsorBlockAutoSkipEnabled || SponsorBlockSegmentDisplayEnabled;
+
+    public string SponsorBlockSummary
+    {
+        get
+        {
+            if (!IsSponsorBlockActive)
+                return "Off";
+
+            var count = _preferences.SponsorBlockCategories.Length;
+            var categoryText = count == 1 ? "1 category" : $"{count} categories";
+
+            return (SponsorBlockAutoSkipEnabled, SponsorBlockSegmentDisplayEnabled) switch
+            {
+                (true, true) => $"Auto-skip and timeline markers · {categoryText}",
+                (true, false) => $"Auto-skip · {categoryText}",
+                (false, true) => $"Timeline markers only · {categoryText}",
+                _ => "Off"
+            };
+        }
+    }
+
+    public bool SponsorBlockSponsor
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Sponsor);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Sponsor, value, nameof(SponsorBlockSponsor));
+    }
+
+    public bool SponsorBlockSelfPromotion
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.SelfPromotion);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.SelfPromotion, value, nameof(SponsorBlockSelfPromotion));
+    }
+
+    public bool SponsorBlockInteractionReminder
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.InteractionReminder);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.InteractionReminder, value,
+            nameof(SponsorBlockInteractionReminder));
+    }
+
+    public bool SponsorBlockIntro
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Intro);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Intro, value, nameof(SponsorBlockIntro));
+    }
+
+    public bool SponsorBlockOutro
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Outro);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Outro, value, nameof(SponsorBlockOutro));
+    }
+
+    public bool SponsorBlockPreview
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Preview);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Preview, value, nameof(SponsorBlockPreview));
+    }
+
+    public bool SponsorBlockHook
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Hook);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Hook, value, nameof(SponsorBlockHook));
+    }
+
+    public bool SponsorBlockFiller
+    {
+        get => HasSponsorBlockCategory(SponsorBlockCategories.Filler);
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Filler, value, nameof(SponsorBlockFiller));
+    }
+
+    // --- Playback ---
+
+    public PlaybackBackendKind PlaybackBackend
+    {
+        get => _preferences.PlaybackBackendKind;
+        set
+        {
+            if (_preferences.PlaybackBackendKind == value)
+                return;
+            UpdateAndSave(
+                p => p with { PlaybackBackendKind = value },
+                nameof(PlaybackBackend),
+                nameof(IsExternalMpvSelected));
+        }
+    }
+
+    public bool IsExternalMpvSelected => _preferences.PlaybackBackendKind == PlaybackBackendKind.ExternalMpv;
+
+    public bool OpenInFullscreen
+    {
+        get => _preferences.OpenInFullscreen;
+        set
+        {
+            if (_preferences.OpenInFullscreen == value)
+                return;
+            UpdateAndSave(p => p with { OpenInFullscreen = value }, nameof(OpenInFullscreen));
+        }
+    }
+
+    public bool AutoAdvanceNextVideo
+    {
+        get => _preferences.AutoAdvanceNextVideo;
+        set
+        {
+            if (_preferences.AutoAdvanceNextVideo == value)
+                return;
+            UpdateAndSave(p => p with { AutoAdvanceNextVideo = value }, nameof(AutoAdvanceNextVideo));
+        }
+    }
+
+    public ResumePlaybackMode ResumeMode
+    {
+        get => _preferences switch
+        {
+            { ResumePlaybackAutomatically: true } => ResumePlaybackMode.Automatic,
+            { ResumePlaybackOnDemand: true } => ResumePlaybackMode.Ask,
+            _ => ResumePlaybackMode.Off
+        };
+        set
+        {
+            if (ResumeMode == value)
+                return;
+            var auto = value == ResumePlaybackMode.Automatic;
+            var onDemand = value == ResumePlaybackMode.Ask;
+            UpdateAndSave(
+                p => p with { ResumePlaybackAutomatically = auto, ResumePlaybackOnDemand = onDemand },
+                nameof(ResumeMode));
+        }
+    }
+
+    public string MpvExecutablePath
+    {
+        get => _mpvExecutablePathDraft;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_mpvExecutablePathDraft, next, StringComparison.Ordinal))
+                return;
+            _mpvExecutablePathDraft = next;
+            OnPropertyChanged();
+        }
+    }
+
+    public VideoQuality VideoQuality
+    {
+        get => _preferences.Quality;
+        set
+        {
+            if (_preferences.Quality == value)
+                return;
+            UpdateAndSave(p => p with { Quality = value }, nameof(VideoQuality));
+        }
+    }
+
+    public PreferredVideoCodec PreferredCodec
+    {
+        get => _preferences.PreferredCodec;
+        set
+        {
+            if (_preferences.PreferredCodec == value)
+                return;
+            UpdateAndSave(p => p with { PreferredCodec = value }, nameof(PreferredCodec));
+        }
+    }
+
+    public string PreferredSubtitleLanguage
+    {
+        get => _preferredSubtitleLanguageDraft;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_preferredSubtitleLanguageDraft, next, StringComparison.Ordinal))
+                return;
+            _preferredSubtitleLanguageDraft = next;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ExperimentalFastStartupEnabled
+    {
+        get => !_preferences.DisableExperimentalFastStartup;
+        set
+        {
+            var disable = !value;
+            if (_preferences.DisableExperimentalFastStartup == disable)
+                return;
+            UpdateAndSave(
+                p => p with { DisableExperimentalFastStartup = disable },
+                nameof(ExperimentalFastStartupEnabled));
+        }
+    }
+
+    // --- Downloads ---
+
+    public string LibraryDirectory
+    {
+        get => _preferences.LibraryDirectory;
+        set
+        {
+            var next = string.IsNullOrWhiteSpace(value)
+                ? AppPreferences.GetDefaultLibraryDirectory()
+                : value.Trim();
+            if (string.Equals(_preferences.LibraryDirectory, next, StringComparison.Ordinal))
+                return;
+            UpdateAndSave(
+                p => p with { LibraryDirectory = next },
+                nameof(LibraryDirectory),
+                nameof(CanResetLibraryDirectory));
+        }
+    }
+
+    public bool CanResetLibraryDirectory =>
+        !string.Equals(_preferences.LibraryDirectory, AppPreferences.GetDefaultLibraryDirectory(),
+            StringComparison.Ordinal);
+
+    public int MaxConcurrentDownloads
+    {
+        get => _preferences.MaxConcurrentDownloads;
+        set
+        {
+            var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads,
+                AppPreferences.MaxConcurrentDownloadsLimit);
+            if (_preferences.MaxConcurrentDownloads == clamped)
+                return;
+            UpdateAndSave(p => p with { MaxConcurrentDownloads = clamped }, nameof(MaxConcurrentDownloads));
+        }
+    }
+
+    public bool ShowCustomDownloadOption
+    {
+        get => _preferences.ShowCustomDownloadOption;
+        set
+        {
+            if (_preferences.ShowCustomDownloadOption == value)
+                return;
+            UpdateAndSave(p => p with { ShowCustomDownloadOption = value }, nameof(ShowCustomDownloadOption));
+        }
+    }
+
+    public EquatableArray<DownloadPreset> DownloadPresets => _preferences.DownloadPresets;
+
+    // --- Shortcuts ---
+
+    public bool ShortcutOsdEnabled
+    {
+        get => _preferences.ShortcutOsdEnabled;
+        set
+        {
+            if (_preferences.ShortcutOsdEnabled == value)
+                return;
+            UpdateAndSave(p => p with { ShortcutOsdEnabled = value }, nameof(ShortcutOsdEnabled));
+        }
+    }
+
+    // --- Text field commit methods (called on debounce / apply / browse / close) ---
+
+    public void CommitYouTubeLanguage()
+    {
+        var trimmed = _youTubeLanguageDraft.Trim();
+        if (string.Equals(_preferences.YouTubeLanguage, trimmed, StringComparison.Ordinal))
+            return;
+        UpdateAndSave(p => p with { YouTubeLanguage = trimmed }, nameof(YouTubeLanguage));
+    }
+
+    public void CommitPreferredSubtitleLanguage()
+    {
+        var trimmed = _preferredSubtitleLanguageDraft.Trim();
+        if (string.Equals(_preferences.PreferredSubtitleLanguage, trimmed, StringComparison.Ordinal))
+            return;
+        UpdateAndSave(p => p with { PreferredSubtitleLanguage = trimmed }, nameof(PreferredSubtitleLanguage));
+    }
+
+    public void CommitMpvExecutablePath(bool normalizeEmptyToDefault = false)
+    {
+        var trimmed = _mpvExecutablePathDraft.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            if (!normalizeEmptyToDefault)
+                return;
+            trimmed = AppPreferences.DefaultMpvExecutablePath;
+            _mpvExecutablePathDraft = trimmed;
+        }
+
+        if (string.Equals(_preferences.MpvExecutablePath, trimmed, StringComparison.Ordinal))
+        {
+            if (normalizeEmptyToDefault)
+                OnPropertyChanged(nameof(MpvExecutablePath));
+            return;
+        }
+
+        UpdateAndSave(p => p with { MpvExecutablePath = trimmed }, nameof(MpvExecutablePath));
+    }
+
+    public void CommitAllPendingText()
+    {
+        CommitYouTubeLanguage();
+        CommitPreferredSubtitleLanguage();
+        CommitMpvExecutablePath(normalizeEmptyToDefault: true);
+    }
+
+    public void ResetLibraryDirectory()
+    {
+        LibraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
+    }
+
+    public void SaveDownloadPreset(DownloadPreset preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+
+        var list = new List<DownloadPreset>(_preferences.DownloadPresets);
+        var idx = list.FindIndex(p => string.Equals(p.Id, preset.Id, StringComparison.Ordinal));
+        if (idx >= 0)
+            list[idx] = preset;
+        else
+            list.Add(preset);
+
+        UpdateAndSave(p => p with { DownloadPresets = [.. list] }, nameof(DownloadPresets));
+    }
+
+    public void DeleteDownloadPreset(string presetId)
+    {
+        var next = _preferences.DownloadPresets
+            .Where(p => !string.Equals(p.Id, presetId, StringComparison.Ordinal))
+            .ToArray();
+
+        UpdateAndSave(p => p with { DownloadPresets = [.. next] }, nameof(DownloadPresets));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
+    }
+
+    private bool HasSponsorBlockCategory(string category)
+    {
+        return _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+    }
+
+    private void SetSponsorBlockCategory(string category, bool enabled, string propertyName)
+    {
+        if (HasSponsorBlockCategory(category) == enabled)
+            return;
+
+        var list = new List<string>(_preferences.SponsorBlockCategories);
+        if (enabled)
+            list.Add(category);
+        else
+            list.RemoveAll(c => string.Equals(c, category, StringComparison.Ordinal));
+
+        UpdateAndSave(
+            p => p with { SponsorBlockCategories = [.. list] },
+            propertyName,
+            nameof(SponsorBlockSummary));
+    }
+
+    private void UpdateAndSave(Func<AppPreferences, AppPreferences> transform, params string[] affectedProperties)
+    {
+        var current = _preferencesService.GetPreferences();
+        var next = transform(current);
 
         try
         {
-            _preferencesService.SavePreferences(preferences);
-            _preferences = preferences;
-            EditorState = normalizedState;
-            return new PreferencesSaveResult(true, EditorState);
-        }
-        catch (PreferencesPersistenceException exception)
-        {
-            Logger.Warning(exception, "Failed to persist preferences");
+            _preferencesService.SavePreferences(next);
             _preferences = _preferencesService.GetPreferences();
-            EditorState = FromPreferences(_preferences);
-            return new PreferencesSaveResult(false, EditorState, PersistenceErrorMessage);
+            foreach (var prop in affectedProperties)
+                OnPropertyChanged(prop);
+        }
+        catch (PreferencesPersistenceException ex)
+        {
+            Logger.Warning(ex, "Failed to persist preferences");
+            _preferences = _preferencesService.GetPreferences();
+            SyncDraftsFromPreferences();
+            foreach (var prop in affectedProperties)
+                OnPropertyChanged(prop);
+            PersistenceError?.Invoke(this, PersistenceErrorMessage);
         }
     }
 
-    private static PreferencesEditorState Normalize(PreferencesEditorState state,
-        PreferencesMutuallyExclusiveOption? changedOption)
+    private void OnExternalPreferencesChanged(object? sender, AppPreferences updated)
     {
-        return changedOption switch
-        {
-            PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically when state.ResumePlaybackAutomatically =>
-                state with { ResumePlaybackOnDemand = false },
-            PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand when state.ResumePlaybackOnDemand =>
-                state with { ResumePlaybackAutomatically = false },
-            _ => state with
-            {
-                ResumePlaybackOnDemand = state is { ResumePlaybackAutomatically: false, ResumePlaybackOnDemand: true }
-            }
-        };
+        if (updated == _preferences)
+            return;
+
+        _preferences = updated;
+        SyncDraftsFromPreferences();
+        OnPropertyChanged(string.Empty);
     }
 
-    private static PreferencesEditorState FromPreferences(AppPreferences preferences)
+    private void SyncDraftsFromPreferences()
     {
-        return new PreferencesEditorState
-        {
-            Theme = preferences.ThemeMode,
-            VideoQuality = preferences.Quality,
-            PreferredCodec = preferences.PreferredCodec,
-            MpvExecutablePath = preferences.MpvExecutablePath,
-            PlaybackBackend = preferences.PlaybackBackendKind,
-            OpenInFullscreen = preferences.OpenInFullscreen,
-            AutoAdvanceNextVideo = preferences.AutoAdvanceNextVideo,
-            DisableExperimentalFastStartup = preferences.DisableExperimentalFastStartup,
-            YouTubePlaybackTelemetryEnabled = preferences.YouTubePlaybackTelemetryEnabled,
-            DiscordRichPresenceEnabled = preferences.DiscordRichPresenceEnabled,
-            RydEnabled = preferences.RydEnabled,
-            SponsorBlockAutoSkipEnabled = preferences.SponsorBlockAutoSkipEnabled,
-            SponsorBlockSegmentDisplayEnabled = preferences.SponsorBlockSegmentDisplayEnabled,
-            ResumePlaybackAutomatically = preferences.ResumePlaybackAutomatically,
-            ResumePlaybackOnDemand = preferences.ResumePlaybackOnDemand,
-            ShortcutOsdEnabled = preferences.ShortcutOsdEnabled,
-            Shortcuts = preferences.Shortcuts,
-            WindowWidth = preferences.WindowWidth,
-            WindowHeight = preferences.WindowHeight,
-            WindowMaximized = preferences.WindowMaximized,
-            SponsorBlockCategories = [.. preferences.SponsorBlockCategories],
-            PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage,
-            YouTubeLanguage = preferences.YouTubeLanguage,
-            LibraryDirectory = preferences.LibraryDirectory,
-            MaxConcurrentDownloads = preferences.MaxConcurrentDownloads,
-            ShowCustomDownloadOption = preferences.ShowCustomDownloadOption,
-            DownloadPresets = preferences.DownloadPresets
-        };
+        _mpvExecutablePathDraft = _preferences.MpvExecutablePath;
+        _preferredSubtitleLanguageDraft = _preferences.PreferredSubtitleLanguage;
+        _youTubeLanguageDraft = _preferences.YouTubeLanguage;
     }
 
-    private static AppPreferences ToPreferences(PreferencesEditorState state, AppPreferences current)
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
-        return current with
-        {
-            ThemeMode = state.Theme,
-            Quality = state.VideoQuality,
-            PreferredCodec = state.PreferredCodec,
-            MpvExecutablePath = string.IsNullOrWhiteSpace(state.MpvExecutablePath)
-                ? AppPreferences.DefaultMpvExecutablePath
-                : state.MpvExecutablePath.Trim(),
-            PlaybackBackendKind = state.PlaybackBackend,
-            OpenInFullscreen = state.OpenInFullscreen,
-            AutoAdvanceNextVideo = state.AutoAdvanceNextVideo,
-            DisableExperimentalFastStartup = state.DisableExperimentalFastStartup,
-            YouTubePlaybackTelemetryEnabled = state.YouTubePlaybackTelemetryEnabled,
-            DiscordRichPresenceEnabled = state.DiscordRichPresenceEnabled,
-            RydEnabled = state.RydEnabled,
-            SponsorBlockAutoSkipEnabled = state.SponsorBlockAutoSkipEnabled,
-            SponsorBlockSegmentDisplayEnabled = state.SponsorBlockSegmentDisplayEnabled,
-            ResumePlaybackAutomatically = state.ResumePlaybackAutomatically,
-            ResumePlaybackOnDemand = state.ResumePlaybackOnDemand,
-            ShortcutOsdEnabled = state.ShortcutOsdEnabled,
-            Shortcuts = state.Shortcuts,
-            WindowWidth = state.WindowWidth,
-            WindowHeight = state.WindowHeight,
-            WindowMaximized = state.WindowMaximized,
-            SponsorBlockCategories = [.. state.SponsorBlockCategories],
-            PreferredSubtitleLanguage = state.PreferredSubtitleLanguage,
-            YouTubeLanguage = state.YouTubeLanguage.Trim(),
-            LibraryDirectory = state.LibraryDirectory,
-            MaxConcurrentDownloads = state.MaxConcurrentDownloads,
-            ShowCustomDownloadOption = state.ShowCustomDownloadOption,
-            DownloadPresets = state.DownloadPresets
-        };
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     /// <summary>
@@ -190,7 +560,7 @@ public sealed class PreferencesViewModel
     public static ExecutablePathStatus ValidateExecutablePath(string? rawPath)
     {
         if (string.IsNullOrWhiteSpace(rawPath))
-            return new ExecutablePathStatus(false, "Enter an executable path.");
+            return new ExecutablePathStatus(false, "Enter a path or executable name.");
 
         var path = rawPath.Trim();
         string? candidate;

@@ -205,11 +205,8 @@ public sealed partial class MainWindow(
         Shortcut = "<Control>question")]
     private void OpenShortcutsDialog()
     {
-        Root.PresentShortcutsDialog(Context, new AdwaitaShortcutsOptions
-        {
-            IncludeUnassigned = false,
-            OnlyActive = false
-        });
+        Root.PresentDialog<PreferencesDialog>(Context,
+            dialog => dialog.SelectPage(SilverScreen.Preferences.PreferencesPageId.Shortcuts));
     }
 
     [Action("win.about",

@@ -1,0 +1,73 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage SponsorBlockSubpage {
+  title: "SponsorBlock";
+  tag: "sponsorblock";
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup {
+        title: "Behavior";
+
+        Adw.SwitchRow auto_skip_row {
+          title: "Automatically skip segments";
+          subtitle: "Skip matching segments automatically using sponsor.ajay.app";
+        }
+
+        Adw.SwitchRow display_row {
+          title: "Show segments on timeline";
+          subtitle: "Highlight SponsorBlock segments on the player seek bar";
+        }
+      }
+
+      Adw.PreferencesGroup categories_group {
+        title: "Categories";
+        description: "Choose which types of segments to skip or highlight";
+
+        Adw.SwitchRow sponsor_row {
+          title: "Sponsors";
+          subtitle: "Paid promotions, referrals, and direct advertisements";
+        }
+
+        Adw.SwitchRow selfpromo_row {
+          title: "Self-promotion";
+          subtitle: "Unpaid plugs for the creator’s own merch, channel, or links";
+        }
+
+        Adw.SwitchRow interaction_row {
+          title: "Interaction reminders";
+          subtitle: "Prompts to like, subscribe, or follow";
+        }
+
+        Adw.SwitchRow intro_row {
+          title: "Intros and intermissions";
+          subtitle: "Opening animations, title cards, or pauses";
+        }
+
+        Adw.SwitchRow outro_row {
+          title: "Outros and credits";
+          subtitle: "End cards, credits, and sign-offs";
+        }
+
+        Adw.SwitchRow preview_row {
+          title: "Previews and recaps";
+          subtitle: "Teasers of upcoming content or recaps of previous videos";
+        }
+
+        Adw.SwitchRow hook_row {
+          title: "Hooks and greetings";
+          subtitle: "Brief openings or greetings before the main topic";
+        }
+
+        Adw.SwitchRow filler_row {
+          title: "Filler and tangents";
+          subtitle: "Off-topic jokes or tangents added for entertainment";
+        }
+      }
+    };
+  };
+}

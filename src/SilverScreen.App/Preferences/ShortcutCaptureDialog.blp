@@ -1,0 +1,118 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog ShortcutCaptureDialog {
+  title: "Set Shortcut";
+  content-width: 400;
+  follows-content-size: true;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-end-title-buttons: false;
+      show-start-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel_button {
+        label: "Cancel";
+        clicked => $OnCancelClicked();
+      }
+
+      [end]
+      Gtk.Button disable_button {
+        label: "Disable";
+        clicked => $OnDisableClicked();
+      }
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+      spacing: 16;
+      margin-top: 24;
+      margin-bottom: 24;
+      margin-start: 24;
+      margin-end: 24;
+      halign: center;
+      valign: center;
+
+      Gtk.Image {
+        icon-name: "preferences-desktop-keyboard-shortcuts-symbolic";
+        pixel-size: 48;
+
+        styles [
+          "dim-label",
+        ]
+      }
+
+      Gtk.Label command_title_label {
+        label: "";
+        justify: center;
+        wrap: true;
+
+        styles [
+          "title-3",
+        ]
+      }
+
+      Gtk.Label prompt_label {
+        label: "Press a new key combination";
+        justify: center;
+        wrap: true;
+
+        styles [
+          "dim-label",
+        ]
+      }
+
+      Gtk.Box current_shortcut_box {
+        orientation: horizontal;
+        spacing: 8;
+        halign: center;
+
+        Gtk.Label {
+          label: "Current:";
+
+          styles [
+            "dim-label",
+            "caption",
+          ]
+        }
+
+        Adw.ShortcutLabel current_shortcut_label {}
+
+        Gtk.Label current_disabled_label {
+          label: "Disabled";
+          visible: false;
+
+          styles [
+            "dim-label",
+            "caption",
+          ]
+        }
+      }
+
+      Gtk.Label conflict_label {
+        label: "";
+        justify: center;
+        wrap: true;
+        visible: false;
+
+        styles [
+          "error",
+          "caption",
+        ]
+      }
+
+      Gtk.Label hint_label {
+        label: "Press Esc to cancel, or Backspace to disable";
+        justify: center;
+        wrap: true;
+
+        styles [
+          "dim-label",
+          "caption",
+        ]
+      }
+    };
+  };
+}

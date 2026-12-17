@@ -1,0 +1,59 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesPage GeneralPreferencesPage {
+  name: "general";
+  title: "General";
+  icon-name: "preferences-system-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Appearance";
+
+    Adw.ComboRow theme_row {
+      title: "Color scheme";
+      subtitle: "Match your desktop theme or always use light or dark mode";
+    }
+  }
+
+  Adw.PreferencesGroup {
+    title: "YouTube and Privacy";
+    description: "Control localized metadata and activity sent to YouTube";
+
+    Adw.EntryRow youtube_language_row {
+      title: "YouTube language code (e.g. en, es, ja)";
+      tooltip-text: "ISO 639-1 language code used for YouTube titles, feeds, and descriptions";
+    }
+
+    Adw.SwitchRow youtube_playback_telemetry_row {
+      title: "Send playback activity to YouTube";
+      subtitle: "Updates your YouTube watch history and improves recommendations";
+    }
+  }
+
+  Adw.PreferencesGroup {
+    title: "Integrations";
+
+    Adw.SwitchRow discord_rich_presence_row {
+      title: "Discord Rich Presence";
+      subtitle: "Display the video you are watching on your Discord profile";
+    }
+
+    Adw.SwitchRow ryd_enabled_row {
+      title: "Show dislike estimates";
+      subtitle: "Fetch community dislike counts from returnyoutubedislike.com";
+    }
+
+    Adw.ActionRow sponsorblock_row {
+      title: "SponsorBlock";
+      subtitle: "Off";
+      activatable: true;
+      activated => $OnSponsorBlockActivated();
+
+      [suffix]
+      Gtk.Image {
+        icon-name: "go-next-symbolic";
+        valign: center;
+      }
+    }
+  }
+}

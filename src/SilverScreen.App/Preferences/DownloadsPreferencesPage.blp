@@ -1,0 +1,80 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesPage DownloadsPreferencesPage {
+  name: "downloads";
+  title: "Downloads";
+  icon-name: "folder-download-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Library and Queue";
+
+    Adw.ActionRow library_folder_row {
+      title: "Download folder";
+      subtitle: "";
+
+      [suffix]
+      Gtk.Button library_folder_reset_button {
+        icon-name: "edit-undo-symbolic";
+        tooltip-text: "Reset to default folder";
+        valign: center;
+        clicked => $OnResetLibraryFolderClicked();
+
+        styles [
+          "flat",
+        ]
+      }
+
+      [suffix]
+      Gtk.Button library_folder_browse_button {
+        label: "Browse…";
+        valign: center;
+        clicked => $OnBrowseLibraryFolderClicked();
+      }
+    }
+
+    Adw.SpinRow max_concurrent_downloads_row {
+      title: "Concurrent downloads";
+      subtitle: "Maximum number of videos downloaded at the same time";
+
+      adjustment: Gtk.Adjustment {
+        lower: 1;
+        upper: 8;
+        step-increment: 1;
+        value: 2;
+      };
+    }
+
+    Adw.SwitchRow show_custom_download_row {
+      title: "Show “Custom…” in download menus";
+      subtitle: "Keep the custom options entry alongside your saved presets";
+    }
+  }
+
+  Adw.PreferencesGroup download_presets_group {
+    title: "Presets";
+    description: "Reusable download configurations for one-click access in menus";
+
+    [header-suffix]
+    Gtk.Button add_preset_button {
+      clicked => $OnAddPresetClicked();
+      tooltip-text: "Create a new download preset";
+
+      styles [
+        "flat",
+      ]
+
+      child: Gtk.Box {
+        spacing: 6;
+
+        Gtk.Image {
+          icon-name: "list-add-symbolic";
+        }
+
+        Gtk.Label {
+          label: "Add Preset";
+        }
+      };
+    }
+  }
+}

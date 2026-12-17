@@ -1,3 +1,5 @@
+using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Preferences;
 
@@ -6,89 +8,83 @@ namespace SilverScreen.Tests.Preferences;
 public sealed class PreferencesViewModelTests
 {
     [Fact]
-    public void Save_WhenResumeAutomaticallyIsEnabled_DisablesResumeOnDemand()
+    public void ResumeMode_Automatic_SetsAutomaticAndClearsOnDemand()
     {
         var service = new FakePreferencesService(new AppPreferences
         {
             ResumePlaybackOnDemand = true
         });
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
+        Assert.Equal(ResumePlaybackMode.Ask, viewModel.ResumeMode);
 
-        var result = viewModel.Save(viewModel.EditorState with { ResumePlaybackAutomatically = true },
-            PreferencesMutuallyExclusiveOption.ResumePlaybackAutomatically);
+        viewModel.ResumeMode = ResumePlaybackMode.Automatic;
 
-        Assert.True(result.Succeeded);
+        Assert.Equal(ResumePlaybackMode.Automatic, viewModel.ResumeMode);
         Assert.True(service.Saved!.ResumePlaybackAutomatically);
         Assert.False(service.Saved.ResumePlaybackOnDemand);
     }
 
     [Fact]
-    public void Save_WhenResumeOnDemandIsEnabled_DisablesResumeAutomatically()
+    public void ResumeMode_Ask_SetsOnDemandAndClearsAutomatic()
     {
         var service = new FakePreferencesService(new AppPreferences
         {
             ResumePlaybackAutomatically = true
         });
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
+        Assert.Equal(ResumePlaybackMode.Automatic, viewModel.ResumeMode);
 
-        var result = viewModel.Save(viewModel.EditorState with { ResumePlaybackOnDemand = true },
-            PreferencesMutuallyExclusiveOption.ResumePlaybackOnDemand);
+        viewModel.ResumeMode = ResumePlaybackMode.Ask;
 
-        Assert.True(result.Succeeded);
+        Assert.Equal(ResumePlaybackMode.Ask, viewModel.ResumeMode);
         Assert.True(service.Saved!.ResumePlaybackOnDemand);
         Assert.False(service.Saved.ResumePlaybackAutomatically);
     }
 
     [Fact]
-    public void Save_WithNoChangedOptionAndConflictingFlags_NormalizesUsingPrecedenceRules()
+    public void ResumeMode_Off_ClearsBothFlags()
     {
-        var service = new FakePreferencesService(new AppPreferences());
-        var viewModel = new PreferencesViewModel(service);
-
-        var result = viewModel.Save(viewModel.EditorState with
+        var service = new FakePreferencesService(new AppPreferences
         {
             ResumePlaybackAutomatically = true,
             ResumePlaybackOnDemand = true
         });
+        using var viewModel = new PreferencesViewModel(service);
+        Assert.Equal(ResumePlaybackMode.Automatic, viewModel.ResumeMode);
 
-        Assert.True(result.Succeeded);
-        Assert.True(service.Saved!.ResumePlaybackAutomatically);
+        viewModel.ResumeMode = ResumePlaybackMode.Off;
+
+        Assert.Equal(ResumePlaybackMode.Off, viewModel.ResumeMode);
+        Assert.False(service.Saved!.ResumePlaybackAutomatically);
         Assert.False(service.Saved.ResumePlaybackOnDemand);
     }
 
-
     [Fact]
-    public void Save_WhenPersistenceFails_ReturnsRevertedStateAndExactStatusMessage()
+    public void PersistenceFailure_RevertsPropertyAndRaisesPersistenceError()
     {
-        var original = new AppPreferences { ThemeMode = ThemeMode.Light, MpvExecutablePath = "/usr/bin/mpv" };
+        var original = new AppPreferences { ThemeMode = ThemeMode.Light };
         var service = new FakePreferencesService(original) { ThrowOnSave = true };
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
 
-        var result = viewModel.Save(viewModel.EditorState with
-        {
-            Theme = ThemeMode.Dark, MpvExecutablePath = "/custom/mpv"
-        });
+        string? errorMessage = null;
+        viewModel.PersistenceError += (_, message) => errorMessage = message;
 
-        Assert.False(result.Succeeded);
-        Assert.Equal(ThemeMode.Light, result.State.Theme);
-        Assert.Equal("/usr/bin/mpv", result.State.MpvExecutablePath);
-        Assert.Equal(PreferencesViewModel.PersistenceErrorMessage, result.ErrorMessage);
+        viewModel.Theme = ThemeMode.Dark;
+
+        Assert.Equal(ThemeMode.Light, viewModel.Theme);
+        Assert.Equal(PreferencesViewModel.PersistenceErrorMessage, errorMessage);
         Assert.Null(service.Saved);
     }
 
     [Fact]
-    public void Save_WithVideoQualityAndPreferredCodec_PersistsCorrectly()
+    public void VideoQualityAndPreferredCodec_PersistCorrectly()
     {
         var service = new FakePreferencesService(new AppPreferences());
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
 
-        var result = viewModel.Save(viewModel.EditorState with
-        {
-            VideoQuality = VideoQuality.P2160,
-            PreferredCodec = PreferredVideoCodec.Av1
-        });
+        viewModel.VideoQuality = VideoQuality.P2160;
+        viewModel.PreferredCodec = PreferredVideoCodec.Av1;
 
-        Assert.True(result.Succeeded);
         Assert.Equal(VideoQuality.P2160, service.Saved!.Quality);
         Assert.Equal(PreferredVideoCodec.Av1, service.Saved.PreferredCodec);
     }
@@ -96,52 +92,90 @@ public sealed class PreferencesViewModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Save_TogglingExperimentalFastStartup_PersistsTheNewChoice(bool initiallyDisabled)
+    public void ExperimentalFastStartupEnabled_MapsInverselyToDisablePreference(bool initiallyDisabled)
     {
         var service = new FakePreferencesService(new AppPreferences
         {
             DisableExperimentalFastStartup = initiallyDisabled
         });
-        var viewModel = new PreferencesViewModel(service);
-        Assert.Equal(initiallyDisabled, viewModel.EditorState.DisableExperimentalFastStartup);
+        using var viewModel = new PreferencesViewModel(service);
+        Assert.Equal(!initiallyDisabled, viewModel.ExperimentalFastStartupEnabled);
 
-        var result = viewModel.Save(viewModel.EditorState with
-        {
-            DisableExperimentalFastStartup = !initiallyDisabled
-        });
+        viewModel.ExperimentalFastStartupEnabled = initiallyDisabled;
 
-        Assert.True(result.Succeeded);
         Assert.Equal(!initiallyDisabled, service.GetPreferences().DisableExperimentalFastStartup);
     }
 
     [Fact]
-    public void Save_LeavesCaptionToggleChangedSinceOpeningPreferencesIntact()
+    public void UpdatingPreference_LeavesCaptionToggleChangedExternallyIntact()
     {
         var service = new FakePreferencesService(new AppPreferences { PreferredSubtitleLanguage = "en" });
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
         service.SavePreferences(service.GetPreferences() with { SubtitlesEnabled = false });
 
-        var result = viewModel.Save(viewModel.EditorState with { VideoQuality = VideoQuality.P1080 });
+        viewModel.VideoQuality = VideoQuality.P1080;
 
-        Assert.True(result.Succeeded);
         Assert.Equal(VideoQuality.P1080, service.Saved!.Quality);
         Assert.False(service.Saved.SubtitlesEnabled);
     }
 
     [Fact]
-    public void Save_WithEmptyExecutablePaths_PersistsDefaultsWhilePreservingEditorText()
+    public void MpvExecutablePath_AllowsEmptyDraftWhileTyping_AndRestoresDefaultOnFinalCommit()
+    {
+        var service = new FakePreferencesService(new AppPreferences { MpvExecutablePath = "/usr/bin/mpv" });
+        using var viewModel = new PreferencesViewModel(service);
+
+        viewModel.MpvExecutablePath = "";
+        viewModel.CommitMpvExecutablePath();
+
+        // While editing, empty text is preserved in the draft and not immediately overwritten on disk
+        Assert.Equal("", viewModel.MpvExecutablePath);
+        Assert.Null(service.Saved);
+
+        // On final commit (e.g. closing preferences), empty normalizes back to default "mpv"
+        viewModel.CommitMpvExecutablePath(normalizeEmptyToDefault: true);
+
+        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, viewModel.MpvExecutablePath);
+        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, service.Saved!.MpvExecutablePath);
+    }
+
+    [Fact]
+    public void SponsorBlockSummary_ReflectsBehaviorAndCategoryCount()
+    {
+        var service = new FakePreferencesService(new AppPreferences
+        {
+            SponsorBlockAutoSkipEnabled = false,
+            SponsorBlockSegmentDisplayEnabled = false,
+            SponsorBlockCategories = [SponsorBlockCategories.Sponsor]
+        });
+        using var viewModel = new PreferencesViewModel(service);
+
+        Assert.False(viewModel.IsSponsorBlockActive);
+        Assert.Equal("Off", viewModel.SponsorBlockSummary);
+
+        viewModel.SponsorBlockSegmentDisplayEnabled = true;
+        Assert.True(viewModel.IsSponsorBlockActive);
+        Assert.Equal("Timeline markers only · 1 category", viewModel.SponsorBlockSummary);
+
+        viewModel.SponsorBlockAutoSkipEnabled = true;
+        viewModel.SponsorBlockIntro = true;
+        Assert.Equal("Auto-skip and timeline markers · 2 categories", viewModel.SponsorBlockSummary);
+    }
+
+    [Fact]
+    public void DownloadPresets_SaveAndDelete_PersistCorrectly()
     {
         var service = new FakePreferencesService(new AppPreferences());
-        var viewModel = new PreferencesViewModel(service);
+        using var viewModel = new PreferencesViewModel(service);
+        var preset = new DownloadPreset("p1", "Audio MP3", new DownloadOptions { MediaMode = DownloadMediaMode.AudioOnly });
 
-        var result = viewModel.Save(viewModel.EditorState with
-        {
-            MpvExecutablePath = ""
-        });
+        viewModel.SaveDownloadPreset(preset);
+        Assert.Single(viewModel.DownloadPresets);
+        Assert.Equal("Audio MP3", service.Saved!.DownloadPresets[0].Name);
 
-        Assert.True(result.Succeeded);
-        Assert.Equal(AppPreferences.DefaultMpvExecutablePath, service.Saved!.MpvExecutablePath);
-        Assert.Equal("", result.State.MpvExecutablePath);
+        viewModel.DeleteDownloadPreset("p1");
+        Assert.Empty(viewModel.DownloadPresets);
+        Assert.Empty(service.Saved.DownloadPresets);
     }
 
     private sealed class FakePreferencesService(AppPreferences initial) : IPreferencesService

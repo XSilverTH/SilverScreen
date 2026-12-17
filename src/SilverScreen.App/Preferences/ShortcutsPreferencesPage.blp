@@ -1,0 +1,41 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesPage ShortcutsPreferencesPage {
+  name: "shortcuts";
+  title: "Shortcuts";
+  icon-name: "input-keyboard-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Behavior";
+
+    Adw.SwitchRow shortcut_osd_enabled_row {
+      title: "On-screen shortcut feedback";
+      subtitle: "Briefly show an indicator on the player when using keyboard shortcuts";
+    }
+
+    Adw.ActionRow {
+      title: "Reset all shortcuts";
+      subtitle: "Restore every command to its default key combination";
+
+      [suffix]
+      Gtk.Button reset_all_shortcuts_button {
+        label: "Reset All";
+        valign: center;
+        sensitive: false;
+        clicked => $OnResetAllShortcutsClicked();
+
+        styles [
+          "destructive-action",
+        ]
+      }
+    }
+  }
+
+  Adw.PreferencesGroup {
+    Gtk.SearchEntry filter_entry {
+      placeholder-text: "Filter shortcuts by name or key…";
+      search-changed => $OnFilterChanged();
+    }
+  }
+}

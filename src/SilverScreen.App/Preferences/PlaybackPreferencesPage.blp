@@ -1,0 +1,97 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesPage PlaybackPreferencesPage {
+  name: "playback";
+  title: "Playback";
+  icon-name: "media-playback-start-symbolic";
+
+  Adw.PreferencesGroup {
+    title: "Player";
+
+    Adw.ComboRow playback_backend_row {
+      title: "Playback mode";
+      subtitle: "Play videos inside SilverScreen or launch an external mpv window";
+    }
+
+    Adw.SwitchRow fullscreen_row {
+      title: "Start videos in fullscreen";
+      subtitle: "Automatically enter fullscreen when playback begins";
+    }
+
+    Adw.SwitchRow auto_advance_row {
+      title: "Play next video automatically";
+      subtitle: "Advance to the next queued video when the current one ends";
+    }
+
+    Adw.ComboRow resume_mode_row {
+      title: "Resume playback";
+      subtitle: "Continue from your last saved position when reopening a video";
+    }
+  }
+
+  Adw.PreferencesGroup external_mpv_group {
+    title: "External MPV";
+    description: "Configure the mpv binary used for external window playback";
+
+    Adw.EntryRow mpv_path_row {
+      title: "MPV executable";
+      tooltip-text: "Path or command name for the mpv executable";
+
+      [suffix]
+      Gtk.Button mpv_browse_button {
+        icon-name: "folder-open-symbolic";
+        valign: center;
+        tooltip-text: "Browse for mpv executable";
+        clicked => $OnBrowseMpvClicked();
+
+        styles [
+          "flat",
+        ]
+      }
+    }
+
+    Adw.ActionRow mpv_status_row {
+      title: "Executable status";
+      subtitle: "Checking…";
+
+      [suffix]
+      Gtk.Label mpv_status_label {
+        label: "Checking";
+        valign: center;
+
+        styles [
+          "caption",
+        ]
+      }
+    }
+  }
+
+  Adw.PreferencesGroup {
+    title: "Video and Subtitles";
+
+    Adw.ComboRow quality_row {
+      title: "Default video quality";
+      subtitle: "Maximum resolution selected when starting a video";
+    }
+
+    Adw.ComboRow preferred_codec_row {
+      title: "Preferred video codec";
+      subtitle: "Prefer a specific format when multiple streams are available";
+    }
+
+    Adw.EntryRow subtitle_language_row {
+      title: "Subtitle language code (e.g. en, es, ja)";
+      tooltip-text: "Leave blank to use the video’s default subtitle track";
+    }
+  }
+
+  Adw.PreferencesGroup {
+    title: "Advanced";
+
+    Adw.SwitchRow fast_startup_row {
+      title: "Experimental fast startup";
+      subtitle: "Start videos faster; turn off if streams fail to load or stall";
+    }
+  }
+}
