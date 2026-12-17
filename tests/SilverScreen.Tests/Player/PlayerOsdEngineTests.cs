@@ -9,12 +9,16 @@ public class PlayerOsdStateTests
 
         var muted = state.ProcessVolume(80, true);
         Assert.Equal("audio-volume-muted-symbolic", muted.IconName);
-        Assert.Equal("Muted", muted.Text);
+        Assert.Equal("0%", muted.Text);
+        Assert.Equal(0.0, muted.LevelFraction);
+        Assert.True(muted.IsDimmed);
         Assert.Equal(OsdActionKind.Volume, state.CurrentActionKind);
 
         var unmuted = state.ProcessVolume(80, false);
         Assert.Equal("audio-volume-high-symbolic", unmuted.IconName);
         Assert.Equal("80%", unmuted.Text);
+        Assert.Equal(0.8, unmuted.LevelFraction);
+        Assert.False(unmuted.IsDimmed);
     }
 
     [Fact]
@@ -24,10 +28,14 @@ public class PlayerOsdStateTests
 
         var negative = state.ProcessVolume(-10, false);
         Assert.Equal("0%", negative.Text);
+        Assert.Equal(0.0, negative.LevelFraction);
+        Assert.True(negative.IsDimmed);
         Assert.Equal("audio-volume-muted-symbolic", negative.IconName);
 
         var overHundred = state.ProcessVolume(120, false);
         Assert.Equal("100%", overHundred.Text);
+        Assert.Equal(1.0, overHundred.LevelFraction);
+        Assert.False(overHundred.IsDimmed);
         Assert.Equal("audio-volume-high-symbolic", overHundred.IconName);
     }
 
@@ -124,10 +132,38 @@ public class PlayerOsdStateTests
     {
         var state = new PlayerOsdState();
         var open = state.ProcessStats(true);
-        Assert.Equal("Playback Stats: Open", open.Text);
+        Assert.Equal("Stats", open.SecondaryText);
+        Assert.Equal("On", open.Text);
         Assert.Equal("utilities-system-monitor-symbolic", open.IconName);
 
         var closed = state.ProcessStats(false);
-        Assert.Equal("Playback Stats: Closed", closed.Text);
+        Assert.Equal("Stats", closed.SecondaryText);
+        Assert.Equal("Off", closed.Text);
+    }
+
+    [Fact]
+    public void ProcessPlayPause_IsIconOnlyAndSuppressedWhenChromeVisible()
+    {
+        var state = new PlayerOsdState();
+
+        var paused = state.ProcessPlayPause(true);
+        Assert.Equal("media-playback-pause-symbolic", paused.IconName);
+        Assert.True(paused.IsIconOnly);
+        Assert.True(paused.SuppressWhenChromeVisible);
+
+        var playing = state.ProcessPlayPause(false);
+        Assert.Equal("media-playback-start-symbolic", playing.IconName);
+        Assert.True(playing.IsIconOnly);
+        Assert.True(playing.SuppressWhenChromeVisible);
+    }
+
+    [Fact]
+    public void ProcessSkippedSegment_UsesTwoToneSecondaryAndCategory()
+    {
+        var state = new PlayerOsdState();
+
+        var skipped = state.ProcessSkippedSegment("Sponsor");
+        Assert.Equal("Skipped", skipped.SecondaryText);
+        Assert.Equal("Sponsor", skipped.Text);
     }
 }

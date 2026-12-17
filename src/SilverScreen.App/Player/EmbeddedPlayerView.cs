@@ -519,7 +519,7 @@ public sealed partial class EmbeddedPlayerView(
         var fs = !w.Fullscreened;
         if (fs) w.Fullscreen();
         else w.Unfullscreen();
-        viewModel.SetFullscreen(fs, showOsd: true);
+        viewModel.SetFullscreen(fs);
     }
 
     private void OnSurfaceDoubleClicked(object? sender, EventArgs e)

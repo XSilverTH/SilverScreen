@@ -22,7 +22,19 @@ public enum OsdActionKind
     SkipSponsor
 }
 
-public sealed record OsdDisplayModel(string IconName, string Text);
+public sealed record OsdDisplayModel(
+    string IconName,
+    string? Text = null,
+    string? SecondaryText = null,
+    double? LevelFraction = null,
+    bool IsDimmed = false,
+    bool SuppressWhenChromeVisible = false)
+{
+    public bool IsIconOnly =>
+        string.IsNullOrEmpty(Text) &&
+        string.IsNullOrEmpty(SecondaryText) &&
+        LevelFraction is null;
+}
 
 /// <summary>
 ///     Pure OSD aggregation state: coalesces rapid key repeats (seek accumulation) into display models.
@@ -72,17 +84,21 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessVolume(double volume, bool isMuted)
     {
         RecordAction(OsdActionKind.Volume);
-        var icon = GetVolumeIcon(volume, isMuted);
-        var text = isMuted ? "Muted" : $"{Math.Clamp((int)Math.Round(volume), 0, 100)}%";
-        return new OsdDisplayModel(icon, text);
+        var clamped = Math.Clamp((int)Math.Round(volume), 0, 100);
+        var icon = GetVolumeIcon(clamped, isMuted);
+        var effectivePercent = isMuted ? 0 : clamped;
+        return new OsdDisplayModel(
+            icon,
+            $"{effectivePercent}%",
+            LevelFraction: effectivePercent / 100.0,
+            IsDimmed: isMuted || clamped == 0);
     }
 
     public OsdDisplayModel ProcessPlayPause(bool isPaused)
     {
         RecordAction(OsdActionKind.PlayPause);
         var icon = isPaused ? "media-playback-pause-symbolic" : "media-playback-start-symbolic";
-        var text = isPaused ? "Paused" : "Playing";
-        return new OsdDisplayModel(icon, text);
+        return new OsdDisplayModel(icon, SuppressWhenChromeVisible: true);
     }
 
     public OsdDisplayModel ProcessSpeed(double speed)
@@ -94,7 +110,7 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessSeekToBeginning()
     {
         RecordAction(OsdActionKind.SeekToBeginning);
-        return new OsdDisplayModel("media-skip-backward-symbolic", "Beginning");
+        return new OsdDisplayModel("media-skip-backward-symbolic", "0:00");
     }
 
     public OsdDisplayModel ProcessSubtitles(string trackOrOff)
@@ -106,40 +122,37 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessQueue(bool isOpen)
     {
         RecordAction(OsdActionKind.Queue);
-        return new OsdDisplayModel("view-list-symbolic", isOpen ? "Queue Open" : "Queue Closed");
+        return new OsdDisplayModel("view-list-symbolic", isOpen ? "Open" : "Closed", SecondaryText: "Queue");
     }
 
     public OsdDisplayModel ProcessVideoInfo(bool isOpen)
     {
         RecordAction(OsdActionKind.VideoInfo);
-        return new OsdDisplayModel("info-symbolic", isOpen ? "Video Info Open" : "Video Info Closed");
+        return new OsdDisplayModel("info-symbolic", isOpen ? "Open" : "Closed", SecondaryText: "Info");
     }
 
     public OsdDisplayModel ProcessStats(bool isOpen)
     {
         RecordAction(OsdActionKind.Stats);
-        return new OsdDisplayModel("utilities-system-monitor-symbolic",
-            isOpen ? "Playback Stats: Open" : "Playback Stats: Closed");
+        return new OsdDisplayModel("utilities-system-monitor-symbolic", isOpen ? "On" : "Off", SecondaryText: "Stats");
     }
 
     public OsdDisplayModel ProcessFullscreen(bool isFullscreen)
     {
         RecordAction(OsdActionKind.Fullscreen);
-        return new OsdDisplayModel(
-            isFullscreen ? "view-fullscreen-symbolic" : "view-restore-symbolic",
-            isFullscreen ? "Fullscreen" : "Exit Fullscreen");
+        return new OsdDisplayModel(isFullscreen ? "view-fullscreen-symbolic" : "view-restore-symbolic");
     }
 
     public OsdDisplayModel ProcessNextVideo()
     {
         RecordAction(OsdActionKind.NextVideo);
-        return new OsdDisplayModel("media-skip-forward-symbolic", "Next Video");
+        return new OsdDisplayModel("media-skip-forward-symbolic", "Next");
     }
 
     public OsdDisplayModel ProcessPreviousVideo()
     {
         RecordAction(OsdActionKind.PreviousVideo);
-        return new OsdDisplayModel("media-skip-backward-symbolic", "Previous Video");
+        return new OsdDisplayModel("media-skip-backward-symbolic", "Previous");
     }
 
     public OsdDisplayModel ProcessResumed()
@@ -157,7 +170,7 @@ public class PlayerOsdState(
     {
         RecordAction(OsdActionKind.SkipSponsor);
         var label = string.IsNullOrWhiteSpace(categoryLabel) ? "Sponsor" : categoryLabel;
-        return new OsdDisplayModel("media-seek-forward-symbolic", $"Skipped {label}");
+        return new OsdDisplayModel("media-seek-forward-symbolic", label, SecondaryText: "Skipped");
     }
 
     public void Reset()

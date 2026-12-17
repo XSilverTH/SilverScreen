@@ -224,7 +224,7 @@ public sealed class PlayerViewModelTests : IDisposable
         _engine.EmitState(PlayingState(32, 180));
 
         Assert.Contains(50.0, _engine.AbsoluteSeeks);
-        Assert.Contains(osdMessages, m => m.Text == "Skipped Sponsor");
+        Assert.Contains(osdMessages, m => m.SecondaryText == "Skipped" && m.Text == "Sponsor");
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class PlayerViewModelTests : IDisposable
 
         Assert.True(_vm.Audio.IsMuted);
         Assert.Equal(1, _engine.ToggleMuteCalls);
-        Assert.Contains(osd, m => m.Text == "Muted" && m.IconName == "audio-volume-muted-symbolic");
+        Assert.Contains(osd, m => m.Text == "0%" && m.IsDimmed && m.LevelFraction == 0.0 && m.IconName == "audio-volume-muted-symbolic");
     }
 
     [Fact]

@@ -686,34 +686,81 @@ button.player-info-tag-chip:focus-visible {
 
 /* Player Shortcut On-Screen Display (OSD) Badge */
 .player-osd-revealer {
-    margin-bottom: 124px;
-    transition: margin-bottom 250ms ease-out;
+    margin-top: 56px;
+    transition: margin-top 220ms ease-out;
 }
 
 .player-osd-revealer.player-osd-chrome-hidden {
-    margin-bottom: 32px;
+    margin-top: 18px;
 }
 
 .player-osd-badge {
-    background-color: alpha(#1e1e1e, 0.90);
-    border: 1px solid alpha(#ffffff, 0.16);
-    border-radius: 9999px;
-    padding: 10px 20px;
-    box-shadow: 0 6px 24px alpha(#000000, 0.6);
-    min-height: 24px;
+    background-color: alpha(#141417, 0.84);
+    border: 1px solid alpha(#ffffff, 0.09);
+    border-radius: 14px;
+    padding: 10px 18px;
+    box-shadow: 0 4px 18px alpha(#000000, 0.36);
+    min-height: 28px;
+}
+
+.player-osd-badge.player-osd-icon-only {
+    padding: 0;
+    min-width: 52px;
+    min-height: 52px;
+}
+
+.player-osd-badge.player-osd-with-level {
+    min-width: 224px;
 }
 
 .player-osd-icon {
-    color: #ffffff;
+    color: alpha(#ffffff, 0.92);
     -gtk-icon-size: 20px;
+    transition: opacity 120ms ease-out;
+}
+
+.player-osd-badge.player-osd-icon-only .player-osd-icon {
+    color: alpha(#ffffff, 0.96);
+    -gtk-icon-size: 28px;
 }
 
 .player-osd-label {
-    color: #ffffff;
-    font-size: 14px;
-    font-weight: 700;
+    color: alpha(#ffffff, 0.96);
+    font-size: 15px;
+    font-weight: 600;
     font-feature-settings: "tnum";
-    letter-spacing: 0.2px;
+}
+
+.player-osd-label.player-osd-value-readout {
+    min-width: 40px;
+}
+
+progressbar.player-osd-level {
+    min-width: 120px;
+}
+
+progressbar.player-osd-level > trough {
+    min-height: 7px;
+    border-radius: 9999px;
+    background-color: alpha(#ffffff, 0.22);
+    border: none;
+}
+
+progressbar.player-osd-level > trough > progress {
+    min-height: 7px;
+    border-radius: 9999px;
+    background-color: #ffffff;
+    border: none;
+    transition: opacity 120ms ease-out;
+}
+
+.player-osd-badge.player-osd-dimmed .player-osd-icon,
+.player-osd-badge.player-osd-dimmed .player-osd-label {
+    opacity: 0.55;
+}
+
+.player-osd-badge.player-osd-dimmed progressbar.player-osd-level > trough > progress {
+    opacity: 0.35;
 }
 
 /* Playback Statistics (mpv info overlay) */

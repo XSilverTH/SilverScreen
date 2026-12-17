@@ -2,17 +2,17 @@ using Gtk 4.0;
 
 Gtk.Revealer PlayerOsdView {
   halign: center;
-  valign: end;
+  valign: start;
   reveal-child: false;
   transition-type: crossfade;
-  transition-duration: 250;
+  transition-duration: 180;
   can-target: false;
 
   styles [
     "player-osd-revealer",
   ]
 
-  child: Gtk.Box {
+  child: Gtk.Box player_osd_badge {
     orientation: horizontal;
     spacing: 10;
     halign: center;
@@ -25,7 +25,8 @@ Gtk.Revealer PlayerOsdView {
     ]
 
     Gtk.Image player_osd_icon {
-      pixel-size: 20;
+      halign: center;
+      valign: center;
       accessible-role: presentation;
 
       styles [
@@ -33,7 +34,20 @@ Gtk.Revealer PlayerOsdView {
       ]
     }
 
+    Gtk.ProgressBar player_osd_level {
+      visible: false;
+      valign: center;
+      hexpand: true;
+      can-target: false;
+
+      styles [
+        "player-osd-level",
+      ]
+    }
+
     Gtk.Label player_osd_label {
+      visible: false;
+      valign: center;
       label: "";
 
       styles [

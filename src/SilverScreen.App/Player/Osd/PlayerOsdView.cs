@@ -1,3 +1,4 @@
+using System.Security;
 using Giral;
 using GObject;
 using Gtk;
@@ -20,11 +21,13 @@ public sealed partial class PlayerOsdView(
         TimeSpan.FromMilliseconds(PlayerOsdState.DefaultHoldDurationMilliseconds);
 
     private bool _enabled;
+    private bool _isChromeVisible;
     private ScopedDelay? _hideDelay;
 
     protected override void OnInitialized()
     {
         _enabled = preferences.GetPreferences().ShortcutOsdEnabled;
+        _isChromeVisible = viewModel.IsChromeVisible;
         Root.SetVisible(false);
         Root.RevealChild = false;
 
@@ -61,9 +64,54 @@ public sealed partial class PlayerOsdView(
     private void OnOsdRequested(OsdDisplayModel model)
     {
         if (!_enabled || IsRetired) return;
+        if (model.SuppressWhenChromeVisible && _isChromeVisible) return;
 
+        var isIconOnly = model.IsIconOnly;
+        var hasLevel = model.LevelFraction is not null;
+        var hasSecondary = !string.IsNullOrEmpty(model.SecondaryText);
+        var hasText = !string.IsNullOrEmpty(model.Text);
+
+        PlayerOsdBadge.Spacing = hasLevel ? 14 : 10;
+        SetCssClass(PlayerOsdBadge, "player-osd-icon-only", isIconOnly);
+        SetCssClass(PlayerOsdBadge, "player-osd-with-level", hasLevel);
+        SetCssClass(PlayerOsdBadge, "player-osd-dimmed", model.IsDimmed);
+
+        PlayerOsdIcon.Hexpand = isIconOnly;
+        PlayerOsdIcon.Vexpand = isIconOnly;
         PlayerOsdIcon.SetFromIconName(model.IconName);
-        PlayerOsdLabel.SetText(model.Text);
+
+        if (model.LevelFraction is { } fraction)
+        {
+            PlayerOsdLevel.Fraction = Math.Clamp(fraction, 0.0, 1.0);
+            PlayerOsdLevel.SetVisible(true);
+        }
+        else
+        {
+            PlayerOsdLevel.SetVisible(false);
+        }
+
+        if (hasSecondary || hasText)
+        {
+            if (hasSecondary && hasText)
+            {
+                var secondary = SecurityElement.Escape(model.SecondaryText!);
+                var primary = SecurityElement.Escape(model.Text!);
+                PlayerOsdLabel.SetMarkup($"<span alpha=\"65%\" weight=\"normal\">{secondary}</span> {primary}");
+            }
+            else
+            {
+                PlayerOsdLabel.SetText(hasText ? model.Text! : model.SecondaryText!);
+            }
+
+            PlayerOsdLabel.Xalign = hasLevel ? 1f : 0.5f;
+            SetCssClass(PlayerOsdLabel, "player-osd-value-readout", hasLevel);
+            PlayerOsdLabel.SetVisible(true);
+        }
+        else
+        {
+            PlayerOsdLabel.SetVisible(false);
+        }
+
         Root.SetVisible(true);
         Root.RevealChild = true;
 
@@ -79,10 +127,16 @@ public sealed partial class PlayerOsdView(
     private void ApplyChromeVisible(bool visible)
     {
         if (IsRetired) return;
-        if (visible)
-            Root.RemoveCssClass("player-osd-chrome-hidden");
+        _isChromeVisible = visible;
+        SetCssClass(Root, "player-osd-chrome-hidden", !visible);
+    }
+
+    private static void SetCssClass(Widget widget, string className, bool active)
+    {
+        if (active)
+            widget.AddCssClass(className);
         else
-            Root.AddCssClass("player-osd-chrome-hidden");
+            widget.RemoveCssClass(className);
     }
 
     private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
