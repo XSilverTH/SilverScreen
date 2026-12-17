@@ -40,7 +40,7 @@ public class PlayerTimelineStateTests
     [Fact]
     public void GetChapterAt_FindsCorrectChapterByTimestamp()
     {
-        var chapters = new List<LibMpvChapter>
+        var chapters = new List<MpvChapter>
         {
             new(TimeSpan.Zero, "Intro"),
             new(TimeSpan.FromMinutes(1), "Chapter 1"),
@@ -288,7 +288,7 @@ public class PlayerTimelineStateTests
         var state = new PlayerTimelineState();
         state.SetPositionDirect(TimeSpan.FromSeconds(120));
         state.SetDuration(TimeSpan.FromSeconds(600));
-        state.SetChapters([new LibMpvChapter(TimeSpan.Zero, "Ch1")]);
+        state.SetChapters([new MpvChapter(TimeSpan.Zero, "Ch1")]);
         state.BeginScrub(120);
         state.RegisterSeek(200);
 

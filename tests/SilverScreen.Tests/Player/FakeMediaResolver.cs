@@ -14,7 +14,8 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
     public ConcurrentQueue<string> InvalidatedIds { get; } = [];
     public TaskCompletionSource? ResolutionStarted { get; init; }
     public TaskCompletionSource<YouTubeMediaResolutionResult>? ResolutionGate { get; init; }
-    public ResolvedMedia? StockMedia { get; init; }
+    public ResolvedMedia? StockMedia { get; set; }
+    public Dictionary<string, YouTubeVideoDetails> VideoDetails { get; } = new(StringComparer.Ordinal);
 
     public async Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
         string videoId,
@@ -60,7 +61,9 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
         bool forceRefresh = false,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(new YouTubeVideoDetailsResult(null, false, "Unavailable"));
+        return Task.FromResult(VideoDetails.TryGetValue(videoId, out var details)
+            ? new YouTubeVideoDetailsResult(details, true, string.Empty)
+            : new YouTubeVideoDetailsResult(null, false, "Unavailable"));
     }
 
     public Task<IReadOnlyList<string>> GetQualityTracksAsync(

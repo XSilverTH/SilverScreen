@@ -1,77 +1,42 @@
 using Giral;
 using Gtk;
-using SilverScreen.Infrastructure.Player;
 
 namespace SilverScreen.Player.Status;
 
 /// <summary>
-///     Encapsulates the player loading spinner, YouTube stream delay indicator, and buffering pill badge.
+///     Player loading spinner, YouTube stream delay indicator, and buffering pill badge
+///     reactively bound to <see cref="PlayerViewModel" />.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class PlayerLoadingView(LibMpvPlayer player) : View<Box>
+public sealed partial class PlayerLoadingView(PlayerViewModel viewModel) : View<Box>
 {
-    private int _bufferingPercent = -1;
-    private bool? _isBuffering;
-    private bool? _isLoading;
     private PlayerStreamDelayController? _streamDelayController;
 
     protected override void OnInitialized()
     {
         _streamDelayController = new PlayerStreamDelayController(
-            Lifetime, ViewAsync, player, PlayerDelayRevealer, PlayerDelayBar);
+            Lifetime, ViewAsync, viewModel, PlayerDelayRevealer, PlayerDelayBar);
+
+        ViewBindings.For(viewModel).Observe(static vm => vm.Loading, ApplyLoading);
     }
 
-    public void SetLoading(bool loading)
+    private void ApplyLoading(PlayerLoadingState loading)
     {
-        if (_isLoading == loading && !(_isBuffering == true && loading))
-            return;
-
-        _isLoading = loading;
-        if (!loading)
+        if (!loading.IsLoading)
             _streamDelayController?.Reset();
-        else if (_isBuffering == true)
-            SetBuffering(false, 0);
 
-        PlayerLoadingIndicator.SetVisible(loading);
-    }
+        PlayerLoadingIndicator.SetVisible(loading.IsLoading);
 
-    public void SetBuffering(bool buffering, int percent)
-    {
-        if (_isBuffering == buffering && (!buffering || _bufferingPercent == percent))
-            return;
-
-        _isBuffering = buffering;
-        _bufferingPercent = buffering ? percent : -1;
-
-        if (buffering)
+        if (loading.IsBuffering)
         {
-            if (_isLoading == true)
-            {
-                _isLoading = false;
-                PlayerLoadingIndicator.SetVisible(false);
-            }
-
-            PlayerBufferingLabel.SetText(percent > 0 ? $"Buffering {percent}%" : "Buffering…");
+            PlayerBufferingLabel.SetText(loading.BufferingPercent > 0
+                ? $"Buffering {loading.BufferingPercent}%"
+                : "Buffering…");
             PlayerBufferingIndicator.SetVisible(true);
         }
         else
         {
             PlayerBufferingIndicator.SetVisible(false);
         }
-    }
-
-    public void Reset()
-    {
-        _streamDelayController?.Reset();
-        if (_isLoading != false)
-        {
-            _isLoading = false;
-            PlayerLoadingIndicator.SetVisible(false);
-        }
-
-        if (_isBuffering == false) return;
-        _isBuffering = false;
-        _bufferingPercent = -1;
-        PlayerBufferingIndicator.SetVisible(false);
     }
 }

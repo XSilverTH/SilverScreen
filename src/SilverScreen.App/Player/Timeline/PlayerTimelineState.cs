@@ -33,7 +33,7 @@ public sealed class PlayerTimelineState(
     public bool ResumeAfterScrub { get; private set; }
     public TimeSpan PlaybackPosition { get; private set; }
     public TimeSpan Duration { get; private set; }
-    public IReadOnlyList<LibMpvChapter> Chapters { get; private set; } = [];
+    public IReadOnlyList<MpvChapter> Chapters { get; private set; } = [];
     public bool HasMedia { get; private set; }
     public TimeSpan ScrubStartPosition { get; private set; }
     public double LatestScrubPositionSeconds { get; private set; }
@@ -95,7 +95,7 @@ public sealed class PlayerTimelineState(
         _segmentsDirty = true;
     }
 
-    public void SetChapters(IReadOnlyList<LibMpvChapter> chapters)
+    public void SetChapters(IReadOnlyList<MpvChapter> chapters)
     {
         if (AreChaptersEqual(Chapters, chapters)) return;
         Chapters = chapters;
@@ -111,7 +111,7 @@ public sealed class PlayerTimelineState(
         bool hasMedia,
         TimeSpan position,
         TimeSpan duration,
-        IReadOnlyList<LibMpvChapter> chapters,
+        IReadOnlyList<MpvChapter> chapters,
         out bool positionAccepted,
         bool? isLive = null,
         bool? isPaused = null,
@@ -257,14 +257,14 @@ public sealed class PlayerTimelineState(
         LastThrottledSeekTime = _getTickCount();
     }
 
-    public LibMpvChapter? GetChapterAt(TimeSpan position)
+    public MpvChapter? GetChapterAt(TimeSpan position)
     {
         return GetChapterAt(position, Chapters);
     }
 
-    public static LibMpvChapter? GetChapterAt(TimeSpan position, IReadOnlyList<LibMpvChapter> chapters)
+    public static MpvChapter? GetChapterAt(TimeSpan position, IReadOnlyList<MpvChapter> chapters)
     {
-        LibMpvChapter? match = null;
+        MpvChapter? match = null;
         foreach (var chapter in chapters)
             if (chapter.Start <= position)
                 match = chapter;
@@ -274,7 +274,7 @@ public sealed class PlayerTimelineState(
     }
 
     public static IReadOnlyList<TimelineChapterSegment> ComputeChapterSegments(
-        IReadOnlyList<LibMpvChapter> chapters,
+        IReadOnlyList<MpvChapter> chapters,
         TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero || chapters.Count == 0)
@@ -355,7 +355,7 @@ public sealed class PlayerTimelineState(
         return duration <= TimeSpan.Zero ? 0.0 : Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0.0, 1.0);
     }
 
-    private static bool AreChaptersEqual(IReadOnlyList<LibMpvChapter> a, IReadOnlyList<LibMpvChapter> b)
+    private static bool AreChaptersEqual(IReadOnlyList<MpvChapter> a, IReadOnlyList<MpvChapter> b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a.Count != b.Count) return false;

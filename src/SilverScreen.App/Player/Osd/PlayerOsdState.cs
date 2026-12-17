@@ -1,9 +1,5 @@
 using System.Globalization;
-using Giral;
-using GObject;
-using Gtk;
-using SilverScreen.Core.Preferences;
-using Object = GObject.Object;
+using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Player.Osd;
 
@@ -30,7 +26,6 @@ public sealed record OsdDisplayModel(string IconName, string Text);
 
 /// <summary>
 ///     Pure OSD aggregation state: coalesces rapid key repeats (seek accumulation) into display models.
-///     Composed by <see cref="PlayerOsdController" />.
 /// </summary>
 public class PlayerOsdState(
     uint aggregationWindowMilliseconds = PlayerOsdState.DefaultAggregationWindowMilliseconds,
@@ -65,9 +60,13 @@ public class PlayerOsdState(
         var icon = AccumulatedSeekDeltaSeconds >= 0
             ? "media-seek-forward-symbolic"
             : "media-seek-backward-symbolic";
-        var text = FormatSeekDelta(AccumulatedSeekDeltaSeconds);
+        return new OsdDisplayModel(icon, FormatSeekDelta(AccumulatedSeekDeltaSeconds));
+    }
 
-        return new OsdDisplayModel(icon, text);
+    public OsdDisplayModel ProcessSeekToPosition(TimeSpan position)
+    {
+        RecordAction(OsdActionKind.Seek);
+        return new OsdDisplayModel("media-seek-forward-symbolic", PlayerTimelineState.FormatTime(position));
     }
 
     public OsdDisplayModel ProcessVolume(double volume, bool isMuted)
@@ -89,8 +88,7 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessSpeed(double speed)
     {
         RecordAction(OsdActionKind.Speed);
-        var text = FormatSpeed(speed);
-        return new OsdDisplayModel("speedometer-symbolic", text);
+        return new OsdDisplayModel("speedometer-symbolic", FormatSpeed(speed));
     }
 
     public OsdDisplayModel ProcessSeekToBeginning()
@@ -152,8 +150,14 @@ public class PlayerOsdState(
 
     public OsdDisplayModel ProcessSkippedSponsor()
     {
+        return ProcessSkippedSegment("Sponsor");
+    }
+
+    public OsdDisplayModel ProcessSkippedSegment(string categoryLabel)
+    {
         RecordAction(OsdActionKind.SkipSponsor);
-        return new OsdDisplayModel("media-seek-forward-symbolic", "Skipped Sponsor");
+        var label = string.IsNullOrWhiteSpace(categoryLabel) ? "Sponsor" : categoryLabel;
+        return new OsdDisplayModel("media-seek-forward-symbolic", $"Skipped {label}");
     }
 
     public void Reset()
@@ -200,175 +204,5 @@ public class PlayerOsdState(
             <= 66 => "audio-volume-medium-symbolic",
             _ => "audio-volume-high-symbolic"
         };
-    }
-}
-
-internal sealed class PlayerOsdController
-{
-    private readonly AsyncScope _async;
-    private readonly TimeSpan _holdDuration;
-    private readonly LifetimeScope _lifetime;
-    private readonly Image _osdIcon;
-    private readonly Label _osdLabel;
-    private readonly Revealer _osdRevealer;
-    private readonly PlayerOsdState _state;
-    private bool _enabled;
-    private ScopedDelay? _hideDelay;
-
-    public PlayerOsdController(
-        LifetimeScope lifetime,
-        AsyncScope asyncScope,
-        IPreferencesService preferences,
-        Revealer osdRevealer,
-        Image osdIcon,
-        Label osdLabel,
-        PlayerOsdState? state = null,
-        uint holdDurationMilliseconds = PlayerOsdState.DefaultHoldDurationMilliseconds)
-    {
-        _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
-        _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
-        _osdRevealer = osdRevealer;
-        _osdIcon = osdIcon;
-        _osdLabel = osdLabel;
-        _state = state ?? new PlayerOsdState();
-        _holdDuration = TimeSpan.FromMilliseconds(holdDurationMilliseconds);
-
-        _enabled = preferences.GetPreferences().ShortcutOsdEnabled;
-        _osdRevealer.SetVisible(false);
-        _osdRevealer.RevealChild = false;
-
-        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnOsdRevealerNotify;
-        Object.NotifySignal.Connect(_osdRevealer, onNotify, detail: "child-revealed");
-        preferences.PreferencesChanged += OnPreferencesChanged;
-
-        _lifetime.OnRetire(() =>
-        {
-            Object.NotifySignal.Disconnect(_osdRevealer, onNotify);
-            preferences.PreferencesChanged -= OnPreferencesChanged;
-            HideImmediate();
-        });
-    }
-
-    private void OnOsdRevealerNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (_osdRevealer is { ChildRevealed: false, RevealChild: false })
-            _osdRevealer.SetVisible(false);
-    }
-
-    public void ShowSeek(int deltaSeconds)
-    {
-        ShowIfEnabled(() => _state.ProcessSeek(deltaSeconds));
-    }
-
-    public void ShowVolume(double volume, bool isMuted)
-    {
-        ShowIfEnabled(() => _state.ProcessVolume(volume, isMuted));
-    }
-
-    public void ShowPlayPause(bool isPaused)
-    {
-        ShowIfEnabled(() => _state.ProcessPlayPause(isPaused));
-    }
-
-    public void ShowSpeed(double speed)
-    {
-        ShowIfEnabled(() => _state.ProcessSpeed(speed));
-    }
-
-    public void ShowSeekToBeginning()
-    {
-        ShowIfEnabled(_state.ProcessSeekToBeginning);
-    }
-
-    public void ShowSubtitles(string trackOrOff)
-    {
-        ShowIfEnabled(() => _state.ProcessSubtitles(trackOrOff));
-    }
-
-    public void ShowQueue(bool isOpen)
-    {
-        ShowIfEnabled(() => _state.ProcessQueue(isOpen));
-    }
-
-    public void ShowVideoInfo(bool isOpen)
-    {
-        ShowIfEnabled(() => _state.ProcessVideoInfo(isOpen));
-    }
-
-    public void ShowFullscreen(bool isFullscreen)
-    {
-        ShowIfEnabled(() => _state.ProcessFullscreen(isFullscreen));
-    }
-
-    public void ShowNextVideo()
-    {
-        ShowIfEnabled(_state.ProcessNextVideo);
-    }
-
-    public void ShowPreviousVideo()
-    {
-        ShowIfEnabled(_state.ProcessPreviousVideo);
-    }
-
-    public void ShowResumed()
-    {
-        ShowIfEnabled(_state.ProcessResumed);
-    }
-
-    public void ShowSkippedSponsor()
-    {
-        ShowIfEnabled(_state.ProcessSkippedSponsor);
-    }
-
-    public void SetChromeVisible(bool visible)
-    {
-        if (!_lifetime.IsActive) return;
-        if (visible)
-            _osdRevealer.RemoveCssClass("player-osd-chrome-hidden");
-        else
-            _osdRevealer.AddCssClass("player-osd-chrome-hidden");
-    }
-
-    public void HideImmediate()
-    {
-        _hideDelay?.Cancel();
-        _hideDelay = null;
-        _osdRevealer.RevealChild = false;
-        _osdRevealer.SetVisible(false);
-        _state.Reset();
-    }
-
-    private void ShowIfEnabled(Func<OsdDisplayModel> buildModel)
-    {
-        if (!_enabled || !_lifetime.IsActive)
-            return;
-        ApplyAndScheduleHide(buildModel());
-    }
-
-    private void ApplyAndScheduleHide(OsdDisplayModel model)
-    {
-        _osdIcon.SetFromIconName(model.IconName);
-        _osdLabel.SetText(model.Text);
-        _osdRevealer.SetVisible(true);
-        _osdRevealer.RevealChild = true;
-
-        _hideDelay?.Cancel();
-        _hideDelay = _async.Delay(_holdDuration, () =>
-        {
-            _hideDelay = null;
-            if (!_lifetime.IsActive) return;
-            _osdRevealer.RevealChild = false;
-            _state.Reset();
-        });
-    }
-
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
-    {
-        _async.Post(() =>
-        {
-            _enabled = preferences.ShortcutOsdEnabled;
-            if (!_enabled)
-                HideImmediate();
-        });
     }
 }

@@ -135,15 +135,43 @@ Gtk.Box PlayerControlsBarView {
           margin-bottom: 12;
           margin-start: 12;
           margin-end: 12;
-          width-request: 180;
+          width-request: 200;
 
-          Gtk.Label {
-            label: "Volume";
-            xalign: 0;
+          Gtk.Box {
+            orientation: horizontal;
+            spacing: 8;
 
-            styles [
-              "heading",
-            ]
+            Gtk.Label {
+              label: "Volume";
+              xalign: 0;
+              hexpand: true;
+
+              styles [
+                "heading",
+              ]
+            }
+
+            Gtk.Label player_volume_value_label {
+              label: "100%";
+              xalign: 1;
+              width-chars: 5;
+
+              styles [
+                "dim-label",
+                "numeric",
+              ]
+            }
+
+            Gtk.Button player_mute_toggle_button {
+              icon-name: "audio-volume-high-symbolic";
+              tooltip-text: "Mute / Unmute";
+              action-name: "view.toggle-mute";
+
+              styles [
+                "flat",
+                "circular",
+              ]
+            }
           }
 
           Gtk.Scale player_volume_scale {
@@ -227,6 +255,11 @@ Gtk.Box PlayerControlsBarView {
               Gtk.Label player_speed_label {
                 label: "1×";
                 xalign: 1;
+                width-chars: 5;
+
+                styles [
+                  "numeric",
+                ]
               }
             }
 

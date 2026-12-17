@@ -1,53 +1,127 @@
 using Giral;
+using GObject;
 using Gtk;
+using SilverScreen.Core.Player;
+using SilverScreen.Player.Timeline;
+using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
 
 /// <summary>
-///     Encapsulates the prompt cards overlay for SponsorBlock skip buttons and resume/restart prompts.
+///     Unified prompt cards overlay for SponsorBlock manual skip and resume/restart prompts,
+///     reactively bound to <see cref="PlayerViewModel.Prompt" />.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class PlayerPromptStackView(
-    PlaybackSession session)
-    : View<Box>
+public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : View<Box>
 {
-    private PlayerResumeController? _resumeController;
+    private static readonly TimeSpan ResumePromptDuration =
+        TimeSpan.FromMilliseconds(PlayerResumeState.DefaultResumePromptDurationMilliseconds);
 
-    public event EventHandler<TimeSpan>? SeekRequested;
+    private static readonly TimeSpan SkipPromptDuration =
+        TimeSpan.FromMilliseconds(PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds);
+
+    private ScopedDelay? _resumeHideDelay;
+    private string? _skipButtonColorClass;
+    private ScopedDelay? _skipHideDelay;
 
     protected override void OnInitialized()
     {
+        HideRevealerImmediate(PlayerResumeRevealer);
+        HideRevealerImmediate(PlayerRestartRevealer);
+        HideRevealerImmediate(PlayerSponsorblockRevealer);
         SyncStackVisibility();
 
-        _ = new PlayerSponsorBlockController(
-            Lifetime,
-            ViewAsync,
-            session,
-            PlayerSponsorblockRevealer,
-            PlayerSponsorblockSkipButton,
-            PlayerSponsorblockLabel);
+        SignalHandler<Object, Object.NotifySignalArgs> onResumeNotify = (_, _) =>
+            HideIfCollapsed(PlayerResumeRevealer);
+        SignalHandler<Object, Object.NotifySignalArgs> onRestartNotify = (_, _) =>
+            HideIfCollapsed(PlayerRestartRevealer);
+        SignalHandler<Object, Object.NotifySignalArgs> onSkipNotify = (_, _) =>
+            HideIfCollapsed(PlayerSponsorblockRevealer);
 
-        _resumeController = new PlayerResumeController(
-            Lifetime,
-            ViewAsync,
-            session,
-            PlayerResumeRevealer,
-            PlayerResumeButton,
-            PlayerResumeLabel,
-            PlayerRestartRevealer,
-            PlayerRestartButton,
-            PlayerRestartLabel);
+        Object.NotifySignal.Connect(PlayerResumeRevealer, onResumeNotify, detail: "child-revealed");
+        Object.NotifySignal.Connect(PlayerRestartRevealer, onRestartNotify, detail: "child-revealed");
+        Object.NotifySignal.Connect(PlayerSponsorblockRevealer, onSkipNotify, detail: "child-revealed");
 
-        Lifetime.OnRetire(() => SeekRequested = null);
+        ViewBindings.For(viewModel).Observe(static vm => vm.Prompt, ApplyPrompt);
+
+        Lifetime.OnRetire(() =>
+        {
+            CancelResumeHide();
+            CancelSkipHide();
+            Object.NotifySignal.Disconnect(PlayerResumeRevealer, onResumeNotify);
+            Object.NotifySignal.Disconnect(PlayerRestartRevealer, onRestartNotify);
+            Object.NotifySignal.Disconnect(PlayerSponsorblockRevealer, onSkipNotify);
+        });
     }
 
-    public bool TryConsumeSeekPrompt(out TimeSpan returnPosition)
+    private void ApplyPrompt(PlayerPromptState prompt)
     {
-        if (_resumeController is not null)
-            return _resumeController.TryConsumeSeekPrompt(out returnPosition);
+        ApplyResumePrompt(prompt.ResumeMode, prompt.ResumePosition);
+        ApplySponsorBlockPrompt(prompt.ManualSkipSegment);
+        SyncStackVisibility();
+    }
 
-        returnPosition = TimeSpan.Zero;
-        return false;
+    private void ApplyResumePrompt(ResumePromptMode mode, TimeSpan position)
+    {
+        CancelResumeHide();
+        switch (mode)
+        {
+            case ResumePromptMode.Resume:
+                var formatted = PlayerTimelineState.FormatTime(position);
+                PlayerResumeLabel.SetText($"Resume from {formatted}");
+                PlayerResumeButton.SetTooltipText($"Resume playback at {formatted} (Enter)");
+                PlayerResumeRevealer.SetVisible(true);
+                PlayerResumeRevealer.RevealChild = true;
+                PlayerRestartRevealer.RevealChild = false;
+                _resumeHideDelay = ViewAsync.Delay(ResumePromptDuration, () =>
+                {
+                    _resumeHideDelay = null;
+                    if (!IsRetired) viewModel.DismissResumePrompt();
+                });
+                break;
+
+            case ResumePromptMode.Restart:
+                PlayerRestartLabel.SetText("Restart from beginning");
+                PlayerRestartButton.SetTooltipText("Seek back to 0:00");
+                PlayerRestartRevealer.SetVisible(true);
+                PlayerRestartRevealer.RevealChild = true;
+                PlayerResumeRevealer.RevealChild = false;
+                _resumeHideDelay = ViewAsync.Delay(ResumePromptDuration, () =>
+                {
+                    _resumeHideDelay = null;
+                    if (!IsRetired) viewModel.DismissResumePrompt();
+                });
+                break;
+
+            default:
+                CollapseRevealer(PlayerResumeRevealer);
+                CollapseRevealer(PlayerRestartRevealer);
+                break;
+        }
+    }
+
+    private void ApplySponsorBlockPrompt(SponsorBlockSegment? segment)
+    {
+        CancelSkipHide();
+        if (segment is null)
+        {
+            CollapseRevealer(PlayerSponsorblockRevealer);
+            ClearSkipButtonColor();
+            return;
+        }
+
+        var category = PlayerSponsorBlockState.GetSponsorBlockCategoryLabel(segment.Category);
+        PlayerSponsorblockLabel.SetText($"Skip {category}");
+        PlayerSponsorblockSkipButton.SetTooltipText($"Skip {category} (Enter)");
+        SetSkipButtonColor(segment.Category);
+        PlayerSponsorblockRevealer.SetVisible(true);
+        PlayerSponsorblockRevealer.RevealChild = true;
+
+        _skipHideDelay = ViewAsync.Delay(SkipPromptDuration, () =>
+        {
+            _skipHideDelay = null;
+            if (!IsRetired) viewModel.DismissSponsorBlockPrompt();
+        });
     }
 
     private void SyncStackVisibility()
@@ -61,22 +135,65 @@ public sealed partial class PlayerPromptStackView(
         host.CanTarget = visible;
     }
 
+    private void SetSkipButtonColor(string category)
+    {
+        ClearSkipButtonColor();
+        var colorClass = PlayerSponsorBlockState.GetSponsorBlockButtonColorClass(category);
+        PlayerSponsorblockSkipButton.AddCssClass(colorClass);
+        _skipButtonColorClass = colorClass;
+    }
+
+    private void ClearSkipButtonColor()
+    {
+        if (_skipButtonColorClass is null) return;
+        PlayerSponsorblockSkipButton.RemoveCssClass(_skipButtonColorClass);
+        _skipButtonColorClass = null;
+    }
+
+    private void CancelResumeHide()
+    {
+        _resumeHideDelay?.Cancel();
+        _resumeHideDelay = null;
+    }
+
+    private void CancelSkipHide()
+    {
+        _skipHideDelay?.Cancel();
+        _skipHideDelay = null;
+    }
+
+    private static void HideRevealerImmediate(Revealer revealer)
+    {
+        revealer.RevealChild = false;
+        revealer.SetVisible(false);
+    }
+
+    private static void CollapseRevealer(Revealer revealer)
+    {
+        revealer.RevealChild = false;
+        if (!revealer.ChildRevealed)
+            revealer.SetVisible(false);
+    }
+
+    private static void HideIfCollapsed(Revealer revealer)
+    {
+        if (revealer is { ChildRevealed: false, RevealChild: false })
+            revealer.SetVisible(false);
+    }
+
     private void OnSponsorBlockSkipButtonClicked()
     {
-        session.TrySkipManualSegment();
+        viewModel.TrySkipManualSegment();
     }
 
     private void OnResumeButtonClicked()
     {
-        if (_resumeController is not null && _resumeController.TryConsumeSeekPrompt(out var pos))
-            SeekRequested?.Invoke(this, pos);
-        else if (session is { ResumePosition: var resumePos } && resumePos > TimeSpan.Zero && session.TryResume())
-            SeekRequested?.Invoke(this, resumePos);
+        viewModel.TryResume();
     }
 
     private void OnRestartButtonClicked()
     {
-        session.TryRestart();
+        viewModel.TryRestart();
     }
 
     private void OnRevealerVisibleChanged()

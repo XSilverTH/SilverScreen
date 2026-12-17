@@ -1,51 +1,39 @@
 using Adw;
 using Giral;
-using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Player.Status;
 
 /// <summary>
-///     Encapsulates the player error page, error classification, retry trigger, and technical detail viewer.
+///     Player error status page reactively bound to <see cref="PlayerViewModel.Error" />.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class PlayerErrorView : View<StatusPage>
+public sealed partial class PlayerErrorView(PlayerViewModel viewModel) : View<StatusPage>
 {
-    public PlayerErrorInfo? CurrentErrorInfo { get; private set; }
-
-    public event EventHandler? RetryRequested;
-    public event EventHandler? BrowserRequested;
-
     protected override void OnInitialized()
     {
         SyncOverlayTarget(false);
-        Lifetime.OnRetire(() =>
-        {
-            RetryRequested = null;
-            BrowserRequested = null;
-        });
+        ViewBindings.For(viewModel).Observe(static vm => vm.Error, ApplyError);
     }
 
-    public void ShowError(string detail, VideoSummary? failedVideo)
+    private void ApplyError(PlayerErrorState? error)
     {
-        CurrentErrorInfo = PlayerErrorClassifier.Classify(detail);
+        if (error is null)
+        {
+            SyncOverlayTarget(false);
+            return;
+        }
 
-        Root.IconName = CurrentErrorInfo.IconName;
-        Root.Title = CurrentErrorInfo.Title;
-        Root.Description = CurrentErrorInfo.Message;
-        PlayerErrorDetailLabel.SetText(CurrentErrorInfo.TechnicalDetail);
+        Root.IconName = error.Info.IconName;
+        Root.Title = error.Info.Title;
+        Root.Description = error.Info.Message;
+        PlayerErrorDetailLabel.SetText(error.Info.TechnicalDetail);
         PlayerErrorDetailBox.SetVisible(false);
         PlayerErrorToggleDetailButton.SetLabel("Show technical details");
 
-        var canOpenBrowser = failedVideo is not null && !string.IsNullOrWhiteSpace(failedVideo.Id);
+        var canOpenBrowser = error.FailedVideo is not null && !string.IsNullOrWhiteSpace(error.FailedVideo.Id);
         PlayerErrorBrowserButton.SetVisible(canOpenBrowser);
 
         SyncOverlayTarget(true);
-    }
-
-    public void ClearError()
-    {
-        SyncOverlayTarget(false);
-        CurrentErrorInfo = null;
     }
 
     private void SyncOverlayTarget(bool visible)
@@ -58,13 +46,12 @@ public sealed partial class PlayerErrorView : View<StatusPage>
 
     private void OnRetryClicked()
     {
-        ClearError();
-        RetryRequested?.Invoke(this, EventArgs.Empty);
+        viewModel.Retry();
     }
 
     private void OnBrowserClicked()
     {
-        BrowserRequested?.Invoke(this, EventArgs.Empty);
+        viewModel.OpenFailedVideoInBrowser();
     }
 
     private void OnToggleDetailClicked()

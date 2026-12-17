@@ -4,19 +4,26 @@ using Gtk;
 namespace SilverScreen.Player.Info;
 
 /// <summary>
-///     Encapsulates the side hover cue button revealed near the player's start edge to open comments.
+///     Side hover cue button revealed near the player's start edge to open comments.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class PlayerCommentsCueView : View<Revealer>
+public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : View<Revealer>
 {
     private bool _leftEdgeActive;
-
-    public event EventHandler? CueClicked;
 
     protected override void OnInitialized()
     {
         SyncHostVisibility(false);
-        Lifetime.OnRetire(() => CueClicked = null);
+
+        var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.IsCommentsOpen, open =>
+        {
+            if (open) Hide();
+        });
+        bindings.Observe(static vm => vm.CurrentVideo, video =>
+        {
+            if (video is null) Hide();
+        });
     }
 
     public void UpdatePointer(double x, double y, double width, double height, bool commentsOpen, bool hasMedia)
@@ -53,7 +60,7 @@ public sealed partial class PlayerCommentsCueView : View<Revealer>
 
     private void OnCueButtonClicked()
     {
-        CueClicked?.Invoke(this, EventArgs.Empty);
+        viewModel.SetCommentsOpen(true);
     }
 
     private void OnRevealerChildRevealed()

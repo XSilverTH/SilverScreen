@@ -16,10 +16,8 @@ namespace SilverScreen.Player.Timeline;
 /// </summary>
 [View(Composable = true)]
 public sealed partial class PlayerTimelineView(
-    LibMpvPlayer player,
-    PlaybackSession session,
-    IPreferencesService preferences,
-    PlayerFeatureBridge bridge)
+    PlayerViewModel viewModel,
+    IPreferencesService preferences)
     : View<Box>
 {
     private const uint HoverAnimationDurationMs = 150;
@@ -39,6 +37,7 @@ public sealed partial class PlayerTimelineView(
     private bool _lastCanSeek;
     private string? _lastDurationText = "--:--";
     private string? _lastPositionText = "--:--";
+    private string? _lastVideoId;
     private ScopedDelay? _throttledSeekDelay;
 
     public bool IsScrubbing => _state.IsScrubbing;
@@ -68,22 +67,31 @@ public sealed partial class PlayerTimelineView(
         drag.OnCancel += onDragCancel;
         PlayerTimelineCanvas.AddController(drag);
 
-        Action<IReadOnlyList<SponsorBlockSegment>> onSegmentsChanged = _ => RequestCanvasRedraw();
-        Action<IReadOnlyList<LibMpvChapter>> onChaptersChanged = chapters => ViewAsync.Post(() =>
+        var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.CurrentVideo, OnVideoChanged);
+        bindings.Observe(static vm => vm.VideoDetails, _ => UpdateExpectedFromDetails());
+        bindings.Observe(static vm => vm.PlaybackState, state =>
+            UpdatePosition(state, viewModel.IsChromeVisible));
+        bindings.Observe(static vm => vm.IsChromeVisible, visible =>
         {
-            if (!Lifetime.IsActive) return;
-            if (session.LastPlaybackState is { Chapters.Count: > 0 }) return;
+            if (visible)
+                UpdatePosition(viewModel.PlaybackState, true);
+        });
+        bindings.Observe(static vm => vm.EffectiveChapters, chapters =>
+        {
             _state.SetChapters(chapters);
             PlayerTimelineCanvas.QueueDraw();
         });
-        Action onSessionEnded = RequestCanvasRedraw;
-        Action<string> onSessionFailed = _ => RequestCanvasRedraw();
-        EventHandler<AppPreferences> onPrefsChanged = (_, _) => RequestCanvasRedraw();
+        bindings.Observe(static vm => vm.SponsorBlockSegments, _ => PlayerTimelineCanvas.QueueDraw());
 
-        session.SponsorBlockSegmentsChanged += onSegmentsChanged;
-        session.ChaptersChanged += onChaptersChanged;
-        session.SessionEnded += onSessionEnded;
-        session.Failed += onSessionFailed;
+        Action<double, bool> onSeekPerformed = (pos, _) =>
+        {
+            _state.RegisterSeek(pos);
+            PlayerTimelineCanvas.QueueDraw();
+        };
+        viewModel.SeekPerformed += onSeekPerformed;
+
+        EventHandler<AppPreferences> onPrefsChanged = (_, _) => RequestCanvasRedraw();
         preferences.PreferencesChanged += onPrefsChanged;
 
         Lifetime.OnRetire(() =>
@@ -102,15 +110,40 @@ public sealed partial class PlayerTimelineView(
             drag.OnCancel -= onDragCancel;
             PlayerTimelineCanvas.RemoveController(drag);
 
-            session.SponsorBlockSegmentsChanged -= onSegmentsChanged;
-            session.ChaptersChanged -= onChaptersChanged;
-            session.SessionEnded -= onSessionEnded;
-            session.Failed -= onSessionFailed;
+            viewModel.SeekPerformed -= onSeekPerformed;
             preferences.PreferencesChanged -= onPrefsChanged;
         });
     }
 
-    public void UpdatePosition(LibMpvPlaybackState state, bool updateWidgets = true)
+    private void OnVideoChanged(SilverScreen.Core.Domain.VideoSummary? video)
+    {
+        if (video is null)
+        {
+            _lastVideoId = null;
+            Reset();
+            return;
+        }
+
+        if (!string.Equals(_lastVideoId, video.Id, StringComparison.Ordinal))
+        {
+            _lastVideoId = video.Id;
+            Reset();
+            SetExpectedMedia(video.Duration, false);
+        }
+        else if (!viewModel.HasMedia)
+        {
+            SetExpectedMedia(video.Duration, viewModel.VideoDetails.Details?.IsLive ?? false);
+        }
+    }
+
+    private void UpdateExpectedFromDetails()
+    {
+        if (viewModel.HasMedia || viewModel.CurrentVideo is not { } video) return;
+        if (viewModel.VideoDetails.Details is { } details)
+            SetExpectedMedia(video.Duration, details.IsLive);
+    }
+
+    public void UpdatePosition(MpvState state, bool updateWidgets = true)
     {
         if (!Lifetime.IsActive) return;
 
@@ -120,7 +153,7 @@ public sealed partial class PlayerTimelineView(
                 ? TimeSpan.Zero
                 : _state.ExpectedDuration ?? TimeSpan.Zero;
 
-        var effectiveChapters = state.Chapters.Count > 0 ? state.Chapters : session.Chapters;
+        var effectiveChapters = state.Chapters.Count > 0 ? state.Chapters : viewModel.EffectiveChapters;
 
         var accepted = _state.UpdatePlaybackState(
             state.HasMedia,
@@ -207,9 +240,7 @@ public sealed partial class PlayerTimelineView(
 
     public void SeekAbsolute(double position, bool exact = true)
     {
-        _state.RegisterSeek(position);
-        player.SeekAbsolute(position, exact);
-        PlayerTimelineCanvas.QueueDraw();
+        viewModel.SeekAbsolute(position, exact);
     }
 
     public void CancelScrubbing(bool restorePlayback = true)
@@ -218,6 +249,7 @@ public sealed partial class PlayerTimelineView(
 
         var shouldResume = _state.ResumeAfterScrub;
         var restoredPosition = _state.CancelScrub();
+        viewModel.IsScrubbing = false;
         CancelThrottledSeek();
 
         PlayerPositionLabel.RemoveCssClass("player-time-scrubbing");
@@ -231,9 +263,8 @@ public sealed partial class PlayerTimelineView(
         PlayerTimelineCanvas.QueueDraw();
 
         if (!restorePlayback) return;
-        _state.RegisterSeek(restoredPosition.TotalSeconds);
-        player.SeekAbsolute(restoredPosition.TotalSeconds, true);
-        if (shouldResume) player.SetPaused(false);
+        viewModel.SeekAbsolute(restoredPosition.TotalSeconds, true);
+        if (shouldResume) viewModel.SetPaused(false);
     }
 
     private void OnDrawTimeline(DrawingArea area, Context cr, int width, int height)
@@ -254,7 +285,7 @@ public sealed partial class PlayerTimelineView(
             _state.IsLive,
             duration,
             _state.ChapterSegments,
-            session.SponsorBlockSegments,
+            viewModel.SponsorBlockSegments,
             showSponsorBlock);
 
         PlayerTimelineRenderer.Render(cr, width, height, in model);
@@ -284,7 +315,7 @@ public sealed partial class PlayerTimelineView(
         }
 
         AnimateHover(1.0);
-        bridge.RegisterChromeActivity();
+        viewModel.RegisterChromeActivity();
 
         if (!_state.IsScrubbing)
             UpdateScrubCue(x);
@@ -316,8 +347,9 @@ public sealed partial class PlayerTimelineView(
         var targetSeconds = GetSecondsAtX(_dragStartX);
 
         _state.BeginScrub(targetSeconds);
+        viewModel.IsScrubbing = true;
         if (_state.ResumeAfterScrub)
-            player.SetPaused(true);
+            viewModel.SetPaused(true);
 
         PlayerPositionLabel.AddCssClass("player-time-scrubbing");
         AnimateDrag(1.0);
@@ -327,7 +359,7 @@ public sealed partial class PlayerTimelineView(
         UpdateScrubCue(_dragStartX);
         DispatchThrottledSeek(targetSeconds);
 
-        bridge.RegisterChromeActivity();
+        viewModel.RegisterChromeActivity();
         PlayerTimelineCanvas.QueueDraw();
     }
 
@@ -343,7 +375,7 @@ public sealed partial class PlayerTimelineView(
         UpdateScrubCue(currentX);
         DispatchThrottledSeek(targetSeconds);
 
-        bridge.RegisterChromeActivity();
+        viewModel.RegisterChromeActivity();
         PlayerTimelineCanvas.QueueDraw();
     }
 
@@ -360,9 +392,10 @@ public sealed partial class PlayerTimelineView(
 
         var shouldResume = _state.ResumeAfterScrub;
         _state.EndScrub(finalSeconds);
-        player.SeekAbsolute(finalSeconds, true);
+        viewModel.IsScrubbing = false;
+        viewModel.SeekAbsolute(finalSeconds, true);
         if (shouldResume)
-            player.SetPaused(false);
+            viewModel.SetPaused(false);
 
         SetPositionText(PlayerTimelineState.FormatTime(_state.PlaybackPosition));
 
@@ -371,7 +404,7 @@ public sealed partial class PlayerTimelineView(
         else
             PlayerScrubCue.SetVisible(false);
 
-        bridge.RegisterChromeActivity();
+        viewModel.RegisterChromeActivity();
         PlayerTimelineCanvas.QueueDraw();
     }
 

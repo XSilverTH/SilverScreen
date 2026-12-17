@@ -71,7 +71,7 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
 public sealed partial class CommentsView(
     CommentsViewModel viewModel,
     CommentsRowContext rowContext,
-    PlayerFeatureBridge bridge,
+    PlayerViewModel? playerViewModel = null,
     IThumbnailService? thumbnails = null,
     AccountViewModel? account = null)
     : View<Box>, IFeatureScope
@@ -145,21 +145,26 @@ public sealed partial class CommentsView(
         });
 
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
-    }
 
-    public void SetVideo(string? videoId)
-    {
-        viewModel.SetVideo(videoId);
-    }
-
-    public void EnsureLoaded()
-    {
-        viewModel.EnsureLoaded();
+        if (playerViewModel is not null)
+        {
+            var playerBindings = ViewBindings.For(playerViewModel);
+            playerBindings.Observe(static vm => vm.CurrentVideo, video =>
+            {
+                viewModel.SetVideo(video?.Id);
+                if (video is not null && playerViewModel.IsCommentsOpen)
+                    viewModel.EnsureLoaded();
+            });
+            playerBindings.Observe(static vm => vm.IsCommentsOpen, open =>
+            {
+                if (open) viewModel.EnsureLoaded();
+            });
+        }
     }
 
     private void OnCloseButtonClicked()
     {
-        bridge.CloseComments();
+        playerViewModel?.SetCommentsOpen(false);
     }
 
     private void OnRetryButtonClicked()

@@ -13,9 +13,21 @@ using TimeSpan = System.TimeSpan;
 
 namespace SilverScreen.Shell;
 
+public interface IDesktopPlaybackController
+{
+    void NextVideo();
+    void PreviousVideo();
+    void SetPaused(bool paused);
+    void TogglePause();
+    void Stop();
+    void SeekRelative(double seconds);
+    void SeekAbsolute(double seconds);
+    void SetSpeed(double speed);
+    void SetVolume(double volume);
+}
+
 /// <summary>Publishes embedded playback to desktop media controls and keeps the display awake while it is playing.</summary>
 public sealed class DesktopMediaIntegration(
-    LibMpvPlayer player,
     Action raiseRequested,
     Func<Window?>? windowProvider = null,
     IUiDispatcher? dispatcher = null)
@@ -34,12 +46,20 @@ public sealed class DesktopMediaIntegration(
     private static readonly ILogger Logger = Log.ForContext<DesktopMediaIntegration>();
     private readonly Lock _gate = new();
     private readonly DesktopIdleInhibitor _idleInhibitor = new(windowProvider, dispatcher);
-    private readonly LibMpvPlayer _player = player;
+    private IDesktopPlaybackController? _controller;
     private DBusConnection? _connection;
     private bool _connectionStarted;
     private bool _disposed;
     private MprisHandler? _mprisHandler;
     private DesktopPlaybackSnapshot _snapshot = DesktopPlaybackSnapshot.Stopped;
+
+    public void AttachController(IDesktopPlaybackController? controller)
+    {
+        lock (_gate)
+        {
+            _controller = controller;
+        }
+    }
 
     public void Dispose()
     {
@@ -67,7 +87,7 @@ public sealed class DesktopMediaIntegration(
         }
     }
 
-    public void UpdatePlayback(PlaybackRequest? request, LibMpvPlaybackState state)
+    public void UpdatePlayback(PlaybackRequest? request, int playlistIndex, MpvState state)
     {
         var startConnection = false;
         bool isPlaying;
@@ -76,7 +96,7 @@ public sealed class DesktopMediaIntegration(
             if (_disposed) return;
 
             var previous = _snapshot;
-            var current = DesktopPlaybackSnapshot.Create(request, state);
+            var current = DesktopPlaybackSnapshot.Create(request, playlistIndex, state);
             _snapshot = current;
             isPlaying = current.IsPlaying;
             if (!_connectionStarted && current.HasMedia)
@@ -96,8 +116,7 @@ public sealed class DesktopMediaIntegration(
 
     public void ClearPlayback()
     {
-        UpdatePlayback(null, new LibMpvPlaybackState(-1, TimeSpan.Zero, TimeSpan.Zero, true, false, 100, 1,
-            false, false, false, [], []));
+        UpdatePlayback(null, -1, MpvState.Idle);
     }
 
     private async Task ConnectAsync()
@@ -159,6 +178,14 @@ public sealed class DesktopMediaIntegration(
         lock (_gate)
         {
             return _snapshot;
+        }
+    }
+
+    private IDesktopPlaybackController? GetController()
+    {
+        lock (_gate)
+        {
+            return _controller;
         }
     }
 
@@ -765,43 +792,43 @@ public sealed class DesktopMediaIntegration(
 
         ValueTask IPlayerHandler.NextAsync()
         {
-            owner._player.MovePlaylist(true);
+            owner.GetController()?.NextVideo();
             return default;
         }
 
         ValueTask IPlayerHandler.PreviousAsync()
         {
-            owner._player.MovePlaylist(false);
+            owner.GetController()?.PreviousVideo();
             return default;
         }
 
         ValueTask IPlayerHandler.PauseAsync()
         {
-            owner._player.SetPaused(true);
+            owner.GetController()?.SetPaused(true);
             return default;
         }
 
         ValueTask IPlayerHandler.PlayPauseAsync()
         {
-            owner._player.TogglePause();
+            owner.GetController()?.TogglePause();
             return default;
         }
 
         ValueTask IPlayerHandler.StopAsync()
         {
-            owner._player.Stop();
+            owner.GetController()?.Stop();
             return default;
         }
 
         ValueTask IPlayerHandler.PlayAsync()
         {
-            owner._player.SetPaused(false);
+            owner.GetController()?.SetPaused(false);
             return default;
         }
 
         ValueTask IPlayerHandler.SeekAsync(long offset)
         {
-            owner._player.SeekRelative(offset / 1_000_000d);
+            owner.GetController()?.SeekRelative(offset / 1_000_000d);
             return default;
         }
 
@@ -809,7 +836,7 @@ public sealed class DesktopMediaIntegration(
         {
             var snapshot = owner.GetSnapshot();
             if (trackId == snapshot.TrackId)
-                owner._player.SeekAbsolute(Math.Max(0, position) / 1_000_000d);
+                owner.GetController()?.SeekAbsolute(Math.Max(0, position) / 1_000_000d);
             return default;
         }
 
@@ -835,7 +862,7 @@ public sealed class DesktopMediaIntegration(
         double IPlayerProperties.Rate
         {
             get => owner.GetSnapshot().Rate;
-            set => owner._player.SetSpeed(Math.Clamp(value, 0.25, 4));
+            set => owner.GetController()?.SetSpeed(Math.Clamp(value, 0.25, 4));
         }
 
         bool IPlayerProperties.Shuffle => false;
@@ -844,7 +871,7 @@ public sealed class DesktopMediaIntegration(
         double IPlayerProperties.Volume
         {
             get => owner.GetSnapshot().Volume;
-            set => owner._player.SetVolume(Math.Clamp(value, 0, 1) * 100);
+            set => owner.GetController()?.SetVolume(Math.Clamp(value, 0, 1) * 100);
         }
 
         long IPlayerProperties.Position => owner.GetSnapshot().PositionMicroseconds;
@@ -941,16 +968,16 @@ public sealed class DesktopMediaIntegration(
         public static DesktopPlaybackSnapshot Stopped { get; } = new(false, false, "Stopped", 0, 1, 1, false,
             false, false, false, false, new ObjectPath("/org/mpris/MediaPlayer2/Track/none"), []);
 
-        public static DesktopPlaybackSnapshot Create(PlaybackRequest? request, LibMpvPlaybackState state)
+        public static DesktopPlaybackSnapshot Create(PlaybackRequest? request, int playlistIndex, MpvState state)
         {
-            if (!state.HasMedia || request is null || state.PlaylistIndex < 0 ||
-                state.PlaylistIndex >= request.Videos.Length)
+            if (!state.HasMedia || request is null || playlistIndex < 0 ||
+                playlistIndex >= request.Videos.Length)
                 return Stopped with
                 {
                     Volume = state.IsMuted ? 0.0 : Math.Clamp(state.Volume / 100, 0, 1), Rate = state.Speed
                 };
 
-            var video = request.Videos[state.PlaylistIndex];
+            var video = request.Videos[playlistIndex];
             var trackId =
                 new ObjectPath(
                     $"/org/mpris/MediaPlayer2/Track/{Convert.ToHexString(Encoding.UTF8.GetBytes(video.Id))}");
@@ -969,7 +996,7 @@ public sealed class DesktopMediaIntegration(
             return new DesktopPlaybackSnapshot(true, !state.IsPaused, state.IsPaused ? "Paused" : "Playing",
                 state.Position.Ticks / 10, state.IsMuted ? 0.0 : Math.Clamp(state.Volume / 100, 0, 1), state.Speed,
                 state.IsSeekable,
-                state.PlaylistIndex < request.Videos.Length - 1, state.PlaylistIndex > 0, true, true, trackId,
+                playlistIndex < request.Videos.Length - 1, playlistIndex > 0, true, true, trackId,
                 metadata, Stopwatch.GetTimestamp(), duration, video.Title);
         }
     }

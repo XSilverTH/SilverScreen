@@ -16,12 +16,12 @@ using SilverScreen.Player.RichText;
 namespace SilverScreen.Player.Info;
 
 /// <summary>
-///     Encapsulates the video info details slide-up panel, backdrop dismissal,
-///     and bottom-edge hover cue.
+///     Video info details slide-up panel, backdrop dismissal, and bottom-edge hover cue
+///     reactively bound to <see cref="PlayerViewModel" /> (reuses its single details fetch).
 /// </summary>
 [View(Composable = true)]
 public sealed partial class PlayerInfoPanelView(
-    IYouTubeMediaResolver mediaResolver,
+    PlayerViewModel viewModel,
     IThumbnailService thumbnails,
     INavigationService navigation,
     PlayerLinkRouter linkRouter)
@@ -32,20 +32,15 @@ public sealed partial class PlayerInfoPanelView(
 
     private readonly List<Texture> _loadedTextures = [];
     private bool _bottomEdgeActive;
-    private VideoSummary? _currentVideo;
     private RichTextViewController? _descriptionController;
-    private PlayerVideoInfoLoader? _loader;
     private CancellationTokenSource? _metadataCts;
     private CollectionModel<string, string>? _tagsModel;
 
     public Widget CueWidget => PlayerInfoCueRevealer;
-    public bool IsOpen { get; private set; }
-    public event EventHandler? Closed;
+    public bool IsOpen => viewModel.IsInfoPanelOpen;
 
     protected override void OnInitialized()
     {
-        _loader = new PlayerVideoInfoLoader(mediaResolver, Lifetime, ViewAsync);
-
         PlayerInfoBackdrop.SetVisible(false);
         PlayerInfoRevealer.SetVisible(false);
         PlayerInfoRevealer.RevealChild = false;
@@ -77,12 +72,26 @@ public sealed partial class PlayerInfoPanelView(
                 }))
             .Connect();
 
-        Lifetime.OnRetire(() =>
+        var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.IsInfoPanelOpen, ApplyOpenState);
+        bindings.Observe(static vm => vm.VideoDetails, _ =>
         {
-            CancelAndClearMetadataAssets();
-            Closed = null;
+            if (viewModel.IsInfoPanelOpen) RefreshOpenContent();
+        });
+        bindings.Observe(static vm => vm.CurrentVideo, video =>
+        {
+            if (video is null)
+            {
+                viewModel.SetInfoPanelOpen(false);
+                SetInfoContent(null);
+            }
+            else if (viewModel.IsInfoPanelOpen)
+            {
+                RefreshOpenContent();
+            }
         });
 
+        Lifetime.OnRetire(CancelAndClearMetadataAssets);
         SetInfoContent(null);
     }
 
@@ -93,90 +102,61 @@ public sealed partial class PlayerInfoPanelView(
             host.CanTarget = canTarget;
     }
 
-    private void Show(VideoSummary video)
+    private void ApplyOpenState(bool open)
     {
-        if (IsRetired || _loader is null) return;
-        _currentVideo = video;
-        IsOpen = true;
-        _bottomEdgeActive = false;
-        PlayerInfoCueRevealer.RevealChild = false;
-        PlayerInfoCueRevealer.SetVisible(false);
-        PlayerInfoBackdrop.SetVisible(true);
-        PlayerInfoRevealer.SetVisible(true);
-        PlayerInfoRevealer.RevealChild = true;
-        SyncOverlayTarget(true);
-        PlayerInfoTitleLabel.SetText(video.Title);
-        PlayerInfoChannelLabel.SetText(video.ChannelName);
-        PlayerInfoCloseButton.GrabFocus();
+        if (IsRetired) return;
 
-        if (_loader.LoadedDetails is { } details)
+        if (open && viewModel.CurrentVideo is not null)
         {
-            SetInfoContent(details);
-        }
-        else if (_loader.LoadedError is { } error)
-        {
-            ShowError(error);
+            _bottomEdgeActive = false;
+            PlayerInfoCueRevealer.RevealChild = false;
+            PlayerInfoCueRevealer.SetVisible(false);
+            PlayerInfoBackdrop.SetVisible(true);
+            PlayerInfoRevealer.SetVisible(true);
+            PlayerInfoRevealer.RevealChild = true;
+            SyncOverlayTarget(true);
+            PlayerInfoCloseButton.GrabFocus();
+            RefreshOpenContent();
         }
         else
         {
+            PlayerInfoRevealer.RevealChild = false;
+            if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
+            PlayerInfoBackdrop.SetVisible(false);
+            PlayerInfoCueRevealer.RevealChild = false;
+            if (!PlayerInfoCueRevealer.ChildRevealed) PlayerInfoCueRevealer.SetVisible(false);
+            _bottomEdgeActive = false;
+            SyncOverlayTarget(false);
+            SetInfoContent(null);
+        }
+    }
+
+    private void RefreshOpenContent()
+    {
+        if (IsRetired) return;
+        var detailsState = viewModel.VideoDetails;
+        if (detailsState.Details is { } details)
+        {
+            SetInfoContent(details);
+        }
+        else if (detailsState.IsLoading)
+        {
+            PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
+            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.ChannelName ?? string.Empty);
             PlayerInfoStatusLabel.SetText("Loading video details…");
             PlayerInfoStatusLabel.SetVisible(true);
             PlayerInfoDescriptionScroller.SetVisible(false);
             ClearMetadataSections();
-            _loader.LoadAsync(video.Id, () =>
-            {
-                if (!IsOpen) return;
-                if (_loader.LoadedDetails is { } d) SetInfoContent(d);
-                else if (_loader.LoadedError is { } e) ShowError(e);
-            }).FireAndForget();
         }
-    }
-
-    public void Close()
-    {
-        if (!IsOpen && !PlayerInfoRevealer.RevealChild) return;
-        IsOpen = false;
-        PlayerInfoRevealer.RevealChild = false;
-        if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
-        PlayerInfoBackdrop.SetVisible(false);
-        PlayerInfoCueRevealer.RevealChild = false;
-        if (!PlayerInfoCueRevealer.ChildRevealed) PlayerInfoCueRevealer.SetVisible(false);
-        _bottomEdgeActive = false;
-        SyncOverlayTarget(false);
-        SetInfoContent(null);
-        Closed?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void Toggle(VideoSummary? video = null)
-    {
-        if (IsOpen)
-            Close();
-        else if ((video ?? _currentVideo) is { } targetVideo)
-            Show(targetVideo);
-    }
-
-    public void SetVideo(VideoSummary? video)
-    {
-        if (string.Equals(_currentVideo?.Id, video?.Id, StringComparison.Ordinal)) return;
-        if (IsOpen) Close();
-        _loader?.Reset();
-        _currentVideo = video;
-        if (!IsOpen) SetInfoContent(null);
-        if (video is not null && _loader is not null)
-            _loader.LoadAsync(video.Id, () =>
-            {
-                if (IsOpen && _loader.LoadedDetails is { } d) SetInfoContent(d);
-            }).FireAndForget();
-    }
-
-    public void UpdateVideoMetadata(VideoSummary video)
-    {
-        if (!string.Equals(_currentVideo?.Id, video.Id, StringComparison.Ordinal)) return;
-        _currentVideo = video;
-        if (IsOpen && _loader?.LoadedDetails is null)
+        else if (!string.IsNullOrWhiteSpace(detailsState.Error))
         {
-            PlayerInfoTitleLabel.SetText(video.Title);
-            PlayerInfoChannelLabel.SetText(video.ChannelName);
+            PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
+            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.ChannelName ?? string.Empty);
+            ShowError(detailsState.Error);
+        }
+        else
+        {
+            SetInfoContent(null);
         }
     }
 
@@ -199,25 +179,25 @@ public sealed partial class PlayerInfoPanelView(
 
     private void OnBackdropClicked()
     {
-        Close();
+        viewModel.SetInfoPanelOpen(false);
     }
 
     private void OnCloseButtonClicked()
     {
-        Close();
+        viewModel.SetInfoPanelOpen(false);
     }
 
     private void OnCueButtonClicked()
     {
-        if (_currentVideo is { } v) Show(v);
+        viewModel.SetInfoPanelOpen(true);
     }
 
     private void OnChannelButtonClicked()
     {
-        var channelUrl = _loader?.LoadedDetails?.ChannelUrl ?? _currentVideo?.ChannelUrl;
-        var channelName = _loader?.LoadedDetails?.ChannelName ?? _currentVideo?.ChannelName ?? string.Empty;
+        var channelUrl = viewModel.VideoDetails.Details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
+        var channelName = viewModel.VideoDetails.Details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
         if (string.IsNullOrWhiteSpace(channelUrl)) return;
-        Close();
+        viewModel.SetInfoPanelOpen(false);
         navigation.NavigateToChannel(channelUrl, channelName);
     }
 
@@ -245,7 +225,7 @@ public sealed partial class PlayerInfoPanelView(
     {
         CancelAndClearMetadataAssets();
 
-        PlayerInfoTitleLabel.SetText(details?.Title ?? _currentVideo?.Title ?? "Video details");
+        PlayerInfoTitleLabel.SetText(details?.Title ?? viewModel.CurrentVideo?.Title ?? "Video details");
         PlayerInfoChannelLabel.SetText(FormatChannelSubtitle(details));
 
         var hasDescription = details is not null && !string.IsNullOrWhiteSpace(details.Description);
@@ -299,7 +279,7 @@ public sealed partial class PlayerInfoPanelView(
 
     private string FormatChannelSubtitle(YouTubeVideoDetails? details)
     {
-        var name = details?.ChannelName ?? _currentVideo?.ChannelName ?? string.Empty;
+        var name = details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
         if (string.IsNullOrWhiteSpace(name))
             return string.Empty;
 

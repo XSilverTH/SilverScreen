@@ -298,23 +298,23 @@ public sealed class PlaybackTests
         var video3 = CreateVideo("vid3");
         var request = new PlaybackRequest([video1, video2, video3]);
 
-        var firstState = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false,
-            100, 1, true, true, false, [], []);
-        var firstSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, firstState);
+        var firstState = new MpvState(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false,
+            100, 1, true, true, false, false, 0, false, [], []);
+        var firstSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, firstState);
         Assert.True(firstSnapshot.CanGoNext);
         Assert.False(firstSnapshot.CanGoPrevious);
         Assert.Equal("Video vid1", firstSnapshot.Metadata["xesam:title"].GetString());
 
-        var middleState = new LibMpvPlaybackState(1, TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(3), false, false,
-            100, 1, true, true, false, [], []);
-        var middleSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, middleState);
+        var middleState = new MpvState(TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(3), false, false,
+            100, 1, true, true, false, false, 0, false, [], []);
+        var middleSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 1, middleState);
         Assert.True(middleSnapshot.CanGoNext);
         Assert.True(middleSnapshot.CanGoPrevious);
         Assert.Equal("Video vid2", middleSnapshot.Metadata["xesam:title"].GetString());
 
-        var lastState = new LibMpvPlaybackState(2, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3), false, false, 100,
-            1, true, true, false, [], []);
-        var lastSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, lastState);
+        var lastState = new MpvState(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3), false, false, 100,
+            1, true, true, false, false, 0, false, [], []);
+        var lastSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 2, lastState);
         Assert.False(lastSnapshot.CanGoNext);
         Assert.True(lastSnapshot.CanGoPrevious);
         Assert.Equal("Video vid3", lastSnapshot.Metadata["xesam:title"].GetString());
@@ -325,9 +325,9 @@ public sealed class PlaybackTests
     {
         var video = CreateVideo("vid1");
         var request = new PlaybackRequest([video]);
-        var mutedState = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, true,
-            100, 1, true, true, false, [], []);
-        var snapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, mutedState);
+        var mutedState = new MpvState(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, true,
+            100, 1, true, true, false, false, 0, false, [], []);
+        var snapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, mutedState);
         Assert.Equal(0.0, snapshot.Volume);
     }
 
@@ -338,13 +338,13 @@ public sealed class PlaybackTests
         var video2 = CreateVideo("vid2");
         var request = new PlaybackRequest([video1, video2]);
 
-        var state1 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(50), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state1);
+        var state1 = new MpvState(TimeSpan.FromSeconds(50), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state1);
 
-        var state2 = new LibMpvPlaybackState(1, TimeSpan.FromSeconds(0), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state2);
+        var state2 = new MpvState(TimeSpan.FromSeconds(0), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 1, state2);
 
         Assert.True(DesktopMediaIntegration.TryGetSeekedPosition(snapshot1, snapshot2, out var seekedPosition));
         Assert.Equal(0, seekedPosition);
@@ -356,14 +356,14 @@ public sealed class PlaybackTests
         var video = CreateVideo("vid1");
         var request = new PlaybackRequest([video]);
 
-        var state1 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(50), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state1);
+        var state1 = new MpvState(TimeSpan.FromSeconds(50), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state1);
 
         // Forward seek to 90 seconds
-        var state2 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state2) with
+        var state2 = new MpvState(TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state2) with
         {
             Timestamp = snapshot1.Timestamp
         };
@@ -372,9 +372,9 @@ public sealed class PlaybackTests
         Assert.Equal(90_000_000, seekedForward);
 
         // Backward seek to 10 seconds
-        var state3 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot3 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state3) with
+        var state3 = new MpvState(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot3 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state3) with
         {
             Timestamp = snapshot2.Timestamp
         };
@@ -389,13 +389,13 @@ public sealed class PlaybackTests
         var video = CreateVideo("vid1");
         var request = new PlaybackRequest([video]);
 
-        var paused1 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3), true, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, paused1);
+        var paused1 = new MpvState(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3), true, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, paused1);
 
-        var paused2 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(45), TimeSpan.FromMinutes(3), true, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, paused2);
+        var paused2 = new MpvState(TimeSpan.FromSeconds(45), TimeSpan.FromMinutes(3), true, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, paused2);
 
         Assert.True(DesktopMediaIntegration.TryGetSeekedPosition(snapshot1, snapshot2, out var seeked));
         Assert.Equal(45_000_000, seeked);
@@ -408,18 +408,18 @@ public sealed class PlaybackTests
         var request = new PlaybackRequest([video]);
 
         var startTimestamp = Stopwatch.GetTimestamp();
-        var state1 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false, 100, 1,
-            true, true, false, [], []);
-        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state1) with
+        var state1 = new MpvState(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), false, false, 100, 1,
+            true, true, false, false, 0, false, [], []);
+        var snapshot1 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state1) with
         {
             Timestamp = startTimestamp
         };
 
         // 100ms later in normal playback, position advanced by ~100ms
         var laterTimestamp = startTimestamp + (long)(Stopwatch.Frequency * 0.1);
-        var state2 = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(10.1), TimeSpan.FromMinutes(3), false, false, 100,
-            1, true, true, false, [], []);
-        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, state2) with
+        var state2 = new MpvState(TimeSpan.FromSeconds(10.1), TimeSpan.FromMinutes(3), false, false, 100,
+            1, true, true, false, false, 0, false, [], []);
+        var snapshot2 = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, state2) with
         {
             Timestamp = laterTimestamp
         };
@@ -433,9 +433,9 @@ public sealed class PlaybackTests
         var video = CreateVideo("vid1");
         var request = new PlaybackRequest([video]);
 
-        var resumeState = new LibMpvPlaybackState(0, TimeSpan.FromSeconds(75), TimeSpan.FromMinutes(3), false, false,
-            100, 1, true, true, false, [], []);
-        var resumeSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, resumeState);
+        var resumeState = new MpvState(TimeSpan.FromSeconds(75), TimeSpan.FromMinutes(3), false, false,
+            100, 1, true, true, false, false, 0, false, [], []);
+        var resumeSnapshot = DesktopMediaIntegration.DesktopPlaybackSnapshot.Create(request, 0, resumeState);
 
         Assert.True(DesktopMediaIntegration.TryGetSeekedPosition(
             DesktopMediaIntegration.DesktopPlaybackSnapshot.Stopped, resumeSnapshot, out var position));

@@ -20,7 +20,7 @@ namespace SilverScreen.Infrastructure.Account.Session;
 ///             process exits (or start fails), then disposed; never longer than the process.
 ///         </item>
 ///         <item>
-///             Embedded playback (<c>PlaybackSession</c>): held for the session lifetime
+///             Embedded playback (<c>PlayerViewModel</c>): held for the session lifetime
 ///             and released in teardown/dispose.
 ///         </item>
 ///     </list>

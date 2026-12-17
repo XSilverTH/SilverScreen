@@ -1,0 +1,413 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using SilverScreen.Infrastructure.Player;
+
+namespace SilverScreen.Tests.Player;
+
+public sealed class MpvEngineTests
+{
+    [Fact]
+    public void Load_KeepsShowingLoadingUntilFileLoadedAndPlaybackRestart()
+    {
+        var native = new RecordingNative { KeepEventLoopAlive = true };
+        using var engine = new MpvEngine(native, static action => action());
+        var states = new ConcurrentQueue<MpvState>();
+        engine.StateChanged += (_, state) => states.Enqueue(state);
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/video.webm|replace") && native.EntryId == 1,
+            TimeSpan.FromSeconds(2)));
+
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        Assert.True(SpinWait.SpinUntil(
+            () => states.Any(s => s is { HasMedia: true, IsLoading: true }),
+            TimeSpan.FromSeconds(2)));
+        Assert.DoesNotContain(states, s => s is { HasMedia: true, IsLoading: false });
+
+        native.EventsToYield.Enqueue(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+        Assert.True(SpinWait.SpinUntil(
+            () => states.Any(s => s is { HasMedia: true, IsLoading: false }),
+            TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void Load_RejectedCommand_ClearsLoadingAndRaisesEngineError()
+    {
+        var native = new RecordingNative { RejectedCommand = "loadfile" };
+        using var engine = new MpvEngine(native, static action => action());
+        var states = new ConcurrentQueue<MpvState>();
+        var errors = new ConcurrentQueue<string>();
+        engine.StateChanged += (_, s) => states.Enqueue(s);
+        engine.EngineError += (_, msg) => errors.Enqueue(msg);
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+
+        Assert.True(SpinWait.SpinUntil(() => errors.TryPeek(out _), TimeSpan.FromSeconds(2)));
+        Assert.Single(errors);
+        Assert.Contains("error -1", errors.Single());
+        Assert.Contains(states, s => !s.IsLoading && !s.HasMedia);
+    }
+
+    [Fact]
+    public void LateEventsFromPreviousEntry_CannotCorruptReplacementLoad()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+        var states = new ConcurrentQueue<MpvState>();
+        var ended = new ConcurrentQueue<MpvMediaEndedEventArgs>();
+        engine.StateChanged += (_, s) => states.Enqueue(s);
+        engine.MediaEnded += (_, args) => ended.Enqueue(args);
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/first.webm"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+
+        engine.Load(new MpvMediaSource(
+            "https://cdn.example.com/second.webm",
+            ExternalSubtitles: [new MpvExternalSubtitle("https://cdn.example.com/en.vtt", "en", "English", true)]));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 2, TimeSpan.FromSeconds(2)));
+
+        // Stale events from entry 1 are ignored
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+        SendEvent(engine, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 1, 0, 0));
+        SendEvent(engine, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0));
+        Assert.DoesNotContain(states, s => s.HasMedia);
+        Assert.Empty(ended);
+
+        // Events for entry 2 take effect
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(2));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PlaybackRestart, 0, 0, 0));
+
+        Assert.Contains(states, s => s is { HasMedia: true, IsLoading: false });
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("async|sub-add|https://cdn.example.com/en.vtt|select|English|en"),
+            TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void Load_AdaptiveSource_AppliesAudioUserAgentAndPostLoadRestore()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+
+        engine.Load(new MpvMediaSource(
+            "https://cdn.example.com/video.webm",
+            AudioUri: "https://cdn.example.com/audio.webm",
+            UserAgent: "TestUA/1.0",
+            KeepOpen: false,
+            StartPosition: TimeSpan.FromSeconds(42),
+            StartPaused: true,
+            RestoreVolume: 65,
+            RestoreSpeed: 1.5,
+            ExternalSubtitles:
+            [
+                new MpvExternalSubtitle("https://cdn.example.com/fr.vtt", "fr", "French", false),
+                new MpvExternalSubtitle("https://cdn.example.com/en.vtt", "en", "English", true)
+            ]));
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/video.webm|replace"),
+            TimeSpan.FromSeconds(2)));
+
+        Assert.Contains(("user-agent", "TestUA/1.0"), native.StringProperties);
+        Assert.Contains(("keep-open", "no"), native.StringProperties);
+        Assert.Contains(("sid", "no"), native.StringProperties);
+        Assert.Contains(("pause", false), native.FlagProperties);
+        Assert.Equal(
+            [
+                "change-list|audio-files|clr|",
+                "change-list|audio-files|append|https://cdn.example.com/audio.webm",
+                "loadfile|https://cdn.example.com/video.webm|replace"
+            ],
+            native.Commands.ToArray());
+
+        engine.HandleFileLoaded();
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("seek|42|absolute+exact") &&
+                  native.FlagProperties.Contains(("pause", true)),
+            TimeSpan.FromSeconds(2)));
+        Assert.Contains("async|sub-add|https://cdn.example.com/fr.vtt|auto|French|fr", native.Commands);
+        Assert.Contains("async|sub-add|https://cdn.example.com/en.vtt|select|English|en", native.Commands);
+        Assert.Contains(("volume", 65.0), native.DoubleProperties);
+        Assert.Contains(("speed", 1.5), native.DoubleProperties);
+    }
+
+    [Fact]
+    public void EndFileError_PreservesHttp403StatusAcrossLaterGenericLogs()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+        var ended = new ConcurrentQueue<MpvMediaEndedEventArgs>();
+        engine.MediaEnded += (_, args) => ended.Enqueue(args);
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+
+        SendLogMessage(engine, "ffmpeg", LibMpvLogLevel.Error, "HTTP error 403 Forbidden");
+        SendLogMessage(engine, "stream", LibMpvLogLevel.Error, "Failed to open stream");
+        SendEvent(engine, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Error, -1, 1, 0, 0));
+
+        Assert.True(SpinWait.SpinUntil(() => ended.TryPeek(out _), TimeSpan.FromSeconds(2)));
+        var args = ended.Single();
+        Assert.Equal(MpvEndReason.Error, args.Reason);
+        Assert.Equal(403, args.HttpStatusCode);
+    }
+
+    [Fact]
+    public void EndFileRedirect_TracksRedirectedEntryId()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+        var ended = new ConcurrentQueue<MpvMediaEndedEventArgs>();
+        engine.MediaEnded += (_, args) => ended.Enqueue(args);
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/redirect.m3u8"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+
+        SendEvent(engine, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Redirect, 0, 1, 42, 1));
+        Assert.Empty(ended);
+
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(42));
+        SendEvent(engine, LibMpvEventId.EndFile, new LibMpvEventEndFile(LibMpvEndFileReason.Eof, 0, 42, 0, 0));
+        Assert.Single(ended);
+        Assert.Equal(MpvEndReason.Eof, ended.Single().Reason);
+    }
+
+    [Theory]
+    [InlineData("Waiting 4.5 seconds for the stream to become available", true, 4.5)]
+    [InlineData("Waiting 12,5 seconds for the stream to become available", true, 12.5)]
+    [InlineData("Normal info message", false, 0)]
+    public void TryParseStreamDelay_ParsesExpectedDelay(string text, bool expected, double seconds)
+    {
+        var matched = MpvEngine.TryParseStreamDelay("ytdl", text, out var delay);
+        Assert.Equal(expected, matched);
+        if (expected) Assert.Equal(TimeSpan.FromSeconds(seconds), delay);
+    }
+
+    [Fact]
+    public void GetPlaybackStats_ReadsPropertiesAndTracks()
+    {
+        var native = new RecordingNative();
+        native.ReadableProperties["media-title"] = "Sample Video";
+        native.ReadableProperties["video-codec"] = "vp9";
+        native.ReadableProperties["video-params/w"] = "1920";
+        native.ReadableProperties["video-params/h"] = "1080";
+        native.ReadableProperties["audio-codec-name"] = "opus";
+        native.ReadableProperties["mpv-version"] = "mpv 0.39.0";
+        native.ReadableProperties["track-list"] = """
+            [
+              {"id": 1, "type": "video", "codec": "vp9", "demux-w": 1920, "demux-h": 1080, "selected": true},
+              {"id": 2, "type": "sub", "lang": "en", "title": "English", "selected": true}
+            ]
+            """;
+
+        using var engine = new MpvEngine(native, static action => action());
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+
+        var stats = engine.GetPlaybackStats(includeTracks: true);
+        Assert.NotNull(stats);
+        Assert.Equal("Sample Video", stats.Title);
+        Assert.Equal("vp9", stats.VideoCodec);
+        Assert.Equal(1920, stats.VideoWidth);
+        Assert.Equal(1080, stats.VideoHeight);
+        Assert.Equal("opus", stats.AudioCodec);
+        Assert.Equal("mpv 0.39.0", stats.MpvVersion);
+        Assert.Equal(2, stats.Tracks.Count);
+        Assert.Equal("English (en)", stats.SubtitleTrack);
+    }
+
+    [Fact]
+    public void ShutdownAndInitializeRenderer_ReloadsActiveMediaAtSavedPosition()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+
+        engine.InitializeRenderer();
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+        SendDoubleProperty(engine, "time-pos", 55.0);
+
+        engine.ShutdownRenderer();
+        engine.InitializeRenderer();
+
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 2, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(2));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("seek|55|absolute+exact"),
+            TimeSpan.FromSeconds(2)));
+    }
+
+    private static void SendEvent<T>(MpvEngine engine, LibMpvEventId eventId, T data) where T : struct
+    {
+        var pointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<T>());
+        try
+        {
+            Marshal.StructureToPtr(data, pointer, false);
+            engine.HandleEvent(new LibMpvEvent((int)eventId, 0, 0, pointer));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
+        }
+    }
+
+    private static void SendDoubleProperty(MpvEngine engine, string name, double value)
+    {
+        var nameBytes = Encoding.UTF8.GetBytes(name + '\0');
+        var namePtr = Marshal.AllocCoTaskMem(nameBytes.Length);
+        var valPtr = Marshal.AllocCoTaskMem(sizeof(double));
+        var propPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        try
+        {
+            Marshal.Copy(nameBytes, 0, namePtr, nameBytes.Length);
+            Marshal.StructureToPtr(value, valPtr, false);
+            Marshal.StructureToPtr(new LibMpvEventProperty(namePtr, LibMpvFormat.Double, valPtr), propPtr, false);
+            engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, propPtr));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(propPtr);
+            Marshal.FreeCoTaskMem(valPtr);
+            Marshal.FreeCoTaskMem(namePtr);
+        }
+    }
+
+    private static void SendLogMessage(MpvEngine engine, string prefix, LibMpvLogLevel level, string text)
+    {
+        var prefixBytes = Encoding.UTF8.GetBytes(prefix + '\0');
+        var textBytes = Encoding.UTF8.GetBytes(text + '\0');
+        var prefixPtr = Marshal.AllocCoTaskMem(prefixBytes.Length);
+        var textPtr = Marshal.AllocCoTaskMem(textBytes.Length);
+        var msgPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventLogMessage>());
+        try
+        {
+            Marshal.Copy(prefixBytes, 0, prefixPtr, prefixBytes.Length);
+            Marshal.Copy(textBytes, 0, textPtr, textBytes.Length);
+            Marshal.StructureToPtr(new LibMpvEventLogMessage(prefixPtr, 0, textPtr, level), msgPtr, false);
+            engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.LogMessage, 0, 0, msgPtr));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(msgPtr);
+            Marshal.FreeCoTaskMem(textPtr);
+            Marshal.FreeCoTaskMem(prefixPtr);
+        }
+    }
+
+    private sealed class RecordingNative : ILibMpvNativeApi
+    {
+        private readonly AutoResetEvent _eventSignal = new(false);
+        private bool _shutdown;
+        public bool KeepEventLoopAlive { get; set; }
+        public string? RejectedCommand { get; set; }
+        public long EntryId { get; private set; }
+        public ConcurrentQueue<string> Commands { get; } = new();
+        public ConcurrentQueue<(string Name, string Value)> OptionStrings { get; } = new();
+        public ConcurrentQueue<(string Name, string Value)> StringProperties { get; } = new();
+        public ConcurrentQueue<(string Name, bool Value)> FlagProperties { get; } = new();
+        public ConcurrentQueue<(string Name, double Value)> DoubleProperties { get; } = new();
+        public ConcurrentQueue<LibMpvEvent> EventsToYield { get; } = new();
+        public Dictionary<string, string> ReadableProperties { get; } = new(StringComparer.Ordinal);
+
+        public bool IsAvailable => true;
+        public string? AvailabilityError => null;
+
+        public nint Create() => 1;
+        public int Initialize(nint handle) => 0;
+        public void Destroy(nint handle) { }
+
+        public int SetOptionString(nint handle, string name, string value)
+        {
+            OptionStrings.Enqueue((name, value));
+            return 0;
+        }
+
+        public int SetPropertyString(nint handle, string name, string value)
+        {
+            StringProperties.Enqueue((name, value));
+            return 0;
+        }
+
+        public int SetPropertyFlag(nint handle, string name, bool value)
+        {
+            FlagProperties.Enqueue((name, value));
+            return 0;
+        }
+
+        public int SetPropertyDouble(nint handle, string name, double value)
+        {
+            DoubleProperties.Enqueue((name, value));
+            return 0;
+        }
+
+        public int SetPropertyInt64(nint handle, string name, long value) => 0;
+
+        public string? GetPropertyString(nint handle, string name)
+        {
+            if (name == "playlist/0/id")
+                return EntryId.ToString(CultureInfo.InvariantCulture);
+            return ReadableProperties.TryGetValue(name, out var val) ? val : null;
+        }
+
+        public int ObserveProperty(nint handle, ulong replyUserdata, string name, LibMpvFormat format) => 0;
+        public int RequestLogMessages(nint handle, string minLevel) => 0;
+
+        public int Command(nint handle, params string[] args)
+        {
+            var joined = string.Join('|', args);
+            if (args.Length > 0 && string.Equals(args[0], RejectedCommand, StringComparison.Ordinal))
+                return -1;
+
+            Commands.Enqueue(joined);
+            if (args.Length > 0 && args[0] == "loadfile")
+                EntryId++;
+            return 0;
+        }
+
+        public LibMpvEvent WaitEvent(nint handle, double timeoutSeconds)
+        {
+            if (EventsToYield.TryDequeue(out var ev))
+                return ev;
+
+            if (_shutdown || !KeepEventLoopAlive)
+                return new LibMpvEvent((int)LibMpvEventId.Shutdown, 0, 0, 0);
+
+            _eventSignal.WaitOne(15);
+            return EventsToYield.TryDequeue(out ev)
+                ? ev
+                : new LibMpvEvent((int)LibMpvEventId.None, 0, 0, 0);
+        }
+
+        public void Wakeup(nint handle)
+        {
+            _shutdown = true;
+            _eventSignal.Set();
+        }
+
+        public string ErrorString(int error) => $"error {error}";
+        public int CreateRenderContext(out nint renderContext, nint mpvHandle) { renderContext = 99; return 0; }
+        public void SetRenderUpdateCallback(nint renderContext, nint callback, nint context) { }
+        public int Render(nint renderContext, int framebuffer, int width, int height) => 0;
+        public void FreeRenderContext(nint renderContext) { }
+        public int GetFramebufferBinding() => 0;
+        public void ClearFramebuffer() { }
+        public void Dispose() => _eventSignal.Dispose();
+    }
+}

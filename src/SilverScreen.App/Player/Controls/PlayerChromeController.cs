@@ -1,3 +1,4 @@
+using Gdk;
 using Giral;
 using GObject;
 using Gtk;
@@ -12,13 +13,14 @@ internal sealed class PlayerChromeController
     private readonly Widget _centerControls;
     private readonly Func<bool> _hasOpenPopover;
     private readonly Widget _headerBar;
-
+    private readonly Cursor? _hiddenCursor;
     private readonly LifetimeScope _lifetime;
-    private readonly Action? _onActivity;
     private readonly Action<bool>? _onControlsVisibilityChanged;
     private readonly Action<double, double>? _onPointerMoved;
     private readonly Widget _playerControls;
+    private readonly Func<bool> _shouldHideCursor;
     private readonly Widget _viewWidget;
+    private bool _cursorHidden;
     private ScopedDelay? _hideControlsDelay;
     private ScopedDelay? _idleHideDelay;
     private double _lastPointerX = double.NaN;
@@ -32,7 +34,7 @@ internal sealed class PlayerChromeController
         Widget centerControls,
         Widget playerControls,
         Func<bool> hasOpenPopover,
-        Action? onActivity = null,
+        Func<bool> shouldHideCursor,
         Action<double, double>? onPointerMoved = null,
         Action<bool>? onControlsVisibilityChanged = null)
     {
@@ -43,14 +45,17 @@ internal sealed class PlayerChromeController
         _centerControls = centerControls;
         _playerControls = playerControls;
         _hasOpenPopover = hasOpenPopover;
-        _onActivity = onActivity;
+        _shouldHideCursor = shouldHideCursor;
         _onPointerMoved = onPointerMoved;
         _onControlsVisibilityChanged = onControlsVisibilityChanged;
+        _hiddenCursor = Cursor.NewFromName("none", null);
 
         var motionController = EventControllerMotion.New();
         motionController.SetPropagationPhase(PropagationPhase.Capture);
         SignalHandler<EventControllerMotion, EventControllerMotion.MotionSignalArgs> onMotion = OnMotion;
+        SignalHandler<EventControllerMotion> onLeave = OnLeave;
         motionController.OnMotion += onMotion;
+        motionController.OnLeave += onLeave;
         _viewWidget.AddController(motionController);
 
         var clickGesture = GestureClick.New();
@@ -64,7 +69,9 @@ internal sealed class PlayerChromeController
         {
             CancelIdleHideTimeout();
             CancelHideControlsTimeout();
+            SetCursorHidden(false);
             motionController.OnMotion -= onMotion;
+            motionController.OnLeave -= onLeave;
             _viewWidget.RemoveController(motionController);
             clickGesture.OnPressed -= onPressed;
             _viewWidget.RemoveController(clickGesture);
@@ -78,7 +85,6 @@ internal sealed class PlayerChromeController
     public void RegisterActivity()
     {
         if (!_lifetime.IsActive) return;
-        _onActivity?.Invoke();
         SetControlsVisible(true);
         ScheduleIdleHideTimeout();
     }
@@ -126,13 +132,18 @@ internal sealed class PlayerChromeController
 
     private void SetControlsVisible(bool visible)
     {
-        if (ControlsVisible == visible) return;
-        ControlsVisible = visible;
+        if (ControlsVisible == visible)
+        {
+            if (visible) SetCursorHidden(false);
+            return;
+        }
 
+        ControlsVisible = visible;
         CancelHideControlsTimeout();
 
         if (visible)
         {
+            SetCursorHidden(false);
             SetControlVisibleImmediate(_headerBar, true);
             SetControlVisibleImmediate(_centerControls, true);
             SetControlVisibleImmediate(_playerControls, true);
@@ -143,6 +154,7 @@ internal sealed class PlayerChromeController
             SetControlFadingOut(_headerBar);
             SetControlFadingOut(_centerControls);
             SetControlFadingOut(_playerControls);
+            SetCursorHidden(_shouldHideCursor());
 
             _hideControlsDelay = _async.Delay(HideFadeDelay, () =>
             {
@@ -157,6 +169,13 @@ internal sealed class PlayerChromeController
 
         _onControlsVisibilityChanged?.Invoke(visible);
         if (!visible) _viewWidget.GrabFocus();
+    }
+
+    private void SetCursorHidden(bool hidden)
+    {
+        if (_cursorHidden == hidden) return;
+        _cursorHidden = hidden;
+        _viewWidget.SetCursor(hidden ? _hiddenCursor : null);
     }
 
     private static void SetControlVisibleImmediate(Widget control, bool visible)
@@ -178,6 +197,11 @@ internal sealed class PlayerChromeController
     private void OnMotion(EventControllerMotion sender, EventControllerMotion.MotionSignalArgs args)
     {
         RegisterPointerActivity(args.X, args.Y);
+    }
+
+    private void OnLeave(EventControllerMotion sender, EventArgs args)
+    {
+        SetCursorHidden(false);
     }
 
     private void OnPressed(GestureClick sender, GestureClick.PressedSignalArgs args)

@@ -3,7 +3,6 @@ using Giral;
 using GObject;
 using Gtk;
 using Pango;
-using SilverScreen.Infrastructure.Player;
 using Context = Cairo.Context;
 using Functions = PangoCairo.Functions;
 using Object = GObject.Object;
@@ -36,12 +35,12 @@ internal sealed class PlayerStreamDelayController
     public PlayerStreamDelayController(
         LifetimeScope lifetime,
         AsyncScope asyncScope,
-        LibMpvPlayer player,
+        PlayerViewModel viewModel,
         Revealer revealer,
         DrawingArea drawingArea,
         PlayerStreamDelayState? state = null)
     {
-        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(viewModel);
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _revealer = revealer ?? throw new ArgumentNullException(nameof(revealer));
@@ -55,13 +54,13 @@ internal sealed class PlayerStreamDelayController
 
         SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnRevealerNotify;
         Object.NotifySignal.Connect(_revealer, onNotify, detail: "child-revealed");
-        player.StreamDelayDetected += OnStreamDelayDetected;
+        viewModel.StreamDelayDetected += OnStreamDelayDetected;
 
         _lifetime.OnRetire(() =>
         {
             CancelTimer();
             Object.NotifySignal.Disconnect(_revealer, onNotify);
-            player.StreamDelayDetected -= OnStreamDelayDetected;
+            viewModel.StreamDelayDetected -= OnStreamDelayDetected;
             _fontDescription.Dispose();
             _state.Reset();
         });
@@ -89,7 +88,7 @@ internal sealed class PlayerStreamDelayController
         _revealer.SetVisible(false);
     }
 
-    private void OnStreamDelayDetected(object? sender, TimeSpan delay)
+    private void OnStreamDelayDetected(TimeSpan delay)
     {
         _async.Post(() => StartDelay(delay));
     }

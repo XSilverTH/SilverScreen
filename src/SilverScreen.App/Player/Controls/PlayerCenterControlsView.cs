@@ -4,29 +4,29 @@ using Gtk;
 namespace SilverScreen.Player.Controls;
 
 /// <summary>
-///     Encapsulates the center transport controls (rewind, play/pause, and fast forward),
-///     wired directly to <c>view.*</c> player commands via Blueprint <c>action-name</c>.
+///     Center transport controls (rewind, play/pause, fast forward) reactively bound to
+///     <see cref="PlayerViewModel" />.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class PlayerCenterControlsView : View<Box>
+public sealed partial class PlayerCenterControlsView(PlayerViewModel viewModel) : View<Box>
 {
-    private bool _isLoading;
-    private bool? _isPlaying;
-
-    public void SetPlaybackState(bool isPlaying)
+    protected override void OnInitialized()
     {
-        if (_isPlaying == isPlaying) return;
-        _isPlaying = isPlaying;
+        var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.IsPlaying, ApplyPlaybackState);
+        bindings.Observe(static vm => vm.Loading, loading => ApplyLoading(loading.IsLoading));
+    }
+
+    private void ApplyPlaybackState(bool isPlaying)
+    {
         PlayerPlayPauseButton.SetIconName(isPlaying
             ? "media-playback-pause-symbolic"
             : "media-playback-start-symbolic");
         PlayerPlayPauseButton.SetTooltipText(isPlaying ? "Pause" : "Play");
     }
 
-    public void SetLoading(bool isLoading)
+    private void ApplyLoading(bool isLoading)
     {
-        if (_isLoading == isLoading) return;
-        _isLoading = isLoading;
         PlayerRewindButton.SetVisible(!isLoading);
         PlayerPlayPauseButton.SetVisible(!isLoading);
         PlayerForwardButton.SetVisible(!isLoading);

@@ -9,24 +9,26 @@ using HeaderBar = Adw.HeaderBar;
 namespace SilverScreen.Player.Controls;
 
 /// <summary>
-///     Encapsulates the player overlay header bar with back navigation, download action, and fullscreen toggle buttons.
+///     Player overlay header bar reactively bound to <see cref="PlayerViewModel" />.
 /// </summary>
 [View(Composable = true)]
 public sealed partial class PlayerHeaderBarView(
-    PlayerFeatureBridge bridge,
+    PlayerViewModel viewModel,
     IPreferencesService preferences,
     IDownloadService? downloads = null,
     INotificationService? notifications = null)
     : View<HeaderBar>
 {
-    private VideoSummary? _currentVideo;
     private DownloadActionHelper.PresetPopoverHandle? _downloadPopover;
 
     public bool IsPopoverOpen => _downloadPopover is not null;
 
     protected override void OnInitialized()
     {
-        UpdateDownloadButtonVisibility();
+        var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.CurrentVideo, UpdateDownloadButtonVisibility);
+        bindings.Observe(static vm => vm.IsFullscreen, ApplyFullscreen);
+
         Lifetime.OnRetire(() =>
         {
             _downloadPopover?.Dispose();
@@ -34,39 +36,33 @@ public sealed partial class PlayerHeaderBarView(
         });
     }
 
-    public void UpdateCurrentVideo(VideoSummary? video)
-    {
-        _currentVideo = video;
-        UpdateDownloadButtonVisibility();
-    }
-
-    public void SetFullscreen(bool isFullscreen)
+    private void ApplyFullscreen(bool isFullscreen)
     {
         PlayerFullscreenButton.SetIconName(isFullscreen ? "view-restore-symbolic" : "view-fullscreen-symbolic");
         PlayerFullscreenButton.SetTooltipText(isFullscreen ? "Exit fullscreen" : "Toggle fullscreen");
     }
 
-    private void UpdateDownloadButtonVisibility()
+    private void UpdateDownloadButtonVisibility(VideoSummary? video)
     {
         PlayerDownloadButton.Visible = downloads is not null &&
-                                       _currentVideo is { Id: { } id } &&
+                                       video is { Id: { } id } &&
                                        PlaybackRequest.LooksLikeYouTubeVideoId(id);
     }
 
     private void OnBackButtonClicked()
     {
-        bridge.ReturnToShell();
+        viewModel.ReturnToShell();
     }
 
     private void OnDownloadButtonClicked()
     {
-        if (downloads is null || _currentVideo is null)
+        if (downloads is null || viewModel.CurrentVideo is null)
             return;
 
         DownloadActionHelper.HandleButtonTrigger(
             PlayerDownloadButton,
             Context,
-            () => _currentVideo is { } v ? [v] : [],
+            () => viewModel.CurrentVideo is { } v ? [v] : [],
             preferences,
             downloads,
             notifications,

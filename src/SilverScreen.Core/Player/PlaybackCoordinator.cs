@@ -11,7 +11,7 @@ namespace SilverScreen.Core.Player;
 ///     <para>
 ///         Process registry, not a view lifecycle: the coordinator tracks <em>multiple</em>
 ///         concurrent requests (backend routing, process lifetimes, telemetry/presence for
-///         each active playback id), while <c>PlaybackSession</c> owns a <em>single</em>
+///         each active playback id), while <c>PlayerViewModel</c> owns a <em>single</em>
 ///         view lifecycle (one video/view: OSD, resume prompts, engagement, timeline).
 ///         Sessions must not spawn or manage player processes directly; all process
 ///         lifetime and backend routing goes through this coordinator. No logic is owned

@@ -46,7 +46,7 @@ public class PlayerTimelineGeometryTests
         Assert.Equal(new TimelineChapterSegment(0.0, 1.0, string.Empty), noChapters[0]);
 
         var zeroDuration = PlayerTimelineState.ComputeChapterSegments(
-            [new LibMpvChapter(TimeSpan.Zero, "Intro")],
+            [new MpvChapter(TimeSpan.Zero, "Intro")],
             TimeSpan.Zero);
         Assert.Single(zeroDuration);
         Assert.Equal(new TimelineChapterSegment(0.0, 1.0, string.Empty), zeroDuration[0]);
@@ -56,7 +56,7 @@ public class PlayerTimelineGeometryTests
     public void ComputeChapterSegments_SplitsNormalizedSegmentsCorrectly()
     {
         var duration = TimeSpan.FromSeconds(100);
-        var chapters = new List<LibMpvChapter>
+        var chapters = new List<MpvChapter>
         {
             new(TimeSpan.Zero, "Intro"),
             new(TimeSpan.FromSeconds(25), "Part 1"),
@@ -75,7 +75,7 @@ public class PlayerTimelineGeometryTests
     public void ComputeChapterSegments_PrependsLeadingSegmentWhenFirstChapterStartsAfterZero()
     {
         var duration = TimeSpan.FromSeconds(100);
-        var chapters = new List<LibMpvChapter>
+        var chapters = new List<MpvChapter>
         {
             new(TimeSpan.FromSeconds(20), "Main"),
             new(TimeSpan.FromSeconds(80), "End")
