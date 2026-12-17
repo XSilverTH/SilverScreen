@@ -8,6 +8,10 @@ public sealed record YouTubeVideoAttribute(
     string? TargetUrl,
     bool IsPortrait);
 
+public sealed record YouTubeVideoChapter(
+    TimeSpan Start,
+    string Title);
+
 public sealed record YouTubeVideoDetails(
     string? Description,
     long? ViewCount,
@@ -26,4 +30,5 @@ public sealed record YouTubeVideoDetails(
     string? ChannelHandle = null,
     string? ChannelUrl = null,
     long? SubscriberCount = null,
-    bool IsChannelVerified = false);
+    bool IsChannelVerified = false,
+    IReadOnlyList<YouTubeVideoChapter>? Chapters = null);

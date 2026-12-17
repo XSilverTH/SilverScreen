@@ -519,6 +519,10 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                     m.IsPortrait))
                 .ToArray() ?? [];
 
+            var chapters = video.Chapters
+                .Select(c => new YouTubeVideoChapter(c.Start, c.Title))
+                .ToArray();
+
             return (true, new YouTubeVideoDetails(
                 video.Description,
                 video.Statistics.ViewCount,
@@ -537,7 +541,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Channel.Handle,
                 video.Channel.Url.ToString(),
                 video.Channel.SubscriberCount,
-                video.Channel.IsVerified), null);
+                video.Channel.IsVerified,
+                chapters), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

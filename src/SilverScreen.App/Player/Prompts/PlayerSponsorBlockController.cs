@@ -1,9 +1,7 @@
-using Cairo;
 using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Core.Player;
-using SilverScreen.Core.Preferences;
 using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
@@ -14,15 +12,11 @@ internal sealed class PlayerSponsorBlockController
         TimeSpan.FromMilliseconds(PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds);
 
     private readonly AsyncScope _async;
-
     private readonly LifetimeScope _lifetime;
-    private readonly IPreferencesService _preferences;
     private readonly PlaybackSession _session;
     private readonly Button _skipButton;
     private readonly Label _skipLabel;
     private readonly Revealer _skipRevealer;
-    private readonly Scale _timeline;
-    private readonly DrawingArea _timelineDrawingArea;
     private ScopedDelay? _promptHideDelay;
     private string? _skipButtonColorClass;
 
@@ -30,9 +24,6 @@ internal sealed class PlayerSponsorBlockController
         LifetimeScope lifetime,
         AsyncScope asyncScope,
         PlaybackSession session,
-        IPreferencesService preferences,
-        Scale timeline,
-        Overlay timelineOverlay,
         Revealer skipRevealer,
         Button skipButton,
         Label skipLabel)
@@ -40,9 +31,6 @@ internal sealed class PlayerSponsorBlockController
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
         _session = session ?? throw new ArgumentNullException(nameof(session));
-        _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
-        _timeline = timeline;
-        var timelineOverlay1 = timelineOverlay;
         _skipRevealer = skipRevealer;
         _skipButton = skipButton;
         _skipLabel = skipLabel;
@@ -53,14 +41,6 @@ internal sealed class PlayerSponsorBlockController
         SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnSkipRevealerNotify;
         Object.NotifySignal.Connect(_skipRevealer, onNotify, detail: "child-revealed");
 
-        _timelineDrawingArea = DrawingArea.New();
-        _timelineDrawingArea.SetCanTarget(false);
-        _timelineDrawingArea.Halign = Align.Fill;
-        _timelineDrawingArea.Valign = Align.Fill;
-        _timelineDrawingArea.SetDrawFunc(DrawTimeline);
-        timelineOverlay1.AddOverlay(_timelineDrawingArea);
-
-        _session.SponsorBlockSegmentsChanged += OnSegmentsChanged;
         _session.SponsorBlockPromptChanged += OnPromptChanged;
         _session.SessionEnded += OnSessionEnded;
         _session.Failed += OnSessionFailed;
@@ -68,18 +48,11 @@ internal sealed class PlayerSponsorBlockController
         _lifetime.OnRetire(() =>
         {
             Object.NotifySignal.Disconnect(_skipRevealer, onNotify);
-            _session.SponsorBlockSegmentsChanged -= OnSegmentsChanged;
             _session.SponsorBlockPromptChanged -= OnPromptChanged;
             _session.SessionEnded -= OnSessionEnded;
             _session.Failed -= OnSessionFailed;
             HideManualPrompt();
-            timelineOverlay1.RemoveOverlay(_timelineDrawingArea);
         });
-    }
-
-    private void OnSegmentsChanged(IReadOnlyList<SponsorBlockSegment> segments)
-    {
-        _async.Post(() => _timelineDrawingArea.QueueDraw());
     }
 
     private void OnPromptChanged(SponsorBlockSegment? segment)
@@ -95,55 +68,12 @@ internal sealed class PlayerSponsorBlockController
 
     private void OnSessionEnded()
     {
-        _async.Post(() =>
-        {
-            HideManualPrompt();
-            _timelineDrawingArea.QueueDraw();
-        });
+        _async.Post(HideManualPrompt);
     }
 
     private void OnSessionFailed(string detail)
     {
-        _async.Post(() =>
-        {
-            HideManualPrompt();
-            _timelineDrawingArea.QueueDraw();
-        });
-    }
-
-    private void DrawTimeline(DrawingArea drawingArea, Context context, int width, int height)
-    {
-        var segments = _session.SponsorBlockSegments;
-        if (segments.Count == 0 || width <= 0 || height <= 0)
-            return;
-
-        var preferences = _preferences.GetPreferences();
-        if (!preferences.SponsorBlockSegmentDisplayEnabled)
-            return;
-
-        var duration = _session.LastPlaybackState?.Duration > TimeSpan.Zero
-            ? _session.LastPlaybackState.Duration
-            : _session.CurrentVideo?.Duration ?? TimeSpan.Zero;
-
-        if (duration <= TimeSpan.Zero) return;
-
-        var position = _session.LastPlaybackState?.Position ?? TimeSpan.Zero;
-        var (trackStart, trackWidth) = PlayerTimelineGeometry.GetTrack(_timeline, drawingArea, position, duration);
-        if (trackWidth <= 0) return;
-
-        const double rangeHeight = 10;
-        var rangeY = Math.Max(0, (height - rangeHeight) / 2);
-
-        foreach (var segment in segments)
-        {
-            if (segment.Start >= duration) continue;
-            var start = PlayerTimelineGeometry.GetTrackPosition(segment.Start, duration, trackStart, trackWidth);
-            var end = PlayerTimelineGeometry.GetTrackPosition(segment.End, duration, trackStart, trackWidth);
-            var color = SponsorBlockCategories.GetColor(segment.Category);
-            context.SetSourceRgba(color.Red / 255.0, color.Green / 255.0, color.Blue / 255.0, color.Opacity);
-            context.Rectangle(start, rangeY, Math.Max(2, end - start), rangeHeight);
-            context.Fill();
-        }
+        _async.Post(HideManualPrompt);
     }
 
     private void OnSkipRevealerNotify(Object sender, Object.NotifySignalArgs args)

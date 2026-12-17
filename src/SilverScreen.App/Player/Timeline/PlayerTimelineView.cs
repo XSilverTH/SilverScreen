@@ -1,84 +1,567 @@
+using Adw;
+using Cairo;
 using Giral;
+using GObject;
 using Gtk;
+using SilverScreen.Core.Player;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 
 namespace SilverScreen.Player.Timeline;
 
 /// <summary>
-///     Encapsulates the timeline scale, drag scrubbing cue, chapter markers, and time display labels.
+///     Custom-drawn segmented media timeline with YouTube-style chapter gaps,
+///     hovered-chapter expansion, hover preview fill, SponsorBlock segments,
+///     floating scrub cue, and GestureDrag scrubbing.
 /// </summary>
 [View(Composable = true)]
 public sealed partial class PlayerTimelineView(
     LibMpvPlayer player,
+    PlaybackSession session,
+    IPreferencesService preferences,
     PlayerFeatureBridge bridge)
     : View<Box>
 {
-    private PlayerChapterOverlay? _chapterOverlay;
-    private PlayerTimelineController? _timelineController;
+    private const uint HoverAnimationDurationMs = 150;
+    private const uint DragAnimationDurationMs = 140;
 
-    public Scale TimelineScale => PlayerTimeline;
-    public Overlay TimelineOverlay => PlayerTimelineOverlay;
-    public bool IsScrubbing => _timelineController?.IsScrubbing ?? false;
+    private readonly PlayerTimelineState _state = new();
+
+    private TimedAnimation? _dragAnimation;
+    private double _dragProgress;
+    private double _dragStartX;
+    private double _dragTarget;
+    private TimedAnimation? _hoverAnimation;
+    private double _hoverProgress;
+    private double _hoverTarget;
+    private double? _hoverX;
+    private bool _isHovered;
+    private bool _lastCanSeek;
+    private string? _lastDurationText = "--:--";
+    private string? _lastPositionText = "--:--";
+    private ScopedDelay? _throttledSeekDelay;
+
+    public bool IsScrubbing => _state.IsScrubbing;
 
     protected override void OnInitialized()
     {
-        _timelineController = new PlayerTimelineController(
-            Lifetime,
-            ViewAsync,
-            PlayerTimeline,
-            PlayerTimelineOverlay,
-            PlayerScrubCue,
-            PlayerScrubTimeLabel,
-            PlayerScrubDeltaLabel,
-            PlayerScrubChapterLabel,
-            PlayerPositionLabel,
-            PlayerDurationLabel,
-            player.SeekAbsolute,
-            () => bridge.RegisterChromeActivity(),
-            player.SetPaused);
+        PlayerTimelineCanvas.SetDrawFunc(OnDrawTimeline);
 
-        _chapterOverlay = new PlayerChapterOverlay(
-            Lifetime,
-            PlayerTimelineOverlay,
-            PlayerTimeline,
-            () => _timelineController.PlaybackPosition,
-            pos => player.SeekAbsolute(pos),
-            () => bridge.RegisterChromeActivity());
+        var motion = EventControllerMotion.New();
+        SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onEnter = OnPointerEnter;
+        SignalHandler<EventControllerMotion, EventControllerMotion.MotionSignalArgs> onMotion = OnPointerMotion;
+        SignalHandler<EventControllerMotion> onLeave = OnPointerLeave;
+        motion.OnEnter += onEnter;
+        motion.OnMotion += onMotion;
+        motion.OnLeave += onLeave;
+        PlayerTimelineCanvas.AddController(motion);
+
+        var drag = GestureDrag.New();
+        drag.Button = 1;
+        SignalHandler<GestureDrag, GestureDrag.DragBeginSignalArgs> onDragBegin = OnDragBegin;
+        SignalHandler<GestureDrag, GestureDrag.DragUpdateSignalArgs> onDragUpdate = OnDragUpdate;
+        SignalHandler<GestureDrag, GestureDrag.DragEndSignalArgs> onDragEnd = OnDragEnd;
+        SignalHandler<Gesture, Gesture.CancelSignalArgs> onDragCancel = OnDragCancel;
+        drag.OnDragBegin += onDragBegin;
+        drag.OnDragUpdate += onDragUpdate;
+        drag.OnDragEnd += onDragEnd;
+        drag.OnCancel += onDragCancel;
+        PlayerTimelineCanvas.AddController(drag);
+
+        Action<IReadOnlyList<SponsorBlockSegment>> onSegmentsChanged = _ => RequestCanvasRedraw();
+        Action<IReadOnlyList<LibMpvChapter>> onChaptersChanged = chapters => ViewAsync.Post(() =>
+        {
+            if (!Lifetime.IsActive) return;
+            if (session.LastPlaybackState is { Chapters.Count: > 0 }) return;
+            _state.SetChapters(chapters);
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        Action onSessionEnded = RequestCanvasRedraw;
+        Action<string> onSessionFailed = _ => RequestCanvasRedraw();
+        EventHandler<AppPreferences> onPrefsChanged = (_, _) => RequestCanvasRedraw();
+
+        session.SponsorBlockSegmentsChanged += onSegmentsChanged;
+        session.ChaptersChanged += onChaptersChanged;
+        session.SessionEnded += onSessionEnded;
+        session.Failed += onSessionFailed;
+        preferences.PreferencesChanged += onPrefsChanged;
+
+        Lifetime.OnRetire(() =>
+        {
+            CancelThrottledSeek();
+            StopAnimations();
+
+            motion.OnEnter -= onEnter;
+            motion.OnMotion -= onMotion;
+            motion.OnLeave -= onLeave;
+            PlayerTimelineCanvas.RemoveController(motion);
+
+            drag.OnDragBegin -= onDragBegin;
+            drag.OnDragUpdate -= onDragUpdate;
+            drag.OnDragEnd -= onDragEnd;
+            drag.OnCancel -= onDragCancel;
+            PlayerTimelineCanvas.RemoveController(drag);
+
+            session.SponsorBlockSegmentsChanged -= onSegmentsChanged;
+            session.ChaptersChanged -= onChaptersChanged;
+            session.SessionEnded -= onSessionEnded;
+            session.Failed -= onSessionFailed;
+            preferences.PreferencesChanged -= onPrefsChanged;
+        });
     }
 
     public void UpdatePosition(LibMpvPlaybackState state, bool updateWidgets = true)
     {
-        _timelineController?.UpdatePosition(state, updateWidgets);
-    }
+        if (!Lifetime.IsActive) return;
 
-    public void UpdateChapters(IReadOnlyList<LibMpvChapter> chapters, TimeSpan duration, bool layoutNow = true)
-    {
-        _chapterOverlay?.Update(chapters, duration, layoutNow);
+        var effectiveDuration = state.Duration > TimeSpan.Zero
+            ? state.Duration
+            : state.HasMedia && state.IsLive
+                ? TimeSpan.Zero
+                : _state.ExpectedDuration ?? TimeSpan.Zero;
+
+        var effectiveChapters = state.Chapters.Count > 0 ? state.Chapters : session.Chapters;
+
+        var accepted = _state.UpdatePlaybackState(
+            state.HasMedia,
+            state.Position,
+            effectiveDuration,
+            effectiveChapters,
+            out var positionAccepted,
+            state.IsLive,
+            state.IsPaused,
+            state.IsSeekable,
+            state.IsLoading) && positionAccepted;
+
+        if (!updateWidgets)
+            return;
+
+        SyncCursor();
+
+        string durationText;
+        if (state.Duration > TimeSpan.Zero)
+            durationText = PlayerTimelineState.FormatTime(state.Duration);
+        else if (_state.IsLive)
+            durationText = "Live";
+        else if (_state.ExpectedDuration is { } expected && expected > TimeSpan.Zero)
+            durationText = PlayerTimelineState.FormatTime(expected);
+        else
+            durationText = state.IsLoading
+                ? "--:--"
+                : PlayerTimelineState.FormatDurationLabel(state.Duration, _state.IsLive);
+
+        SetDurationText(durationText);
+
+        if (accepted)
+        {
+            var posText = state.IsLoading && state.Position <= TimeSpan.Zero
+                ? _state.IsLive ? "Live" : "--:--"
+                : PlayerTimelineState.FormatTime(state.Position);
+            SetPositionText(posText);
+        }
+
+        PlayerTimelineCanvas.QueueDraw();
     }
 
     public void SetExpectedMedia(TimeSpan duration, bool isLive)
     {
-        _timelineController?.SetExpectedMedia(duration, isLive);
+        _state.SetExpectedMedia(duration > TimeSpan.Zero ? duration : null, isLive);
+        SyncCursor();
+
+        if (isLive)
+        {
+            SetDurationText("Live");
+            SetPositionText("Live");
+        }
+        else if (duration > TimeSpan.Zero)
+        {
+            SetDurationText(PlayerTimelineState.FormatTime(duration));
+            SetPositionText("--:--");
+        }
+        else
+        {
+            SetDurationText("--:--");
+            SetPositionText("--:--");
+        }
+
+        PlayerTimelineCanvas.QueueDraw();
     }
 
     public void Reset()
     {
-        _timelineController?.Reset();
-        _chapterOverlay?.Update([], TimeSpan.Zero);
-    }
-
-    public void LayoutChapters()
-    {
-        _chapterOverlay?.Layout();
+        CancelScrubbing(false);
+        _state.Reset();
+        _isHovered = false;
+        _hoverX = null;
+        StopAnimations();
+        _hoverProgress = 0;
+        _hoverTarget = 0;
+        _dragProgress = 0;
+        _dragTarget = 0;
+        SyncCursor();
+        PlayerScrubCue.SetVisible(false);
+        SetPositionText("--:--");
+        SetDurationText("--:--");
+        PlayerTimelineCanvas.QueueDraw();
     }
 
     public void SeekAbsolute(double position, bool exact = true)
     {
-        _timelineController?.SeekAbsolute(position, exact);
+        _state.RegisterSeek(position);
+        player.SeekAbsolute(position, exact);
+        PlayerTimelineCanvas.QueueDraw();
     }
 
-    public void CancelScrubbing()
+    public void CancelScrubbing(bool restorePlayback = true)
     {
-        _timelineController?.CancelScrubbing();
+        if (!_state.IsScrubbing) return;
+
+        var shouldResume = _state.ResumeAfterScrub;
+        var restoredPosition = _state.CancelScrub();
+        CancelThrottledSeek();
+
+        PlayerPositionLabel.RemoveCssClass("player-time-scrubbing");
+        AnimateDrag(0.0);
+        if (!_isHovered)
+            PlayerScrubCue.SetVisible(false);
+        else if (_hoverX is { } hx)
+            UpdateScrubCue(hx);
+
+        SetPositionText(PlayerTimelineState.FormatTime(restoredPosition));
+        PlayerTimelineCanvas.QueueDraw();
+
+        if (!restorePlayback) return;
+        _state.RegisterSeek(restoredPosition.TotalSeconds);
+        player.SeekAbsolute(restoredPosition.TotalSeconds, true);
+        if (shouldResume) player.SetPaused(false);
+    }
+
+    private void OnDrawTimeline(DrawingArea area, Context cr, int width, int height)
+    {
+        var duration = _state.EffectiveDuration;
+        var progressFraction = PlayerTimelineState.CalculateProgressFraction(_state.DisplayPosition, duration);
+        double? hoverFraction = _isHovered && _hoverX is { } hx && _state.CanSeek
+            ? PlayerTimelineState.GetFractionAtX(hx, width, PlayerTimelineRenderer.HorizontalPadding)
+            : null;
+
+        var showSponsorBlock = preferences.GetPreferences().SponsorBlockSegmentDisplayEnabled;
+        var model = new PlayerTimelineRenderModel(
+            progressFraction,
+            hoverFraction,
+            _hoverProgress,
+            _dragProgress,
+            _state.CanSeek,
+            _state.IsLive,
+            duration,
+            _state.ChapterSegments,
+            session.SponsorBlockSegments,
+            showSponsorBlock);
+
+        PlayerTimelineRenderer.Render(cr, width, height, in model);
+    }
+
+    private void OnPointerEnter(EventControllerMotion sender, EventControllerMotion.EnterSignalArgs args)
+    {
+        HandlePointerMove(args.X);
+    }
+
+    private void OnPointerMotion(EventControllerMotion sender, EventControllerMotion.MotionSignalArgs args)
+    {
+        HandlePointerMove(args.X);
+    }
+
+    private void HandlePointerMove(double x)
+    {
+        if (!Lifetime.IsActive) return;
+
+        _isHovered = true;
+        _hoverX = x;
+
+        if (!_state.CanSeek)
+        {
+            PlayerScrubCue.SetVisible(false);
+            return;
+        }
+
+        AnimateHover(1.0);
+        bridge.RegisterChromeActivity();
+
+        if (!_state.IsScrubbing)
+            UpdateScrubCue(x);
+
+        PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void OnPointerLeave(EventControllerMotion sender, EventArgs args)
+    {
+        _isHovered = false;
+        _hoverX = null;
+        AnimateHover(0.0);
+
+        if (!_state.IsScrubbing)
+            PlayerScrubCue.SetVisible(false);
+
+        PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void OnDragBegin(GestureDrag sender, GestureDrag.DragBeginSignalArgs args)
+    {
+        if (!Lifetime.IsActive || !_state.CanSeek)
+        {
+            sender.SetState(EventSequenceState.Denied);
+            return;
+        }
+
+        _dragStartX = args.StartX;
+        var targetSeconds = GetSecondsAtX(_dragStartX);
+
+        _state.BeginScrub(targetSeconds);
+        if (_state.ResumeAfterScrub)
+            player.SetPaused(true);
+
+        PlayerPositionLabel.AddCssClass("player-time-scrubbing");
+        AnimateDrag(1.0);
+
+        var targetTime = TimeSpan.FromSeconds(targetSeconds);
+        SetPositionText(PlayerTimelineState.FormatTime(targetTime));
+        UpdateScrubCue(_dragStartX);
+        DispatchThrottledSeek(targetSeconds);
+
+        bridge.RegisterChromeActivity();
+        PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void OnDragUpdate(GestureDrag sender, GestureDrag.DragUpdateSignalArgs args)
+    {
+        if (!Lifetime.IsActive || !_state.IsScrubbing) return;
+
+        var currentX = _dragStartX + args.OffsetX;
+        var targetSeconds = GetSecondsAtX(currentX);
+
+        _state.UpdateScrub(targetSeconds);
+        SetPositionText(PlayerTimelineState.FormatTime(TimeSpan.FromSeconds(targetSeconds)));
+        UpdateScrubCue(currentX);
+        DispatchThrottledSeek(targetSeconds);
+
+        bridge.RegisterChromeActivity();
+        PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void OnDragEnd(GestureDrag sender, GestureDrag.DragEndSignalArgs args)
+    {
+        if (!Lifetime.IsActive || !_state.IsScrubbing) return;
+
+        var finalX = _dragStartX + args.OffsetX;
+        var finalSeconds = GetSecondsAtX(finalX);
+
+        CancelThrottledSeek();
+        PlayerPositionLabel.RemoveCssClass("player-time-scrubbing");
+        AnimateDrag(0.0);
+
+        var shouldResume = _state.ResumeAfterScrub;
+        _state.EndScrub(finalSeconds);
+        player.SeekAbsolute(finalSeconds, true);
+        if (shouldResume)
+            player.SetPaused(false);
+
+        SetPositionText(PlayerTimelineState.FormatTime(_state.PlaybackPosition));
+
+        if (_isHovered && _hoverX is { } hx)
+            UpdateScrubCue(hx);
+        else
+            PlayerScrubCue.SetVisible(false);
+
+        bridge.RegisterChromeActivity();
+        PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void OnDragCancel(Gesture sender, Gesture.CancelSignalArgs args)
+    {
+        CancelScrubbing();
+    }
+
+    private double GetSecondsAtX(double x)
+    {
+        var width = PlayerTimelineCanvas.GetAllocatedWidth();
+        var duration = _state.EffectiveDuration;
+        if (width <= 0 || duration <= TimeSpan.Zero) return 0.0;
+
+        var fraction = PlayerTimelineState.GetFractionAtX(x, width, PlayerTimelineRenderer.HorizontalPadding);
+        return fraction * duration.TotalSeconds;
+    }
+
+    private void UpdateScrubCue(double pointerX)
+    {
+        var hostWidth = PlayerTimelineOverlay.GetAllocatedWidth();
+        var canvasWidth = PlayerTimelineCanvas.GetAllocatedWidth();
+        var duration = _state.EffectiveDuration;
+        if (canvasWidth <= 0 || duration <= TimeSpan.Zero)
+        {
+            PlayerScrubCue.SetVisible(false);
+            return;
+        }
+
+        var fraction = PlayerTimelineState.GetFractionAtX(pointerX, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
+        var targetTime = TimeSpan.FromSeconds(fraction * duration.TotalSeconds);
+        var clampedX = PlayerTimelineState.GetXAtFraction(fraction, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
+
+        var cueWidth = PlayerScrubCue.GetAllocatedWidth();
+        var badgeX = PlayerTimelineState.CalculateScrubCueBadgePosition(clampedX, cueWidth, hostWidth);
+        PlayerScrubCue.MarginStart = (int)Math.Round(badgeX);
+
+        PlayerScrubTimeLabel.SetText(PlayerTimelineState.FormatTime(targetTime));
+
+        if (_state.IsScrubbing)
+        {
+            var delta = _state.CalculateScrubDelta(targetTime);
+            PlayerScrubDeltaLabel.SetText(PlayerTimelineState.FormatDelta(delta));
+            PlayerScrubDeltaLabel.SetVisible(true);
+        }
+        else
+        {
+            PlayerScrubDeltaLabel.SetVisible(false);
+        }
+
+        var chapter = _state.GetChapterAt(targetTime);
+        if (chapter is not null && !string.IsNullOrWhiteSpace(chapter.Title))
+        {
+            PlayerScrubChapterLabel.SetText(chapter.Title);
+            PlayerScrubChapterLabel.SetVisible(true);
+        }
+        else
+        {
+            PlayerScrubChapterLabel.SetVisible(false);
+        }
+
+        PlayerScrubCue.SetVisible(true);
+    }
+
+    private void DispatchThrottledSeek(double targetSeconds)
+    {
+        if (_state.ShouldDispatchThrottledSeek(out var delay) && _throttledSeekDelay is null)
+        {
+            SeekAbsolute(targetSeconds, false);
+        }
+        else if (_throttledSeekDelay is null)
+        {
+            _throttledSeekDelay = ViewAsync.Delay(TimeSpan.FromMilliseconds(delay), () =>
+            {
+                _throttledSeekDelay = null;
+                if (!Lifetime.IsActive || !_state.IsScrubbing) return;
+                _state.RecordThrottledSeekDispatched();
+                SeekAbsolute(_state.LatestScrubPositionSeconds, false);
+            });
+        }
+    }
+
+    private void CancelThrottledSeek()
+    {
+        _throttledSeekDelay?.Cancel();
+        _throttledSeekDelay = null;
+    }
+
+    private void AnimateHover(double target)
+    {
+        if (Math.Abs(_hoverTarget - target) < 0.001)
+            return;
+
+        _hoverTarget = target;
+        _hoverAnimation?.Pause();
+        if (Math.Abs(_hoverProgress - target) < 0.005)
+        {
+            _hoverProgress = target;
+            _hoverAnimation = null;
+            return;
+        }
+
+        var animTarget = CallbackAnimationTarget.New(value =>
+        {
+            if (!Lifetime.IsActive) return;
+            _hoverProgress = value;
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        var anim = TimedAnimation.New(PlayerTimelineCanvas, _hoverProgress, target, HoverAnimationDurationMs, animTarget);
+        anim.SetEasing(Easing.EaseOutCubic);
+        anim.OnDone += (_, _) =>
+        {
+            if (!Lifetime.IsActive) return;
+            _hoverProgress = target;
+            _hoverAnimation = null;
+            PlayerTimelineCanvas.QueueDraw();
+        };
+        _hoverAnimation = anim;
+        anim.Play();
+    }
+
+    private void AnimateDrag(double target)
+    {
+        if (Math.Abs(_dragTarget - target) < 0.001)
+            return;
+
+        _dragTarget = target;
+        _dragAnimation?.Pause();
+        if (Math.Abs(_dragProgress - target) < 0.005)
+        {
+            _dragProgress = target;
+            _dragAnimation = null;
+            return;
+        }
+
+        var animTarget = CallbackAnimationTarget.New(value =>
+        {
+            if (!Lifetime.IsActive) return;
+            _dragProgress = value;
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        var anim = TimedAnimation.New(PlayerTimelineCanvas, _dragProgress, target, DragAnimationDurationMs, animTarget);
+        anim.SetEasing(Easing.EaseOutCubic);
+        anim.OnDone += (_, _) =>
+        {
+            if (!Lifetime.IsActive) return;
+            _dragProgress = target;
+            _dragAnimation = null;
+            PlayerTimelineCanvas.QueueDraw();
+        };
+        _dragAnimation = anim;
+        anim.Play();
+    }
+
+    private void StopAnimations()
+    {
+        _hoverAnimation?.Pause();
+        _hoverAnimation = null;
+        _dragAnimation?.Pause();
+        _dragAnimation = null;
+    }
+
+    private void SyncCursor()
+    {
+        var canSeek = _state.CanSeek;
+        if (_lastCanSeek == canSeek) return;
+        _lastCanSeek = canSeek;
+        PlayerTimelineCanvas.SetCursorFromName(canSeek ? "pointer" : null);
+    }
+
+    private void SetPositionText(string text)
+    {
+        if (string.Equals(_lastPositionText, text, StringComparison.Ordinal)) return;
+        _lastPositionText = text;
+        PlayerPositionLabel.SetText(text);
+    }
+
+    private void SetDurationText(string text)
+    {
+        if (string.Equals(_lastDurationText, text, StringComparison.Ordinal)) return;
+        _lastDurationText = text;
+        PlayerDurationLabel.SetText(text);
+    }
+
+    private void RequestCanvasRedraw()
+    {
+        ViewAsync.Post(() =>
+        {
+            if (Lifetime.IsActive)
+                PlayerTimelineCanvas.QueueDraw();
+        });
     }
 }

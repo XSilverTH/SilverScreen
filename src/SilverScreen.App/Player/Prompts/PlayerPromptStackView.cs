@@ -1,6 +1,5 @@
 using Giral;
 using Gtk;
-using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Player.Prompts;
 
@@ -9,8 +8,7 @@ namespace SilverScreen.Player.Prompts;
 /// </summary>
 [View(Composable = true)]
 public sealed partial class PlayerPromptStackView(
-    PlaybackSession session,
-    IPreferencesService preferences)
+    PlaybackSession session)
     : View<Box>
 {
     private PlayerResumeController? _resumeController;
@@ -20,18 +18,11 @@ public sealed partial class PlayerPromptStackView(
     protected override void OnInitialized()
     {
         SyncStackVisibility();
-        Lifetime.OnRetire(() => SeekRequested = null);
-    }
 
-    internal void AttachTimeline(Scale timeline, Overlay timelineOverlay)
-    {
         _ = new PlayerSponsorBlockController(
             Lifetime,
             ViewAsync,
             session,
-            preferences,
-            timeline,
-            timelineOverlay,
             PlayerSponsorblockRevealer,
             PlayerSponsorblockSkipButton,
             PlayerSponsorblockLabel);
@@ -46,6 +37,8 @@ public sealed partial class PlayerPromptStackView(
             PlayerRestartRevealer,
             PlayerRestartButton,
             PlayerRestartLabel);
+
+        Lifetime.OnRetire(() => SeekRequested = null);
     }
 
     public bool TryConsumeSeekPrompt(out TimeSpan returnPosition)

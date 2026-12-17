@@ -6,22 +6,14 @@ Gtk.Box PlayerTimelineView {
   hexpand: true;
 
   Gtk.Overlay player_timeline_overlay {
-    child: Gtk.Scale player_timeline {
-      draw-value: false;
+    child: Gtk.DrawingArea player_timeline_canvas {
       hexpand: true;
-      sensitive: false;
+      height-request: 28;
       focusable: true;
 
       styles [
-        "player-timeline",
+        "player-timeline-canvas",
       ]
-
-      adjustment: Gtk.Adjustment {
-        lower: 0;
-        upper: 100;
-        value: 0;
-        step-increment: 1;
-      };
     };
 
     [overlay]
@@ -30,7 +22,7 @@ Gtk.Box PlayerTimelineView {
       spacing: 2;
       halign: start;
       valign: end;
-      margin-bottom: 24;
+      margin-bottom: 30;
       visible: false;
       can-target: false;
 
@@ -76,7 +68,7 @@ Gtk.Box PlayerTimelineView {
 
   Gtk.Box player_time_row {
     Gtk.Label player_position_label {
-      label: "";
+      label: "--:--";
       xalign: 0;
       hexpand: true;
 
@@ -87,7 +79,7 @@ Gtk.Box PlayerTimelineView {
     }
 
     Gtk.Label player_duration_label {
-      label: "";
+      label: "--:--";
       xalign: 1;
 
       styles [

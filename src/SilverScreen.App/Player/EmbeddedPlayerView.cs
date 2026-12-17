@@ -247,9 +247,6 @@ public sealed partial class EmbeddedPlayerView(
                 PlayerOverlay.RemoveOverlay(infoCueWidget);
         });
 
-        // Attach timeline to prompt stack (for SponsorBlock markers on the timeline overlay)
-        PromptStack.AttachTimeline(Timeline.TimelineScale, Timeline.TimelineOverlay);
-
         // Chrome auto-hide controller
         _chrome = new PlayerChromeController(
             Lifetime,
@@ -259,7 +256,7 @@ public sealed partial class EmbeddedPlayerView(
             CenterControlsHost,
             ControlsBarHost,
             () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing,
-            () => Timeline.LayoutChapters(),
+            null,
             (x, y) =>
             {
                 var h = Root.GetAllocatedHeight();
@@ -272,7 +269,6 @@ public sealed partial class EmbeddedPlayerView(
                 Osd.SetChromeVisible(visible);
                 if (!visible || _lastState is not { } st) return;
                 Timeline.UpdatePosition(st);
-                Timeline.UpdateChapters(st.Chapters, st.Duration);
             });
 
         // Number keys 1-4 page through Stats for Nerds only while stats overlay is open
@@ -820,7 +816,6 @@ public sealed partial class EmbeddedPlayerView(
         if (!Timeline.IsScrubbing)
             CenterControls.SetPlaybackState(state is { HasMedia: true, IsPaused: false });
         Timeline.UpdatePosition(state, chromeVisible);
-        Timeline.UpdateChapters(state.Chapters, state.Duration, chromeVisible);
         ControlsBar.SetVolume(state.Volume);
         ControlsBar.SetSpeed(state.Speed);
         ControlsBar.UpdateSubtitleTracks(state.SubtitleTracks, true);

@@ -244,82 +244,18 @@ button.player-reaction-button:disabled label {
     padding: 8px;
 }
 
-.player-controls scale.player-timeline trough {
-    background-color: alpha(#ffffff, 0.24);
-    min-height: 4px;
-    border-radius: 9999px;
-    transition: min-height 160ms cubic-bezier(0.2, 0, 0, 1),
-    background-color 160ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.player-controls scale.player-timeline:hover trough,
-.player-controls scale.player-timeline:focus-visible trough,
-.player-controls scale.player-timeline:focus trough {
-    background-color: alpha(#ffffff, 0.36);
-    min-height: 8px;
-}
-
-.player-controls scale.player-timeline:active trough,
-.player-controls scale.player-timeline.dragging trough {
-    background-color: alpha(#ffffff, 0.48);
-    min-height: 10px;
-}
-
-.player-controls scale.player-timeline > trough > highlight,
-.player-controls scale.player-timeline highlight {
-    background-color: #ffffff;
-    background-image: none;
-    border-radius: 9999px 0 0 9999px;
-}
-
-.player-controls scale.player-timeline > trough > slider,
-.player-controls scale.player-timeline slider {
-    background-color: #ffffff;
-    min-height: 8px;
-    min-width: 8px;
-    margin: -4px;
-    border-radius: 9999px;
-    opacity: 0;
-    box-shadow: 0 2px 4px alpha(#000000, 0.4);
-    transition: opacity 160ms cubic-bezier(0.2, 0, 0, 1),
-    min-height 160ms cubic-bezier(0.2, 0, 0, 1),
-    min-width 160ms cubic-bezier(0.2, 0, 0, 1),
-    margin 160ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 160ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.player-controls scale.player-timeline:hover slider,
-.player-controls scale.player-timeline:hover > trough > slider,
-.player-controls scale.player-timeline:focus-visible slider,
-.player-controls scale.player-timeline:focus-visible > trough > slider,
-.player-controls scale.player-timeline:focus slider,
-.player-controls scale.player-timeline:focus > trough > slider {
-    opacity: 1;
-    min-height: 16px;
-    min-width: 16px;
-    margin: -8px;
-    box-shadow: 0 2px 6px alpha(#000000, 0.45);
-}
-
-.player-controls scale.player-timeline:active slider,
-.player-controls scale.player-timeline.dragging slider,
-.player-controls scale.player-timeline:active > trough > slider,
-.player-controls scale.player-timeline.dragging > trough > slider {
-    opacity: 1;
-    min-height: 20px;
-    min-width: 20px;
-    margin: -10px;
-    box-shadow: 0 0 0 4px alpha(#ffffff, 0.32), 0 3px 10px alpha(#000000, 0.6);
+/* Custom Timeline Canvas */
+.player-timeline-canvas {
+    min-height: 28px;
 }
 
 /* Floating Scrub Cue Badge */
 .player-scrub-cue {
-    background-color: alpha(#1e1e1e, 0.92);
-    border: 1px solid alpha(#ffffff, 0.14);
+    background-color: alpha(#181818, 0.94);
+    border: 1px solid alpha(#ffffff, 0.16);
     border-radius: 10px;
     padding: 6px 12px;
-    box-shadow: 0 6px 20px alpha(#000000, 0.55);
-    transition: opacity 150ms cubic-bezier(0, 0, 0.2, 1);
+    box-shadow: 0 8px 24px alpha(#000000, 0.6);
 }
 
 .player-scrub-time-label {
@@ -340,7 +276,7 @@ button.player-reaction-button:disabled label {
 }
 
 .player-scrub-chapter-label {
-    color: alpha(#ffffff, 0.72);
+    color: alpha(#ffffff, 0.78);
     font-size: 11px;
     font-weight: 500;
 }
@@ -349,26 +285,6 @@ button.player-reaction-button:disabled label {
 .player-time.player-time-scrubbing {
     color: #ffffff;
     font-weight: 700;
-}
-
-button.player-chapter-marker,
-button.player-chapter-marker:hover,
-button.player-chapter-marker:active {
-    background-color: transparent;
-    background-image: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    min-height: 28px;
-    min-width: 20px;
-    padding: 0;
-    transition: none;
-}
-
-.player-chapter-marker-line {
-    background-color: #ffffff;
-    min-height: 10px;
-    min-width: 1px;
 }
 
 

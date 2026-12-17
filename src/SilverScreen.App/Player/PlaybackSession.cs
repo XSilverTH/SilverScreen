@@ -88,6 +88,7 @@ public sealed class PlaybackSession : IDisposable
                            _session.GetCurrentSession().IsSignedIn;
 
     public IReadOnlyList<SponsorBlockSegment> SponsorBlockSegments { get; private set; } = [];
+    public IReadOnlyList<LibMpvChapter> Chapters { get; private set; } = [];
     public SponsorBlockSegment? ActiveManualSegment { get; private set; }
 
     public ResumePromptMode ResumePrompt { get; private set; } = ResumePromptMode.None;
@@ -128,6 +129,7 @@ public sealed class PlaybackSession : IDisposable
     public event Action<bool>? RydEnabledChanged;
     public event Action<YouTubeRatingState>? RatingStateChanged;
     public event Action<IReadOnlyList<SponsorBlockSegment>>? SponsorBlockSegmentsChanged;
+    public event Action<IReadOnlyList<LibMpvChapter>>? ChaptersChanged;
     public event Action<SponsorBlockSegment?>? SponsorBlockPromptChanged;
     public event Action<SponsorBlockSegment>? SponsorBlockAutoSkipped;
     public event Action<ResumePromptMode, TimeSpan>? ResumePromptChanged;
@@ -435,6 +437,8 @@ public sealed class PlaybackSession : IDisposable
         SponsorBlockSegments = [];
         SponsorBlockSegmentsChanged?.Invoke([]);
         SponsorBlockPromptChanged?.Invoke(null);
+        Chapters = [];
+        ChaptersChanged?.Invoke([]);
 
         Engagement = null;
         RatingState = YouTubeRatingState.None;
@@ -694,6 +698,27 @@ public sealed class PlaybackSession : IDisposable
         if (!result.IsSuccess || result.Details is null) return;
 
         MergeEngagement(result.Details.LikeCount, true, null, false);
+
+        LibMpvChapter[] chapters;
+        if (result.Details.Chapters is { Count: > 0 } apiChapters)
+        {
+            chapters = apiChapters
+                .Select(static c => new LibMpvChapter(c.Start, c.Title))
+                .ToArray();
+        }
+        else
+        {
+            var parsedChapters = YouTubeChapterParser.ParseFromDescription(result.Details.Description);
+            chapters = parsedChapters
+                .Select(static c => new LibMpvChapter(c.Start, c.Title))
+                .ToArray();
+        }
+
+        if (chapters.Length > 0)
+        {
+            Chapters = chapters;
+            ChaptersChanged?.Invoke(chapters);
+        }
     }
 
     private async Task FetchDislikesAsync(string videoId, long version, CancellationToken cancellationToken)
@@ -830,6 +855,7 @@ public sealed class PlaybackSession : IDisposable
         Engagement = null;
         RatingState = YouTubeRatingState.None;
         SponsorBlockSegments = [];
+        Chapters = [];
         ActiveManualSegment = null;
         _previousManualSegment = null;
         _autoSkippedSegmentIds.Clear();

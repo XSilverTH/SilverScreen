@@ -58,30 +58,6 @@ public class PlayerTimelineStateTests
     }
 
     [Fact]
-    public void CalculateChapterMarkerPosition_ComputesAndClampsCoordinates()
-    {
-        var duration = TimeSpan.FromSeconds(100);
-        const int trackStart = 10;
-        const int trackWidth = 500;
-        const int hostWidth = 600;
-
-        // At 0% -> trackPos = 10, markerX = 10 - 10 = 0
-        Assert.Equal(0,
-            PlayerTimelineState.CalculateChapterMarkerPosition(TimeSpan.Zero, duration, trackStart, trackWidth,
-                hostWidth));
-
-        // At 50% -> trackPos = 260, markerX = 260 - 10 = 250
-        Assert.Equal(250,
-            PlayerTimelineState.CalculateChapterMarkerPosition(TimeSpan.FromSeconds(50), duration, trackStart,
-                trackWidth, hostWidth));
-
-        // At 100% -> trackPos = 510, markerX = 510 - 10 = 500
-        Assert.Equal(500,
-            PlayerTimelineState.CalculateChapterMarkerPosition(TimeSpan.FromSeconds(100), duration, trackStart,
-                trackWidth, hostWidth));
-    }
-
-    [Fact]
     public void ScrubbingLifecycle_TracksStateAndDeltas()
     {
         var state = new PlayerTimelineState();
