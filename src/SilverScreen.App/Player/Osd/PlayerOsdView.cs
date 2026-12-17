@@ -22,6 +22,7 @@ public sealed partial class PlayerOsdView(
 
     private bool _enabled;
     private bool _isChromeVisible;
+    private bool _nudgeParity;
     private ScopedDelay? _hideDelay;
 
     protected override void OnInitialized()
@@ -75,6 +76,7 @@ public sealed partial class PlayerOsdView(
         SetCssClass(PlayerOsdBadge, "player-osd-icon-only", isIconOnly);
         SetCssClass(PlayerOsdBadge, "player-osd-with-level", hasLevel);
         SetCssClass(PlayerOsdBadge, "player-osd-dimmed", model.IsDimmed);
+        ApplyNudge(model.Nudge);
 
         PlayerOsdIcon.Hexpand = isIconOnly;
         PlayerOsdIcon.Vexpand = isIconOnly;
@@ -129,6 +131,21 @@ public sealed partial class PlayerOsdView(
         if (IsRetired) return;
         _isChromeVisible = visible;
         SetCssClass(Root, "player-osd-chrome-hidden", !visible);
+    }
+
+    private void ApplyNudge(OsdNudgeDirection nudge)
+    {
+        PlayerOsdBadge.RemoveCssClass("player-osd-nudge-left-a");
+        PlayerOsdBadge.RemoveCssClass("player-osd-nudge-left-b");
+        PlayerOsdBadge.RemoveCssClass("player-osd-nudge-right-a");
+        PlayerOsdBadge.RemoveCssClass("player-osd-nudge-right-b");
+
+        if (nudge == OsdNudgeDirection.None) return;
+
+        _nudgeParity = !_nudgeParity;
+        var suffix = _nudgeParity ? "a" : "b";
+        var dir = nudge == OsdNudgeDirection.Right ? "right" : "left";
+        PlayerOsdBadge.AddCssClass($"player-osd-nudge-{dir}-{suffix}");
     }
 
     private static void SetCssClass(Widget widget, string className, bool active)

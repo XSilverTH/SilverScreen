@@ -22,13 +22,21 @@ public enum OsdActionKind
     SkipSponsor
 }
 
+public enum OsdNudgeDirection
+{
+    None,
+    Left,
+    Right
+}
+
 public sealed record OsdDisplayModel(
     string IconName,
     string? Text = null,
     string? SecondaryText = null,
     double? LevelFraction = null,
     bool IsDimmed = false,
-    bool SuppressWhenChromeVisible = false)
+    bool SuppressWhenChromeVisible = false,
+    OsdNudgeDirection Nudge = OsdNudgeDirection.None)
 {
     public bool IsIconOnly =>
         string.IsNullOrEmpty(Text) &&
@@ -72,7 +80,8 @@ public class PlayerOsdState(
         var icon = AccumulatedSeekDeltaSeconds >= 0
             ? "media-seek-forward-symbolic"
             : "media-seek-backward-symbolic";
-        return new OsdDisplayModel(icon, FormatSeekDelta(AccumulatedSeekDeltaSeconds));
+        var nudge = deltaSeconds >= 0 ? OsdNudgeDirection.Right : OsdNudgeDirection.Left;
+        return new OsdDisplayModel(icon, FormatSeekDelta(AccumulatedSeekDeltaSeconds), Nudge: nudge);
     }
 
     public OsdDisplayModel ProcessSeekToPosition(TimeSpan position)
@@ -110,7 +119,7 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessSeekToBeginning()
     {
         RecordAction(OsdActionKind.SeekToBeginning);
-        return new OsdDisplayModel("media-skip-backward-symbolic", "0:00");
+        return new OsdDisplayModel("media-skip-backward-symbolic", "0:00", Nudge: OsdNudgeDirection.Left);
     }
 
     public OsdDisplayModel ProcessSubtitles(string trackOrOff)
@@ -170,7 +179,11 @@ public class PlayerOsdState(
     {
         RecordAction(OsdActionKind.SkipSponsor);
         var label = string.IsNullOrWhiteSpace(categoryLabel) ? "Sponsor" : categoryLabel;
-        return new OsdDisplayModel("media-seek-forward-symbolic", label, SecondaryText: "Skipped");
+        return new OsdDisplayModel(
+            "media-seek-forward-symbolic",
+            label,
+            SecondaryText: "Skipped",
+            Nudge: OsdNudgeDirection.Right);
     }
 
     public void Reset()

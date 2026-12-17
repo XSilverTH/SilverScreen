@@ -49,6 +49,7 @@ public class PlayerOsdStateTests
         var first = state.ProcessSeek(10);
         Assert.Equal("media-seek-forward-symbolic", first.IconName);
         Assert.Equal("+10s", first.Text);
+        Assert.Equal(OsdNudgeDirection.Right, first.Nudge);
         Assert.Equal(10, state.AccumulatedSeekDeltaSeconds);
 
         // Second seek +10s within 300ms (tick = 1300) -> aggregates to +20s
@@ -56,6 +57,7 @@ public class PlayerOsdStateTests
         var second = state.ProcessSeek(10);
         Assert.Equal("media-seek-forward-symbolic", second.IconName);
         Assert.Equal("+20s", second.Text);
+        Assert.Equal(OsdNudgeDirection.Right, second.Nudge);
         Assert.Equal(20, state.AccumulatedSeekDeltaSeconds);
 
         // Third seek -30s within 200ms (tick = 1500) -> aggregates to -10s
@@ -63,6 +65,7 @@ public class PlayerOsdStateTests
         var third = state.ProcessSeek(-30);
         Assert.Equal("media-seek-backward-symbolic", third.IconName);
         Assert.Equal("-10s", third.Text);
+        Assert.Equal(OsdNudgeDirection.Left, third.Nudge);
         Assert.Equal(-10, state.AccumulatedSeekDeltaSeconds);
 
         // Fourth seek after window expires (tick = 2200, elapsed = 700ms > 600ms) -> starts new window

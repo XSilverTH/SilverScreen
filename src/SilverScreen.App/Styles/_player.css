@@ -763,6 +763,46 @@ progressbar.player-osd-level > trough > progress {
     opacity: 0.35;
 }
 
+@keyframes player-osd-nudge-right-a {
+    0% { transform: translateX(0); }
+    35% { transform: translateX(5px); }
+    100% { transform: translateX(0); }
+}
+
+@keyframes player-osd-nudge-right-b {
+    0% { transform: translateX(0); }
+    35% { transform: translateX(5px); }
+    100% { transform: translateX(0); }
+}
+
+@keyframes player-osd-nudge-left-a {
+    0% { transform: translateX(0); }
+    35% { transform: translateX(-5px); }
+    100% { transform: translateX(0); }
+}
+
+@keyframes player-osd-nudge-left-b {
+    0% { transform: translateX(0); }
+    35% { transform: translateX(-5px); }
+    100% { transform: translateX(0); }
+}
+
+.player-osd-badge.player-osd-nudge-right-a {
+    animation: player-osd-nudge-right-a 200ms ease-out;
+}
+
+.player-osd-badge.player-osd-nudge-right-b {
+    animation: player-osd-nudge-right-b 200ms ease-out;
+}
+
+.player-osd-badge.player-osd-nudge-left-a {
+    animation: player-osd-nudge-left-a 200ms ease-out;
+}
+
+.player-osd-badge.player-osd-nudge-left-b {
+    animation: player-osd-nudge-left-b 200ms ease-out;
+}
+
 /* Playback Statistics (mpv info overlay) */
 .player-stats-overlay {
     background-color: alpha(#000000, 0.45);
