@@ -1,13 +1,90 @@
-/* Library and Download Queue styles */
+/* Library and Downloads Popover styles */
 
 .library-missing-badge {
     background-color: alpha(@error_bg_color, 0.9);
     color: @error_fg_color;
 }
 
+/* Header bar Downloads button */
+
+menubutton.downloads-header-button > button {
+    padding-left: 6px;
+    padding-right: 6px;
+    min-width: 34px;
+    min-height: 34px;
+}
+
+.downloads-header-count {
+    font-weight: 700;
+}
+
+/* Downloads popover */
+
+popover.downloads-popover > contents {
+    padding: 0;
+}
+
+.downloads-popover-header {
+    padding: 12px 14px 10px 14px;
+}
+
+.downloads-clear-button {
+    font-size: 0.85em;
+    min-height: 28px;
+    padding: 2px 10px;
+}
+
+.downloads-popover-list {
+    padding: 4px 0;
+}
+
+/* Individual download row inside popover */
+
 .download-job-row {
-    background-color: @card_bg_color;
-    border: 1px solid alpha(@borders, 0.72);
-    border-radius: 12px;
-    padding: 10px 12px;
+    padding: 9px 14px;
+    transition: background-color 120ms ease;
+}
+
+.download-job-row:not(:last-child) {
+    border-bottom: 1px solid alpha(@borders, 0.45);
+}
+
+.download-job-row:hover {
+    background-color: alpha(@window_fg_color, 0.045);
+}
+
+.downloads-row-thumb {
+    background-color: alpha(@window_fg_color, 0.08);
+    border-radius: 6px;
+}
+
+.downloads-row-title {
+    font-size: 0.9em;
+    font-weight: 600;
+}
+
+progressbar.downloads-row-progress {
+    margin-top: 2px;
+    margin-bottom: 2px;
+}
+
+progressbar.downloads-row-progress > trough {
+    min-height: 5px;
+    border-radius: 999px;
+    background-color: alpha(@window_fg_color, 0.14);
+}
+
+progressbar.downloads-row-progress > trough > progress {
+    min-height: 5px;
+    border-radius: 999px;
+}
+
+progressbar.downloads-progress-paused > trough > progress {
+    opacity: 0.45;
+}
+
+button.downloads-row-action {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
 }

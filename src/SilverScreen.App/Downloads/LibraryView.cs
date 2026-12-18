@@ -1,31 +1,19 @@
 using Adw;
 using Giral;
-using Serilog;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 
 namespace SilverScreen.Downloads;
 
 [View]
 public sealed partial class LibraryView(
-    IDownloadService downloads,
     ILibraryService library,
     IShellRefreshCoordinator refreshCoordinator)
     : View<Bin>
 {
-    private static readonly ILogger Logger = Log.ForContext<LibraryView>();
     private CollectionModel<LibraryEntry, string>? _entriesModel;
-
-    private CollectionModel<DownloadJob, Guid>? _jobsModel;
 
     protected override void OnInitialized()
     {
-        _jobsModel = new CollectionModel<DownloadJob, Guid>(Lifetime, static j => j.Id);
-        ViewBindings.BindItems(DownloadsList)
-            .ItemsSource(_jobsModel)
-            .Template<DownloadJobRowView>()
-            .Connect();
-
         _entriesModel = new CollectionModel<LibraryEntry, string>(Lifetime, static e => e.Video.Id);
         ViewBindings.BindItems(LibraryGrid)
             .ItemsSource(_entriesModel)
@@ -34,15 +22,9 @@ public sealed partial class LibraryView(
             .Template<LibraryItemCardView>()
             .Connect();
 
-        downloads.JobsChanged += OnDownloadsChanged;
         library.LibraryChanged += OnLibraryChanged;
-        Lifetime.OnRetire(() =>
-        {
-            downloads.JobsChanged -= OnDownloadsChanged;
-            library.LibraryChanged -= OnLibraryChanged;
-        });
+        Lifetime.OnRetire(() => library.LibraryChanged -= OnLibraryChanged);
 
-        RenderDownloads();
         RenderLibrary();
     }
 
@@ -56,16 +38,7 @@ public sealed partial class LibraryView(
     private async Task RefreshAsync()
     {
         await library.ReloadAsync().ConfigureAwait(false);
-        ViewAsync.Post(() =>
-        {
-            RenderDownloads();
-            RenderLibrary();
-        });
-    }
-
-    private void OnDownloadsChanged(object? sender, EventArgs e)
-    {
-        ViewAsync.Post(RenderDownloads);
+        ViewAsync.Post(RenderLibrary);
     }
 
     private void OnLibraryChanged(object? sender, EventArgs e)
@@ -81,28 +54,6 @@ public sealed partial class LibraryView(
     private void OnFilterChanged()
     {
         RenderLibrary();
-    }
-
-    private void OnClearFinishedClicked()
-    {
-        downloads.ClearFinishedAsync().FireAndForget(Logger);
-    }
-
-    private void RenderDownloads()
-    {
-        var jobs = downloads.Jobs;
-        DownloadsSection.Visible = jobs.Count > 0;
-        if (jobs.Count == 0)
-        {
-            _jobsModel?.SetItems([]);
-            ClearFinishedButton.Visible = false;
-            return;
-        }
-
-        var activeCount = jobs.Count(static j => j.IsActive);
-        DownloadsHeading.SetText(activeCount > 0 ? $"Downloads ({activeCount} active)" : "Downloads");
-        ClearFinishedButton.Visible = jobs.Any(static j => j.IsFinished);
-        _jobsModel?.SetItems(jobs);
     }
 
     private void RenderLibrary()

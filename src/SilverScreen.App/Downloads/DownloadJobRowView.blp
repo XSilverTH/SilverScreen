@@ -2,7 +2,7 @@ using Gtk 4.0;
 
 Gtk.Box DownloadJobRowView {
   orientation: horizontal;
-  spacing: 12;
+  spacing: 10;
   hexpand: true;
 
   styles [
@@ -10,8 +10,8 @@ Gtk.Box DownloadJobRowView {
   ]
 
   Gtk.Stack thumb_stack {
-    width-request: 96;
-    height-request: 54;
+    width-request: 64;
+    height-request: 36;
     halign: start;
     valign: center;
     hexpand: false;
@@ -20,7 +20,7 @@ Gtk.Box DownloadJobRowView {
     transition-type: none;
 
     styles [
-      "queue-thumbnail",
+      "downloads-row-thumb",
     ]
 
     Gtk.StackPage {
@@ -28,7 +28,7 @@ Gtk.Box DownloadJobRowView {
 
       child: Gtk.Image placeholder {
         icon-name: "folder-download-symbolic";
-        pixel-size: 24;
+        pixel-size: 18;
         halign: center;
         valign: center;
         accessible-role: presentation;
@@ -40,53 +40,92 @@ Gtk.Box DownloadJobRowView {
 
       child: Gtk.Picture thumb_picture {
         content-fit: cover;
-        width-request: 96;
-        height-request: 54;
+        width-request: 64;
+        height-request: 36;
       };
     }
   }
 
   Gtk.Box {
     orientation: vertical;
-    spacing: 4;
+    spacing: 3;
     hexpand: true;
     valign: center;
 
-    Gtk.Box {
-      orientation: horizontal;
-      spacing: 8;
+    Gtk.Label title_label {
+      xalign: 0;
+      hexpand: true;
+      ellipsize: end;
 
-      Gtk.Label title_label {
-        xalign: 0;
-        hexpand: true;
-        ellipsize: end;
-
-        styles [
-          "heading",
-        ]
-      }
+      styles [
+        "downloads-row-title",
+      ]
     }
 
     Gtk.ProgressBar progress_bar {
       hexpand: true;
       show-text: false;
-    }
-
-    Gtk.Label status_label {
-      xalign: 0;
-      ellipsize: end;
 
       styles [
-        "caption",
-        "dim-label",
+        "downloads-row-progress",
       ]
+    }
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 4;
+
+      Gtk.Image status_icon {
+        visible: false;
+        pixel-size: 12;
+        valign: center;
+        accessible-role: presentation;
+      }
+
+      Gtk.Label status_label {
+        xalign: 0;
+        hexpand: true;
+        ellipsize: end;
+
+        styles [
+          "caption",
+          "numeric",
+          "dim-label",
+        ]
+      }
     }
   }
 
   Gtk.Box {
     orientation: horizontal;
-    spacing: 4;
+    spacing: 2;
     valign: center;
+
+    Gtk.Button play_button {
+      icon-name: "media-playback-start-symbolic";
+      tooltip-text: "Play";
+      visible: false;
+      clicked => $OnPlayClicked();
+
+      styles [
+        "flat",
+        "circular",
+        "downloads-row-action",
+      ]
+    }
+
+    Gtk.Button open_folder_button {
+      icon-name: "folder-open-symbolic";
+      tooltip-text: "Open folder";
+      visible: false;
+      clicked => $OnOpenFolderClicked();
+
+      styles [
+        "flat",
+        "circular",
+        "downloads-row-action",
+      ]
+    }
 
     Gtk.Button pause_button {
       icon-name: "media-playback-pause-symbolic";
@@ -96,7 +135,8 @@ Gtk.Box DownloadJobRowView {
 
       styles [
         "flat",
-        "square",
+        "circular",
+        "downloads-row-action",
       ]
     }
 
@@ -108,7 +148,8 @@ Gtk.Box DownloadJobRowView {
 
       styles [
         "flat",
-        "square",
+        "circular",
+        "downloads-row-action",
       ]
     }
 
@@ -120,19 +161,21 @@ Gtk.Box DownloadJobRowView {
 
       styles [
         "flat",
-        "square",
+        "circular",
+        "downloads-row-action",
       ]
     }
 
     Gtk.Button cancel_button {
-      icon-name: "process-stop-symbolic";
+      icon-name: "window-close-symbolic";
       tooltip-text: "Cancel download";
       visible: false;
       clicked => $OnCancelClicked();
 
       styles [
         "flat",
-        "square",
+        "circular",
+        "downloads-row-action",
       ]
     }
 
@@ -144,7 +187,8 @@ Gtk.Box DownloadJobRowView {
 
       styles [
         "flat",
-        "square",
+        "circular",
+        "downloads-row-action",
       ]
     }
   }

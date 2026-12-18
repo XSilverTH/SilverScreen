@@ -1,0 +1,84 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin DownloadsPopoverView {
+  width-request: 390;
+
+  styles [
+    "downloads-popover-body",
+  ]
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 0;
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 12;
+
+      styles [
+        "downloads-popover-header",
+      ]
+
+      Gtk.Box {
+        orientation: vertical;
+        spacing: 2;
+        hexpand: true;
+        valign: center;
+
+        Gtk.Label {
+          label: "Downloads";
+          xalign: 0;
+
+          styles [
+            "heading",
+          ]
+        }
+
+        Gtk.Label summary_label {
+          label: "No active downloads";
+          xalign: 0;
+          ellipsize: end;
+
+          styles [
+            "caption",
+            "dim-label",
+            "numeric",
+          ]
+        }
+      }
+
+      Gtk.Button clear_finished_button {
+        label: "Clear finished";
+        visible: false;
+        valign: center;
+        clicked => $OnClearFinishedClicked();
+
+        styles [
+          "flat",
+          "downloads-clear-button",
+        ]
+      }
+    }
+
+    Gtk.Separator {
+      orientation: horizontal;
+    }
+
+    Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      vscrollbar-policy: automatic;
+      propagate-natural-height: true;
+      max-content-height: 380;
+
+      child: Gtk.Box downloads_list {
+        orientation: vertical;
+        spacing: 0;
+
+        styles [
+          "downloads-popover-list",
+        ]
+      };
+    }
+  }
+}

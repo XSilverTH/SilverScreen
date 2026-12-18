@@ -1,0 +1,66 @@
+using Gtk 4.0;
+using SilverScreen 1.0;
+
+MenuButton DownloadsHeaderButtonView {
+  visible: false;
+  tooltip-text: "Downloads";
+
+  styles [
+    "flat",
+    "downloads-header-button",
+  ]
+
+  child: Gtk.Box {
+    orientation: horizontal;
+    spacing: 5;
+    halign: center;
+    valign: center;
+
+    Gtk.Overlay {
+      width-request: 24;
+      height-request: 24;
+      halign: center;
+      valign: center;
+
+      child: Gtk.DrawingArea progress_ring_canvas {
+        width-request: 24;
+        height-request: 24;
+        can-target: false;
+      };
+
+      [overlay]
+      Gtk.Image status_icon {
+        icon-name: "folder-download-symbolic";
+        pixel-size: 12;
+        halign: center;
+        valign: center;
+        can-target: false;
+        accessible-role: presentation;
+      }
+    }
+
+    Gtk.Label count_label {
+      visible: false;
+      valign: center;
+
+      styles [
+        "caption",
+        "numeric",
+        "downloads-header-count",
+      ]
+    }
+  };
+
+  popover: Popover downloads_popover {
+    has-arrow: true;
+    notify::visible => $OnPopoverVisibleChanged();
+
+    styles [
+      "downloads-popover",
+    ]
+
+    child: SilverScreen.DownloadsPopoverView downloads_popover_host {
+      lazy: true;
+    };
+  };
+}
