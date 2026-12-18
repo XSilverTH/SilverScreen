@@ -264,6 +264,25 @@ Gtk.Box CommentRowView {
               }
             }
 
+            Gtk.Label comment_gif_status {
+              visible: false;
+              xalign: 0;
+              wrap: true;
+              styles ["caption", "dim-label"]
+            }
+
+            Adw.Clamp comment_gif_clamp {
+              visible: false;
+              maximum-size: 240;
+              tightening-threshold: 240;
+
+              Gtk.Picture comment_gif_picture {
+                alternative-text: "Comment GIF";
+                content-fit: contain;
+                height-request: 144;
+              }
+            }
+
             Gtk.Box comment_edit_box {
               orientation: vertical;
               spacing: 8;

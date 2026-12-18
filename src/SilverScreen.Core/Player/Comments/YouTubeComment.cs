@@ -15,4 +15,7 @@ public sealed record YouTubeComment(
     bool CanEdit = false,
     bool CanDelete = false,
     bool CanReply = false,
-    bool IsEdited = false);
+    bool IsEdited = false)
+{
+    public string? GifUrl { get; init; }
+}

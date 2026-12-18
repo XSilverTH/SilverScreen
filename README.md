@@ -53,6 +53,9 @@ Grab the latest standalone **AppImage** from the [GitHub Releases](https://githu
 chmod +x SilverScreen-x86_64.AppImage
 ./SilverScreen-x86_64.AppImage
 ```
+
+Comment GIF playback requires Glycin 2 with its GIF and WebP loaders and a working sandbox (Bubblewrap outside Flatpak). On Arch Linux, install `glycin` and `bubblewrap` if they aren't already available.
+
 ## Building manually
 
 you'll need .NET 11 SDK, blueprint-compiler, gobject-introspection, clang, glib2, gtk4, libadwaita, webkitgtk-6.0, libsoup3, and mpv (plus `ffmpeg` for muxing/transcoding downloads).

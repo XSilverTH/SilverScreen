@@ -2,6 +2,10 @@
 
 All notable changes to SilverScreen are documented in this file.
 
+## [Unreleased]
+
+- Play YouTube GIF attachments inline in comments and replies.
+
 ## [0.5.0] - 2026-12-17
 
 - **Giral UI migration:** Rebuilt the app's UI, navigation, preferences, keybinds, dialogs, and list virtualization on Giral.

@@ -11,6 +11,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player.Comments;
 using SilverScreen.Player.RichText;
+using AnimatedImage = Giral.Controls.AnimatedImage;
 using Constants = Pango.Constants;
 
 namespace SilverScreen.Player.Comments;
@@ -45,6 +46,7 @@ public sealed partial class CommentRowView(
     private string? _boundText;
     private string? _boundThreadRootCommentId;
 
+    private AnimatedImage? _commentGif;
     private TimedAnimation? _expandAnimation;
     private double _expandProgress;
     private int _fullTextHeight;
@@ -123,6 +125,8 @@ public sealed partial class CommentRowView(
             });
 
         BindingLifetime.OnRetire(ResetOnUnbind);
+        if (rowState.Comment.GifUrl is { } gifUrl)
+            BindCommentGif(gifUrl);
     }
 
     private void ApplyRowState(CommentRowState rowState)
@@ -185,6 +189,8 @@ public sealed partial class CommentRowView(
             SetCommentText(displayText, rowContext.GetOrBuildMarkup(comment.Id, displayText));
         }
 
+        CommentBodyOverlay.SetVisible(!rowState.IsEditing &&
+                                      (comment.GifUrl is null || !string.IsNullOrWhiteSpace(displayText)));
         UpdateTextExpansionState(sameId, rowState.IsTextExpanded);
 
         CommentTranslateButton.SetVisible(rowState.CanTranslate);
@@ -272,6 +278,10 @@ public sealed partial class CommentRowView(
 
     private void ResetOnUnbind()
     {
+        _commentGif?.Dispose();
+        _commentGif = null;
+        CommentGifClamp.SetVisible(false);
+        CommentGifStatus.SetVisible(false);
         _lastBoundCommentId = null;
         _boundText = null;
         _boundLoadMoreRepliesParentId = null;
@@ -331,7 +341,6 @@ public sealed partial class CommentRowView(
         CommentEditButton.SetVisible(false);
         CommentDeleteButton.SetVisible(false);
         CommentEditBox.SetVisible(false);
-        CommentTextLabel.SetVisible(true);
         CommentEditText.SetSensitive(true);
         CommentEditText.Buffer?.SetText(string.Empty, 0);
         CommentEditErrorLabel.SetVisible(false);
@@ -369,6 +378,56 @@ public sealed partial class CommentRowView(
         CommentReplyCancelButton.SetSensitive(true);
         CommentReplySubmitButton.SetLabel("Reply");
         CommentReplySubmitButton.SetSensitive(false);
+    }
+
+    private void BindCommentGif(string url)
+    {
+        CommentGifStatus.SetText("Loading GIF…");
+        CommentGifStatus.SetVisible(true);
+        if (thumbnails is null)
+        {
+            ShowCommentGifUnavailable();
+            return;
+        }
+
+        Async.Run(async ct =>
+        {
+            try
+            {
+                var image = await thumbnails.GetThumbnailAsync(url, ct);
+                ct.ThrowIfCancellationRequested();
+                if (image is null)
+                {
+                    ShowCommentGifUnavailable();
+                    return;
+                }
+
+                var animation = new AnimatedImage(CommentGifPicture);
+                _commentGif = animation;
+                animation.PlaybackFailed += OnCommentGifPlaybackFailed;
+                await animation.LoadAsync(image.LocalPath, ct);
+                ct.ThrowIfCancellationRequested();
+                CommentGifStatus.SetVisible(false);
+                CommentGifClamp.SetVisible(true);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                OnCommentGifPlaybackFailed(this, ex);
+            }
+        });
+    }
+
+    private void OnCommentGifPlaybackFailed(object? sender, Exception error)
+    {
+        Logger.Debug(error, "Failed to display comment GIF");
+        ShowCommentGifUnavailable();
+    }
+
+    private void ShowCommentGifUnavailable()
+    {
+        CommentGifClamp.SetVisible(false);
+        CommentGifStatus.SetText("GIF unavailable");
+        CommentGifStatus.SetVisible(true);
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
@@ -460,8 +519,6 @@ public sealed partial class CommentRowView(
         var wasEditing = _boundIsEditing;
         _boundIsEditing = isEditing;
 
-        CommentTextLabel.SetVisible(!isEditing);
-        CommentBodyOverlay.SetVisible(!isEditing);
         CommentEditBox.SetVisible(isEditing);
         if (isEditing)
             UpdatePillVisibility();

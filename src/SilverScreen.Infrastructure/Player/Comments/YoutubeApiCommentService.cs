@@ -606,7 +606,10 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
             comment.CanEdit,
             comment.CanDelete,
             comment.CanReply,
-            comment.IsEdited);
+            comment.IsEdited)
+        {
+            GifUrl = comment.Gif?.Url.AbsoluteUri
+        };
     }
 
     private void UpdateLoadedLikeState(string commentId, bool isLiked)
