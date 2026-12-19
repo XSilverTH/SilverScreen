@@ -57,6 +57,13 @@ public sealed partial class NowPlayingHeaderBarView(
         if (!show)
             return;
 
+        if (playback.IsEnded)
+        {
+            NowPlayingToggle.IconName = "view-refresh-symbolic";
+            NowPlayingToggle.TooltipText = "Restart";
+            return;
+        }
+
         var isPaused = playback.IsPaused;
         NowPlayingToggle.IconName = isPaused
             ? "media-playback-start-symbolic"

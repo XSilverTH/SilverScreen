@@ -16,6 +16,7 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
 
     public bool HasMedia => _attached?.HasMedia ?? false;
     public bool IsPaused => _attached?.IsPaused ?? true;
+    public bool IsEnded => _attached?.IsEnded ?? false;
 
     public event EventHandler? PlaybackStateChanged
     {

@@ -13,12 +13,21 @@ public sealed partial class PlayerCenterControlsView(PlayerViewModel viewModel) 
     protected override void OnInitialized()
     {
         var bindings = ViewBindings.For(viewModel);
-        bindings.Observe(static vm => vm.IsPlaying, ApplyPlaybackState);
+        bindings.Observe(static vm => vm.IsPlaying, _ => ApplyPlaybackState());
+        bindings.Observe(static vm => vm.IsEnded, _ => ApplyPlaybackState());
         bindings.Observe(static vm => vm.Loading, loading => ApplyLoading(loading.IsLoading));
     }
 
-    private void ApplyPlaybackState(bool isPlaying)
+    private void ApplyPlaybackState()
     {
+        if (viewModel.IsEnded)
+        {
+            PlayerPlayPauseButton.SetIconName("view-refresh-symbolic");
+            PlayerPlayPauseButton.SetTooltipText("Restart");
+            return;
+        }
+
+        var isPlaying = viewModel.IsPlaying;
         PlayerPlayPauseButton.SetIconName(isPlaying
             ? "media-playback-pause-symbolic"
             : "media-playback-start-symbolic");

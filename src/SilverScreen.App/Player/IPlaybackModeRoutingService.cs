@@ -9,6 +9,7 @@ public interface IPlaybackModeRoutingService : IPlaybackService
 {
     bool HasMedia { get; }
     bool IsPaused { get; }
+    bool IsEnded { get; }
     Task TogglePauseAsync();
     event EventHandler? PlaybackStateChanged;
 }

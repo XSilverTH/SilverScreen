@@ -28,6 +28,7 @@ internal interface IEmbeddedPlayerPresenter
 {
     bool HasMedia { get; }
     bool IsPaused { get; }
+    bool IsEnded { get; }
     Task<string> PresentAsync(PlaybackRequest request);
     event EventHandler? PlaybackStateChanged;
     Task TogglePauseAsync();
@@ -61,6 +62,7 @@ public sealed partial class EmbeddedPlayerView(
 
     public bool HasMedia => viewModel.HasMedia;
     public bool IsPaused => viewModel.IsPaused;
+    public bool IsEnded => viewModel.IsEnded;
 
     public event EventHandler? PlaybackStateChanged;
 

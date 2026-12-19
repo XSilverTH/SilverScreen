@@ -284,7 +284,8 @@ public sealed partial class MpvEngine : IMpvEngine
                 BufferingPercent = 0,
                 IsLive = source.IsLive,
                 SubtitleTracks = [],
-                Chapters = []
+                Chapters = [],
+                IsEofReached = false
             };
         }
 
@@ -322,7 +323,8 @@ public sealed partial class MpvEngine : IMpvEngine
                 BufferingPercent = 0,
                 IsLive = false,
                 SubtitleTracks = [],
-                Chapters = []
+                Chapters = [],
+                IsEofReached = false
             };
         }
 
@@ -459,6 +461,7 @@ public sealed partial class MpvEngine : IMpvEngine
                 Observe("time-pos", LibMpvFormat.Double);
                 Observe("duration", LibMpvFormat.Double);
                 Observe("pause", LibMpvFormat.Flag);
+                Observe("eof-reached", LibMpvFormat.Flag);
                 Observe("volume", LibMpvFormat.Double);
                 Observe("mute", LibMpvFormat.Flag);
                 Observe("speed", LibMpvFormat.Double);
@@ -731,7 +734,7 @@ public sealed partial class MpvEngine : IMpvEngine
                         ? Native.ErrorString(endFile.Error)
                         : _lastErrorMessage;
                     var httpStatus = _lastHttpErrorStatus ?? ParseHttpStreamErrorStatus(detail);
-                    _state = _state with { HasMedia = false, IsLoading = false };
+                    _state = _state with { HasMedia = false, IsLoading = false, IsEofReached = false };
                     endedArgs = new MpvMediaEndedEventArgs(MpvEndReason.Error,
                         DiagnosticSanitizer.Sanitize(detail), httpStatus);
                     break;
@@ -818,6 +821,9 @@ public sealed partial class MpvEngine : IMpvEngine
                     break;
                 case "pause" when property.Format == LibMpvFormat.Flag:
                     _state = _state with { IsPaused = *(int*)property.Data != 0 };
+                    break;
+                case "eof-reached" when property.Format == LibMpvFormat.Flag:
+                    _state = _state with { IsEofReached = *(int*)property.Data != 0 };
                     break;
                 case "mute" when property.Format == LibMpvFormat.Flag:
                     _state = _state with { IsMuted = *(int*)property.Data != 0 };
@@ -947,7 +953,7 @@ public sealed partial class MpvEngine : IMpvEngine
         {
             if (!IsDisposing && generation == Volatile.Read(ref _loadGeneration))
             {
-                _state = _state with { IsLoading = false, HasMedia = false };
+                _state = _state with { IsLoading = false, HasMedia = false, IsEofReached = false };
                 shouldPublish = true;
             }
         }

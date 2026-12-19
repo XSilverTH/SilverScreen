@@ -152,8 +152,73 @@ public sealed class PlayerViewModelTests : IDisposable
 
         Assert.Equal("abc123_X-yZ", _vm.CurrentVideo?.Id);
         Assert.Equal(1, _vm.CurrentPlaylistIndex);
+        Assert.False(_vm.IsEnded);
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 2, TimeSpan.FromSeconds(2)));
         Assert.True(_engine.LoadedSources[1].KeepOpen); // Last video stays open
+    }
+
+    [Fact]
+    public async Task EofReached_SetsIsEndedRevealsChromeAndRestartSeeksToStartAndUnpauses()
+    {
+        var chromeActivityCount = 0;
+        _vm.ChromeActivityRequested += () => chromeActivityCount++;
+
+        var v1 = CreateVideo("dQw4w9WgXcQ", "Ending");
+        await _vm.PresentAsync(new PlaybackRequest([v1]));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        _engine.EmitState(PlayingState(179, 180));
+        Assert.True(_vm.IsPlaying);
+        Assert.False(_vm.IsEnded);
+        var activityBeforeEof = chromeActivityCount;
+
+        _engine.EmitState(PlayingState(180, 180) with { IsPaused = true, IsEofReached = true });
+        Assert.True(_vm.IsEnded);
+        Assert.False(_vm.IsPlaying);
+        Assert.Equal(activityBeforeEof + 1, chromeActivityCount);
+
+        // TogglePause when ended restarts from 0 and unpauses
+        _vm.TogglePause();
+        Assert.False(_vm.IsEnded);
+        Assert.False(_vm.IsPaused);
+        Assert.True(_vm.IsPlaying);
+        Assert.Contains(0.0, _engine.AbsoluteSeeks);
+        Assert.Equal(false, _engine.LastSetPaused);
+        Assert.Equal(0, _engine.TogglePauseCalls);
+    }
+
+    [Fact]
+    public async Task EofReached_ClearsWhenSeekingBackBeforeEnd()
+    {
+        var v1 = CreateVideo("dQw4w9WgXcQ", "RewindFromEnd");
+        await _vm.PresentAsync(new PlaybackRequest([v1]));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        _engine.EmitState(PlayingState(180, 180) with { IsPaused = true, IsEofReached = true });
+        Assert.True(_vm.IsEnded);
+
+        _engine.EmitState(PlayingState(170, 180) with { IsPaused = true, IsEofReached = false });
+        Assert.False(_vm.IsEnded);
+        Assert.False(_vm.IsPlaying);
+    }
+
+    [Fact]
+    public async Task MediaEndedEof_WithoutAutoAdvance_SetsIsEndedAndReloadsOnRestartWhenUnloaded()
+    {
+        _preferences.Current = _preferences.Current with { AutoAdvanceNextVideo = false };
+        var v1 = CreateVideo("dQw4w9WgXcQ", "Single");
+        await _vm.PresentAsync(new PlaybackRequest([v1]));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        _engine.RaiseMediaEnded(new MpvMediaEndedEventArgs(MpvEndReason.Eof, null, null));
+        Assert.True(_vm.IsEnded);
+        Assert.True(_vm.IsPaused);
+        Assert.False(_vm.IsPlaying);
+
+        // When HasMedia is false, Restart reloads the current item
+        _vm.TogglePause();
+        Assert.False(_vm.IsEnded);
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 2, TimeSpan.FromSeconds(2)));
     }
 
     [Fact]
@@ -372,6 +437,8 @@ public sealed class PlayerViewModelTests : IDisposable
         public List<double> AbsoluteSeeks { get; } = [];
         public int StopCalls { get; private set; }
         public int ToggleMuteCalls { get; private set; }
+        public int TogglePauseCalls { get; private set; }
+        public bool? LastSetPaused { get; private set; }
         public bool IsAvailable => true;
         public string? AvailabilityError => null;
         public MpvState State { get; private set; } = MpvState.Idle;
@@ -398,8 +465,8 @@ public sealed class PlayerViewModelTests : IDisposable
         public void ShutdownRenderer() { }
         public void Load(MpvMediaSource source) => LoadedSources.Add(source);
         public void Stop() => StopCalls++;
-        public void SetPaused(bool paused) { }
-        public void TogglePause() { }
+        public void SetPaused(bool paused) => LastSetPaused = paused;
+        public void TogglePause() => TogglePauseCalls++;
         public void SeekRelative(double seconds) { }
         public void SeekAbsolute(double seconds, bool exact = true) => AbsoluteSeeks.Add(seconds);
         public void StepFrame(bool forward) { }

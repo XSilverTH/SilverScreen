@@ -53,6 +53,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private bool _hasRetriedCurrentItem;
     private bool _isChromeVisible = true;
     private bool _isCommentsOpen;
+    private bool _isEnded;
     private bool _isFullscreen;
     private bool _isInfoPanelOpen;
     private bool _isPaused = true;
@@ -155,7 +156,17 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         }
     }
 
-    public bool IsPlaying => _hasMedia && !_isPaused;
+    public bool IsEnded
+    {
+        get => _isEnded;
+        private set
+        {
+            if (SetProperty(ref _isEnded, value))
+                OnPropertyChanged(nameof(IsPlaying));
+        }
+    }
+
+    public bool IsPlaying => _hasMedia && !_isPaused && !_isEnded;
 
     public PlayerLoadingState Loading
     {
@@ -399,10 +410,43 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     public void TogglePause()
     {
         if (_disposed) return;
+        if (IsEnded)
+        {
+            Restart();
+            return;
+        }
+
         var nextPaused = !IsPaused;
         _engine.TogglePause();
         IsPaused = nextPaused;
         EmitOsd(_osdState.ProcessPlayPause(nextPaused));
+        PlaybackStateChanged?.Invoke();
+    }
+
+    public void Restart()
+    {
+        if (_disposed) return;
+
+        if (!HasMedia)
+        {
+            if (Request is not null && CurrentVideo is not null)
+            {
+                Error = null;
+                IsEnded = false;
+                _hasRetriedCurrentItem = false;
+                _lastRecoveryAt = null;
+                StartLoadCurrentItem();
+                PlaybackStateChanged?.Invoke();
+            }
+
+            return;
+        }
+
+        IsEnded = false;
+        IsPaused = false;
+        SeekAbsolute(0, exact: true, showOsd: false);
+        _engine.SetPaused(false);
+        EmitOsd(_osdState.ProcessPlayPause(false));
         PlaybackStateChanged?.Invoke();
     }
 
@@ -809,6 +853,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _sourceCts = cts;
 
         _isResolvingSource = true;
+        IsEnded = false;
         UpdateLoadingState();
 
         var video = CurrentVideo;
@@ -885,10 +930,12 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             return;
 
         var previousPosition = PlaybackState.Position;
+        var wasEnded = IsEnded;
         PlaybackState = state;
         HasMedia = state.HasMedia;
         if (!IsScrubbing)
             IsPaused = state.IsPaused;
+        IsEnded = state.HasMedia && state.IsEofReached;
 
         Audio = new PlayerAudioState(state.Volume, state.IsMuted);
         Speed = state.Speed;
@@ -918,6 +965,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
         _lastPlaybackVideoId = CurrentVideo?.Id;
         _wasPaused = state.IsPaused;
+        if (!wasEnded && IsEnded)
+            RegisterChromeActivity();
         PlaybackStateChanged?.Invoke();
     }
 
@@ -929,7 +978,17 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         {
             case MpvEndReason.Eof:
                 if (ShouldAutoAdvance())
+                {
                     PlayPlaylistIndex(CurrentPlaylistIndex + 1);
+                }
+                else if (!IsEnded)
+                {
+                    IsEnded = true;
+                    IsPaused = true;
+                    RegisterChromeActivity();
+                    PlaybackStateChanged?.Invoke();
+                }
+
                 break;
 
             case MpvEndReason.Error:
@@ -994,6 +1053,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         CurrentPlaylistIndex = -1;
         HasMedia = false;
         IsPaused = true;
+        IsEnded = false;
         Loading = PlayerLoadingState.Idle;
         Prompt = PlayerPromptState.None;
         Error = new PlayerErrorState(PlayerErrorClassifier.Classify(detail), failedVideo);
@@ -1204,6 +1264,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         CurrentPlaylistIndex = -1;
         HasMedia = false;
         IsPaused = true;
+        IsEnded = false;
         IsInfoPanelOpen = false;
         IsStatsOpen = false;
         IsCommentsOpen = false;

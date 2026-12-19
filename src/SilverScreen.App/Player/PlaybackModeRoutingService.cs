@@ -17,6 +17,7 @@ internal sealed class PlaybackModeRoutingService(
     private static readonly ILogger Logger = Log.ForContext<PlaybackModeRoutingService>();
     public bool HasMedia => embeddedPlayer.HasMedia;
     public bool IsPaused => embeddedPlayer.IsPaused;
+    public bool IsEnded => embeddedPlayer.IsEnded;
 
     public Task<string> PlayAsync(PlaybackRequest request)
     {
