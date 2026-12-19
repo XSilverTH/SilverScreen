@@ -29,6 +29,7 @@ jobs:
             libadwaita \
             webkitgtk-6.0 \
             libsoup3 \
+            deno \
             zstd \
             curl \
             librsvg \

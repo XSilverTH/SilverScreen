@@ -29,6 +29,8 @@ It also supports a watch queue, offline downloads, SponsorBlock, comments, likes
 
 ## Installation
 
+Some videos require JavaScript for playback and downloads. The AppImage includes Deno. Other installations can use WebKitGTK’s `jsc` shell. If your distribution doesn’t include it, install Deno or Node.js (`deno` or `nodejs` on Arch) and restart SilverScreen. You only need one runtime.
+
 ### Arch Linux (AUR)
 
 Install the precompiled binary package using your AUR helper:

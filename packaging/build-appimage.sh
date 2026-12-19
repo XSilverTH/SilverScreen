@@ -20,6 +20,10 @@ echo "==> Copying application binary..."
 cp "${PUBLISH_DIR}/SilverScreen" "${APPDIR}/usr/bin/SilverScreen"
 chmod 755 "${APPDIR}/usr/bin/SilverScreen"
 
+echo "==> Bundling Deno for playback and downloads..."
+install -Dm755 /usr/bin/deno "${APPDIR}/usr/bin/deno"
+install -Dm644 /usr/share/licenses/deno/LICENSE.md "${APPDIR}/usr/share/licenses/deno/LICENSE.md"
+
 # Desktop integration
 echo "==> Setting up desktop metadata and icons..."
 cp packaging/io.github.silverscreen.SilverScreen.desktop "${APPDIR}/"
