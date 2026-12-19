@@ -42,14 +42,33 @@ Gtk.Box PlayerControlsBarView {
           "player-channel-button",
         ]
 
-        child: Gtk.Label player_channel_label {
-          label: "Choose a video to preview the embedded player.";
-          xalign: 0;
-          ellipsize: end;
+        child: Gtk.Box {
+          orientation: horizontal;
+          spacing: 4;
+          valign: center;
 
-          styles [
-            "player-subtitle",
-          ]
+          Gtk.Label player_channel_label {
+            label: "Choose a video to preview the embedded player.";
+            xalign: 0;
+            ellipsize: end;
+
+            styles [
+              "player-subtitle",
+            ]
+          }
+
+          Gtk.Image player_channel_chevron {
+            icon-name: "pan-down-symbolic";
+            pixel-size: 12;
+            valign: center;
+            visible: false;
+            accessible-role: presentation;
+
+            styles [
+              "player-subtitle",
+              "channel-chevron",
+            ]
+          }
         };
       }
     }

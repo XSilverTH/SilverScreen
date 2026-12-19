@@ -69,6 +69,43 @@ gridview > child:focus .video-card {
     text-decoration: underline;
 }
 
+.channel-picker-trigger {
+    border-radius: 6px;
+}
+
+.channel-picker-trigger:hover .channel-link,
+.channel-picker-trigger:focus .channel-link,
+.channel-picker-trigger:hover .channel-chevron,
+.channel-picker-trigger:focus .channel-chevron {
+    color: @accent_color;
+}
+
+.channel-chevron {
+    opacity: 0.72;
+}
+
+popover.channel-picker-popover > contents {
+    padding: 6px;
+}
+
+list.channel-picker-list {
+    background-color: transparent;
+}
+
+list.channel-picker-list > row {
+    border-radius: 8px;
+    min-height: 44px;
+    padding: 0;
+}
+
+list.channel-picker-list > row:hover {
+    background-color: alpha(@window_fg_color, 0.08);
+}
+
+list.channel-picker-list > row:active {
+    background-color: alpha(@window_fg_color, 0.14);
+}
+
 .watched-progress-bar,
 .watched-progress-bar trough,
 .watched-progress-bar progress {

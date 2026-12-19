@@ -4,14 +4,20 @@ using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Core.Domain;
+using SilverScreen.Core.Player;
 using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Components;
 
 [View(Composable = true)]
-public sealed partial class VideoCardMetadataView(INavigationService navigation)
+public sealed partial class VideoCardMetadataView(
+    INavigationService navigation,
+    IThumbnailService thumbnails,
+    IYouTubeMediaResolver mediaResolver)
     : View<Overlay, VideoSummary>
 {
+    private ChannelPickerPopover? _channelPicker;
+
     public MenuButton MenuButton => Menu;
     public event Action? ContextMenuRequested;
 
@@ -21,20 +27,22 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
         channelClick.Button = 1;
         SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onClick = OnChannelReleased;
         channelClick.OnReleased += onClick;
-        Channel.AddController(channelClick);
+        ChannelTrigger.AddController(channelClick);
 
         var channelKey = EventControllerKey.New();
         ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
             OnChannelKeyPressed;
         channelKey.OnKeyPressed += onKey;
-        Channel.AddController(channelKey);
+        ChannelTrigger.AddController(channelKey);
 
         Lifetime.OnRetire(() =>
         {
             channelClick.OnReleased -= onClick;
-            Channel.RemoveController(channelClick);
+            ChannelTrigger.RemoveController(channelClick);
             channelKey.OnKeyPressed -= onKey;
-            Channel.RemoveController(channelKey);
+            ChannelTrigger.RemoveController(channelKey);
+            _channelPicker?.Dispose();
+            _channelPicker = null;
             ContextMenuRequested = null;
         });
     }
@@ -42,9 +50,12 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
     protected override void OnViewModelBound()
     {
         var video = ViewModel;
+        _channelPicker?.Dismiss();
         Title.SetText(video.Title);
         Title.TooltipText = video.Title;
-        Channel.SetText(video.ChannelName);
+        Channel.SetText(video.DisplayChannelName);
+        ChannelChevron.Visible = video.IsMultiChannel;
+        ChannelTrigger.TooltipText = video.IsMultiChannel ? "Show channels" : null;
 
         if (video.PublishedAt is { } publishedAt)
         {
@@ -68,9 +79,12 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
 
         BindingLifetime.OnRetire(() =>
         {
+            _channelPicker?.Dismiss();
             Title.SetText(string.Empty);
             Title.TooltipText = string.Empty;
             Channel.SetText(string.Empty);
+            ChannelChevron.Visible = false;
+            ChannelTrigger.TooltipText = null;
             UploadDate.SetText(string.Empty);
             UploadDate.TooltipText = string.Empty;
             UploadDate.Visible = false;
@@ -82,7 +96,7 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
         if (!HasViewModel)
             return;
         sender.SetState(EventSequenceState.Claimed);
-        NavigateToChannel();
+        OpenChannelOrPicker();
     }
 
     private bool OnChannelKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
@@ -93,7 +107,7 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
         switch (args.Keyval)
         {
             case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
-                NavigateToChannel();
+                OpenChannelOrPicker();
                 return true;
             case Constants.KEY_Menu:
             case Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
@@ -104,12 +118,52 @@ public sealed partial class VideoCardMetadataView(INavigationService navigation)
         }
     }
 
-    private void NavigateToChannel()
+    private void OpenChannelOrPicker()
     {
-        if (TryGetViewModel(out var video) &&
-            video is { ChannelUrl: { } url, ChannelName: { } name } &&
-            !string.IsNullOrWhiteSpace(url) &&
-            !url.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
-            navigation.NavigateToChannel(url, name);
+        if (!TryGetViewModel(out var video))
+            return;
+
+        if (video.IsMultiChannel)
+        {
+            ShowChannelPicker(video.Channels);
+            return;
+        }
+
+        if (VideoChannel.IsNavigableUrl(video.ChannelUrl))
+        {
+            navigation.NavigateToChannel(video.ChannelUrl!, video.ChannelName);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(video.Id))
+        {
+            ShowChannelPicker([], ct => ResolveChannelsFallbackAsync(video.Id, ct));
+        }
+    }
+
+    private void ShowChannelPicker(
+        IReadOnlyList<VideoChannel> channels,
+        Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>>? resolveFallbackAsync = null)
+    {
+        _channelPicker ??= new ChannelPickerPopover(
+            Context,
+            thumbnails,
+            ch => navigation.NavigateToChannel(ch.Url, ch.Name));
+        _channelPicker.Show(ChannelTrigger, channels, resolveFallbackAsync);
+    }
+
+    private async Task<IReadOnlyList<VideoChannel>> ResolveChannelsFallbackAsync(string videoId, CancellationToken ct)
+    {
+        var result = await mediaResolver.GetVideoDetailsAsync(videoId, cancellationToken: ct).ConfigureAwait(false);
+        if (!result.IsSuccess || result.Details is not { } details)
+            return [];
+
+        if (details.Channels is { Count: > 0 } resolved)
+            return resolved;
+
+        if (VideoChannel.IsNavigableUrl(details.ChannelUrl))
+            return [new VideoChannel(details.ChannelName, details.ChannelUrl!, details.ChannelHandle, null, details.SubscriberCount, details.IsChannelVerified)];
+
+        return [];
     }
 }

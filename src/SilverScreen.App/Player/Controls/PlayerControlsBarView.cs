@@ -1,6 +1,8 @@
 using System.Globalization;
 using Giral;
 using Gtk;
+using SilverScreen.Browsing.Components;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Player.Timeline;
@@ -15,13 +17,16 @@ namespace SilverScreen.Player.Controls;
 public sealed partial class PlayerControlsBarView(
     PlayerViewModel viewModel,
     INavigationService navigation,
-    IPreferencesService preferences)
+    IPreferencesService preferences,
+    IThumbnailService thumbnails)
     : View<Box>
 {
     private const double SpeedStep = 0.25;
     private const double MinSpeed = 0.25;
     private const double MaxSpeed = 4.0;
 
+    private ChannelPickerPopover? _channelPicker;
+    private IReadOnlyList<VideoChannel> _channels = [];
     private string? _channelUrl;
     private string? _lastVolumeIcon;
     private bool _suppressQualityNotification;
@@ -32,12 +37,16 @@ public sealed partial class PlayerControlsBarView(
     private IReadOnlyList<MpvSubtitleTrack> _tracks = [];
 
     public PlayerTimelineView? Timeline => PlayerTimelineHost.MountedView as PlayerTimelineView;
-    public bool IsPopoverOpen => PlayerVolumePopover.GetVisible() || PlayerSettingsPopover.GetVisible();
+    public bool IsPopoverOpen =>
+        PlayerVolumePopover.GetVisible() ||
+        PlayerSettingsPopover.GetVisible() ||
+        (_channelPicker?.IsOpen ?? false);
 
     protected override void OnInitialized()
     {
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.CurrentVideo, _ => ApplyMetadata());
+        bindings.Observe(static vm => vm.VideoDetails, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.Error, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.Queue, ApplyQueueControls);
         bindings.Observe(static vm => vm.Audio, ApplyAudio);
@@ -48,7 +57,12 @@ public sealed partial class PlayerControlsBarView(
 
         EventHandler<AppPreferences> onPrefsChanged = (_, _) => ViewAsync.Post(UpdateSubtitleButton);
         preferences.PreferencesChanged += onPrefsChanged;
-        Lifetime.OnRetire(() => preferences.PreferencesChanged -= onPrefsChanged);
+        Lifetime.OnRetire(() =>
+        {
+            preferences.PreferencesChanged -= onPrefsChanged;
+            _channelPicker?.Dispose();
+            _channelPicker = null;
+        });
     }
 
     internal static double SnapSpeed(double speed)
@@ -62,27 +76,53 @@ public sealed partial class PlayerControlsBarView(
     {
         if (viewModel.Error is { } error)
         {
+            _channelPicker?.Dismiss();
+            _channels = [];
             _channelUrl = null;
             PlayerTitleLabel.SetText(error.Info.Title);
             PlayerChannelLabel.SetText(error.Info.Message);
+            PlayerChannelChevron.Visible = false;
             PlayerChannelButton.Sensitive = false;
+            PlayerChannelButton.TooltipText = "Open channel";
             return;
         }
 
         if (viewModel.CurrentVideo is { } video)
         {
-            _channelUrl = video.ChannelUrl;
+            var details = viewModel.VideoDetails.Details;
+            var channels = details?.Channels is { Count: > 0 } detailChannels
+                ? detailChannels
+                : video.Channels.Count > 0
+                    ? (IReadOnlyList<VideoChannel>)video.Channels
+                    : [];
+            var isMulti = channels.Count > 1;
+
+            _channels = channels;
+            _channelUrl = VideoChannel.IsNavigableUrl(details?.ChannelUrl)
+                ? details!.ChannelUrl
+                : video.ChannelUrl;
+
+            var displayChannel = VideoChannel.FormatDisplayName(
+                channels,
+                string.IsNullOrWhiteSpace(video.ChannelName) ? details?.ChannelName ?? string.Empty : video.ChannelName);
+
             PlayerTitleLabel.SetText(string.IsNullOrWhiteSpace(video.Title) ? "Nothing playing" : video.Title);
-            PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(video.ChannelName)
+            PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(displayChannel)
                 ? "Choose a video to preview the embedded player."
-                : video.ChannelName);
-            PlayerChannelButton.Sensitive = !string.IsNullOrWhiteSpace(video.ChannelUrl);
+                : displayChannel);
+            PlayerChannelChevron.Visible = isMulti;
+            PlayerChannelButton.TooltipText = isMulti ? "Show channels" : "Open channel";
+            PlayerChannelButton.Sensitive = isMulti || VideoChannel.IsNavigableUrl(_channelUrl);
         }
         else
         {
+            _channelPicker?.Dismiss();
+            _channels = [];
             _channelUrl = null;
             PlayerTitleLabel.SetText("Nothing playing");
             PlayerChannelLabel.SetText("Choose a video to preview the embedded player.");
+            PlayerChannelChevron.Visible = false;
+            PlayerChannelButton.TooltipText = "Open channel";
             PlayerChannelButton.Sensitive = false;
         }
     }
@@ -247,8 +287,19 @@ public sealed partial class PlayerControlsBarView(
 
     private void OnChannelButtonClicked()
     {
-        if (!string.IsNullOrWhiteSpace(_channelUrl))
-            navigation.NavigateToChannel(_channelUrl, PlayerChannelLabel.GetText());
+        if (_channels.Count > 1)
+        {
+            _channelPicker ??= new ChannelPickerPopover(
+                Context,
+                thumbnails,
+                ch => navigation.NavigateToChannel(ch.Url, ch.Name),
+                PositionType.Top);
+            _channelPicker.Show(PlayerChannelButton, _channels);
+            return;
+        }
+
+        if (VideoChannel.IsNavigableUrl(_channelUrl))
+            navigation.NavigateToChannel(_channelUrl!, PlayerChannelLabel.GetText());
     }
 
     private void OnQueueButtonToggled()

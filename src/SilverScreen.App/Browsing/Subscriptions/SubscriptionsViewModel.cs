@@ -497,9 +497,23 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         ArgumentNullException.ThrowIfNull(video);
         ArgumentNullException.ThrowIfNull(channel);
 
-        if (!string.IsNullOrWhiteSpace(video.ChannelUrl) && !string.IsNullOrWhiteSpace(channel.Url))
+        if (video.Channels.Count > 0)
         {
-            var vUrl = video.ChannelUrl.TrimEnd('/');
+            foreach (var collaborator in video.Channels.AsSpan())
+            {
+                if (IsMatchingChannelIdentity(collaborator.Url, collaborator.Name, channel))
+                    return true;
+            }
+        }
+
+        return IsMatchingChannelIdentity(video.ChannelUrl, video.ChannelName, channel);
+    }
+
+    private static bool IsMatchingChannelIdentity(string? videoChannelUrl, string? videoChannelName, SubscribedChannel channel)
+    {
+        if (!string.IsNullOrWhiteSpace(videoChannelUrl) && !string.IsNullOrWhiteSpace(channel.Url))
+        {
+            var vUrl = videoChannelUrl.TrimEnd('/');
             var cUrl = channel.Url.TrimEnd('/');
             if (vUrl.EndsWith("/videos", StringComparison.OrdinalIgnoreCase))
                 vUrl = vUrl[..^7];
@@ -511,12 +525,12 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         }
 
         if (!string.IsNullOrWhiteSpace(channel.Id))
-            if (!string.IsNullOrWhiteSpace(video.ChannelUrl) &&
-                video.ChannelUrl.Contains(channel.Id, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(videoChannelUrl) &&
+                videoChannelUrl.Contains(channel.Id, StringComparison.OrdinalIgnoreCase))
                 return true;
 
-        if (string.IsNullOrWhiteSpace(video.ChannelName) || string.IsNullOrWhiteSpace(channel.Title)) return false;
-        return string.Equals(video.ChannelName, channel.Title, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(videoChannelName) || string.IsNullOrWhiteSpace(channel.Title)) return false;
+        return string.Equals(videoChannelName, channel.Title, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<FeedPageResult> FetchCurrentFeedPageAsync(string? token, int count, CancellationToken ct)

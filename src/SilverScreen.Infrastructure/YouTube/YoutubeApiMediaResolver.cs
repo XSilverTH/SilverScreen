@@ -524,6 +524,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 .ToArray();
 
             var thumbnailUrl = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
+            var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
 
             return (true, new YouTubeVideoDetails(
                 video.Description,
@@ -545,7 +546,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Channel.SubscriberCount,
                 video.Channel.IsVerified,
                 chapters,
-                string.IsNullOrWhiteSpace(thumbnailUrl) ? null : thumbnailUrl), null);
+                string.IsNullOrWhiteSpace(thumbnailUrl) ? null : thumbnailUrl,
+                channels.Count > 0 ? channels : (IReadOnlyList<VideoChannel>?)null), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

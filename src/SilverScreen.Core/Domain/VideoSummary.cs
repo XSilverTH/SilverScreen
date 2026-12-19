@@ -1,3 +1,5 @@
+using SilverScreen.Core.Common;
+
 namespace SilverScreen.Core.Domain;
 
 public sealed record VideoSummary(
@@ -12,7 +14,8 @@ public sealed record VideoSummary(
     DateTimeOffset? PublishedAt = null,
     string? ChannelUrl = null,
     YouTubePlaybackProgress? PlaybackProgress = null,
-    string? LocalFilePath = null)
+    string? LocalFilePath = null,
+    EquatableArray<VideoChannel> Channels = default)
 {
     public const string PlaceholderChannelName = "YouTube";
 
@@ -42,6 +45,30 @@ public sealed record VideoSummary(
         (string.Equals(ChannelName, PlaceholderChannelName, StringComparison.Ordinal) &&
          string.IsNullOrWhiteSpace(ChannelUrl));
 
+    public bool IsMultiChannel => Channels.Count > 1;
+
+    public bool HasNavigableChannel
+    {
+        get
+        {
+            if (Channels.Count > 0)
+            {
+                foreach (var channel in Channels.AsSpan())
+                {
+                    if (channel.IsNavigable)
+                        return true;
+                }
+
+                return false;
+            }
+
+            return VideoChannel.IsNavigableUrl(ChannelUrl);
+        }
+    }
+
+    public string DisplayChannelName =>
+        VideoChannel.FormatDisplayName(Channels.Count > 0 ? Channels : (IReadOnlyList<VideoChannel>?)null, ChannelName);
+
     public VideoSummary WithDetails(YouTubeVideoDetails details)
     {
         ArgumentNullException.ThrowIfNull(details);
@@ -49,10 +76,16 @@ public sealed record VideoSummary(
         var title = HasPlaceholderTitle && !string.IsNullOrWhiteSpace(details.Title)
             ? details.Title
             : Title;
-        var channelName = HasPlaceholderChannel && !string.IsNullOrWhiteSpace(details.ChannelName)
+        var channels = details.Channels is { Count: > 0 } detailChannels &&
+                       (Channels.IsEmpty || detailChannels.Count > Channels.Count ||
+                        (Channels.Count == detailChannels.Count && HasMissingChannelMetadata(Channels, detailChannels)))
+            ? new EquatableArray<VideoChannel>(detailChannels)
+            : Channels;
+        var channelName = (HasPlaceholderChannel || (channels.Count > 1 && Channels.Count <= 1)) &&
+                          !string.IsNullOrWhiteSpace(details.ChannelName)
             ? details.ChannelName
             : ChannelName;
-        var channelUrl = string.IsNullOrWhiteSpace(ChannelUrl) && !string.IsNullOrWhiteSpace(details.ChannelUrl)
+        var channelUrl = (!VideoChannel.IsNavigableUrl(ChannelUrl)) && !string.IsNullOrWhiteSpace(details.ChannelUrl)
             ? details.ChannelUrl
             : ChannelUrl;
         var duration = Duration <= TimeSpan.Zero && !details.IsLive && details.Duration is { } d && d > TimeSpan.Zero
@@ -68,6 +101,7 @@ public sealed record VideoSummary(
         if (string.Equals(title, Title, StringComparison.Ordinal) &&
             string.Equals(channelName, ChannelName, StringComparison.Ordinal) &&
             string.Equals(channelUrl, ChannelUrl, StringComparison.Ordinal) &&
+            channels.Equals(Channels) &&
             duration == Duration &&
             string.Equals(thumbnailUrl, ThumbnailUrl, StringComparison.Ordinal) &&
             publishedAt == PublishedAt &&
@@ -79,10 +113,28 @@ public sealed record VideoSummary(
             Title = title,
             ChannelName = channelName,
             ChannelUrl = channelUrl,
+            Channels = channels,
             Duration = duration,
             ThumbnailUrl = thumbnailUrl,
             PublishedAt = publishedAt,
             ApproximateUploadDate = approximateUploadDate
         };
+    }
+
+    private static bool HasMissingChannelMetadata(
+        EquatableArray<VideoChannel> existing,
+        IReadOnlyList<VideoChannel> incoming)
+    {
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var current = existing[i];
+            var next = incoming[i];
+            if ((string.IsNullOrWhiteSpace(current.AvatarUrl) && !string.IsNullOrWhiteSpace(next.AvatarUrl)) ||
+                (string.IsNullOrWhiteSpace(current.Handle) && !string.IsNullOrWhiteSpace(next.Handle)) ||
+                (current.SubscriberCount is null && next.SubscriberCount is not null))
+                return true;
+        }
+
+        return false;
     }
 }

@@ -34,7 +34,9 @@ public sealed class VideoCardContextMenu : IDisposable
 
     private ActionScope? _actions;
     private bool _disposed;
+    private LifetimeScope? _dynamicChannelLifetime;
     private LifetimeScope? _dynamicDownloadLifetime;
+    private bool _hasMultiChannelMenu;
     private MenuButton? _menuButton;
     private Widget? _parentWidget;
     private PopoverMenu? _popoverMenu;
@@ -71,6 +73,9 @@ public sealed class VideoCardContextMenu : IDisposable
 
         if (_preferences is not null)
             _preferences.PreferencesChanged -= OnPreferencesChanged;
+
+        _dynamicChannelLifetime?.Retire();
+        _dynamicChannelLifetime = null;
 
         _dynamicDownloadLifetime?.Retire();
         _dynamicDownloadLifetime = null;
@@ -123,7 +128,19 @@ public sealed class VideoCardContextMenu : IDisposable
 
     public void SetVideo(VideoSummary? video)
     {
+        var previous = _video;
         _video = video;
+
+        if (video is null)
+            return;
+
+        var isMulti = video.IsMultiChannel;
+        if (_actions is not null && !_disposed && _context.Lifetime.IsActive &&
+            (isMulti || _hasMultiChannelMenu ||
+             (previous is { IsMultiChannel: true } && !previous.Channels.Equals(video.Channels))))
+        {
+            RebuildMenuModel();
+        }
     }
 
     public void Dismiss()
@@ -163,9 +180,10 @@ public sealed class VideoCardContextMenu : IDisposable
 
     public void OpenChannel(VideoSummary video)
     {
-        if (!string.IsNullOrWhiteSpace(video.ChannelUrl) &&
-            !video.ChannelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
-            _navigation.NavigateToChannel(video.ChannelUrl, video.ChannelName);
+        if (VideoChannel.IsNavigableUrl(video.ChannelUrl))
+            _navigation.NavigateToChannel(video.ChannelUrl!, video.ChannelName);
+        else if (video.Channels.Count > 0 && video.Channels[0].IsNavigable)
+            _navigation.NavigateToChannel(video.Channels[0].Url, video.Channels[0].Name);
     }
 
     private void EnsurePopover()
@@ -190,12 +208,19 @@ public sealed class VideoCardContextMenu : IDisposable
 
     private void RebuildMenuModel()
     {
-        if (_actions is null || _disposed)
+        if (_actions is null || _disposed || !_context.Lifetime.IsActive)
             return;
+
+        _dynamicChannelLifetime?.Retire();
+        _dynamicChannelLifetime = _context.Lifetime.CreateChild();
+        var chLifetime = _dynamicChannelLifetime;
 
         _dynamicDownloadLifetime?.Retire();
         _dynamicDownloadLifetime = _context.Lifetime.CreateChild();
         var dlLifetime = _dynamicDownloadLifetime;
+
+        var multiChannels = _video is { IsMultiChannel: true } multiVideo ? multiVideo.Channels : default;
+        _hasMultiChannelMenu = multiChannels.Count > 1;
 
         NativeMenu.Rebuild(_menuModel, menu =>
         {
@@ -239,8 +264,28 @@ public sealed class VideoCardContextMenu : IDisposable
                 }
             }
 
-            menu.Item("Open channel", "video.open-channel")
-                .Item("Copy link", "video.copy-link");
+            if (_hasMultiChannelMenu)
+            {
+                menu.Submenu("Open channel", sub =>
+                {
+                    for (var i = 0; i < multiChannels.Count; i++)
+                    {
+                        var channel = multiChannels[i];
+                        if (!channel.IsNavigable)
+                            continue;
+                        var actionName = $"open-channel-{i}";
+                        _actions.Add(actionName, () => _navigation.NavigateToChannel(channel.Url, channel.Name),
+                            routeLifetime: chLifetime);
+                        sub.Item(channel.Name, $"video.{actionName}");
+                    }
+                });
+            }
+            else
+            {
+                menu.Item("Open channel", "video.open-channel");
+            }
+
+            menu.Item("Copy link", "video.copy-link");
         });
     }
 

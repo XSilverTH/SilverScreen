@@ -67,15 +67,34 @@ Gtk.Overlay PlayerInfoPanelView {
               "player-channel-button",
             ]
 
-            child: Gtk.Label player_info_channel_label {
-              label: "";
-              xalign: 0;
-              ellipsize: end;
+            child: Gtk.Box {
+              orientation: horizontal;
+              spacing: 4;
+              valign: center;
 
-              styles [
-                "caption",
-                "dim-label",
-              ]
+              Gtk.Label player_info_channel_label {
+                label: "";
+                xalign: 0;
+                ellipsize: end;
+
+                styles [
+                  "caption",
+                  "dim-label",
+                ]
+              }
+
+              Gtk.Image player_info_channel_chevron {
+                icon-name: "pan-down-symbolic";
+                pixel-size: 12;
+                valign: center;
+                visible: false;
+                accessible-role: presentation;
+
+                styles [
+                  "dim-label",
+                  "channel-chevron",
+                ]
+              }
             };
           }
         }

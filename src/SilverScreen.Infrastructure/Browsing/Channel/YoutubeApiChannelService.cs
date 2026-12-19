@@ -480,10 +480,11 @@ public sealed class YoutubeApiChannelService(
             ? (DateOnly?)DateOnly.FromDateTime(value.DateTime)
             : null;
 
+        var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
         return new VideoSummary(
             video.Id.Value,
             video.Title,
-            channelName,
+            channels.Count > 1 ? video.Channel.Title : channelName,
             video.Duration ?? TimeSpan.Zero,
             thumbnailUrl,
             video.IsShort,
@@ -491,7 +492,8 @@ public sealed class YoutubeApiChannelService(
             approximateUploadDate,
             publishedAt,
             video.Channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress));
+            YouTubePlaybackProgressMapper.Map(playbackProgress),
+            Channels: channels);
     }
 
     private sealed record CachedChannelMetadata(

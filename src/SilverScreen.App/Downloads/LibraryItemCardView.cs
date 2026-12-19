@@ -32,6 +32,7 @@ public sealed partial class LibraryItemCardView(
     private static readonly ILogger Logger = Log.ForContext<LibraryItemCardView>();
     private static readonly SemaphoreSlim DecodeSemaphore = new(4, 4);
 
+    private ChannelPickerPopover? _channelPicker;
     private PopoverMenu? _popoverMenu;
 
     protected override void OnInitialized()
@@ -68,7 +69,7 @@ public sealed partial class LibraryItemCardView(
         channelClick.Button = 1;
         SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onChannelReleased = OnChannelClicked;
         channelClick.OnReleased += onChannelReleased;
-        ChannelLabel.AddController(channelClick);
+        ChannelTrigger.AddController(channelClick);
 
         var key = EventControllerKey.New();
         ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKeyPressed =
@@ -85,10 +86,13 @@ public sealed partial class LibraryItemCardView(
             Card.RemoveController(rightClick);
 
             channelClick.OnReleased -= onChannelReleased;
-            ChannelLabel.RemoveController(channelClick);
+            ChannelTrigger.RemoveController(channelClick);
 
             key.OnKeyPressed -= onKeyPressed;
             Card.RemoveController(key);
+
+            _channelPicker?.Dispose();
+            _channelPicker = null;
 
             if (_popoverMenu is null) return;
             _popoverMenu.Popdown();
@@ -111,7 +115,9 @@ public sealed partial class LibraryItemCardView(
         actions.Add("delete-disk", () => ConfirmDeleteFromDiskAsync(entry).FireAndForget(Logger));
 
         TitleLabel.SetText(entry.Video.Title);
-        ChannelLabel.SetText(entry.Video.ChannelName);
+        ChannelLabel.SetText(entry.Video.DisplayChannelName);
+        ChannelChevron.Visible = entry.Video.IsMultiChannel;
+        ChannelTrigger.TooltipText = entry.Video.IsMultiChannel ? "Show channels" : null;
         DurationLabel.SetText(VideoCardFormatting.FormatDuration(entry.Video.Duration));
         SizeLabel.SetText(DownloadActionHelper.FormatBytes(entry.FileSizeBytes));
 
@@ -130,7 +136,7 @@ public sealed partial class LibraryItemCardView(
             FormatPill.SetText(badge);
         }
 
-        Card.TooltipText = $"{entry.Video.Title} — {entry.Video.ChannelName}";
+        Card.TooltipText = $"{entry.Video.Title} — {entry.Video.DisplayChannelName}";
 
         ThumbStack.VisibleChildName = "placeholder";
         Bind(ThumbPicture, p => p.Paintable)
@@ -147,6 +153,9 @@ public sealed partial class LibraryItemCardView(
         BindingLifetime.OnRetire(() =>
         {
             _popoverMenu?.Popdown();
+            _channelPicker?.Dismiss();
+            ChannelChevron.Visible = false;
+            ChannelTrigger.TooltipText = null;
             ThumbStack.VisibleChildName = "placeholder";
         });
     }
@@ -239,9 +248,18 @@ public sealed partial class LibraryItemCardView(
 
     private void OpenChannel(LibraryEntry entry)
     {
-        if (!string.IsNullOrWhiteSpace(entry.Video.ChannelUrl) &&
-            !entry.Video.ChannelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
-            navigation.NavigateToChannel(entry.Video.ChannelUrl, entry.Video.ChannelName);
+        if (entry.Video.IsMultiChannel)
+        {
+            _channelPicker ??= new ChannelPickerPopover(
+                Context,
+                thumbnails,
+                ch => navigation.NavigateToChannel(ch.Url, ch.Name));
+            _channelPicker.Show(ChannelTrigger, entry.Video.Channels);
+            return;
+        }
+
+        if (VideoChannel.IsNavigableUrl(entry.Video.ChannelUrl))
+            navigation.NavigateToChannel(entry.Video.ChannelUrl!, entry.Video.ChannelName);
     }
 
     private async Task ConfirmDeleteFromDiskAsync(LibraryEntry entry)

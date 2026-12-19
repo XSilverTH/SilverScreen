@@ -119,17 +119,40 @@ Adw.Bin LibraryItemCardView {
           spacing: 8;
           hexpand: true;
 
-          Gtk.Label channel_label {
-            xalign: 0;
+          Gtk.Box channel_trigger {
+            orientation: horizontal;
+            spacing: 4;
             hexpand: true;
-            wrap: false;
-            ellipsize: end;
+            halign: start;
             focusable: true;
 
             styles [
-              "dim-label",
-              "channel-link",
+              "channel-picker-trigger",
             ]
+
+            Gtk.Label channel_label {
+              xalign: 0;
+              wrap: false;
+              ellipsize: end;
+
+              styles [
+                "dim-label",
+                "channel-link",
+              ]
+            }
+
+            Gtk.Image channel_chevron {
+              icon-name: "pan-down-symbolic";
+              pixel-size: 12;
+              valign: center;
+              visible: false;
+              accessible-role: presentation;
+
+              styles [
+                "dim-label",
+                "channel-chevron",
+              ]
+            }
           }
 
           Gtk.Label size_label {

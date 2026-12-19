@@ -7,6 +7,7 @@ using GObject;
 using Gtk;
 using Pango;
 using Serilog;
+using SilverScreen.Browsing.Components;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
@@ -32,6 +33,7 @@ public sealed partial class PlayerInfoPanelView(
 
     private readonly List<Texture> _loadedTextures = [];
     private bool _bottomEdgeActive;
+    private ChannelPickerPopover? _channelPicker;
     private RichTextViewController? _descriptionController;
     private CancellationTokenSource? _metadataCts;
     private CollectionModel<string, string>? _tagsModel;
@@ -91,7 +93,12 @@ public sealed partial class PlayerInfoPanelView(
             }
         });
 
-        Lifetime.OnRetire(CancelAndClearMetadataAssets);
+        Lifetime.OnRetire(() =>
+        {
+            CancelAndClearMetadataAssets();
+            _channelPicker?.Dispose();
+            _channelPicker = null;
+        });
         SetInfoContent(null);
     }
 
@@ -120,6 +127,7 @@ public sealed partial class PlayerInfoPanelView(
         }
         else
         {
+            _channelPicker?.Dismiss();
             PlayerInfoRevealer.RevealChild = false;
             if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
             PlayerInfoBackdrop.SetVisible(false);
@@ -142,7 +150,8 @@ public sealed partial class PlayerInfoPanelView(
         else if (detailsState.IsLoading)
         {
             PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
-            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.ChannelName ?? string.Empty);
+            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.DisplayChannelName ?? string.Empty);
+            UpdateChannelButtonState(null);
             PlayerInfoStatusLabel.SetText("Loading video details…");
             PlayerInfoStatusLabel.SetVisible(true);
             PlayerInfoDescriptionScroller.SetVisible(false);
@@ -151,7 +160,8 @@ public sealed partial class PlayerInfoPanelView(
         else if (!string.IsNullOrWhiteSpace(detailsState.Error))
         {
             PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
-            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.ChannelName ?? string.Empty);
+            PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.DisplayChannelName ?? string.Empty);
+            UpdateChannelButtonState(null);
             ShowError(detailsState.Error);
         }
         else
@@ -194,11 +204,26 @@ public sealed partial class PlayerInfoPanelView(
 
     private void OnChannelButtonClicked()
     {
+        var channels = GetEffectiveChannels(viewModel.VideoDetails.Details);
+        if (channels.Count > 1)
+        {
+            _channelPicker ??= new ChannelPickerPopover(
+                Context,
+                thumbnails,
+                ch =>
+                {
+                    viewModel.SetInfoPanelOpen(false);
+                    navigation.NavigateToChannel(ch.Url, ch.Name);
+                });
+            _channelPicker.Show(PlayerInfoChannelButton, channels);
+            return;
+        }
+
         var channelUrl = viewModel.VideoDetails.Details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
         var channelName = viewModel.VideoDetails.Details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(channelUrl)) return;
+        if (!VideoChannel.IsNavigableUrl(channelUrl)) return;
         viewModel.SetInfoPanelOpen(false);
-        navigation.NavigateToChannel(channelUrl, channelName);
+        navigation.NavigateToChannel(channelUrl!, channelName);
     }
 
     private void OnRevealerChildRevealed()
@@ -227,6 +252,7 @@ public sealed partial class PlayerInfoPanelView(
 
         PlayerInfoTitleLabel.SetText(details?.Title ?? viewModel.CurrentVideo?.Title ?? "Video details");
         PlayerInfoChannelLabel.SetText(FormatChannelSubtitle(details));
+        UpdateChannelButtonState(details);
 
         var hasDescription = details is not null && !string.IsNullOrWhiteSpace(details.Description);
         PlayerInfoStatusLabel.SetText(details is null
@@ -277,9 +303,32 @@ public sealed partial class PlayerInfoPanelView(
         PopulateTagsSection(details);
     }
 
+    private IReadOnlyList<VideoChannel> GetEffectiveChannels(YouTubeVideoDetails? details)
+    {
+        if (details?.Channels is { Count: > 0 } detailChannels)
+            return detailChannels;
+        if (viewModel.CurrentVideo is { Channels.Count: > 0 } video)
+            return video.Channels;
+        return [];
+    }
+
+    private void UpdateChannelButtonState(YouTubeVideoDetails? details)
+    {
+        var channels = GetEffectiveChannels(details);
+        var isMulti = channels.Count > 1;
+        var channelUrl = details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
+        PlayerInfoChannelChevron.Visible = isMulti;
+        PlayerInfoChannelButton.TooltipText = isMulti ? "Show channels" : "Open channel";
+        PlayerInfoChannelButton.Sensitive = isMulti || VideoChannel.IsNavigableUrl(channelUrl);
+    }
+
     private string FormatChannelSubtitle(YouTubeVideoDetails? details)
     {
+        var channels = GetEffectiveChannels(details);
         var name = details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
+        if (channels.Count > 1)
+            return VideoChannel.FormatDisplayName(channels, name);
+
         if (string.IsNullOrWhiteSpace(name))
             return string.Empty;
 

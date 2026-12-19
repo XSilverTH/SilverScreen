@@ -48,7 +48,7 @@ internal static class VideoCardFormatting
                 ? upload.ToString("MMM d, yyyy", CultureInfo.CurrentCulture)
                 : null;
         return string.IsNullOrWhiteSpace(publishedText)
-            ? $"{video.Title}\n{video.ChannelName}"
-            : $"{video.Title}\n{video.ChannelName}\nPublished: {publishedText}";
+            ? $"{video.Title}\n{video.DisplayChannelName}"
+            : $"{video.Title}\n{video.DisplayChannelName}\nPublished: {publishedText}";
     }
 }

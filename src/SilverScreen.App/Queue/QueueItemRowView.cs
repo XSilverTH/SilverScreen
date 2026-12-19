@@ -58,7 +58,7 @@ public sealed partial class QueueItemRowView(
     {
         var item = ViewModel;
         Title.SetText(item.Video.Title);
-        Channel.SetText(item.Video.ChannelName);
+        Channel.SetText(item.Video.DisplayChannelName);
         DurationPill.SetText(PresentationFormatting.FormatCompactDuration(item.Video.Duration));
         ThumbnailPicture.AlternativeText = $"{item.Video.Title} thumbnail";
 

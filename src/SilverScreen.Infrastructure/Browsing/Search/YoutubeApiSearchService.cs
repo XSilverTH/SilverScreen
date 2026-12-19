@@ -100,6 +100,7 @@ public sealed class YoutubeApiSearchService(IYouTubeClientProvider clientProvide
             ? (DateOnly?)DateOnly.FromDateTime(value.DateTime)
             : null;
 
+        var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
         return new VideoSummary(
             video.Id.Value,
             video.Title,
@@ -111,6 +112,7 @@ public sealed class YoutubeApiSearchService(IYouTubeClientProvider clientProvide
             approximateUploadDate,
             publishedAt,
             video.Channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress));
+            YouTubePlaybackProgressMapper.Map(playbackProgress),
+            Channels: channels);
     }
 }
