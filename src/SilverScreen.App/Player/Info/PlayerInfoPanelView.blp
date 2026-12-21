@@ -302,44 +302,35 @@ Gtk.Overlay PlayerInfoPanelView {
   }
 
   [overlay]
-  Gtk.Revealer player_info_cue_revealer {
+  Gtk.Button player_info_cue_button {
     visible: false;
-    reveal-child: false;
-    transition-type: slide_up;
-    transition-duration: 200;
     halign: center;
     valign: end;
-    notify::child-revealed => $OnCueRevealerChildRevealed();
+    margin-bottom: 0;
+    clicked => $OnCueButtonClicked();
+    tooltip-text: "Show video details (D)";
 
-    child: Gtk.Button player_info_cue_button {
+    styles [
+      "player-info-cue-button",
+    ]
+
+    child: Adw.Bin {
       halign: center;
       valign: end;
-      margin-bottom: 0;
-      clicked => $OnCueButtonClicked();
-      tooltip-text: "Show video details (D)";
 
       styles [
-        "player-info-cue-button",
+        "player-info-cue-handle",
       ]
 
-      child: Adw.Bin {
-        halign: center;
-        valign: end;
+      Gtk.Image {
+        icon-name: "info-symbolic";
+        pixel-size: 16;
+        accessible-role: presentation;
 
         styles [
-          "player-info-cue-handle",
+          "player-info-cue-icon",
         ]
-
-        Gtk.Image {
-          icon-name: "info-symbolic";
-          pixel-size: 16;
-          accessible-role: presentation;
-
-          styles [
-            "player-info-cue-icon",
-          ]
-        }
-      };
+      }
     };
   }
 }

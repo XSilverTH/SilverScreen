@@ -308,6 +308,27 @@ button.player-info-cue-button {
     margin: 0;
     min-width: 0;
     min-height: 0;
+    opacity: 0;
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+button.player-comments-cue-button {
+    transform: translateX(-36px);
+}
+
+button.player-comments-cue-button.revealed {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+button.player-info-cue-button {
+    transform: translateY(36px);
+}
+
+button.player-info-cue-button.revealed {
+    opacity: 1;
+    transform: translateY(0);
 }
 
 .player-comments-cue-handle,

@@ -1,41 +1,33 @@
 using Gtk 4.0;
 using Adw 1;
 
-Gtk.Revealer PlayerCommentsCueView {
+Gtk.Button PlayerCommentsCueView {
   visible: false;
-  reveal-child: false;
-  transition-type: slide_right;
-  transition-duration: 200;
   halign: start;
   valign: center;
-  notify::child-revealed => $OnRevealerChildRevealed();
+  margin-start: 0;
+  clicked => $OnCueButtonClicked();
+  tooltip-text: "Show comments";
 
-  child: Gtk.Button player_comments_cue_button {
+  styles [
+    "player-comments-cue-button",
+  ]
+
+  child: Adw.Bin {
     valign: center;
-    margin-start: 0;
-    clicked => $OnCueButtonClicked();
-    tooltip-text: "Show comments";
 
     styles [
-      "player-comments-cue-button",
+      "player-comments-cue-handle",
     ]
 
-    child: Adw.Bin {
-      valign: center;
+    Gtk.Image {
+      icon-name: "comments-symbolic";
+      pixel-size: 16;
+      accessible-role: presentation;
 
       styles [
-        "player-comments-cue-handle",
+        "player-comments-cue-icon",
       ]
-
-      Gtk.Image {
-        icon-name: "comments-symbolic";
-        pixel-size: 16;
-        accessible-role: presentation;
-
-        styles [
-          "player-comments-cue-icon",
-        ]
-      }
-    };
+    }
   };
 }
