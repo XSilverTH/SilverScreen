@@ -105,11 +105,58 @@ Gtk.Box CommentsView {
           spacing: 12;
           hexpand: true;
 
-          Adw.Avatar comments_composer_avatar {
-            size: 32;
-            show-initials: true;
+          Gtk.Stack comments_composer_avatar_stack {
+            width-request: 32;
+            height-request: 32;
+            halign: start;
             valign: start;
+            hexpand: false;
+            vexpand: false;
+            overflow: hidden;
+            transition-type: crossfade;
+            transition-duration: 150;
             accessible-role: presentation;
+
+            styles [
+              "media-avatar-stack",
+            ]
+
+            Gtk.StackPage {
+              name: "loading";
+
+              child: Adw.Bin {
+                styles [
+                  "media-skeleton",
+                  "media-skeleton-circle",
+                ]
+              };
+            }
+
+            Gtk.StackPage {
+              name: "picture";
+
+              child: Adw.Avatar comments_composer_avatar_picture {
+                size: 32;
+                show-initials: false;
+                accessible-role: presentation;
+              };
+            }
+
+            Gtk.StackPage {
+              name: "fallback";
+
+              child: Gtk.Image {
+                icon-name: "avatar-default-symbolic";
+                pixel-size: 18;
+                halign: center;
+                valign: center;
+                accessible-role: presentation;
+
+                styles [
+                  "media-fallback-icon",
+                ]
+              };
+            }
           }
 
           Gtk.Overlay {
@@ -136,7 +183,7 @@ Gtk.Box CommentsView {
 
             [overlay]
             Gtk.Label comments_composer_placeholder {
-              label: "Add a comment...";
+              label: "Add a comment…";
               halign: start;
               valign: start;
               can-target: false;
@@ -165,7 +212,6 @@ Gtk.Box CommentsView {
           halign: end;
 
           Gtk.Button comments_composer_submit_button {
-            label: "Comment";
             sensitive: false;
             clicked => $OnComposerSubmitClicked();
 
@@ -173,6 +219,30 @@ Gtk.Box CommentsView {
               "suggested-action",
               "comment-composer-button",
             ]
+
+            child: Gtk.Stack comments_composer_submit_stack {
+              hhomogeneous: true;
+              vhomogeneous: true;
+
+              Gtk.StackPage {
+                name: "idle";
+
+                child: Gtk.Label {
+                  label: "Comment";
+                };
+              }
+
+              Gtk.StackPage {
+                name: "loading";
+
+                child: Adw.Spinner {
+                  width-request: 16;
+                  height-request: 16;
+                  halign: center;
+                  valign: center;
+                };
+              }
+            };
           }
         }
       }
@@ -196,13 +266,11 @@ Gtk.Box CommentsView {
     Gtk.StackPage {
       name: "loading";
 
-      child: Adw.Bin {
+      child: Adw.Spinner comments_loading_spinner {
+        width-request: 32;
+        height-request: 32;
         halign: center;
         valign: center;
-
-        Gtk.Spinner comments_loading_spinner {
-          spinning: true;
-        }
       };
     }
 
@@ -244,10 +312,10 @@ Gtk.Box CommentsView {
               "pagination-loading-pill",
             ]
 
-            Gtk.Spinner {
-              spinning: true;
+            Adw.Spinner {
               width-request: 16;
               height-request: 16;
+              valign: center;
             }
 
             Gtk.Label comments_pagination_loading_label {
@@ -257,6 +325,38 @@ Gtk.Box CommentsView {
                 "caption",
                 "dim-label",
               ]
+            }
+          };
+        }
+
+        [overlay]
+        Gtk.Revealer comments_pagination_error_revealer {
+          halign: center;
+          valign: end;
+          reveal-child: false;
+          transition-type: crossfade;
+          transition-duration: 200;
+          margin-bottom: 16;
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 10;
+            halign: center;
+            valign: center;
+
+            styles [
+              "pagination-loading-pill",
+            ]
+
+            Gtk.Label comments_pagination_error_label {
+              wrap: true;
+              max-width-chars: 40;
+              xalign: 0;
+            }
+
+            Gtk.Button {
+              label: "Retry";
+              clicked => $OnPaginationRetryClicked();
             }
           };
         }

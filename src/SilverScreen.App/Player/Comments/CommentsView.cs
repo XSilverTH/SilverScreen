@@ -79,6 +79,7 @@ public sealed partial class CommentsView(
     private static readonly ILogger Logger = Log.ForContext<CommentsView>();
 
     private CollectionModel<CommentRowState, string>? _commentsModel;
+    private IReadOnlyList<CommentRowState>? _lastVisibleComments;
     private bool _pendingStickyCollapseUpdate;
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
     private string? _stickyCollapseCommentId;
@@ -119,22 +120,23 @@ public sealed partial class CommentsView(
         {
             var accountBindings = ViewBindings.For(account);
             accountBindings.Observe(static a => a.HasManualSession, _ => UpdateComposerAvailability());
-            accountBindings.Observe(static a => a.ProfileStatus, _ => UpdateComposerProfileMetadata());
-            accountBindings.Observe(static a => a.DisplayName, _ => UpdateComposerProfileMetadata());
 
-            accountBindings.Bind(CommentsComposerAvatar, static a => a.CustomImage)
+            accountBindings.Bind(CommentsComposerAvatarPicture, static a => a.CustomImage)
                 .FromAsync(static a => a.ProfileStatus == AccountProfilePresentationStatus.Ready ? a.AvatarUrl : null,
                     LoadComposerAvatarAsync)
                 .LatestWins()
                 .Owned()
                 .PendingValue(null)
-                .OnStateChanged(_ =>
+                .OnStateChanged(state =>
                 {
-                    if (!IsRetired)
-                        rowContext.ComposerAvatarTexture = CommentsComposerAvatar.CustomImage as Texture;
+                    if (IsRetired)
+                        return;
+
+                    var texture = CommentsComposerAvatarPicture.CustomImage as Texture;
+                    rowContext.ComposerAvatarTexture = texture;
+                    MediaStackState.Apply(CommentsComposerAvatarStack, state, texture is not null);
                 });
 
-            UpdateComposerProfileMetadata();
             UpdateComposerAvailability();
         }
 
@@ -170,6 +172,11 @@ public sealed partial class CommentsView(
     private void OnRetryButtonClicked()
     {
         viewModel.Retry();
+    }
+
+    private void OnPaginationRetryClicked()
+    {
+        viewModel.LoadMoreAsync().FireAndForget(Logger);
     }
 
     private void OnScrollValueChanged(Adjustment sender, EventArgs args)
@@ -296,16 +303,6 @@ public sealed partial class CommentsView(
             CommentsComposerRevealer.RevealChild = false;
     }
 
-    private void UpdateComposerProfileMetadata()
-    {
-        if (IsRetired || account is null)
-            return;
-
-        var isReady = account.ProfileStatus == AccountProfilePresentationStatus.Ready;
-        CommentsComposerAvatar.Text = isReady ? account.DisplayName : string.Empty;
-        CommentsComposerAvatar.ShowInitials = isReady;
-    }
-
     private async Task<Paintable?> LoadComposerAvatarAsync(string? avatarUrl, CancellationToken ct)
     {
         if (thumbnails is null || string.IsNullOrWhiteSpace(avatarUrl))
@@ -358,11 +355,15 @@ public sealed partial class CommentsView(
         if (state.Status is CommentsViewStatus.Unavailable or CommentsViewStatus.Loading)
             rowContext.ClearMarkupCache();
 
-        _commentsModel?.SetItems(state.VisibleComments);
-        ScheduleStickyCollapseUpdate();
+        if (!ReferenceEquals(_lastVisibleComments, state.VisibleComments))
+        {
+            _lastVisibleComments = state.VisibleComments;
+            _commentsModel?.SetItems(state.VisibleComments);
+            ScheduleStickyCollapseUpdate();
+        }
 
         CommentsComposerText.Sensitive = !state.IsPostingComment;
-        CommentsComposerSubmitButton.Label = state.IsPostingComment ? "Posting…" : "Comment";
+        CommentsComposerSubmitStack.VisibleChildName = state.IsPostingComment ? "loading" : "idle";
         UpdateComposerInputState();
 
         var hasPostError = !string.IsNullOrWhiteSpace(state.PostCommentError);
@@ -371,6 +372,10 @@ public sealed partial class CommentsView(
 
         CommentsPaginationLoadingRevealer.RevealChild = state.IsLoadingMore;
         CommentsPaginationLoadingLabel.SetText(state.PaginationLoadingMessage);
+        var showPaginationError = !string.IsNullOrWhiteSpace(state.PaginationError) && !state.IsLoadingMore;
+        if (showPaginationError)
+            CommentsPaginationErrorLabel.SetText(state.PaginationError!);
+        CommentsPaginationErrorRevealer.RevealChild = showPaginationError;
 
         switch (state.Status)
         {

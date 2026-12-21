@@ -32,6 +32,7 @@ public sealed record CommentRowState(
     bool HasMoreReplies = false,
     bool IsLoadingReplies = false,
     string? LoadMoreRepliesParentId = null,
+    bool IsLoadingMoreReplies = false,
     bool IsFirstSibling = true,
     bool IsLastInThread = true,
     string? ThreadRootCommentId = null,
@@ -57,11 +58,13 @@ public sealed record CommentsViewState(
     bool HasMore = false,
     string PaginationLoadingMessage = "Loading more comments…",
     bool IsPostingComment = false,
-    string? PostCommentError = null);
+    string? PostCommentError = null,
+    string? PaginationError = null);
 
 public sealed class CommentsViewModel(
     IYouTubeCommentService comments,
-    IPreferencesService? preferences = null) : INotifyPropertyChanged, IDisposable
+    IPreferencesService? preferences = null,
+    INotificationService? notifications = null) : INotifyPropertyChanged, IDisposable
 {
     public const int InitialPageSize = 20;
     public const int PageSizeIncrement = InitialPageSize;
@@ -77,6 +80,7 @@ public sealed class CommentsViewModel(
     private readonly HashSet<string> _expandedTextCommentIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _likingIds = new(StringComparer.Ordinal);
     private readonly Lock _loadGate = new();
+    private Dictionary<string, CommentRowState> _cachedRowStates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loadingRepliesIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _postingReplyIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<YouTubeComment>> _repliesByParentId = [];
@@ -97,6 +101,7 @@ public sealed class CommentsViewModel(
     private long _loadGeneration;
     private CancellationTokenSource? _loadMoreCancellation;
     private long _loadMoreGeneration;
+    private string? _paginationError;
     private string? _postCommentError;
     private YouTubeCommentSort _sort = YouTubeCommentSort.Top;
     private string? _videoId;
@@ -117,7 +122,7 @@ public sealed class CommentsViewModel(
         _topLevelCommentIds.Clear();
         _expandedCommentIds.Clear();
         _expandedTextCommentIds.Clear();
-        _expandedTextCommentIds.Clear();
+        _cachedRowStates.Clear();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -904,6 +909,7 @@ public sealed class CommentsViewModel(
             Logger.Warning(exception, "Failed to toggle like for comment {CommentId}", commentId);
         }
 
+        var shouldShowNotification = false;
         lock (_loadGate)
         {
             _likingIds.Remove(commentId);
@@ -916,8 +922,14 @@ public sealed class CommentsViewModel(
                 if (_commentsById.ContainsKey(commentId))
                     _commentsById[commentId] = original;
                 PublishVisibleState();
+                shouldShowNotification = true;
             }
         }
+
+        if (shouldShowNotification)
+            notifications?.ShowToast(targetLiked
+                ? "Could not like comment."
+                : "Could not remove like.");
     }
 
     public async Task LoadMoreAsync()
@@ -938,6 +950,7 @@ public sealed class CommentsViewModel(
             cancellation = new CancellationTokenSource();
             _loadMoreCancellation = cancellation;
             generation = ++_loadMoreGeneration;
+            _paginationError = null;
             videoId = _videoId;
             sort = _sort;
         }
@@ -976,11 +989,15 @@ public sealed class CommentsViewModel(
             if (result.IsSuccess)
             {
                 _hasMore = result.HasMore;
+                _paginationError = null;
                 ApplyComments(result.Comments);
                 Publish(CommentsViewStatus.List, result.StatusMessage);
             }
             else
             {
+                _paginationError = string.IsNullOrWhiteSpace(result.StatusMessage)
+                    ? "Could not load more comments."
+                    : result.StatusMessage;
                 Publish(CommentsViewStatus.List, State.StatusMessage);
             }
         }
@@ -1131,6 +1148,8 @@ public sealed class CommentsViewModel(
         _replyErrors.Clear();
         _isPostingComment = false;
         _postCommentError = null;
+        _paginationError = null;
+        _cachedRowStates.Clear();
     }
 
     private void PublishVisibleState()
@@ -1151,15 +1170,19 @@ public sealed class CommentsViewModel(
             isLoadingMore,
             _hasMore,
             IsPostingComment: _isPostingComment,
-            PostCommentError: _postCommentError);
+            PostCommentError: _postCommentError,
+            PaginationError: _paginationError);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
         StateChanged?.Invoke(this, State);
     }
 
-    private ReadOnlyCollection<CommentRowState> BuildVisibleComments()
+    private IReadOnlyList<CommentRowState> BuildVisibleComments()
     {
         if (_commentsById.Count == 0)
+        {
+            _cachedRowStates.Clear();
             return [];
+        }
 
         var visibleNodes = new List<VisibleCommentNode>(_commentsById.Count);
         var ancestors = new HashSet<string>(StringComparer.Ordinal);
@@ -1174,6 +1197,9 @@ public sealed class CommentsViewModel(
         var targetLanguage = preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
                              ?? AppPreferences.DefaultYouTubeLanguage;
         var visibleComments = new CommentRowState[visibleNodes.Count];
+        var nextCache = new Dictionary<string, CommentRowState>(visibleNodes.Count, StringComparer.Ordinal);
+        var previousVisible = State.VisibleComments;
+        var allUnchanged = previousVisible.Count == visibleNodes.Count;
         string? currentRootId = null;
         for (var index = 0; index < visibleNodes.Count; index++)
         {
@@ -1199,7 +1225,7 @@ public sealed class CommentsViewModel(
             _replyDrafts.TryGetValue(commentId, out var replyDraft);
             _replyErrors.TryGetValue(commentId, out var replyError);
 
-            visibleComments[index] = new CommentRowState(
+            var candidate = new CommentRowState(
                 comment,
                 effectiveReplyCount,
                 _expandedCommentIds.Contains(commentId),
@@ -1214,6 +1240,7 @@ public sealed class CommentsViewModel(
                 comment.HasMoreReplies,
                 _loadingRepliesIds.Contains(commentId),
                 loadMoreRepliesParentId,
+                loadMoreRepliesParentId is not null && _loadingRepliesIds.Contains(loadMoreRepliesParentId),
                 isFirstSibling,
                 isLastInThread,
                 currentRootId,
@@ -1230,9 +1257,71 @@ public sealed class CommentsViewModel(
                 _postingReplyIds.Contains(commentId),
                 replyDraft,
                 replyError);
+
+            CommentRowState resolved;
+            if (_cachedRowStates.TryGetValue(commentId, out var existing) && RowStateEquals(existing, candidate))
+                resolved = existing;
+            else
+                resolved = candidate;
+
+            visibleComments[index] = resolved;
+            nextCache[commentId] = resolved;
+            if (allUnchanged && !ReferenceEquals(previousVisible[index], resolved))
+                allUnchanged = false;
         }
 
-        return Array.AsReadOnly(visibleComments);
+        _cachedRowStates = nextCache;
+        return allUnchanged ? previousVisible : Array.AsReadOnly(visibleComments);
+    }
+
+    private static bool RowStateEquals(CommentRowState a, CommentRowState b)
+    {
+        if (ReferenceEquals(a, b))
+            return true;
+
+        return a.Comment == b.Comment &&
+               a.ReplyCount == b.ReplyCount &&
+               a.RepliesExpanded == b.RepliesExpanded &&
+               a.CanTranslate == b.CanTranslate &&
+               a.IsTranslated == b.IsTranslated &&
+               a.IsTranslating == b.IsTranslating &&
+               string.Equals(a.TranslatedText, b.TranslatedText, StringComparison.Ordinal) &&
+               string.Equals(a.TranslationError, b.TranslationError, StringComparison.Ordinal) &&
+               a.Depth == b.Depth &&
+               a.IsLastSibling == b.IsLastSibling &&
+               BoolSequenceEqual(a.AncestorHasMoreSiblings, b.AncestorHasMoreSiblings) &&
+               a.HasMoreReplies == b.HasMoreReplies &&
+               a.IsLoadingReplies == b.IsLoadingReplies &&
+               string.Equals(a.LoadMoreRepliesParentId, b.LoadMoreRepliesParentId, StringComparison.Ordinal) &&
+               a.IsLoadingMoreReplies == b.IsLoadingMoreReplies &&
+               a.IsFirstSibling == b.IsFirstSibling &&
+               a.IsLastInThread == b.IsLastInThread &&
+               string.Equals(a.ThreadRootCommentId, b.ThreadRootCommentId, StringComparison.Ordinal) &&
+               a.CanEdit == b.CanEdit &&
+               a.CanDelete == b.CanDelete &&
+               a.IsEditing == b.IsEditing &&
+               a.IsSavingEdit == b.IsSavingEdit &&
+               string.Equals(a.EditError, b.EditError, StringComparison.Ordinal) &&
+               a.IsDeleting == b.IsDeleting &&
+               string.Equals(a.DeleteError, b.DeleteError, StringComparison.Ordinal) &&
+               a.IsTextExpanded == b.IsTextExpanded &&
+               a.CanReply == b.CanReply &&
+               a.IsReplying == b.IsReplying &&
+               a.IsPostingReply == b.IsPostingReply &&
+               string.Equals(a.ReplyDraft, b.ReplyDraft, StringComparison.Ordinal) &&
+               string.Equals(a.ReplyError, b.ReplyError, StringComparison.Ordinal);
+    }
+
+    private static bool BoolSequenceEqual(IReadOnlyList<bool>? a, IReadOnlyList<bool>? b)
+    {
+        if (ReferenceEquals(a, b))
+            return true;
+        if (a is null || b is null || a.Count != b.Count)
+            return false;
+        for (var i = 0; i < a.Count; i++)
+            if (a[i] != b[i])
+                return false;
+        return true;
     }
 
     private void AddVisibleComment(

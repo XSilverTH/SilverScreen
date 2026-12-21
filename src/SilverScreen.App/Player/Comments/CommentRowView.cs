@@ -26,6 +26,8 @@ public sealed partial class CommentRowView(
     : View<Box, CommentRowState>
 {
     private const int AvatarSize = 32;
+    private const int MaxGifWidth = 240;
+    private const int MaxGifHeight = 160;
     private const int FirstLevelIndent = 56;
     private const int IndentPerDepth = 24;
     private const int MaxVisualDepth = 4;
@@ -46,7 +48,15 @@ public sealed partial class CommentRowView(
     private string? _boundText;
     private string? _boundThreadRootCommentId;
 
+    private CancellationTokenSource? _avatarCts;
+    private bool _avatarLoaded;
+    private Texture? _avatarTexture;
+    private string? _boundAvatarUrl;
     private AnimatedImage? _commentGif;
+    private string? _boundGifUrl;
+    private bool _gifLoaded;
+    private string? _pendingResetCommentId;
+    private bool _resetScheduled;
     private TimedAnimation? _expandAnimation;
     private double _expandProgress;
     private int _fullTextHeight;
@@ -99,6 +109,7 @@ public sealed partial class CommentRowView(
         Lifetime.OnRetire(() =>
         {
             rowContext.UnregisterRow(this);
+            FlushUnbindReset();
             CancelExpandAnimation();
             cardMotion.OnEnter -= onEnter;
             cardMotion.OnLeave -= onLeave;
@@ -109,12 +120,34 @@ public sealed partial class CommentRowView(
     protected override void OnViewModelBound()
     {
         var rowState = ViewModel;
+        var sameCommentRebind = _pendingResetCommentId is not null &&
+                                string.Equals(_pendingResetCommentId, rowState.Comment.Id, StringComparison.Ordinal);
+
+        if (sameCommentRebind)
+        {
+            _pendingResetCommentId = null;
+        }
+        else if (_pendingResetCommentId is not null)
+        {
+            FlushUnbindReset();
+        }
+
+        var gifUrl = rowState.Comment.GifUrl;
+        var preserveGif = sameCommentRebind &&
+                          _commentGif is not null &&
+                          _gifLoaded &&
+                          !string.IsNullOrEmpty(gifUrl) &&
+                          string.Equals(_boundGifUrl, gifUrl, StringComparison.Ordinal);
+
+        if (!preserveGif && (_commentGif is not null || gifUrl is null))
+            DisposeGifNow();
+
         ApplyRowState(rowState);
 
         Bindings.Observe(rowContext, static ctx => ctx.ComposerAvatarTexture, texture =>
         {
             if (_boundIsReplying)
-                CommentReplyAvatar.CustomImage = texture!;
+                ApplyReplyAvatar(texture);
         });
 
         if (account is not null)
@@ -124,8 +157,8 @@ public sealed partial class CommentRowView(
                     UpdateReplyAvailability(current);
             });
 
-        BindingLifetime.OnRetire(ResetOnUnbind);
-        if (rowState.Comment.GifUrl is { } gifUrl)
+        BindingLifetime.OnRetire(ScheduleUnbindReset);
+        if (!preserveGif && gifUrl is not null)
             BindCommentGif(gifUrl);
     }
 
@@ -140,15 +173,10 @@ public sealed partial class CommentRowView(
         _lastBoundCommentId = comment.Id;
 
         CommentAuthorLabel.SetText(comment.AuthorName);
-        CommentAvatar.Text = comment.AuthorName;
         CommentPublishedTimeLabel.SetText(comment.PublishedTimeText);
         CommentPublishedTimeLabel.SetVisible(!string.IsNullOrWhiteSpace(comment.PublishedTimeText));
 
-        Bind(CommentAvatar, static a => a.CustomImage)
-            .FromAsync(ct => LoadAvatarAsync(comment.AuthorAvatarUrl, ct))
-            .LatestWins()
-            .Owned()
-            .PendingValue(null);
+        UpdateCommentAvatar(comment.AuthorAvatarUrl);
 
         UpdateLikeButton(comment);
         UpdateManagementControls(
@@ -195,6 +223,7 @@ public sealed partial class CommentRowView(
 
         CommentTranslateButton.SetVisible(rowState.CanTranslate);
         CommentTranslateButton.SetSensitive(!rowState.IsTranslating);
+        CommentTranslateStack.VisibleChildName = rowState.IsTranslating ? "loading" : "idle";
         if (rowState.IsTranslated)
             CommentTranslateButton.AddCssClass("accent");
         else
@@ -211,24 +240,26 @@ public sealed partial class CommentRowView(
         _boundLoadMoreRepliesParentId = rowState.LoadMoreRepliesParentId;
         var showLoadMore = !string.IsNullOrEmpty(rowState.LoadMoreRepliesParentId);
         CommentLoadMoreRepliesButton.SetVisible(showLoadMore);
+        CommentLoadMoreRepliesButton.SetSensitive(!rowState.IsLoadingMoreReplies);
+        CommentLoadMoreRepliesStack.VisibleChildName = rowState.IsLoadingMoreReplies ? "loading" : "idle";
 
         var showNestedToggle = !isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies);
         var showFooterBar =
             (isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread) ||
             (!isTopLevel && rowState.IsLastInThread);
         CommentRepliesButton.SetVisible(showFooterBar);
-        CommentRepliesButton.SetSensitive(!isTopLevel || !rowState.IsLoadingReplies);
+        var footerLoading = isTopLevel && rowState.IsLoadingReplies;
+        CommentRepliesButton.SetSensitive(!footerLoading);
+        CommentRepliesIconStack.VisibleChildName = footerLoading ? "loading" : "idle";
         if (showFooterBar)
         {
             var isExpandedBar = !isTopLevel || rowState.RepliesExpanded;
             CommentRepliesChevron.SetFromIconName(isExpandedBar ? "pan-up-symbolic" : "pan-down-symbolic");
-            CommentRepliesLabel.SetText(isTopLevel && rowState.IsLoadingReplies
-                ? "Loading replies…"
-                : isExpandedBar
-                    ? "Hide replies"
-                    : rowState.ReplyCount > 0
-                        ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
-                        : "Show replies");
+            CommentRepliesLabel.SetText(isExpandedBar
+                ? "Hide replies"
+                : rowState.ReplyCount > 0
+                    ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
+                    : "Show replies");
         }
         else
         {
@@ -239,18 +270,17 @@ public sealed partial class CommentRowView(
 
         CommentNestedRepliesButton.SetVisible(showNestedToggle);
         CommentNestedRepliesButton.SetSensitive(!rowState.IsLoadingReplies);
+        CommentNestedRepliesIconStack.VisibleChildName = rowState.IsLoadingReplies ? "loading" : "idle";
         if (showNestedToggle)
         {
             CommentNestedRepliesChevron.SetFromIconName(rowState.RepliesExpanded
                 ? "pan-up-symbolic"
                 : "pan-down-symbolic");
-            CommentNestedRepliesLabel.SetText(rowState.IsLoadingReplies
-                ? "Loading replies…"
-                : rowState.RepliesExpanded
-                    ? "Hide replies"
-                    : rowState.ReplyCount > 0
-                        ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
-                        : "Show replies");
+            CommentNestedRepliesLabel.SetText(rowState.RepliesExpanded
+                ? "Hide replies"
+                : rowState.ReplyCount > 0
+                    ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
+                    : "Show replies");
         }
         else
         {
@@ -276,12 +306,40 @@ public sealed partial class CommentRowView(
         CommentReplyButton.SetVisible(allowReply);
     }
 
-    private void ResetOnUnbind()
+    private void ScheduleUnbindReset()
     {
-        _commentGif?.Dispose();
-        _commentGif = null;
-        CommentGifClamp.SetVisible(false);
-        CommentGifStatus.SetVisible(false);
+        if (IsRetired || !Lifetime.IsActive)
+        {
+            FlushUnbindReset();
+            return;
+        }
+
+        _pendingResetCommentId = _lastBoundCommentId ?? string.Empty;
+        if (_resetScheduled)
+            return;
+
+        _resetScheduled = true;
+        try
+        {
+            ViewAsync.Idle(() =>
+            {
+                _resetScheduled = false;
+                if (!IsRetired && _pendingResetCommentId is not null)
+                    FlushUnbindReset();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            _resetScheduled = false;
+            FlushUnbindReset();
+        }
+    }
+
+    private void FlushUnbindReset()
+    {
+        _pendingResetCommentId = null;
+        DisposeGifNow();
+        ClearCommentAvatar();
         _lastBoundCommentId = null;
         _boundText = null;
         _boundLoadMoreRepliesParentId = null;
@@ -321,6 +379,7 @@ public sealed partial class CommentRowView(
         CommentTextLabel.SetText(string.Empty);
         CommentTranslateButton.SetVisible(false);
         CommentTranslateButton.SetSensitive(true);
+        CommentTranslateStack.VisibleChildName = "idle";
         CommentTranslateButton.RemoveCssClass("accent");
         CommentHeaderLikesLabel.SetText(string.Empty);
         CommentLikeIcon.SetFromResource("/giral/SilverScreen/Assets/like-symbolic.svg");
@@ -330,11 +389,15 @@ public sealed partial class CommentRowView(
         CommentThreadDivider.SetVisible(false);
         CommentRepliesButton.SetVisible(false);
         CommentRepliesButton.SetSensitive(true);
+        CommentRepliesIconStack.VisibleChildName = "idle";
         CommentRepliesLabel.SetText(string.Empty);
         CommentNestedRepliesButton.SetVisible(false);
         CommentNestedRepliesButton.SetSensitive(true);
+        CommentNestedRepliesIconStack.VisibleChildName = "idle";
         CommentNestedRepliesLabel.SetText(string.Empty);
         CommentLoadMoreRepliesButton.SetVisible(false);
+        CommentLoadMoreRepliesButton.SetSensitive(true);
+        CommentLoadMoreRepliesStack.VisibleChildName = "idle";
         CommentInlineActionsBox.SetVisible(false);
         CommentMoreButton.SetVisible(false);
         CommentMoreButton.SetSensitive(true);
@@ -345,11 +408,11 @@ public sealed partial class CommentRowView(
         CommentEditText.Buffer?.SetText(string.Empty, 0);
         CommentEditErrorLabel.SetVisible(false);
         CommentEditErrorLabel.SetText(string.Empty);
-        CommentEditSaveButton.SetLabel("Save");
+        CommentEditSaveStack.VisibleChildName = "idle";
         CommentEditSaveButton.SetSensitive(false);
         CommentEditCancelButton.SetSensitive(true);
         CommentDeleteConfirmBox.SetVisible(false);
-        CommentDeleteConfirmButton.SetLabel("Delete");
+        CommentDeleteConfirmStack.VisibleChildName = "idle";
         CommentDeleteConfirmButton.SetSensitive(true);
         CommentDeleteCancelButton.SetSensitive(true);
         CommentActionErrorLabel.SetVisible(false);
@@ -358,9 +421,7 @@ public sealed partial class CommentRowView(
         CommentReplyButton.SetSensitive(true);
         CommentReplyButton.RemoveCssClass("accent");
         CommentReplyRevealer.SetRevealChild(false);
-        CommentReplyAvatar.Text = string.Empty;
-        CommentReplyAvatar.ShowInitials = false;
-        CommentReplyAvatar.CustomImage = null!;
+        ApplyReplyAvatar(null);
         _suppressReplyBufferChanged = true;
         try
         {
@@ -376,14 +437,102 @@ public sealed partial class CommentRowView(
         CommentReplyErrorLabel.SetVisible(false);
         CommentReplyErrorLabel.SetText(string.Empty);
         CommentReplyCancelButton.SetSensitive(true);
-        CommentReplySubmitButton.SetLabel("Reply");
+        CommentReplySubmitStack.VisibleChildName = "idle";
         CommentReplySubmitButton.SetSensitive(false);
+    }
+
+    private void DisposeGifNow()
+    {
+        _boundGifUrl = null;
+        _gifLoaded = false;
+        _commentGif?.Dispose();
+        _commentGif = null;
+        CommentGifSizer.SetSizeRequest(-1, -1);
+        CommentGifPicture.SetPaintable(null);
+        CommentGifClamp.SetVisible(false);
+        CommentGifStack.VisibleChildName = MediaStackState.Loading;
+    }
+
+    private void ClearCommentAvatar()
+    {
+        _avatarCts?.Cancel();
+        _avatarCts?.Dispose();
+        _avatarCts = null;
+        _boundAvatarUrl = null;
+        _avatarLoaded = false;
+        var previous = _avatarTexture;
+        _avatarTexture = null;
+        CommentAvatarPicture.CustomImage = null!;
+        previous?.Dispose();
+        CommentAvatarStack.VisibleChildName = MediaStackState.Loading;
+    }
+
+    private void UpdateCommentAvatar(string? avatarUrl)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl) || thumbnails is null)
+        {
+            ClearCommentAvatar();
+            CommentAvatarStack.VisibleChildName = MediaStackState.Fallback;
+            return;
+        }
+
+        if (string.Equals(_boundAvatarUrl, avatarUrl, StringComparison.Ordinal) &&
+            (_avatarLoaded || _avatarCts is not null))
+            return;
+
+        ClearCommentAvatar();
+        _boundAvatarUrl = avatarUrl;
+        CommentAvatarStack.VisibleChildName = MediaStackState.Loading;
+
+        var cts = new CancellationTokenSource();
+        _avatarCts = cts;
+        LoadAndApplyAvatarAsync(avatarUrl, cts).FireAndForget(Logger);
+    }
+
+    private async Task LoadAndApplyAvatarAsync(string avatarUrl, CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
+        Paintable? paintable;
+        try
+        {
+            paintable = await LoadAvatarAsync(avatarUrl, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        var texture = paintable as Texture;
+        if (IsRetired || !ReferenceEquals(_avatarCts, cts))
+        {
+            texture?.Dispose();
+            return;
+        }
+
+        _avatarCts = null;
+        cts.Dispose();
+
+        if (texture is null)
+        {
+            _avatarLoaded = false;
+            CommentAvatarStack.VisibleChildName = MediaStackState.Fallback;
+            return;
+        }
+
+        var previous = _avatarTexture;
+        _avatarTexture = texture;
+        _avatarLoaded = true;
+        CommentAvatarPicture.CustomImage = texture;
+        previous?.Dispose();
+        CommentAvatarStack.VisibleChildName = MediaStackState.Picture;
     }
 
     private void BindCommentGif(string url)
     {
-        CommentGifStatus.SetText("Loading GIF…");
-        CommentGifStatus.SetVisible(true);
+        _boundGifUrl = url;
+        _gifLoaded = false;
+        CommentGifStack.VisibleChildName = MediaStackState.Loading;
+        CommentGifClamp.SetVisible(true);
         if (thumbnails is null)
         {
             ShowCommentGifUnavailable();
@@ -407,8 +556,9 @@ public sealed partial class CommentRowView(
                 animation.PlaybackFailed += OnCommentGifPlaybackFailed;
                 await animation.LoadAsync(image.LocalPath, ct);
                 ct.ThrowIfCancellationRequested();
-                CommentGifStatus.SetVisible(false);
-                CommentGifClamp.SetVisible(true);
+                _gifLoaded = true;
+                ApplyGifDisplaySize(CommentGifPicture.Paintable);
+                CommentGifStack.VisibleChildName = MediaStackState.Picture;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -425,9 +575,8 @@ public sealed partial class CommentRowView(
 
     private void ShowCommentGifUnavailable()
     {
-        CommentGifClamp.SetVisible(false);
-        CommentGifStatus.SetText("GIF unavailable");
-        CommentGifStatus.SetVisible(true);
+        CommentGifClamp.SetVisible(true);
+        CommentGifStack.VisibleChildName = MediaStackState.Fallback;
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
@@ -508,7 +657,7 @@ public sealed partial class CommentRowView(
         if (isDeleting)
             CommentDeleteConfirmBox.SetVisible(true);
 
-        CommentDeleteConfirmButton.SetLabel(isDeleting ? "Deleting…" : "Delete");
+        CommentDeleteConfirmStack.VisibleChildName = isDeleting ? "loading" : "idle";
         CommentDeleteConfirmButton.SetSensitive(!isDeleting);
         CommentDeleteCancelButton.SetSensitive(!isDeleting);
 
@@ -533,7 +682,7 @@ public sealed partial class CommentRowView(
 
             CommentEditText.SetSensitive(!isSavingEdit);
             CommentEditCancelButton.SetSensitive(!isSavingEdit);
-            CommentEditSaveButton.SetLabel(isSavingEdit ? "Saving…" : "Save");
+            CommentEditSaveStack.VisibleChildName = isSavingEdit ? "loading" : "idle";
             UpdateEditSaveSensitivity(isSavingEdit);
 
             var hasEditError = !string.IsNullOrWhiteSpace(editError);
@@ -637,10 +786,7 @@ public sealed partial class CommentRowView(
             return;
         }
 
-        var hasAuthor = !string.IsNullOrWhiteSpace(replyAuthorName);
-        CommentReplyAvatar.Text = hasAuthor ? replyAuthorName! : string.Empty;
-        CommentReplyAvatar.ShowInitials = hasAuthor;
-        CommentReplyAvatar.CustomImage = replyAvatarTexture!;
+        ApplyReplyAvatar(replyAvatarTexture);
 
         if (!sameId || !wasReplying)
         {
@@ -666,7 +812,7 @@ public sealed partial class CommentRowView(
 
         CommentReplyText.SetSensitive(!isPostingReply);
         CommentReplyCancelButton.SetSensitive(!isPostingReply);
-        CommentReplySubmitButton.SetLabel(isPostingReply ? "Replying…" : "Reply");
+        CommentReplySubmitStack.VisibleChildName = isPostingReply ? "loading" : "idle";
         UpdateReplyInputState(isPostingReply);
 
         var hasReplyError = !string.IsNullOrWhiteSpace(replyError);
@@ -699,6 +845,36 @@ public sealed partial class CommentRowView(
         CommentReplyPlaceholder.SetVisible(string.IsNullOrEmpty(text));
         CommentReplySubmitButton.SetSensitive(!isPosting && !string.IsNullOrWhiteSpace(text));
         return text;
+    }
+
+    private void ApplyGifDisplaySize(Paintable? paintable)
+    {
+        if (paintable is null)
+        {
+            CommentGifSizer.SetSizeRequest(180, 120);
+            return;
+        }
+
+        var intrinsicWidth = paintable.GetIntrinsicWidth();
+        var intrinsicHeight = paintable.GetIntrinsicHeight();
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0)
+        {
+            CommentGifSizer.SetSizeRequest(180, 120);
+            return;
+        }
+
+        var scale = Math.Min(1.0, Math.Min((double)MaxGifWidth / intrinsicWidth, (double)MaxGifHeight / intrinsicHeight));
+        var fittedWidth = Math.Max(1, (int)Math.Round(intrinsicWidth * scale));
+        var fittedHeight = Math.Max(1, (int)Math.Round(intrinsicHeight * scale));
+        CommentGifSizer.SetSizeRequest(fittedWidth, fittedHeight);
+    }
+
+    private void ApplyReplyAvatar(Texture? texture)
+    {
+        CommentReplyAvatarPicture.CustomImage = texture!;
+        CommentReplyAvatarStack.VisibleChildName = texture is not null
+            ? MediaStackState.Picture
+            : MediaStackState.Fallback;
     }
 
     private void OnReplyButtonClicked()

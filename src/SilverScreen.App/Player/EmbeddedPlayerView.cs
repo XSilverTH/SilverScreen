@@ -120,7 +120,8 @@ public sealed partial class EmbeddedPlayerView(
         services.AddScoped<CommentsViewModel>(static sp =>
             new CommentsViewModel(
                 sp.GetRequiredService<IYouTubeCommentService>(),
-                sp.GetRequiredService<IPreferencesService>()));
+                sp.GetRequiredService<IPreferencesService>(),
+                sp.GetService<INotificationService>()));
         services.AddScoped<QueueViewModel>(static sp =>
             new QueueViewModel(
                 sp.GetRequiredService<IQueueService>(),
