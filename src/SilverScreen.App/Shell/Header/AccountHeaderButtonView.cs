@@ -37,17 +37,19 @@ public sealed partial class AccountHeaderButtonView(
             });
 
         Bind(Root, b => b.TooltipText)
-            .From(vm => vm.HasManualSession, vm => vm.ProfileStatus, vm => vm.DisplayName,
-                static (hasManual, status, displayName) =>
+            .From(vm => vm.PresentationStatus, vm => vm.DisplayName,
+                vm => vm.IsWatchHistoryPauseIndicatorVisible,
+                static (status, displayName, isPaused) =>
                 {
-                    var effective = hasManual ? status : AccountProfilePresentationStatus.SignedOut;
-                    return effective switch
+                    return status switch
                     {
-                        AccountProfilePresentationStatus.Ready => $"YouTube account: {displayName}",
+                        AccountProfilePresentationStatus.Ready => isPaused
+                            ? $"YouTube account: {displayName} — Watch history paused"
+                            : $"YouTube account: {displayName}",
                         AccountProfilePresentationStatus.Checking => "Checking YouTube account",
                         AccountProfilePresentationStatus.Rejected => "YouTube session expired — sign in again",
                         AccountProfilePresentationStatus.Unavailable => "Couldn’t verify YouTube account — retry",
-                        _ => hasManual ? "YouTube account" : "Sign in to YouTube"
+                        _ => "Sign in to YouTube"
                     };
                 });
 
@@ -69,6 +71,19 @@ public sealed partial class AccountHeaderButtonView(
             .LatestWins()
             .Owned()
             .PendingValue(null);
+
+        Bind(AccountPausedBadge, i => i.Visible)
+            .From(vm => vm.IsWatchHistoryPauseIndicatorVisible);
+
+        Observe(static vm => vm.IsWatchHistoryPauseIndicatorVisible, UpdatePausedIndicator);
+    }
+
+    private void UpdatePausedIndicator(bool isPaused)
+    {
+        if (isPaused)
+            AccountAvatar.AddCssClass("account-watch-history-paused");
+        else
+            AccountAvatar.RemoveCssClass("account-watch-history-paused");
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)

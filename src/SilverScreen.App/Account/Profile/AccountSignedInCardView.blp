@@ -2,51 +2,98 @@ using Gtk 4.0;
 using Adw 1;
 
 Gtk.Box AccountSignedInCardView {
-  orientation: horizontal;
+  orientation: vertical;
   spacing: 12;
-  width-request: 208;
+  width-request: 248;
 
   styles [
     "account-card",
   ]
 
-  Adw.Avatar signed_in_avatar {
-    size: 48;
-    text: "YouTube";
-    show-initials: true;
+  Gtk.Box {
+    orientation: horizontal;
+    spacing: 12;
 
-    styles [
-      "account-avatar",
-    ]
-  }
-
-  Adw.Bin {
-    hexpand: true;
-    valign: center;
-
-    Gtk.Label signed_in_display_name {
-      xalign: 0;
-      ellipsize: end;
+    Adw.Avatar signed_in_avatar {
+      size: 48;
+      text: "YouTube";
+      show-initials: true;
 
       styles [
-        "account-display-name",
+        "account-avatar",
       ]
+    }
+
+    Adw.Bin {
+      hexpand: true;
+      valign: center;
+
+      Gtk.Label signed_in_display_name {
+        xalign: 0;
+        ellipsize: end;
+
+        styles [
+          "account-display-name",
+        ]
+      }
+    }
+
+    Gtk.Button signed_in_sign_out_button {
+      clicked => $OnSignOutClicked();
+      tooltip-text: "Sign out";
+      valign: center;
+
+      styles [
+        "circular",
+        "account-sign-out-button",
+      ]
+
+      child: Gtk.Image {
+        icon-name: "system-log-out-symbolic";
+        accessible-role: presentation;
+      };
     }
   }
 
-  Gtk.Button signed_in_sign_out_button {
-    clicked => $OnSignOutClicked();
-    tooltip-text: "Sign out";
-    valign: center;
+  Gtk.Box watch_history_section {
+    orientation: vertical;
+    spacing: 10;
+    visible: false;
 
-    styles [
-      "circular",
-      "account-sign-out-button",
-    ]
+    Gtk.Separator {
+      orientation: horizontal;
+    }
 
-    child: Gtk.Image {
-      icon-name: "system-log-out-symbolic";
-      accessible-role: presentation;
-    };
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 12;
+
+      Gtk.Box {
+        orientation: vertical;
+        spacing: 2;
+        hexpand: true;
+        valign: center;
+
+        Gtk.Label {
+          label: "Pause watch history";
+          xalign: 0;
+        }
+
+        Gtk.Label {
+          label: "Until you restart";
+          xalign: 0;
+
+          styles [
+            "caption",
+            "dim-label",
+          ]
+        }
+      }
+
+      Gtk.Switch pause_watch_history_switch {
+        valign: center;
+        tooltip-text: "Temporarily stop sending playback activity to YouTube until you restart SilverScreen";
+      }
+    }
   }
 }

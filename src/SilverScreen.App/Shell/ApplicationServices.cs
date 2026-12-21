@@ -90,6 +90,7 @@ public static class ApplicationServiceCollectionExtensions
             new LazyDiscordPresenceService(
                 provider.GetRequiredService<IPreferencesService>(),
                 provider.GetRequiredService<ApplicationConfiguration>().DiscordApplicationId));
+        services.AddSingleton<IWatchHistoryPauseState, WatchHistoryPauseState>();
         services.AddSingleton<IYouTubePlaybackTelemetryService, YouTubePlaybackTelemetryService>();
         services.AddSingleton<PlaybackCoordinator>();
         services.AddSingleton<IYouTubePlaybackProgressService, YoutubeApiPlaybackProgressService>();
@@ -175,7 +176,9 @@ public static class ApplicationServiceCollectionExtensions
             return new AccountViewModel(
                 provider.GetRequiredService<IAccountProfileService>(),
                 provider.GetRequiredService<ISessionService>(),
-                dispatch);
+                dispatch,
+                provider.GetRequiredService<IPreferencesService>(),
+                provider.GetRequiredService<IWatchHistoryPauseState>());
         });
         services.AddScoped<QueueViewModel>(static provider => new QueueViewModel(
             provider.GetRequiredService<IQueueService>(),

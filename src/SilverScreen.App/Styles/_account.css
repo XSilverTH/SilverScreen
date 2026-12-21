@@ -23,3 +23,21 @@
 .account-sign-out-button:hover {
     background-color: alpha(@window_fg_color, 0.18);
 }
+
+.account-header-avatar.account-watch-history-paused {
+    border-radius: 9999px;
+    outline: 2px solid #9141ac;
+    outline-offset: 1px;
+}
+
+.account-paused-badge {
+    background-color: #9141ac;
+    color: #ffffff;
+    border-radius: 9999px;
+    min-width: 13px;
+    min-height: 13px;
+    padding: 1px;
+    margin-end: -3px;
+    margin-bottom: -3px;
+    box-shadow: 0 0 0 1.5px @headerbar_bg_color;
+}

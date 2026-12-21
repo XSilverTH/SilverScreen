@@ -1,6 +1,8 @@
 using SilverScreen.Account.Profile;
 using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Player;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Account.Session;
 
 namespace SilverScreen.Tests.Account.Profile;
@@ -202,6 +204,56 @@ public sealed class AccountViewModelTests
         Assert.True(Volatile.Read(ref dispatchCount) > countAfterSession);
         Assert.Equal(AccountProfilePresentationStatus.Ready, vm.ProfileStatus);
         Assert.Equal("Dispatched account", vm.DisplayName);
+    }
+
+    [Fact]
+    public async Task WatchHistoryPause_ReflectsPreferencesAndResetsWhenTrackingDisabled()
+    {
+        var preferences = new FakePreferencesService();
+        var pauseState = new WatchHistoryPauseState();
+        _profileService.Results.Enqueue(Task.FromResult<AccountProfileResult>(
+            new AccountProfileResult.Success(new AccountProfile("Verified account"))));
+        using var vm = new AccountViewModel(
+            _profileService,
+            _sessionService,
+            preferencesService: preferences,
+            watchHistoryPause: pauseState);
+
+        var futureExpiry = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+        var validCookies = $".youtube.com\tTRUE\t/\tTRUE\t{futureExpiry}\tSAPISID\tauth_sapisid_value\n";
+        Assert.True(await vm.SaveManualSessionAsync(validCookies));
+
+        Assert.True(vm.IsWatchHistoryTrackingEnabled);
+        Assert.False(vm.IsWatchHistoryPaused);
+        Assert.False(vm.IsWatchHistoryPauseIndicatorVisible);
+
+        vm.IsWatchHistoryPaused = true;
+        Assert.True(vm.IsWatchHistoryPaused);
+        Assert.True(vm.IsWatchHistoryPauseIndicatorVisible);
+
+        preferences.SavePreferences(preferences.GetPreferences() with { YouTubePlaybackTelemetryEnabled = false });
+        Assert.False(vm.IsWatchHistoryTrackingEnabled);
+        Assert.False(vm.IsWatchHistoryPaused);
+        Assert.False(vm.IsWatchHistoryPauseIndicatorVisible);
+        Assert.False(pauseState.IsPaused);
+
+        vm.IsWatchHistoryPaused = true;
+        Assert.False(vm.IsWatchHistoryPaused);
+        Assert.False(pauseState.IsPaused);
+    }
+
+    private sealed class FakePreferencesService : IPreferencesService
+    {
+        private AppPreferences _current = new();
+        public event EventHandler<AppPreferences>? PreferencesChanged;
+
+        public AppPreferences GetPreferences() => _current;
+
+        public void SavePreferences(AppPreferences preferences)
+        {
+            _current = preferences;
+            PreferencesChanged?.Invoke(this, preferences);
+        }
     }
 
     private sealed class FakeProfileService : IAccountProfileService

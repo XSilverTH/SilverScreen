@@ -39,7 +39,7 @@ public sealed record AppPreferences
     public string PreferredSubtitleLanguage { get; set; } = string.Empty;
     public bool SubtitlesEnabled { get; set; } = true;
     public string YouTubeLanguage { get; set; } = DefaultYouTubeLanguage;
-    public bool YouTubePlaybackTelemetryEnabled { get; set; }
+    public bool YouTubePlaybackTelemetryEnabled { get; set; } = true;
     public bool DiscordRichPresenceEnabled { get; set; }
     public bool RydEnabled { get; set; }
     public bool SponsorBlockAutoSkipEnabled { get; set; }

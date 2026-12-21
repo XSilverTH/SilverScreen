@@ -15,10 +15,30 @@ MenuButton AccountHeaderButtonView {
 
     Gtk.StackPage {
       name: "avatar";
-      child: Adw.Avatar account_avatar {
-        size: 24;
-        text: "YouTube";
-        show-initials: true;
+      child: Gtk.Overlay account_avatar_overlay {
+        Adw.Avatar account_avatar {
+          size: 24;
+          text: "YouTube";
+          show-initials: true;
+
+          styles [
+            "account-header-avatar",
+          ]
+        }
+
+        [overlay]
+        Gtk.Image account_paused_badge {
+          halign: end;
+          valign: end;
+          visible: false;
+          pixel-size: 10;
+          icon-name: "view-conceal-symbolic";
+          accessible-role: presentation;
+
+          styles [
+            "account-paused-badge",
+          ]
+        }
       };
     }
 

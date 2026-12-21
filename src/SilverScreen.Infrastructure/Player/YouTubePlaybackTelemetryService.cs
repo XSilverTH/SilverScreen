@@ -20,18 +20,21 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
     private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter;
     private readonly IPreferencesService preferences;
     private readonly ISessionService sessionService;
+    private readonly IWatchHistoryPauseState? watchHistoryPause;
     private bool _disposed;
 
     public YouTubePlaybackTelemetryService(
         IPreferencesService preferences,
         ISessionService sessionService,
-        IYouTubeClientProvider? clientProvider = null)
+        IYouTubeClientProvider? clientProvider = null,
+        IWatchHistoryPauseState? watchHistoryPause = null)
         : this(preferences, sessionService, TimeProvider.System,
             clientProvider is null
                 ? null
                 : async (id, token) =>
                     new PlaybackReporter(await clientProvider.GetClient().Videos.GetAsync(id, token)
-                        .ConfigureAwait(false)))
+                        .ConfigureAwait(false)),
+            watchHistoryPause)
     {
     }
 
@@ -39,14 +42,18 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         IPreferencesService preferences,
         ISessionService sessionService,
         TimeProvider clock,
-        Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter)
+        Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter,
+        IWatchHistoryPauseState? watchHistoryPause = null)
     {
         this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         this.sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
         this.clock = clock;
         this.createReporter = createReporter;
+        this.watchHistoryPause = watchHistoryPause;
         preferences.PreferencesChanged += OnPreferencesChanged;
         sessionService.SessionChanged += OnSessionChanged;
+        if (this.watchHistoryPause is not null)
+            this.watchHistoryPause.Changed += OnWatchHistoryPauseChanged;
     }
 
     public IYouTubePlaybackTelemetrySession Start(PlaybackRequest request)
@@ -73,18 +80,32 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 
         preferences.PreferencesChanged -= OnPreferencesChanged;
         sessionService.SessionChanged -= OnSessionChanged;
+        if (watchHistoryPause is not null)
+            watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
         foreach (var session in sessions) session.Cancel();
     }
 
 
     private bool IsEnabled()
     {
-        return preferences.GetPreferences().YouTubePlaybackTelemetryEnabled;
+        return preferences.GetPreferences().YouTubePlaybackTelemetryEnabled
+               && (watchHistoryPause is null || !watchHistoryPause.IsPaused);
     }
 
     private void OnPreferencesChanged(object? sender, AppPreferences value)
     {
         if (value.YouTubePlaybackTelemetryEnabled) return;
+        DisableConsentOnAllSessions();
+    }
+
+    private void OnWatchHistoryPauseChanged(object? sender, EventArgs e)
+    {
+        if (watchHistoryPause is not { IsPaused: true }) return;
+        DisableConsentOnAllSessions();
+    }
+
+    private void DisableConsentOnAllSessions()
+    {
         TelemetrySession[] sessions;
         lock (_lock)
         {

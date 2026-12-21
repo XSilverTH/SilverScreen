@@ -5,6 +5,8 @@ using Serilog;
 using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
+using SilverScreen.Core.Player;
+using SilverScreen.Core.Preferences;
 using YoutubeAPI;
 
 namespace SilverScreen.Account.Profile;
@@ -14,7 +16,9 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
     private static readonly ILogger Logger = Log.ForContext<AccountViewModel>();
     private readonly IAccountProfileService _accountProfileService;
     private readonly Action<Action>? _mainThreadDispatch;
+    private readonly IPreferencesService? _preferencesService;
     private readonly ISessionService _sessionService;
+    private readonly IWatchHistoryPauseState? _watchHistoryPause;
     private bool _disposed;
     private AccountProfile? _profile;
     private CancellationTokenSource? _profileCancellation;
@@ -23,13 +27,21 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
     public AccountViewModel(
         IAccountProfileService accountProfileService,
         ISessionService sessionService,
-        Action<Action>? mainThreadDispatch = null)
+        Action<Action>? mainThreadDispatch = null,
+        IPreferencesService? preferencesService = null,
+        IWatchHistoryPauseState? watchHistoryPause = null)
     {
         _accountProfileService = accountProfileService;
         _sessionService = sessionService;
         _mainThreadDispatch = mainThreadDispatch;
+        _preferencesService = preferencesService;
+        _watchHistoryPause = watchHistoryPause;
         _session = _sessionService.GetCurrentSession();
         _sessionService.SessionChanged += OnSessionChanged;
+        if (_preferencesService is not null)
+            _preferencesService.PreferencesChanged += OnPreferencesChanged;
+        if (_watchHistoryPause is not null)
+            _watchHistoryPause.Changed += OnWatchHistoryPauseChanged;
         RefreshProfile();
     }
 
@@ -45,6 +57,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(DisplayName));
             OnPropertyChanged(nameof(AvatarUrl));
             OnPropertyChanged(nameof(PresentationStatus));
+            OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
             StateChanged?.Invoke(this, EventArgs.Empty);
             RefreshProfile();
         }
@@ -72,6 +85,28 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 
     public string? AvatarUrl => _profile?.AvatarUrl ?? Session.AvatarUrl;
 
+    public bool IsWatchHistoryTrackingEnabled =>
+        _preferencesService?.GetPreferences().YouTubePlaybackTelemetryEnabled ?? false;
+
+    public bool IsWatchHistoryPaused
+    {
+        get => _watchHistoryPause?.IsPaused ?? false;
+        set
+        {
+            if (_watchHistoryPause is null)
+                return;
+            if (value && !IsWatchHistoryTrackingEnabled)
+                return;
+            _watchHistoryPause.SetPaused(value);
+        }
+    }
+
+    public bool IsWatchHistoryPauseIndicatorVisible =>
+        HasManualSession
+        && ProfileStatus == AccountProfilePresentationStatus.Ready
+        && IsWatchHistoryTrackingEnabled
+        && IsWatchHistoryPaused;
+
     public void Dispose()
     {
         if (_disposed)
@@ -82,6 +117,10 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         _profileCancellation?.Dispose();
         _sessionService.CancelValidation();
         _sessionService.SessionChanged -= OnSessionChanged;
+        if (_preferencesService is not null)
+            _preferencesService.PreferencesChanged -= OnPreferencesChanged;
+        if (_watchHistoryPause is not null)
+            _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -175,6 +214,38 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         {
             if (!_disposed)
                 Session = _sessionService.GetCurrentSession();
+        });
+    }
+
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
+        if (_disposed)
+            return;
+
+        if (!preferences.YouTubePlaybackTelemetryEnabled)
+            _watchHistoryPause?.SetPaused(false);
+
+        DispatchToMainThread(() =>
+        {
+            if (_disposed)
+                return;
+            OnPropertyChanged(nameof(IsWatchHistoryTrackingEnabled));
+            OnPropertyChanged(nameof(IsWatchHistoryPaused));
+            OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+        });
+    }
+
+    private void OnWatchHistoryPauseChanged(object? sender, EventArgs eventArgs)
+    {
+        if (_disposed)
+            return;
+
+        DispatchToMainThread(() =>
+        {
+            if (_disposed)
+                return;
+            OnPropertyChanged(nameof(IsWatchHistoryPaused));
+            OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
         });
     }
 
@@ -276,6 +347,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(IsProfileChecking));
         OnPropertyChanged(nameof(IsProfileRejected));
         OnPropertyChanged(nameof(IsProfileUnavailable));
+        OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -127,6 +127,20 @@ public sealed class PreferencesTests : IDisposable
     }
 
     [Fact]
+    public void YouTubePlaybackTelemetryEnabled_DefaultsToTrue_AndPersistsExplicitFalse()
+    {
+        File.WriteAllText(_tempFilePath, "{}");
+        var service = new FilePreferencesService(_tempFilePath);
+        var preferences = service.GetPreferences();
+        Assert.True(preferences.YouTubePlaybackTelemetryEnabled);
+
+        service.SavePreferences(preferences with { YouTubePlaybackTelemetryEnabled = false });
+
+        var reopened = new FilePreferencesService(_tempFilePath);
+        Assert.False(reopened.GetPreferences().YouTubePlaybackTelemetryEnabled);
+    }
+
+    [Fact]
     public void SavePreferences_PersistsConflictingFlags_WithoutSilentlyMutatingThem()
     {
         var service = new FilePreferencesService(_tempFilePath);

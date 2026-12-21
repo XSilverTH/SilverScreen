@@ -29,6 +29,13 @@ public sealed partial class AccountSignedInCardView(
             .LatestWins()
             .Owned()
             .PendingValue(null);
+
+        Bind(WatchHistorySection, w => w.Visible)
+            .From(vm => vm.IsWatchHistoryTrackingEnabled);
+
+        Bind(PauseWatchHistorySwitch, s => s.Active)
+            .From(vm => vm.IsWatchHistoryPaused)
+            .TwoWay();
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
