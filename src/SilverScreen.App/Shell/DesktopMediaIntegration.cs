@@ -262,6 +262,8 @@ public sealed class DesktopMediaIntegration(
         private Application? _gtkInhibitApp;
         private bool _gtkInhibitAttempted;
         private uint _gtkInhibitCookie;
+        private Window? _gtkInhibitWindow;
+        private GObject.SignalHandler<Gtk.Widget>? _gtkWindowDestroyHandler;
         private Func<string, uint, string, Task<PortalInhibitAttemptResult>>? _inhibitPortalAsync;
         private Func<string, string, Task<uint>>? _inhibitScreenSaverAsync;
         private bool _isPlaying;
@@ -624,6 +626,18 @@ public sealed class DesktopMediaIntegration(
                         {
                             _gtkInhibitCookie = cookie;
                             _gtkInhibitApp = app;
+                            _gtkInhibitWindow = window;
+                            GObject.SignalHandler<Gtk.Widget> onDestroy = (_, _) =>
+                            {
+                                lock (_gate)
+                                {
+                                    _gtkInhibitAttempted = false;
+                                }
+
+                                ClearGtkInhibitState();
+                            };
+                            _gtkWindowDestroyHandler = onDestroy;
+                            window.OnDestroy += onDestroy;
                         }
                         else
                         {
@@ -639,8 +653,7 @@ public sealed class DesktopMediaIntegration(
                 {
                     var cookie = _gtkInhibitCookie;
                     var app = _gtkInhibitApp;
-                    _gtkInhibitCookie = 0;
-                    _gtkInhibitApp = null;
+                    ClearGtkInhibitState();
                     try
                     {
                         app?.Uninhibit(cookie);
@@ -651,6 +664,19 @@ public sealed class DesktopMediaIntegration(
                     }
                 }
             }
+        }
+
+        private void ClearGtkInhibitState()
+        {
+            var window = _gtkInhibitWindow;
+            var handler = _gtkWindowDestroyHandler;
+            _gtkInhibitWindow = null;
+            _gtkWindowDestroyHandler = null;
+            _gtkInhibitCookie = 0;
+            _gtkInhibitApp = null;
+
+            if (window is not null && handler is not null)
+                window.OnDestroy -= handler;
         }
 
         private static async Task<PortalInhibitAttemptResult> InhibitViaPortalAsync(
