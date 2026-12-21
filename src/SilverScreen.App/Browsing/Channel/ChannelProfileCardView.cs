@@ -25,10 +25,10 @@ public sealed partial class ChannelProfileCardView(
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ChannelAvatarStack.VisibleChildName = "picture";
+                    MediaStackState.Apply(ChannelAvatarStack, state, ChannelAvatarPicture.Paintable is not null);
             });
     }
 

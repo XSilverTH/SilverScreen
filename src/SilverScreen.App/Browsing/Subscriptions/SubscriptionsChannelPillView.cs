@@ -114,22 +114,22 @@ public sealed partial class SubscriptionsChannelPillView(
             static vm => vm.State,
             state => SetSelected(IsChannelSelected(channel, state.SelectedChannel)));
 
-        AvatarStack.VisibleChildName = "placeholder";
+        MediaStackState.Reset(AvatarStack, !string.IsNullOrWhiteSpace(channel.AvatarUrl));
         Bind(AvatarPicture, p => p.Paintable)
             .FromAsync(ct => LoadAvatarAsync(channel, ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    AvatarStack.VisibleChildName = "picture";
+                    MediaStackState.Apply(AvatarStack, state, AvatarPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>
         {
             DetachContextMenu();
-            AvatarStack.VisibleChildName = "placeholder";
+            AvatarStack.VisibleChildName = MediaStackState.Loading;
             SetSelected(false);
             NameLabel.SetText(string.Empty);
             Root.TooltipText = string.Empty;

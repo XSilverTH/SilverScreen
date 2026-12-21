@@ -79,16 +79,16 @@ public sealed partial class QueueItemRowView(
             ctxBindings.Observe(static c => c.Count, _ => UpdatePositionAndPlaybackState());
         }
 
-        ThumbnailStack.VisibleChildName = "placeholder";
+        MediaStackState.Reset(ThumbnailStack, true);
         Bind(ThumbnailPicture, p => p.Paintable)
             .FromAsync(ct => LoadThumbnailAsync(item.Video, ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ThumbnailStack.VisibleChildName = "picture";
+                    MediaStackState.Apply(ThumbnailStack, state, ThumbnailPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>
@@ -96,7 +96,7 @@ public sealed partial class QueueItemRowView(
             _playNowAction = null;
             _moveUpAction = null;
             _moveDownAction = null;
-            ThumbnailStack.VisibleChildName = "placeholder";
+            ThumbnailStack.VisibleChildName = MediaStackState.Loading;
             Position.SetText(string.Empty);
             Title.SetText(string.Empty);
             Channel.SetText(string.Empty);

@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Gtk.Box DownloadJobRowView {
   orientation: horizontal;
@@ -17,21 +18,21 @@ Gtk.Box DownloadJobRowView {
     hexpand: false;
     vexpand: false;
     overflow: hidden;
-    transition-type: none;
+    transition-type: crossfade;
+    transition-duration: 150;
 
     styles [
       "downloads-row-thumb",
     ]
 
     Gtk.StackPage {
-      name: "placeholder";
+      name: "loading";
 
-      child: Gtk.Image placeholder {
-        icon-name: "folder-download-symbolic";
-        pixel-size: 18;
-        halign: center;
-        valign: center;
-        accessible-role: presentation;
+      child: Adw.Bin {
+        styles [
+          "media-skeleton",
+          "media-skeleton-row-thumb",
+        ]
       };
     }
 
@@ -42,6 +43,22 @@ Gtk.Box DownloadJobRowView {
         content-fit: cover;
         width-request: 64;
         height-request: 36;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "fallback";
+
+      child: Gtk.Image placeholder {
+        icon-name: "folder-download-symbolic";
+        pixel-size: 18;
+        halign: center;
+        valign: center;
+        accessible-role: presentation;
+
+        styles [
+          "media-fallback-icon",
+        ]
       };
     }
   }

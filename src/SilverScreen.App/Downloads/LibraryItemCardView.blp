@@ -35,17 +35,17 @@ Adw.Bin LibraryItemCardView {
       ]
 
       child: Gtk.Stack thumb_stack {
-        transition-type: none;
+        transition-type: crossfade;
+        transition-duration: 150;
 
         Gtk.StackPage {
-          name: "placeholder";
+          name: "loading";
 
-          child: Gtk.Image placeholder {
-            icon-name: "media-playback-start-symbolic";
-            pixel-size: 44;
-            halign: center;
-            valign: center;
-            accessible-role: presentation;
+          child: Adw.Bin {
+            styles [
+              "media-skeleton",
+              "media-skeleton-thumb",
+            ]
           };
         }
 
@@ -57,6 +57,22 @@ Adw.Bin LibraryItemCardView {
             height-request: 189;
             hexpand: true;
             vexpand: true;
+          };
+        }
+
+        Gtk.StackPage {
+          name: "fallback";
+
+          child: Gtk.Image placeholder {
+            icon-name: "media-playback-start-symbolic";
+            pixel-size: 44;
+            halign: center;
+            valign: center;
+            accessible-role: presentation;
+
+            styles [
+              "media-fallback-icon",
+            ]
           };
         }
       };

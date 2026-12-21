@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Gtk.Overlay VideoCardThumbnailView {
   height-request: 189;
@@ -10,16 +11,17 @@ Gtk.Overlay VideoCardThumbnailView {
   ]
 
   child: Gtk.Stack thumbnail_stack {
-    transition-type: none;
+    transition-type: crossfade;
+    transition-duration: 150;
 
     Gtk.StackPage {
-      name: "placeholder";
-      child: Gtk.Image placeholder {
-        icon-name: "media-playback-start-symbolic";
-        pixel-size: 44;
-        halign: center;
-        valign: center;
-        accessible-role: presentation;
+      name: "loading";
+
+      child: Adw.Bin {
+        styles [
+          "media-skeleton",
+          "media-skeleton-thumb",
+        ]
       };
     }
 
@@ -30,6 +32,21 @@ Gtk.Overlay VideoCardThumbnailView {
         height-request: 189;
         hexpand: true;
         vexpand: true;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "fallback";
+      child: Gtk.Image placeholder {
+        icon-name: "media-playback-start-symbolic";
+        pixel-size: 44;
+        halign: center;
+        valign: center;
+        accessible-role: presentation;
+
+        styles [
+          "media-fallback-icon",
+        ]
       };
     }
   };

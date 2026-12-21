@@ -1,0 +1,61 @@
+/* Shared async media placeholder and pulse styles */
+
+@keyframes media-skeleton-pulse {
+    0% {
+        opacity: 1.0;
+    }
+    50% {
+        opacity: 0.42;
+    }
+    100% {
+        opacity: 1.0;
+    }
+}
+
+.media-skeleton {
+    background-color: alpha(@window_fg_color, 0.10);
+    animation: media-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+.media-skeleton-circle {
+    border-radius: 9999px;
+}
+
+.media-skeleton-rounded {
+    border-radius: 8px;
+}
+
+.media-skeleton-thumb {
+    border-radius: 15px 15px 0 0;
+}
+
+.media-skeleton-row-thumb {
+    border-radius: 6px;
+}
+
+.media-avatar-stack {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 9999px;
+}
+
+.media-avatar-stack > picture,
+.media-avatar-stack > image {
+    border-radius: 9999px;
+}
+
+.media-fallback-icon {
+    opacity: 0.45;
+}
+
+.media-gif-surface {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 10px;
+}
+
+.media-gif-frame {
+    border-radius: 10px;
+}
+
+.media-gif-frame > picture {
+    border-radius: 10px;
+}

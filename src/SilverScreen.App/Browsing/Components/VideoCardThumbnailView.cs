@@ -37,7 +37,7 @@ public sealed partial class VideoCardThumbnailView(
 
         UpdateDownloadedPill(video.Id);
 
-        ThumbnailStack.VisibleChildName = "placeholder";
+        MediaStackState.Reset(ThumbnailStack, true);
         Bind(ThumbnailPicture, p => p.Paintable)
             .FromAsync(ct => LoadThumbnailAsync(video, ct))
             .LatestWins()
@@ -46,13 +46,12 @@ public sealed partial class VideoCardThumbnailView(
             .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ThumbnailStack.VisibleChildName =
-                        "picture";
+                    MediaStackState.Apply(ThumbnailStack, state, ThumbnailPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>
         {
-            ThumbnailStack.VisibleChildName = "placeholder";
+            ThumbnailStack.VisibleChildName = MediaStackState.Loading;
             Duration.SetText(string.Empty);
             WatchedProgress.SetVisible(false);
             DownloadedPill.SetVisible(false);

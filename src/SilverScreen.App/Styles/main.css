@@ -1,5 +1,6 @@
 /* Main stylesheet entry point for SilverScreen */
 
+@import url("resource:///giral/SilverScreen/Styles/_media.css");
 @import url("resource:///giral/SilverScreen/Styles/_video-card.css");
 @import url("resource:///giral/SilverScreen/Styles/_queue.css");
 @import url("resource:///giral/SilverScreen/Styles/_account.css");

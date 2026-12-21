@@ -138,16 +138,16 @@ public sealed partial class LibraryItemCardView(
 
         Card.TooltipText = $"{entry.Video.Title} — {entry.Video.DisplayChannelName}";
 
-        ThumbStack.VisibleChildName = "placeholder";
+        MediaStackState.Reset(ThumbStack, true);
         Bind(ThumbPicture, p => p.Paintable)
             .FromAsync(ct => LoadThumbnailAsync(entry, ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ThumbStack.VisibleChildName = "picture";
+                    MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>
@@ -156,7 +156,7 @@ public sealed partial class LibraryItemCardView(
             _channelPicker?.Dismiss();
             ChannelChevron.Visible = false;
             ChannelTrigger.TooltipText = null;
-            ThumbStack.VisibleChildName = "placeholder";
+            ThumbStack.VisibleChildName = MediaStackState.Loading;
         });
     }
 

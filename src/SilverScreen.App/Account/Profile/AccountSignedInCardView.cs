@@ -21,14 +21,16 @@ public sealed partial class AccountSignedInCardView(
         Bind(SignedInDisplayName, l => l.Label_)
             .From(vm => vm.DisplayName);
 
-        Bind(SignedInAvatar, a => a.Text)
-            .From(vm => vm.DisplayName);
-
-        Bind(SignedInAvatar, a => a.CustomImage)
+        Bind(SignedInAvatarPicture, a => a.CustomImage)
             .FromAsync(vm => vm.AvatarUrl, LoadAvatarAsync)
             .LatestWins()
             .Owned()
-            .PendingValue(null);
+            .PendingValue(null)
+            .OnStateChanged(state =>
+            {
+                if (!IsRetired)
+                    MediaStackState.Apply(SignedInAvatarStack, state, SignedInAvatarPicture.CustomImage is not null);
+            });
 
         Bind(WatchHistorySection, w => w.Visible)
             .From(vm => vm.IsWatchHistoryTrackingEnabled);

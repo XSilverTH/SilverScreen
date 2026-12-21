@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Gtk.Box ChannelProfileCardView {
   orientation: horizontal;
@@ -10,21 +11,22 @@ Gtk.Box ChannelProfileCardView {
     height-request: 80;
     halign: start;
     valign: start;
-    transition-type: none;
+    overflow: hidden;
+    transition-type: crossfade;
+    transition-duration: 150;
 
     styles [
       "channel-avatar",
     ]
 
     Gtk.StackPage {
-      name: "placeholder";
+      name: "loading";
 
-      child: Gtk.Image channel_avatar_placeholder {
-        icon-name: "avatar-default-symbolic";
-        pixel-size: 48;
-        halign: center;
-        valign: center;
-        accessible-role: presentation;
+      child: Adw.Bin {
+        styles [
+          "media-skeleton",
+          "media-skeleton-circle",
+        ]
       };
     }
 
@@ -37,6 +39,22 @@ Gtk.Box ChannelProfileCardView {
         height-request: 80;
         can-shrink: true;
         alternative-text: "Channel avatar";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "fallback";
+
+      child: Gtk.Image channel_avatar_placeholder {
+        icon-name: "avatar-default-symbolic";
+        pixel-size: 40;
+        halign: center;
+        valign: center;
+        accessible-role: presentation;
+
+        styles [
+          "media-fallback-icon",
+        ]
       };
     }
   }

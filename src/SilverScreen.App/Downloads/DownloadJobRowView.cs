@@ -61,16 +61,16 @@ public sealed partial class DownloadJobRowView(
         CancelButton.Visible = job.CanCancel;
         RemoveButton.Visible = job.IsFinished;
 
-        ThumbStack.VisibleChildName = "placeholder";
+        MediaStackState.Reset(ThumbStack, true);
         Bind(ThumbPicture, p => p.Paintable)
             .FromAsync(ct => LoadThumbnailAsync(job.Video, ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
                 if (!IsRetired)
-                    ThumbStack.VisibleChildName = "picture";
+                    MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
             });
     }
 

@@ -14,14 +14,56 @@ Gtk.Box AccountSignedInCardView {
     orientation: horizontal;
     spacing: 12;
 
-    Adw.Avatar signed_in_avatar {
-      size: 48;
-      text: "YouTube";
-      show-initials: true;
+    Gtk.Stack signed_in_avatar_stack {
+      width-request: 48;
+      height-request: 48;
+      halign: start;
+      valign: center;
+      overflow: hidden;
+      transition-type: crossfade;
+      transition-duration: 150;
 
       styles [
+        "media-avatar-stack",
         "account-avatar",
       ]
+
+      Gtk.StackPage {
+        name: "loading";
+
+        child: Adw.Bin {
+          styles [
+            "media-skeleton",
+            "media-skeleton-circle",
+          ]
+        };
+      }
+
+      Gtk.StackPage {
+        name: "picture";
+
+        child: Adw.Avatar signed_in_avatar_picture {
+          size: 48;
+          show-initials: false;
+          accessible-role: presentation;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "fallback";
+
+        child: Gtk.Image {
+          icon-name: "avatar-default-symbolic";
+          pixel-size: 24;
+          halign: center;
+          valign: center;
+          accessible-role: presentation;
+
+          styles [
+            "media-fallback-icon",
+          ]
+        };
+      }
     }
 
     Adw.Bin {
