@@ -127,19 +127,14 @@ public sealed class ChannelPickerPopover(
 
         _loadingBox = Box.New(Orientation.Horizontal, 8);
         _loadingBox.Halign = Align.Center;
-        _loadingBox.MarginTop = 10;
-        _loadingBox.MarginBottom = 10;
+        _loadingBox.MarginTop = 14;
+        _loadingBox.MarginBottom = 14;
         _loadingBox.Visible = false;
 
         var spinner = Adw.Spinner.New();
-        spinner.WidthRequest = 18;
-        spinner.HeightRequest = 18;
+        spinner.WidthRequest = 20;
+        spinner.HeightRequest = 20;
         _loadingBox.Append(spinner);
-
-        var loadingLabel = Label.New("Loading channels…");
-        loadingLabel.AddCssClass("dim-label");
-        loadingLabel.AddCssClass("caption");
-        _loadingBox.Append(loadingLabel);
 
         root.Append(_loadingBox);
 
@@ -251,9 +246,34 @@ public sealed class ChannelPickerPopover(
                 row.SubtitleLines = 1;
             }
 
-            var avatar = Avatar.New(AvatarPixelSize, channel.Name, true);
+            var avatarStack = Stack.New();
+            avatarStack.WidthRequest = AvatarPixelSize;
+            avatarStack.HeightRequest = AvatarPixelSize;
+            avatarStack.Valign = Align.Center;
+            avatarStack.Overflow = Overflow.Hidden;
+            avatarStack.TransitionType = StackTransitionType.Crossfade;
+            avatarStack.TransitionDuration = 150;
+            avatarStack.AddCssClass("media-avatar-stack");
+
+            var loadingBin = Bin.New();
+            loadingBin.AddCssClass("media-skeleton");
+            loadingBin.AddCssClass("media-skeleton-circle");
+            avatarStack.AddNamed(loadingBin, MediaStackState.Loading);
+
+            var avatar = Avatar.New(AvatarPixelSize, null, false);
             avatar.Valign = Align.Center;
-            row.AddPrefix(avatar);
+            avatarStack.AddNamed(avatar, MediaStackState.Picture);
+
+            var fallbackIcon = Image.NewFromIconName("avatar-default-symbolic");
+            fallbackIcon.PixelSize = 18;
+            fallbackIcon.Halign = Align.Center;
+            fallbackIcon.Valign = Align.Center;
+            fallbackIcon.AddCssClass("media-fallback-icon");
+            avatarStack.AddNamed(fallbackIcon, MediaStackState.Fallback);
+
+            var hasAvatarUrl = thumbnails is not null && !string.IsNullOrWhiteSpace(channel.AvatarUrl);
+            MediaStackState.Reset(avatarStack, hasAvatarUrl);
+            row.AddPrefix(avatarStack);
 
             var chevron = Image.NewFromIconName("go-next-symbolic");
             chevron.PixelSize = 14;
@@ -271,12 +291,12 @@ public sealed class ChannelPickerPopover(
             _rowHandlers.Add((row, handler));
             _listBox.Append(row);
 
-            if (thumbnails is not null && !string.IsNullOrWhiteSpace(channel.AvatarUrl))
-                LoadAvatarAsync(avatar, channel.AvatarUrl, cts.Token).FireAndForget(Logger);
+            if (hasAvatarUrl)
+                LoadAvatarAsync(avatarStack, avatar, channel.AvatarUrl!, cts.Token).FireAndForget(Logger);
         }
     }
 
-    private async Task LoadAvatarAsync(Avatar avatar, string avatarUrl, CancellationToken ct)
+    private async Task LoadAvatarAsync(Stack avatarStack, Avatar avatar, string avatarUrl, CancellationToken ct)
     {
         if (thumbnails is null)
             return;
@@ -285,12 +305,26 @@ public sealed class ChannelPickerPopover(
         {
             var thumbnail = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
             if (thumbnail is null || ct.IsCancellationRequested)
+            {
+                context.Async.Post(() =>
+                {
+                    if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                        avatarStack.VisibleChildName = MediaStackState.Fallback;
+                });
                 return;
+            }
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
                 thumbnail.LocalPath, AvatarDecodeSize, AvatarDecodeSize, ct).ConfigureAwait(false);
             if (pixbuf is null || ct.IsCancellationRequested)
+            {
+                context.Async.Post(() =>
+                {
+                    if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                        avatarStack.VisibleChildName = MediaStackState.Fallback;
+                });
                 return;
+            }
 
             var texture = Texture.NewForPixbuf(pixbuf);
             context.Async.Post(() =>
@@ -303,6 +337,7 @@ public sealed class ChannelPickerPopover(
 
                 _ownedTextures.Add(texture);
                 avatar.CustomImage = texture;
+                avatarStack.VisibleChildName = MediaStackState.Picture;
             });
         }
         catch (OperationCanceledException)
@@ -311,6 +346,11 @@ public sealed class ChannelPickerPopover(
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to load collaborator avatar");
+            context.Async.Post(() =>
+            {
+                if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                    avatarStack.VisibleChildName = MediaStackState.Fallback;
+            });
         }
     }
 

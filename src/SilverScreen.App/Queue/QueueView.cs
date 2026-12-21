@@ -163,7 +163,6 @@ public sealed partial class QueueView(
             state.IsVisible && viewModel.Downloads is not null && viewModel.Preferences is not null;
         QueuePlayButton.Sensitive = state.CanPlay;
         QueuePlayStack.VisibleChildName = state.IsLaunching ? "launching" : "idle";
-        QueuePlaySpinner.Spinning = state.IsLaunching;
     }
 
     private static string FormatSummary(int count, TimeSpan duration)

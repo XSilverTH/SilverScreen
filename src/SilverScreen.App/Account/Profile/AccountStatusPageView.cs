@@ -30,32 +30,34 @@ public sealed partial class AccountStatusPageView(
             case AccountProfilePresentationStatus.Checking:
                 StatusTitle.SetText("Checking your YouTube account");
                 StatusDescription.SetText("Your saved session is being verified.");
-                SetVisibility(true, true, false, false, false, true);
+                SetVisibility(true, true, true, false, false, false, true);
                 break;
             case AccountProfilePresentationStatus.Rejected:
                 StatusTitle.SetText("Sign in again");
                 StatusDescription.SetText(
                     "Your YouTube session has expired. Your saved credentials are kept until you choose to sign out.");
                 GoogleButton.AddCssClass("suggested-action");
-                SetVisibility(true, true, false, true, true, true);
+                SetVisibility(true, false, true, false, true, true, true);
                 break;
             case AccountProfilePresentationStatus.Unavailable:
                 StatusTitle.SetText("Couldn’t verify your account");
                 StatusDescription.SetText(
                     "YouTube couldn’t verify your account. Your saved session is kept. Try again.");
                 GoogleButton.RemoveCssClass("suggested-action");
-                SetVisibility(true, true, true, true, true, true);
+                SetVisibility(true, false, true, true, true, true, true);
                 break;
             case AccountProfilePresentationStatus.SignedOut:
             default:
                 GoogleButton.AddCssClass("suggested-action");
-                SetVisibility(false, false, false, true, true, false);
+                SetVisibility(false, false, false, false, true, true, false);
                 break;
         }
     }
 
-    private void SetVisibility(bool title, bool desc, bool retry, bool google, bool manual, bool signOut)
+    private void SetVisibility(bool title, bool spinner, bool desc, bool retry, bool google, bool manual, bool signOut)
     {
+        StatusHeaderBox.Visible = title || spinner;
+        StatusSpinner.Visible = spinner;
         StatusTitle.Visible = title;
         StatusDescription.Visible = desc;
         RetryButton.Visible = retry;

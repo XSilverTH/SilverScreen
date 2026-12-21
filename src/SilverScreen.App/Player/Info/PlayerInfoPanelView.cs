@@ -152,8 +152,8 @@ public sealed partial class PlayerInfoPanelView(
             PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
             PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.DisplayChannelName ?? string.Empty);
             UpdateChannelButtonState(null);
-            PlayerInfoStatusLabel.SetText("Loading video details…");
-            PlayerInfoStatusLabel.SetVisible(true);
+            PlayerInfoLoadingSpinner.SetVisible(true);
+            PlayerInfoStatusLabel.SetVisible(false);
             PlayerInfoDescriptionScroller.SetVisible(false);
             ClearMetadataSections();
         }
@@ -240,6 +240,7 @@ public sealed partial class PlayerInfoPanelView(
 
     private void ShowError(string error)
     {
+        PlayerInfoLoadingSpinner.SetVisible(false);
         PlayerInfoStatusLabel.SetText(error);
         PlayerInfoStatusLabel.SetVisible(true);
         PlayerInfoDescriptionScroller.SetVisible(false);
@@ -249,6 +250,7 @@ public sealed partial class PlayerInfoPanelView(
     private void SetInfoContent(YouTubeVideoDetails? details)
     {
         CancelAndClearMetadataAssets();
+        PlayerInfoLoadingSpinner.SetVisible(false);
 
         PlayerInfoTitleLabel.SetText(details?.Title ?? viewModel.CurrentVideo?.Title ?? "Video details");
         PlayerInfoChannelLabel.SetText(FormatChannelSubtitle(details));

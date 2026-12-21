@@ -9,6 +9,7 @@ public sealed partial class AccountManualSessionEditorView(AccountViewModel view
     : View<Box, AccountViewModel>(viewModel)
 {
     private static readonly ILogger Logger = Log.ForContext<AccountManualSessionEditorView>();
+    private bool _isSaving;
 
     public event EventHandler? EditingCompleted;
 
@@ -25,18 +26,35 @@ public sealed partial class AccountManualSessionEditorView(AccountViewModel view
 
     public void Reset()
     {
+        SetSaving(false);
         ClearBuffer();
         ManualErrorLabel.SetVisible(false);
     }
 
+    private void SetSaving(bool saving)
+    {
+        _isSaving = saving;
+        ManualEditor.Sensitive = !saving;
+        ManualCancelButton.Sensitive = !saving;
+        ManualSaveButton.Sensitive = !saving;
+        ManualSaveStack.VisibleChildName = saving ? "loading" : "idle";
+    }
+
     private void OnCancelClicked()
     {
+        if (_isSaving)
+            return;
         Reset();
         EditingCompleted?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task OnSaveClicked(CancellationToken cancellationToken)
     {
+        if (_isSaving)
+            return;
+
+        SetSaving(true);
+        ManualErrorLabel.SetVisible(false);
         try
         {
             var text = GetText();
@@ -44,6 +62,7 @@ public sealed partial class AccountManualSessionEditorView(AccountViewModel view
             {
                 if (cancellationToken.IsCancellationRequested || IsRetired)
                     return;
+                SetSaving(false);
                 ManualErrorLabel.SetText(ViewModel.ManualSessionError ?? "Could not save the session. Try again.");
                 ManualErrorLabel.SetVisible(true);
                 return;
@@ -55,6 +74,8 @@ public sealed partial class AccountManualSessionEditorView(AccountViewModel view
         catch (Exception e)
         {
             Logger.Error(e, "Failed to save manual session");
+            if (!cancellationToken.IsCancellationRequested && !IsRetired)
+                SetSaving(false);
         }
     }
 

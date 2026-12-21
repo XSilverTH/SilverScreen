@@ -131,6 +131,15 @@ Gtk.Overlay PlayerInfoPanelView {
             hexpand: true;
             vexpand: true;
 
+            Adw.Spinner player_info_loading_spinner {
+              width-request: 28;
+              height-request: 28;
+              halign: center;
+              valign: center;
+              vexpand: true;
+              visible: false;
+            }
+
             Gtk.Label player_info_status_label {
               label: "Move to the bottom edge to reveal video details.";
               xalign: 0;

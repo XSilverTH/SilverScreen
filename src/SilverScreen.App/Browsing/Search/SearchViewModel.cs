@@ -47,7 +47,7 @@ public sealed class SearchViewModel : IVideoListSource
         _engine = new PagedFeedEngine(
             FetchSearchPageAsync,
             (_, _, state) => MapStatus(state),
-            "Searching YouTube…",
+            null,
             "Loading more results…",
             new VideoListStatus("No results found", "Search results will appear here.", "system-search-symbolic"),
             "Search",
@@ -235,7 +235,7 @@ public sealed class SearchViewModel : IVideoListSource
             _engine.Reset(
                 new VideoListStatus("No results found", "Search results will appear here.", "system-search-symbolic"));
 
-        _engine.SetLoadingMessage($"Searching YouTube for “{query}”…");
+        _engine.SetLoadingMessage(null);
         await _engine.RefreshAsync(count).ConfigureAwait(false);
         return null;
     }

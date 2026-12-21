@@ -115,15 +115,11 @@ Gtk.Box QueueView {
         Gtk.StackPage {
           name: "launching";
 
-          child: Gtk.Box {
+          child: Adw.Spinner queue_play_spinner {
+            width-request: 16;
+            height-request: 16;
             halign: center;
-            spacing: 8;
-
-            Gtk.Spinner queue_play_spinner {}
-
-            Gtk.Label {
-              label: "Starting playback…";
-            }
+            valign: center;
           };
         }
       };

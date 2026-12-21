@@ -12,26 +12,11 @@ Adw.Bin VideoListView {
     Gtk.StackPage {
       name: "loading";
 
-      child: Gtk.Box video_list_loading_page {
-        orientation: vertical;
-        spacing: 12;
+      child: Adw.Spinner video_list_loading_spinner {
+        width-request: 32;
+        height-request: 32;
         halign: center;
         valign: center;
-        hexpand: true;
-        vexpand: true;
-
-        Gtk.Spinner video_list_loading_spinner {
-          spinning: true;
-          halign: center;
-        }
-
-        Gtk.Label video_list_loading_label {
-          label: "";
-
-          styles [
-            "dim-label",
-          ]
-        }
       };
     }
 
@@ -77,10 +62,10 @@ Adw.Bin VideoListView {
               "pagination-loading-pill",
             ]
 
-            Gtk.Spinner {
-              spinning: true;
+            Adw.Spinner {
               width-request: 16;
               height-request: 16;
+              valign: center;
             }
 
             Gtk.Label video_list_pagination_loading_label {

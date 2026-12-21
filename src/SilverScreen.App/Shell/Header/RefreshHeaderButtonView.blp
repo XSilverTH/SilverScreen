@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Button RefreshHeaderButtonView {
   tooltip-text: "Refresh";
@@ -21,7 +22,12 @@ Button RefreshHeaderButtonView {
     StackPage {
       name: "loading";
 
-      child: Spinner home_refresh_spinner {};
+      child: Adw.Spinner home_refresh_spinner {
+        width-request: 16;
+        height-request: 16;
+        halign: center;
+        valign: center;
+      };
     }
   };
 }

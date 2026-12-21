@@ -26,6 +26,5 @@ public sealed partial class RefreshHeaderButtonView(IShellRefreshCoordinator ref
     {
         Root.Sensitive = !isLoading;
         HomeRefreshStack.VisibleChildName = isLoading ? "loading" : "idle";
-        HomeRefreshSpinner.Spinning = isLoading;
     }
 }

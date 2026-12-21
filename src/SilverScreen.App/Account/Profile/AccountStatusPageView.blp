@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Gtk.Box AccountStatusPageView {
   orientation: vertical;
@@ -9,13 +10,26 @@ Gtk.Box AccountStatusPageView {
     "account-sign-in-actions",
   ]
 
-  Gtk.Label status_title {
-    xalign: 0;
+  Gtk.Box status_header_box {
+    orientation: horizontal;
+    spacing: 8;
     visible: false;
 
-    styles [
-      "heading",
-    ]
+    Adw.Spinner status_spinner {
+      width-request: 16;
+      height-request: 16;
+      valign: center;
+      visible: false;
+    }
+
+    Gtk.Label status_title {
+      xalign: 0;
+      visible: false;
+
+      styles [
+        "heading",
+      ]
+    }
   }
 
   Gtk.Label status_description {

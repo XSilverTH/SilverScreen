@@ -53,16 +53,7 @@ public sealed partial class AccountHeaderButtonView(
                     };
                 });
 
-        Bind(AccountAvatar, a => a.Text)
-            .From(vm => vm.HasManualSession, vm => vm.ProfileStatus, vm => vm.DisplayName,
-                static (hasManual, status, displayName) =>
-                    hasManual && status == AccountProfilePresentationStatus.Ready ? displayName : string.Empty);
-
-        Bind(AccountAvatar, a => a.ShowInitials)
-            .From(vm => vm.HasManualSession, vm => vm.ProfileStatus,
-                static (hasManual, status) => hasManual && status == AccountProfilePresentationStatus.Ready);
-
-        Bind(AccountAvatar, a => a.CustomImage)
+        Bind(AccountAvatarPicture, a => a.CustomImage)
             .FromAsync(
                 vm => vm is { HasManualSession: true, ProfileStatus: AccountProfilePresentationStatus.Ready }
                     ? vm.AvatarUrl
@@ -70,7 +61,12 @@ public sealed partial class AccountHeaderButtonView(
                 LoadAvatarAsync)
             .LatestWins()
             .Owned()
-            .PendingValue(null);
+            .PendingValue(null)
+            .OnStateChanged(state =>
+            {
+                if (!IsRetired)
+                    MediaStackState.Apply(AccountAvatarStack, state, AccountAvatarPicture.CustomImage is not null);
+            });
 
         Bind(AccountPausedBadge, i => i.Visible)
             .From(vm => vm.IsWatchHistoryPauseIndicatorVisible);
@@ -81,9 +77,9 @@ public sealed partial class AccountHeaderButtonView(
     private void UpdatePausedIndicator(bool isPaused)
     {
         if (isPaused)
-            AccountAvatar.AddCssClass("account-watch-history-paused");
+            AccountAvatarStack.AddCssClass("account-watch-history-paused");
         else
-            AccountAvatar.RemoveCssClass("account-watch-history-paused");
+            AccountAvatarStack.RemoveCssClass("account-watch-history-paused");
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)

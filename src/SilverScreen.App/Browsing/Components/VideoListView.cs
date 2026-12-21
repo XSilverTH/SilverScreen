@@ -212,16 +212,6 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
 
         if (state.IsLoading && _displayedCount == 0)
         {
-            if (string.IsNullOrWhiteSpace(state.LoadingMessage))
-            {
-                VideoListLoadingLabel.Visible = false;
-            }
-            else
-            {
-                VideoListLoadingLabel.SetText(state.LoadingMessage);
-                VideoListLoadingLabel.Visible = true;
-            }
-
             VideoListStack.VisibleChildName = "loading";
             return;
         }

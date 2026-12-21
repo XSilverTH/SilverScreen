@@ -16,14 +16,56 @@ MenuButton AccountHeaderButtonView {
     Gtk.StackPage {
       name: "avatar";
       child: Gtk.Overlay account_avatar_overlay {
-        Adw.Avatar account_avatar {
-          size: 24;
-          text: "YouTube";
-          show-initials: true;
+        Gtk.Stack account_avatar_stack {
+          width-request: 24;
+          height-request: 24;
+          halign: center;
+          valign: center;
+          overflow: hidden;
+          transition-type: crossfade;
+          transition-duration: 150;
 
           styles [
+            "media-avatar-stack",
             "account-header-avatar",
           ]
+
+          Gtk.StackPage {
+            name: "loading";
+
+            child: Adw.Bin {
+              styles [
+                "media-skeleton",
+                "media-skeleton-circle",
+              ]
+            };
+          }
+
+          Gtk.StackPage {
+            name: "picture";
+
+            child: Adw.Avatar account_avatar_picture {
+              size: 24;
+              show-initials: false;
+              accessible-role: presentation;
+            };
+          }
+
+          Gtk.StackPage {
+            name: "fallback";
+
+            child: Gtk.Image {
+              icon-name: "avatar-default-symbolic";
+              pixel-size: 16;
+              halign: center;
+              valign: center;
+              accessible-role: presentation;
+
+              styles [
+                "media-fallback-icon",
+              ]
+            };
+          }
         }
 
         [overlay]
@@ -44,9 +86,11 @@ MenuButton AccountHeaderButtonView {
 
     Gtk.StackPage {
       name: "checking";
-      child: Gtk.Image {
-        icon-name: "process-working-symbolic";
-        pixel-size: 18;
+      child: Adw.Spinner {
+        width-request: 18;
+        height-request: 18;
+        halign: center;
+        valign: center;
       };
     }
 
