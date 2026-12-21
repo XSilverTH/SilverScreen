@@ -75,7 +75,7 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         _engine = new PagedFeedEngine(
             FetchChannelPageAsync,
             (_, _, state) => MapStatus(state),
-            "Loading channel…",
+            null,
             defaultTitle: "Channel",
             clearOnRefresh: true);
 
@@ -194,7 +194,7 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             _channelGeneration++;
         }
 
-        _engine.SetLoadingMessage($"Loading {navigationState.Name}…");
+        _engine.SetLoadingMessage(null);
         _engine.RestoreSnapshot(navigationState.Feed);
     }
 
@@ -225,7 +225,13 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             _isSubscriptionBusy = true;
         }
 
-        State = State with { IsSubscriptionBusy = true };
+        var optimisticSubscribed = !currentlySubscribed;
+        lock (_lock)
+        {
+            _isSubscribed = optimisticSubscribed;
+        }
+
+        State = State with { IsSubscribed = optimisticSubscribed, IsSubscriptionBusy = true };
 
         ChannelSubscriptionResult result;
         try
@@ -236,12 +242,16 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         }
         catch (OperationCanceledException)
         {
+            bool restoredSubscribed;
             lock (_lock)
             {
                 _isSubscriptionBusy = false;
+                if (generation == _channelGeneration)
+                    _isSubscribed = currentlySubscribed;
+                restoredSubscribed = generation == _channelGeneration ? _isSubscribed : State.IsSubscribed;
             }
 
-            State = State with { IsSubscriptionBusy = false };
+            State = State with { IsSubscribed = restoredSubscribed, IsSubscriptionBusy = false };
             return;
         }
         catch (Exception ex)
@@ -256,10 +266,10 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         lock (_lock)
         {
             _isSubscriptionBusy = false;
-            if (generation == _channelGeneration && result.IsSuccess)
+            if (generation == _channelGeneration)
             {
-                _isSubscribed = result.IsSubscribed;
-                if (!string.IsNullOrWhiteSpace(result.ChannelId))
+                _isSubscribed = result.IsSuccess ? result.IsSubscribed : currentlySubscribed;
+                if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.ChannelId))
                     _channelId = result.ChannelId;
             }
 
@@ -307,7 +317,7 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         if (identityChanged)
             _engine.Reset();
 
-        _engine.SetLoadingMessage($"Loading {fallbackName}…");
+        _engine.SetLoadingMessage(null);
         await _engine.RefreshAsync(count).ConfigureAwait(false);
     }
 

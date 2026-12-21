@@ -62,6 +62,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private bool _isResolvingSource;
     private bool _isScrubbing;
     private bool _isStatsOpen;
+    private bool _isVoting;
     private string? _lastPlaybackVideoId;
     private DateTimeOffset? _lastRecoveryAt;
     private PlaybackRequest? _lastRequest;

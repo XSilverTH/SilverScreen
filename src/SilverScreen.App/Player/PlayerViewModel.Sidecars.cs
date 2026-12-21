@@ -111,12 +111,35 @@ public sealed partial class PlayerViewModel
 
     public async Task<bool> SubmitVoteAsync(VideoVote vote, CancellationToken cancellationToken = default)
     {
-        if (_disposed || CurrentVideo is not { } video || !CanVote)
+        if (_disposed || CurrentVideo is not { } video || !CanVote || _isVoting)
             return false;
 
-        var removeVote = Engagement.RatingState ==
+        var previousEngagement = Engagement;
+        var previousRating = previousEngagement.RatingState;
+        var removeVote = previousRating ==
                          (vote == VideoVote.Like ? YouTubeRatingState.Like : YouTubeRatingState.Dislike);
+        var nextRating = removeVote
+            ? YouTubeRatingState.None
+            : vote == VideoVote.Like
+                ? YouTubeRatingState.Like
+                : YouTubeRatingState.Dislike;
+
+        var optimisticLikes = previousEngagement.Engagement?.Likes;
+        if (optimisticLikes is { } likes)
+        {
+            if (previousRating == YouTubeRatingState.Like && nextRating != YouTubeRatingState.Like)
+                optimisticLikes = Math.Max(0, likes - 1);
+            else if (previousRating != YouTubeRatingState.Like && nextRating == YouTubeRatingState.Like)
+                optimisticLikes = likes + 1;
+        }
+
+        var optimisticEng = optimisticLikes is null && previousEngagement.Engagement?.Dislikes is null
+            ? previousEngagement.Engagement
+            : new VideoEngagement(optimisticLikes, previousEngagement.Engagement?.Dislikes);
+
         var version = _sidecarVersion;
+        _isVoting = true;
+        Engagement = previousEngagement with { RatingState = nextRating, Engagement = optimisticEng };
 
         bool succeeded;
         try
@@ -129,36 +152,56 @@ public sealed partial class PlayerViewModel
         }
         catch (OperationCanceledException)
         {
+            Dispatch(() =>
+            {
+                _isVoting = false;
+                if (_disposed || version != _sidecarVersion ||
+                    !string.Equals(CurrentVideo?.Id, video.Id, StringComparison.Ordinal))
+                    return;
+
+                Engagement = Engagement with
+                {
+                    RatingState = previousRating,
+                    Engagement = previousEngagement.Engagement
+                };
+            });
             return false;
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to submit vote {Vote}", vote);
-            return false;
+            succeeded = false;
         }
-
-        if (!succeeded || _disposed) return succeeded;
-
-        var nextRating = removeVote
-            ? YouTubeRatingState.None
-            : vote == VideoVote.Like
-                ? YouTubeRatingState.Like
-                : YouTubeRatingState.Dislike;
 
         Dispatch(() =>
         {
+            _isVoting = false;
             if (_disposed || version != _sidecarVersion ||
                 !string.Equals(CurrentVideo?.Id, video.Id, StringComparison.Ordinal))
                 return;
 
-            Engagement = Engagement with { RatingState = nextRating };
+            if (!succeeded)
+            {
+                Engagement = Engagement with
+                {
+                    RatingState = previousRating,
+                    Engagement = previousEngagement.Engagement
+                };
+                _dependencies.Notifications?.ShowToast(removeVote
+                    ? "Could not remove rating."
+                    : vote == VideoVote.Like
+                        ? "Could not like video."
+                        : "Could not dislike video.");
+                return;
+            }
+
             FetchVideoDetailsAsync(video.Id, version, forceRefresh: true, CancellationToken.None)
                 .FireAndForget(Logger);
             if (Engagement.RydEnabled)
                 FetchDislikesAsync(video.Id, version, CancellationToken.None).FireAndForget(Logger);
         });
 
-        return true;
+        return succeeded;
     }
 
     // --- Sidecar Loading & Evaluation ---

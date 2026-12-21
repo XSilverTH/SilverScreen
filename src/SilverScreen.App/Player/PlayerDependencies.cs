@@ -31,4 +31,5 @@ public sealed record PlayerDependencies(
     IThumbnailService Thumbnails,
     ILibraryService? Library = null,
     IDownloadService? Downloads = null,
-    AccountViewModel? Account = null);
+    AccountViewModel? Account = null,
+    INotificationService? Notifications = null);
