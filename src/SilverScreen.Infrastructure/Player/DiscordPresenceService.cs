@@ -337,6 +337,8 @@ internal static class DiscordPresenceFormatter
 {
     private const int DiscordTextLimit = 128;
     private const int AssetKeyLimit = 256;
+    private const int AssetKeyProxyOverhead = 76;
+    private const int MaxAssetImageUrlLength = AssetKeyLimit - AssetKeyProxyOverhead;
     private const int ButtonUrlLimit = 512;
 
     internal static RichPresence Format(PlaybackRequest request, PlaybackPresenceState playback)
@@ -375,10 +377,10 @@ internal static class DiscordPresenceFormatter
             };
         }
 
-        if (IsHttpUrlWithinLimit(video.ThumbnailUrl, AssetKeyLimit))
+        if (TryGetAssetImageUrl(video.ThumbnailUrl, out var thumbnailUrl))
             presence.Assets = new Assets
             {
-                LargeImageKey = video.ThumbnailUrl,
+                LargeImageKey = thumbnailUrl,
                 LargeImageText = title
             };
 
@@ -401,6 +403,36 @@ internal static class DiscordPresenceFormatter
     private static TimeSpan ScaleForSpeed(TimeSpan value, double speed)
     {
         return TimeSpan.FromTicks((long)(value.Ticks / speed));
+    }
+
+    private static bool TryGetAssetImageUrl(string? value, out string url)
+    {
+        url = string.Empty;
+        if (string.IsNullOrWhiteSpace(value)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return false;
+
+        // Discord echoes external image URLs back as "mp:external/<hash>/<scheme>/<host>/...",
+        // which adds ~54+ characters and causes SharpDiscordRPC's 256-char Assets.LargeImageKey
+        // setter to throw StringOutOfRangeException during response deserialization.
+        if (value.Length <= MaxAssetImageUrlLength)
+        {
+            url = value;
+            return true;
+        }
+
+        if (uri.Host.Equals("i.ytimg.com", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(uri.Query))
+        {
+            var stripped = uri.GetLeftPart(UriPartial.Path);
+            if (stripped.Length <= MaxAssetImageUrlLength)
+            {
+                url = stripped;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsHttpUrlWithinLimit(string? value, int limit)

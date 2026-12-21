@@ -37,7 +37,14 @@
     min-width: 13px;
     min-height: 13px;
     padding: 1px;
-    margin-end: -3px;
     margin-bottom: -3px;
     box-shadow: 0 0 0 1.5px @headerbar_bg_color;
+}
+
+.account-paused-badge:dir(ltr) {
+    margin-right: -3px;
+}
+
+.account-paused-badge:dir(rtl) {
+    margin-left: -3px;
 }

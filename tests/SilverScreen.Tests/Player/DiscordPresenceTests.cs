@@ -122,6 +122,36 @@ public sealed class DiscordPresenceTests
         Assert.Equal(pausedAt.AddSeconds(-43).UtcDateTime, resumed.Timestamps!.Start);
     }
 
+    [Fact]
+    public void LongYouTubeThumbnailUrlStripsQueryToStayWithinProxyLimit()
+    {
+        var baseUrl = "https://i.ytimg.com/vi/abc123_X-yZ/hqdefault.jpg";
+        var longUrl = $"{baseUrl}?sqp={new string('a', 120)}&rs={new string('b', 40)}";
+        var request = new PlaybackRequest([
+            new VideoSummary("abc123_X-yZ", "Video abc123_X-yZ", "Test Channel", TimeSpan.FromMinutes(3),
+                longUrl, false)
+        ]);
+
+        var presence = DiscordPresenceFormatter.Format(request, PlayingState());
+
+        Assert.NotNull(presence.Assets);
+        Assert.Equal(baseUrl, presence.Assets!.LargeImageKey);
+    }
+
+    [Fact]
+    public void LongNonYouTubeThumbnailUrlIsOmittedToAvoidProxyOverflow()
+    {
+        var longUrl = $"https://example.com/images/{new string('x', 190)}.jpg";
+        var request = new PlaybackRequest([
+            new VideoSummary("abc123_X-yZ", "Video abc123_X-yZ", "Test Channel", TimeSpan.FromMinutes(3),
+                longUrl, false)
+        ]);
+
+        var presence = DiscordPresenceFormatter.Format(request, PlayingState());
+
+        Assert.Null(presence.Assets);
+    }
+
     private static PlaybackPresenceState PlayingState(DateTimeOffset? observedAt = null)
     {
         return new PlaybackPresenceState(0, TimeSpan.Zero, TimeSpan.FromMinutes(3), false, 1,
