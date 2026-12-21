@@ -12,6 +12,12 @@ namespace SilverScreen.Player.Surface;
 [View(Composable = true)]
 public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<GraphicsOffload>
 {
+    private const long DefaultRefreshIntervalUs = 16_667;
+    private const long PostVsyncWakeBiasUs = 500;
+
+    private uint _renderTickId;
+    private uint _renderTimeoutId;
+    private long _scheduledTargetUs;
     private int _surfacePixelHeight;
     private int _surfacePixelWidth;
 
@@ -43,6 +49,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
         Lifetime.OnRetire(() =>
         {
+            CancelScheduledRender();
             viewModel.Engine.RenderRequested -= OnRenderRequested;
             primaryClick.OnPressed -= onPrimaryPressed;
             PlayerSurface.RemoveController(primaryClick);
@@ -92,8 +99,185 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
     private void OnRenderRequested(object? sender, EventArgs args)
     {
-        if (!IsRetired)
+        if (IsRetired)
+            return;
+
+        CancelScheduledRender();
+
+        if (!IsRendererReady || !PlayerSurface.GetRealized())
+        {
             PlayerSurface.QueueRender();
+            return;
+        }
+
+        PlayerSurface.MakeCurrent();
+        if (PlayerSurface.GetError() is not null)
+        {
+            PlayerSurface.QueueRender();
+            return;
+        }
+
+        var delayUs = viewModel.Engine.GetNextFrameDelayMicroseconds();
+        if (!delayUs.HasValue || delayUs.Value <= 0)
+        {
+            PlayerSurface.QueueRender();
+            return;
+        }
+
+        var frameClock = PlayerSurface.GetFrameClock();
+        if (frameClock is null)
+        {
+            PlayerSurface.QueueRender();
+            return;
+        }
+
+        var nowUs = GLib.Functions.GetMonotonicTime();
+        var targetUs = nowUs + delayUs.Value;
+        frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
+
+        var schedule = ComputeFrameSchedule(nowUs, targetUs, refreshIntervalUs, nextPresentationUs);
+        switch (schedule.Kind)
+        {
+            case FrameScheduleKind.RenderNow:
+                PlayerSurface.QueueRender();
+                break;
+            case FrameScheduleKind.WaitTimeout:
+                _scheduledTargetUs = targetUs;
+                _renderTimeoutId = GLib.Functions.TimeoutAdd(
+                    GLib.Constants.PRIORITY_DEFAULT,
+                    schedule.DelayMs,
+                    OnScheduledRenderTimeout);
+                break;
+            case FrameScheduleKind.WaitNextTick:
+                _scheduledTargetUs = targetUs;
+                _renderTickId = PlayerSurface.AddTickCallback(OnScheduledRenderTick);
+                break;
+        }
+    }
+
+    private bool OnScheduledRenderTimeout()
+    {
+        _renderTimeoutId = 0;
+        if (IsRetired || !IsRendererReady)
+            return false;
+
+        var frameClock = PlayerSurface.GetFrameClock();
+        if (frameClock is null)
+        {
+            _scheduledTargetUs = 0;
+            PlayerSurface.QueueRender();
+            return false;
+        }
+
+        var nowUs = GLib.Functions.GetMonotonicTime();
+        frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
+        var schedule = ComputeFrameSchedule(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs);
+
+        if (schedule.Kind == FrameScheduleKind.RenderNow)
+        {
+            _scheduledTargetUs = 0;
+            PlayerSurface.QueueRender();
+            return false;
+        }
+
+        if (schedule.Kind == FrameScheduleKind.WaitTimeout && schedule.DelayMs > 1)
+        {
+            _renderTimeoutId = GLib.Functions.TimeoutAdd(
+                GLib.Constants.PRIORITY_DEFAULT,
+                schedule.DelayMs,
+                OnScheduledRenderTimeout);
+            return false;
+        }
+
+        _renderTickId = PlayerSurface.AddTickCallback(OnScheduledRenderTick);
+        return false;
+    }
+
+    private bool OnScheduledRenderTick(Widget widget, Gdk.FrameClock frameClock)
+    {
+        if (IsRetired || !IsRendererReady)
+        {
+            _renderTickId = 0;
+            _scheduledTargetUs = 0;
+            return false;
+        }
+
+        var nowUs = GLib.Functions.GetMonotonicTime();
+        frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
+        var predictedPresentationUs = frameClock.GetCurrentTimings()?.GetPredictedPresentationTime() ?? 0;
+        if (predictedPresentationUs > nowUs)
+            nextPresentationUs = predictedPresentationUs;
+
+        if (ShouldRenderOnTick(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs))
+        {
+            _renderTickId = 0;
+            _scheduledTargetUs = 0;
+            PlayerSurface.QueueRender();
+            return false;
+        }
+
+        return true;
+    }
+
+    private void CancelScheduledRender()
+    {
+        if (_renderTimeoutId != 0)
+        {
+            GLib.Functions.SourceRemove(_renderTimeoutId);
+            _renderTimeoutId = 0;
+        }
+
+        if (_renderTickId != 0)
+        {
+            PlayerSurface.RemoveTickCallback(_renderTickId);
+            _renderTickId = 0;
+        }
+
+        _scheduledTargetUs = 0;
+    }
+
+    internal enum FrameScheduleKind
+    {
+        RenderNow,
+        WaitTimeout,
+        WaitNextTick
+    }
+
+    internal readonly record struct FrameScheduleDecision(FrameScheduleKind Kind, uint DelayMs = 0);
+
+    internal static FrameScheduleDecision ComputeFrameSchedule(
+        long nowUs,
+        long targetUs,
+        long refreshIntervalUs,
+        long nextPresentationUs)
+    {
+        var refresh = refreshIntervalUs > 0 ? refreshIntervalUs : DefaultRefreshIntervalUs;
+        var nextPres = nextPresentationUs > nowUs ? nextPresentationUs : nowUs + refresh;
+
+        if (targetUs <= nowUs || targetUs <= nextPres + refresh / 2)
+            return new FrameScheduleDecision(FrameScheduleKind.RenderNow);
+
+        var steps = Math.Max(1L, (long)Math.Round((targetUs - nextPres) / (double)refresh));
+        var bestPresentationUs = nextPres + steps * refresh;
+        var wakeAtUs = bestPresentationUs - refresh + PostVsyncWakeBiasUs;
+        var waitUs = wakeAtUs - nowUs;
+
+        if (waitUs <= 1000)
+            return new FrameScheduleDecision(FrameScheduleKind.WaitNextTick);
+
+        var delayMs = (uint)Math.Max(1L, waitUs / 1000);
+        return new FrameScheduleDecision(FrameScheduleKind.WaitTimeout, delayMs);
+    }
+
+    internal static bool ShouldRenderOnTick(
+        long nowUs,
+        long targetUs,
+        long refreshIntervalUs,
+        long nextPresentationUs)
+    {
+        var refresh = refreshIntervalUs > 0 ? refreshIntervalUs : DefaultRefreshIntervalUs;
+        var nextPres = nextPresentationUs > nowUs ? nextPresentationUs : nowUs + refresh;
+        return targetUs <= nowUs || targetUs <= nextPres + refresh / 2;
     }
 
     private void OnSurfaceResize(GLArea.ResizeSignalArgs args)
@@ -118,6 +302,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
     private void OnSurfaceUnrealize()
     {
+        CancelScheduledRender();
         PlayerSurface.MakeCurrent();
         viewModel.Engine.ShutdownRenderer();
         IsRendererReady = false;
@@ -128,6 +313,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
     private bool OnSurfaceRender()
     {
+        CancelScheduledRender();
         if (IsRetired || !IsRendererReady)
             return false;
 

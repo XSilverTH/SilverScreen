@@ -191,6 +191,71 @@ public sealed partial class MpvEngine : IMpvEngine
         }
     }
 
+    public long? GetNextFrameDelayMicroseconds()
+    {
+        if (IsDisposing) return null;
+
+        nint renderContext;
+        nint handle;
+        bool hasMedia;
+        lock (_gate)
+        {
+            renderContext = _renderContext;
+            handle = _handle;
+            hasMedia = _state.HasMedia;
+        }
+
+        if (renderContext == 0 || handle == 0 || !hasMedia)
+            return null;
+
+        if (!Native.TryGetNextFrameInfo(renderContext, out var info))
+            return null;
+
+        if ((info.Flags & LibMpvRenderFrameInfoFlags.Present) == 0 ||
+            (info.Flags & LibMpvRenderFrameInfoFlags.Redraw) != 0 ||
+            info.TargetTime <= 0)
+            return null;
+
+        var nowUs = Native.GetTimeUs(handle);
+        long? nowNs = Native.TryGetTimeNs(handle, out var currentNs) ? currentNs : null;
+        return ComputeTargetDelayMicroseconds(info.TargetTime, nowUs, nowNs);
+    }
+
+    internal static long? ComputeTargetDelayMicroseconds(long targetTime, long nowUs, long? nowNs)
+    {
+        const long maxReasonableDelayUs = 250_000;
+        const long unitMatchWindowUs = 500_000;
+
+        if (targetTime <= 0)
+            return null;
+
+        long delayUs;
+        if (nowNs.HasValue)
+        {
+            // libmpv 2.x returns target_time in nanoseconds (mpv_get_time_ns), whereas
+            // older libmpv 1.x returns microseconds (mpv_get_time_us). Compare against both
+            // clocks so either ABI produces the true delta without stalling.
+            var deltaFromNsUs = (targetTime - nowNs.Value) / 1000;
+            var deltaFromUs = targetTime - nowUs;
+
+            if (Math.Abs(deltaFromNsUs) <= unitMatchWindowUs &&
+                Math.Abs(deltaFromNsUs) <= Math.Abs(deltaFromUs))
+                delayUs = deltaFromNsUs;
+            else if (Math.Abs(deltaFromUs) <= unitMatchWindowUs)
+                delayUs = deltaFromUs;
+            else
+                return null;
+        }
+        else
+        {
+            delayUs = targetTime - nowUs;
+            if (Math.Abs(delayUs) > unitMatchWindowUs)
+                return null;
+        }
+
+        return delayUs <= 0 ? null : Math.Min(delayUs, maxReasonableDelayUs);
+    }
+
     public void Render(int width, int height)
     {
         if (width <= 0 || height <= 0 || IsDisposing) return;

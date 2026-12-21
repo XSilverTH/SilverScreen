@@ -461,6 +461,7 @@ public sealed class PlayerViewModelTests : IDisposable
         public void RaiseRender() => RenderRequested?.Invoke(this, EventArgs.Empty);
 
         public void InitializeRenderer() { }
+        public long? GetNextFrameDelayMicroseconds() => null;
         public void Render(int width, int height) { }
         public void ShutdownRenderer() { }
         public void Load(MpvMediaSource source) => LoadedSources.Add(source);

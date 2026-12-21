@@ -69,6 +69,7 @@ public interface IMpvEngine : IDisposable
     event EventHandler<TimeSpan>? StreamDelayDetected;
 
     void InitializeRenderer();
+    long? GetNextFrameDelayMicroseconds();
     void Render(int width, int height);
     void ShutdownRenderer();
 

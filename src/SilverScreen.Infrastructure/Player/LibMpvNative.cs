@@ -100,6 +100,23 @@ internal readonly struct LibMpvOpenGlInitParams(nint getProcAddress, nint getPro
     public readonly nint GetProcAddressContext = getProcAddressContext;
 }
 
+[Flags]
+internal enum LibMpvRenderFrameInfoFlags : ulong
+{
+    None = 0,
+    Present = 1UL << 0,
+    Redraw = 1UL << 1,
+    Repeat = 1UL << 2,
+    BlockVsync = 1UL << 3
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct LibMpvRenderFrameInfo(LibMpvRenderFrameInfoFlags flags, long targetTime)
+{
+    public readonly LibMpvRenderFrameInfoFlags Flags = flags;
+    public readonly long TargetTime = targetTime;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct LibMpvOpenGlFbo(int fbo, int width, int height, int internalFormat)
 {
@@ -138,6 +155,9 @@ internal interface ILibMpvNativeApi : IDisposable
     int RequestLogMessages(nint handle, string minLevel);
     int CreateRenderContext(out nint context, nint handle);
     void SetRenderUpdateCallback(nint context, nint callback, nint callbackData);
+    bool TryGetNextFrameInfo(nint context, out LibMpvRenderFrameInfo info);
+    long GetTimeUs(nint handle);
+    bool TryGetTimeNs(nint handle, out long timeNs);
     int GetFramebufferBinding();
     void ClearFramebuffer();
     int Render(nint context, int framebuffer, int width, int height);
@@ -174,6 +194,9 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     private readonly delegate* unmanaged[Cdecl]<nint, void> _free;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _freeRenderContext;
     private readonly delegate* unmanaged[Cdecl]<nint, byte*, byte*> _getPropertyString;
+    private readonly delegate* unmanaged[Cdecl]<nint, LibMpvRenderParam, int> _getRenderContextInfo;
+    private readonly delegate* unmanaged[Cdecl]<nint, long> _getTimeNs;
+    private readonly delegate* unmanaged[Cdecl]<nint, long> _getTimeUs;
     private readonly delegate* unmanaged[Cdecl]<byte*, nint> _glxGetProcAddress;
     private readonly delegate* unmanaged[Cdecl]<nint, int> _initialize;
     private readonly delegate* unmanaged[Cdecl]<nint, ulong, byte*, LibMpvFormat, int> _observeProperty;
@@ -237,6 +260,11 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
                     "mpv_render_context_create");
             _setRenderUpdateCallback =
                 (delegate* unmanaged[Cdecl]<nint, nint, nint, void>)GetExport("mpv_render_context_set_update_callback");
+            _getRenderContextInfo =
+                (delegate* unmanaged[Cdecl]<nint, LibMpvRenderParam, int>)GetExport("mpv_render_context_get_info");
+            _getTimeUs = (delegate* unmanaged[Cdecl]<nint, long>)GetExport("mpv_get_time_us");
+            if (NativeLibrary.TryGetExport(_mpvLibrary, "mpv_get_time_ns", out var getTimeNsExport))
+                _getTimeNs = (delegate* unmanaged[Cdecl]<nint, long>)getTimeNsExport;
             _render = (delegate* unmanaged[Cdecl]<nint, LibMpvRenderParam*, int>)GetExport("mpv_render_context_render");
             _freeRenderContext = (delegate* unmanaged[Cdecl]<nint, void>)GetExport("mpv_render_context_free");
             _destroy = (delegate* unmanaged[Cdecl]<nint, void>)GetExport("mpv_terminate_destroy");
@@ -432,6 +460,38 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         _setRenderUpdateCallback(context, callback, callbackData);
     }
 
+    public bool TryGetNextFrameInfo(nint context, out LibMpvRenderFrameInfo info)
+    {
+        info = default;
+        if (context == 0 || _getRenderContextInfo == null)
+            return false;
+
+        LibMpvRenderFrameInfo nativeInfo = default;
+        var param = new LibMpvRenderParam(11, (nint)(&nativeInfo));
+        if (_getRenderContextInfo(context, param) < 0)
+            return false;
+
+        info = nativeInfo;
+        return true;
+    }
+
+    public long GetTimeUs(nint handle)
+    {
+        return handle != 0 && _getTimeUs != null ? _getTimeUs(handle) : 0;
+    }
+
+    public bool TryGetTimeNs(nint handle, out long timeNs)
+    {
+        if (handle != 0 && _getTimeNs != null)
+        {
+            timeNs = _getTimeNs(handle);
+            return true;
+        }
+
+        timeNs = 0;
+        return false;
+    }
+
     public int GetFramebufferBinding()
     {
         var function = _glGetIntegerv;
@@ -488,10 +548,12 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     {
         var fbo = new LibMpvOpenGlFbo(framebuffer, width, height, 0);
         var flipY = 1;
-        var parameters = stackalloc LibMpvRenderParam[3];
+        var blockForTargetTime = 0;
+        var parameters = stackalloc LibMpvRenderParam[4];
         parameters[0] = new LibMpvRenderParam(3, (nint)(&fbo));
         parameters[1] = new LibMpvRenderParam(4, (nint)(&flipY));
-        parameters[2] = new LibMpvRenderParam(0, 0);
+        parameters[2] = new LibMpvRenderParam(12, (nint)(&blockForTargetTime));
+        parameters[3] = new LibMpvRenderParam(0, 0);
         return _render(context, parameters);
     }
 

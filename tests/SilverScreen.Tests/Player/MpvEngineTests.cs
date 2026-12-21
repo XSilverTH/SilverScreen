@@ -254,6 +254,61 @@ public sealed class MpvEngineTests
             TimeSpan.FromSeconds(2)));
     }
 
+    [Fact]
+    public void GetNextFrameDelayMicroseconds_ReturnsDelayForTimedPresentFrame_AndNullForRedrawOrIdle()
+    {
+        var native = new RecordingNative
+        {
+            TimeUs = 10_000_000,
+            TimeNs = 10_000_000_000,
+            NextFrameInfo = new LibMpvRenderFrameInfo(LibMpvRenderFrameInfoFlags.Present, 10_032_500_000)
+        };
+        using var engine = new MpvEngine(native, static action => action());
+
+        engine.InitializeRenderer();
+        // Before media is loaded (HasMedia == false), should render immediately (null).
+        Assert.Null(engine.GetNextFrameDelayMicroseconds());
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+
+        // Timed frame in libmpv 2.x nanoseconds -> 32,500 us delay.
+        Assert.Equal(32_500, engine.GetNextFrameDelayMicroseconds());
+
+        // Redraw frame -> immediate (null).
+        native.NextFrameInfo = new LibMpvRenderFrameInfo(
+            LibMpvRenderFrameInfoFlags.Present | LibMpvRenderFrameInfoFlags.Redraw,
+            10_032_500_000);
+        Assert.Null(engine.GetNextFrameDelayMicroseconds());
+
+        // No frame present -> immediate (null).
+        native.NextFrameInfo = new LibMpvRenderFrameInfo(LibMpvRenderFrameInfoFlags.None, 0);
+        Assert.Null(engine.GetNextFrameDelayMicroseconds());
+
+        // Target time 0 -> immediate (null).
+        native.NextFrameInfo = new LibMpvRenderFrameInfo(LibMpvRenderFrameInfoFlags.Present, 0);
+        Assert.Null(engine.GetNextFrameDelayMicroseconds());
+    }
+
+    [Theory]
+    [InlineData(10_033_000_000L, 10_000_000L, 10_000_000_000L, 33_000L)] // libmpv 2.x nanoseconds
+    [InlineData(10_033_000L, 10_000_000L, null, 33_000L)]               // libmpv 1.x microseconds (no get_time_ns)
+    [InlineData(10_033_000L, 10_000_000L, 10_000_000_000L, 33_000L)]    // target_time in us while get_time_ns exists
+    [InlineData(9_995_000_000L, 10_000_000L, 10_000_000_000L, null)]    // overdue frame -> immediate
+    [InlineData(0L, 10_000_000L, 10_000_000_000L, null)]                // zero target -> immediate
+    [InlineData(10_400_000_000L, 10_000_000L, 10_000_000_000L, 250_000L)] // clamped to 250ms max
+    [InlineData(99_000_000_000L, 10_000_000L, 10_000_000_000L, null)]   // out-of-range -> immediate
+    public void ComputeTargetDelayMicroseconds_HandlesClockUnitsAndBounds(
+        long targetTime,
+        long nowUs,
+        long? nowNs,
+        long? expectedDelayUs)
+    {
+        Assert.Equal(expectedDelayUs, MpvEngine.ComputeTargetDelayMicroseconds(targetTime, nowUs, nowNs));
+    }
+
     private static void SendEvent<T>(MpvEngine engine, LibMpvEventId eventId, T data) where T : struct
     {
         var pointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<T>());
@@ -402,8 +457,37 @@ public sealed class MpvEngineTests
         }
 
         public string ErrorString(int error) => $"error {error}";
+        public LibMpvRenderFrameInfo? NextFrameInfo { get; set; }
+        public long TimeUs { get; set; }
+        public long? TimeNs { get; set; }
         public int CreateRenderContext(out nint renderContext, nint mpvHandle) { renderContext = 99; return 0; }
         public void SetRenderUpdateCallback(nint renderContext, nint callback, nint context) { }
+        public bool TryGetNextFrameInfo(nint context, out LibMpvRenderFrameInfo info)
+        {
+            if (NextFrameInfo.HasValue)
+            {
+                info = NextFrameInfo.Value;
+                return true;
+            }
+
+            info = default;
+            return false;
+        }
+
+        public long GetTimeUs(nint handle) => TimeUs;
+
+        public bool TryGetTimeNs(nint handle, out long timeNs)
+        {
+            if (TimeNs.HasValue)
+            {
+                timeNs = TimeNs.Value;
+                return true;
+            }
+
+            timeNs = 0;
+            return false;
+        }
+
         public int Render(nint renderContext, int framebuffer, int width, int height) => 0;
         public void FreeRenderContext(nint renderContext) { }
         public int GetFramebufferBinding() => 0;
