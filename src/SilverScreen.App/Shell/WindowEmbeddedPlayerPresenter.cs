@@ -15,6 +15,7 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
     private EventHandler? _playbackStateChanged;
 
     public bool HasMedia => _attached?.HasMedia ?? false;
+    public bool HasActiveSession => _attached?.HasActiveSession ?? false;
     public bool IsPaused => _attached?.IsPaused ?? true;
     public bool IsEnded => _attached?.IsEnded ?? false;
 
@@ -85,6 +86,16 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
 
         _attached = embeddedPlayer;
         embeddedPlayer.PlaybackStateChanged += OnInnerPlaybackStateChanged;
+        _playbackStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void DetachView()
+    {
+        if (_attached is null)
+            return;
+
+        _attached.PlaybackStateChanged -= OnInnerPlaybackStateChanged;
+        _attached = null;
         _playbackStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

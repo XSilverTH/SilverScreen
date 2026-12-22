@@ -22,6 +22,7 @@ Adw.OverlaySplitView EmbeddedPlayerView {
     sidebar: SilverScreen.QueueView player_queue_sidebar_host {
       hexpand: false;
       vexpand: true;
+      lazy: true;
     };
 
     content: Gtk.Overlay player_overlay {
