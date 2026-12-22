@@ -16,7 +16,8 @@ public sealed partial class VideoCardThumbnailView(
 {
     private const int CardWidth = 336, ThumbnailHeight = 189;
     private static readonly ILogger Logger = Log.ForContext<VideoCardThumbnailView>();
-    private static readonly SemaphoreSlim DecodeSemaphore = new(4, 4);
+    private static readonly int MaxConcurrentDecodes = Math.Clamp(Environment.ProcessorCount, 4, 8);
+    private static readonly SemaphoreSlim DecodeSemaphore = new(MaxConcurrentDecodes, MaxConcurrentDecodes);
 
     protected override void OnInitialized()
     {

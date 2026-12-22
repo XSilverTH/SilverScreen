@@ -178,6 +178,10 @@ public sealed class YoutubeApiChannelService(
                 cancellationToken).ConfigureAwait(false);
 
             UpdateSubscribedChannelsCache(client, resolvedChannelId.Value, subscribe);
+            if (_metadataCache.TryGetValue(resolvedChannelId.Value, out var existingMetadata) &&
+                ReferenceEquals(existingMetadata.Client, client))
+                _metadataCache.Set(resolvedChannelId.Value, existingMetadata with { IsSubscribed = subscribe },
+                    MetadataCacheTtl);
             _firstPageCache.Clear();
 
             return new ChannelSubscriptionResult(true, subscribe, null, resolvedChannelId.Value);
@@ -272,18 +276,25 @@ public sealed class YoutubeApiChannelService(
                 return cachedPage.Page;
 
             CachedChannelMetadata? metadata;
-            HashSet<string>? subscribedChannelIds;
             if (!_metadataCache.TryGetValue(channelKey, out metadata) ||
                 !ReferenceEquals(metadata.Client, client))
             {
-                var metadataTask = client.Channels.GetAsync(channelReference, CancellationToken.None);
-                var videosTask = client.Channels.GetVideosPageAsync(channelReference, apiSort, CancellationToken.None);
-                var subscribedTask = GetSubscribedChannelIdsAsync(client);
-                await Task.WhenAll(metadataTask, videosTask, subscribedTask).ConfigureAwait(false);
+                // Fetch the videos tab first: YoutubeAPI populates its internal channel metadata cache
+                // from the same browse response header, making the subsequent Channels.GetAsync call
+                // a zero-latency cache hit instead of a duplicate browse round-trip.
+                var videosPage = await client.Channels
+                    .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None)
+                    .ConfigureAwait(false);
+                var apiMetadata = await client.Channels
+                    .GetAsync(channelReference, CancellationToken.None)
+                    .ConfigureAwait(false);
 
-                var apiMetadata = await metadataTask.ConfigureAwait(false);
-                var videosPage = await videosTask.ConfigureAwait(false);
-                subscribedChannelIds = await subscribedTask.ConfigureAwait(false);
+                var isSubscribed = apiMetadata.IsSubscribed;
+                if (isSubscribed is null)
+                {
+                    var subscribedChannelIds = await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false);
+                    isSubscribed = subscribedChannelIds?.Contains(apiMetadata.Id.Value);
+                }
 
                 metadata = new CachedChannelMetadata(
                     client,
@@ -291,10 +302,12 @@ public sealed class YoutubeApiChannelService(
                     apiMetadata.Title,
                     string.IsNullOrWhiteSpace(apiMetadata.Description) ? null : apiMetadata.Description,
                     ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Thumbnails),
-                    apiMetadata.SubscriberCount);
+                    apiMetadata.SubscriberCount,
+                    isSubscribed);
                 _metadataCache.Set(channelKey, metadata, MetadataCacheTtl);
+                if (!string.Equals(channelKey, metadata.ChannelId, StringComparison.Ordinal))
+                    _metadataCache.Set(metadata.ChannelId, metadata, MetadataCacheTtl);
 
-                var isSubscribed = subscribedChannelIds?.Contains(metadata.ChannelId);
                 var page = BuildChannelPage(
                     channelUrl,
                     string.IsNullOrWhiteSpace(metadata.Title) ? fallbackName : metadata.Title,
@@ -310,14 +323,16 @@ public sealed class YoutubeApiChannelService(
             }
             else
             {
-                var videosTask = client.Channels
-                    .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None);
-                var subscribedTask = GetSubscribedChannelIdsAsync(client);
-                await Task.WhenAll(videosTask, subscribedTask).ConfigureAwait(false);
+                var videosPage = await client.Channels
+                    .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None)
+                    .ConfigureAwait(false);
+                var isSubscribed = metadata.IsSubscribed;
+                if (isSubscribed is null)
+                {
+                    var subscribedChannelIds = await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false);
+                    isSubscribed = subscribedChannelIds?.Contains(metadata.ChannelId);
+                }
 
-                var videosPage = await videosTask.ConfigureAwait(false);
-                subscribedChannelIds = await subscribedTask.ConfigureAwait(false);
-                var isSubscribed = subscribedChannelIds?.Contains(metadata.ChannelId);
                 var page = BuildChannelPage(
                     channelUrl,
                     string.IsNullOrWhiteSpace(metadata.Title) ? fallbackName : metadata.Title,
@@ -503,7 +518,8 @@ public sealed class YoutubeApiChannelService(
         string Title,
         string? Description,
         string? AvatarUrl,
-        long? SubscriberCount);
+        long? SubscriberCount,
+        bool? IsSubscribed = null);
 
     private sealed record CachedFirstPage(YouTubeClient Client, ChannelPage Page);
 

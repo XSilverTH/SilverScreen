@@ -68,6 +68,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private PlaybackRequest? _lastRequest;
     private PlayerLoadingState _loading = PlayerLoadingState.Idle;
     private bool _pendingLoadWhenRendererReady;
+    private MpvMediaSource? _pendingSourceForRenderer;
+    private long _pendingSourceVersion;
     private long _playbackId;
     private bool _playbackProgressLoaded;
     private MpvState _playbackState = MpvState.Idle;
@@ -364,6 +366,17 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     public void NotifyRendererReady()
     {
         _isRendererReady = true;
+
+        if (_pendingSourceForRenderer is { } pendingSource && _pendingSourceVersion == _sourceVersion)
+        {
+            _pendingSourceForRenderer = null;
+            _pendingLoadWhenRendererReady = false;
+            _engine.Load(pendingSource);
+            UpdateLoadingState();
+            return;
+        }
+
+        _pendingSourceForRenderer = null;
         if (!_pendingLoadWhenRendererReady || Request is null || CurrentVideo is null)
             return;
 
@@ -829,10 +842,10 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         RegisterChromeActivity();
         PresentRequested?.Invoke();
 
-        if (_isRendererReady)
-            StartLoadCurrentItem();
-        else
-            _pendingLoadWhenRendererReady = true;
+        // Start resolving the stream immediately so YouTube network latency overlaps with
+        // GTK GLArea realization and libmpv renderer initialization.
+        _pendingLoadWhenRendererReady = !_isRendererReady;
+        StartLoadCurrentItem();
 
         PlaybackStateChanged?.Invoke();
     }
@@ -913,10 +926,24 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             {
                 case PlaybackSourceLoadResult.Success(var source, var resolved):
                     _currentResolvedMedia = resolved;
-                    _engine.Load(source);
+                    if (_isRendererReady)
+                    {
+                        _pendingSourceForRenderer = null;
+                        _pendingLoadWhenRendererReady = false;
+                        _engine.Load(source);
+                    }
+                    else
+                    {
+                        _pendingSourceForRenderer = source;
+                        _pendingSourceVersion = version;
+                        _pendingLoadWhenRendererReady = true;
+                    }
+
                     UpdateLoadingState();
                     break;
                 case PlaybackSourceLoadResult.Failure(var errorMessage):
+                    _pendingSourceForRenderer = null;
+                    _pendingLoadWhenRendererReady = false;
                     UpdateLoadingState();
                     FailPlayback(errorMessage);
                     break;
@@ -1173,7 +1200,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     private void UpdateLoadingState()
     {
-        var isLoading = _isResolvingSource || PlaybackState.IsLoading;
+        var isLoading = _isResolvingSource || _pendingSourceForRenderer is not null || PlaybackState.IsLoading;
         var isBuffering = !isLoading && PlaybackState.IsBuffering;
         var percent = isBuffering ? PlaybackState.BufferingPercent : 0;
         Loading = new PlayerLoadingState(isLoading, isBuffering, percent);
@@ -1288,6 +1315,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private void CancelSourceLoad()
     {
         _sourceVersion++;
+        _pendingSourceForRenderer = null;
+        _pendingLoadWhenRendererReady = false;
         _sourceCts?.Cancel();
         _sourceCts?.Dispose();
         _sourceCts = null;

@@ -186,8 +186,9 @@ public sealed partial class CommentsView(
 
         ScheduleStickyCollapseUpdate();
 
+        var prefetchDistance = Math.Max(700.0, sender.PageSize);
         if (!_state.HasMore || _state.IsLoadingMore ||
-            sender.Value + sender.PageSize < sender.Upper - 280)
+            sender.Value + sender.PageSize < sender.Upper - prefetchDistance)
             return;
 
         viewModel.LoadMoreAsync().FireAndForget(Logger);

@@ -14,6 +14,9 @@ internal static class DefaultHttpClientFactory
         {
             MaxConnectionsPerServer = maxConnectionsPerServer,
             EnableMultipleHttp2Connections = true,
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(5),
             ConnectTimeout = TimeSpan.FromSeconds(5),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromSeconds(90),
@@ -22,6 +25,11 @@ internal static class DefaultHttpClientFactory
         if (responseDrainTimeout is { } drainTimeout)
             handler.ResponseDrainTimeout = drainTimeout;
 
-        return new HttpClient(handler, true) { Timeout = timeout };
+        return new HttpClient(handler, true)
+        {
+            Timeout = timeout,
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+        };
     }
 }

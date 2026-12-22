@@ -13,7 +13,8 @@ namespace SilverScreen.Infrastructure.Domain;
 public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 {
     private const long DefaultMaxDownloadBytes = 3 * 1024 * 1024;
-    private const int DefaultMaxFileCount = 300;
+    private const int DefaultMaxFileCount = 600;
+    private const int MaxConcurrentPrefetches = 4;
     private static readonly TimeSpan TouchDebounceInterval = TimeSpan.FromHours(1);
     private static readonly ILogger Logger = Log.ForContext<ThumbnailCacheService>();
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
@@ -48,6 +49,8 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     private readonly LinkedList<CacheEntry> _lruEntries = new();
     private readonly long _maxDownloadBytes;
     private readonly int _maxFileCount;
+    private readonly SemaphoreSlim _prefetchConcurrency = new(MaxConcurrentPrefetches, MaxConcurrentPrefetches);
+    private volatile bool _disposed;
     private volatile bool _initialized;
 
     public ThumbnailCacheService()
@@ -99,9 +102,89 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         _disposeCts.Cancel();
         _disposeCts.Dispose();
+        _prefetchConcurrency.Dispose();
         if (_disposeHttpClient) _httpClient.Dispose();
+    }
+
+    /// <summary>Initializes the disk cache index on a background thread so the first thumbnail hit never stalls.</summary>
+    public void Warmup()
+    {
+        if (_disposed || _initialized)
+            return;
+        Task.Run(EnsureInitialized).FireAndForget(Logger);
+    }
+
+    public void Prefetch(IReadOnlyList<string> thumbnailUrls)
+    {
+        if (_disposed || thumbnailUrls is null || thumbnailUrls.Count == 0)
+            return;
+
+        CancellationToken token;
+        try
+        {
+            token = _disposeCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        PrefetchCoreAsync(thumbnailUrls, token).FireAndForget(Logger);
+    }
+
+    private async Task PrefetchCoreAsync(IReadOnlyList<string> thumbnailUrls, CancellationToken cancellationToken)
+    {
+        var tasks = new List<Task>(thumbnailUrls.Count);
+        foreach (var url in thumbnailUrls)
+        {
+            if (_disposed || cancellationToken.IsCancellationRequested || string.IsNullOrWhiteSpace(url))
+                continue;
+            tasks.Add(PrefetchSingleAsync(url, cancellationToken));
+        }
+
+        if (tasks.Count > 0)
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    private async Task PrefetchSingleAsync(string url, CancellationToken cancellationToken)
+    {
+        var acquired = false;
+        try
+        {
+            if (_disposed || cancellationToken.IsCancellationRequested)
+                return;
+            await _prefetchConcurrency.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
+            if (_disposed || cancellationToken.IsCancellationRequested)
+                return;
+            _ = await GetThumbnailAsync(url, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Thumbnail prefetch failed");
+        }
+        finally
+        {
+            if (acquired)
+                try
+                {
+                    _prefetchConcurrency.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+        }
     }
 
     public async Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
@@ -183,7 +266,11 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         var downloadCompleted = false;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri)
+            {
+                Version = _httpClient.DefaultRequestVersion,
+                VersionPolicy = _httpClient.DefaultVersionPolicy
+            };
             request.Headers.TryAddWithoutValidation("Accept", "image/webp,image/png,image/jpeg,*/*;q=0.8");
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
