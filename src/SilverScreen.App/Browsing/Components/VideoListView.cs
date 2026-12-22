@@ -20,11 +20,14 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
     private const int CardWidthWithMargin = 330;
     private const int ThumbnailPrefetchCount = 12;
     private const int RefreshScrollStabilizationPasses = 3;
+    private const int MaxConsecutiveEmptyAutoLoads = 3;
     private static readonly TimeSpan RefreshScrollStabilizationDelay = TimeSpan.FromMilliseconds(16);
     private static readonly ILogger Logger = Log.ForContext<VideoListView>();
+    private int _consecutiveEmptyAutoLoads;
     private Action? _currentStatusAction;
     private int _displayedCount;
     private string? _firstDisplayedId;
+    private bool _loadMoreCheckPending;
     private long _refreshGeneration;
     private ScopedDelay? _refreshScrollDelay;
     private int _refreshScrollPass;
@@ -51,9 +54,19 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
         if (VideoListScrolledWindow.Vadjustment is { } vadj)
         {
             SignalHandler<Adjustment> onScroll = (_, _) => OnScrollValueChanged();
+            SignalHandler<Adjustment> onChanged = (_, _) => ScheduleCheckLoadMore();
             vadj.OnValueChanged += onScroll;
-            Lifetime.OnRetire(() => vadj.OnValueChanged -= onScroll);
+            vadj.OnChanged += onChanged;
+            Lifetime.OnRetire(() =>
+            {
+                vadj.OnValueChanged -= onScroll;
+                vadj.OnChanged -= onChanged;
+            });
         }
+
+        SignalHandler<Widget> onMap = (_, _) => ScheduleCheckLoadMore();
+        VideoListScrolledWindow.OnMap += onMap;
+        Lifetime.OnRetire(() => VideoListScrolledWindow.OnMap -= onMap);
 
         source.StateChanged += OnStateChanged;
         Lifetime.OnRetire(() =>
@@ -96,6 +109,7 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
         var generation = ++_refreshGeneration;
         _refreshScrollPending = true;
         _refreshScrollDelay?.Cancel();
+        _consecutiveEmptyAutoLoads = 0;
 
         try
         {
@@ -149,6 +163,7 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
             }
 
             _refreshScrollPending = false;
+            ScheduleCheckLoadMore();
         });
     }
 
@@ -165,21 +180,82 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
 
     private void OnPaginationRetryClicked()
     {
+        _consecutiveEmptyAutoLoads = 0;
         source.LoadMoreAsync(GetBatchSize()).FireAndForget(Logger);
     }
 
     private void OnScrollValueChanged()
     {
-        if (IsRetired || _refreshScrollPending || source.State.IsLoading || source.State.IsLoadingMore ||
-            !source.HasMore || Vadjustment is not { } vadj)
+        _consecutiveEmptyAutoLoads = 0;
+        TryLoadMoreIfNeeded();
+    }
+
+    private void ScheduleCheckLoadMore()
+    {
+        if (IsRetired || _loadMoreCheckPending)
             return;
 
-        // Start fetching the next page roughly a full viewport ahead of the bottom so scrolling stays seamless.
-        var prefetchDistance = Math.Max(900.0, vadj.PageSize * 1.25);
-        if (vadj.Value + vadj.PageSize < vadj.Upper - prefetchDistance)
+        _loadMoreCheckPending = true;
+        ViewAsync.Idle(() =>
+        {
+            _loadMoreCheckPending = false;
+            if (!IsRetired)
+                TryLoadMoreIfNeeded();
+        });
+    }
+
+    private void TryLoadMoreIfNeeded()
+    {
+        if (IsRetired || _refreshScrollPending || _displayedCount == 0 ||
+            source.State.IsLoading || source.State.IsLoadingMore ||
+            !source.HasMore || !string.IsNullOrWhiteSpace(source.State.PaginationError) ||
+            _consecutiveEmptyAutoLoads >= MaxConsecutiveEmptyAutoLoads ||
+            !VideoListScrolledWindow.GetMapped() ||
+            Vadjustment is not { } vadj)
             return;
 
-        source.LoadMoreAsync(GetBatchSize()).FireAndForget(Logger);
+        var batchSize = GetBatchSize();
+        if (!ShouldLoadMore(vadj.Value, vadj.PageSize, vadj.Upper, _displayedCount, batchSize))
+            return;
+
+        LoadMoreFromAutoCheckAsync(batchSize, _refreshGeneration).FireAndForget(Logger);
+    }
+
+    private async Task LoadMoreFromAutoCheckAsync(int batchSize, long refreshGeneration)
+    {
+        var countBefore = _displayedCount;
+        await source.LoadMoreAsync(batchSize).ConfigureAwait(false);
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired || refreshGeneration != _refreshGeneration)
+                return;
+
+            if (_displayedCount > countBefore)
+                _consecutiveEmptyAutoLoads = 0;
+            else if (string.IsNullOrWhiteSpace(source.State.PaginationError))
+                _consecutiveEmptyAutoLoads++;
+
+            ScheduleCheckLoadMore();
+        });
+    }
+
+    internal static bool ShouldLoadMore(
+        double value,
+        double pageSize,
+        double upper,
+        int displayedCount,
+        int targetBatchSize)
+    {
+        if (displayedCount <= 0 || pageSize <= 0 || upper <= 0)
+            return false;
+
+        if (displayedCount < targetBatchSize)
+            return true;
+
+        // Start fetching the next page roughly a full viewport ahead of the bottom so scrolling stays seamless
+        // and large/fullscreen windows keep loading until the viewport plus buffer is filled.
+        var prefetchDistance = Math.Max(900.0, pageSize * 1.25);
+        return value + pageSize >= upper - prefetchDistance;
     }
 
     private void OnStateChanged(object? sender, VideoListPresentationState state)
@@ -218,6 +294,9 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
         _displayedCount = videos.Count;
         _firstDisplayedId = nextFirstId;
 
+        if (isNewFeed || videos.Count == 0)
+            _consecutiveEmptyAutoLoads = 0;
+
         if (isNewFeed && !_refreshScrollPending)
         {
             var generation = ++_refreshGeneration;
@@ -238,6 +317,9 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
             VideoListPaginationLoadingRevealer.RevealChild = state.IsLoadingMore;
             VideoListPaginationLoadingLabel.SetText(state.PaginationLoadingMessage);
             VideoListStack.VisibleChildName = "content";
+            if (!state.IsLoading && !state.IsLoadingMore && source.HasMore &&
+                string.IsNullOrWhiteSpace(state.PaginationError))
+                ScheduleCheckLoadMore();
             return;
         }
 

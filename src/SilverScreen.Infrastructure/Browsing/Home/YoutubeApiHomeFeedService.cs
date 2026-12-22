@@ -138,11 +138,11 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
                     .Where(video => knownVideoIds.Add(video.Id)));
 
                 nextToken = page.Next?.Export();
-                // Return the first screen promptly after a single round-trip instead of blocking
-                // on a second sequential browse request; only fetch an additional page if Shorts
-                // filtering left fewer than a screenful of videos.
-                var minFirstPageCount = Math.Min(pageSize, 12);
-                if (!isFirstPage || videos.Count >= minFirstPageCount || string.IsNullOrWhiteSpace(nextToken))
+                // Return the first batch promptly after a single round-trip so videos appear immediately
+                // while VideoListView streams any remaining batches needed to fill the viewport;
+                // on continuation pages, only loop if Shorts/duplicate filtering produced zero new videos.
+                var targetCount = isFirstPage ? Math.Min(pageSize, 12) : 1;
+                if (videos.Count >= targetCount || string.IsNullOrWhiteSpace(nextToken))
                 {
                     if (string.IsNullOrWhiteSpace(nextToken))
                         nextToken = null;
