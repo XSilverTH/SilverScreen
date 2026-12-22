@@ -22,10 +22,32 @@ Gtk.Box ChannelProfileCardView {
     };
 
     [overlay]
-    Gtk.Picture channel_banner_picture {
-      content-fit: cover;
-      can-shrink: true;
-      alternative-text: "Channel banner";
+    Gtk.Stack channel_banner_stack {
+      transition-type: crossfade;
+      transition-duration: 150;
+
+      Gtk.StackPage {
+        name: "loading";
+
+        child: Adw.Bin {
+          hexpand: true;
+          vexpand: true;
+
+          styles [
+            "media-skeleton",
+          ]
+        };
+      }
+
+      Gtk.StackPage {
+        name: "picture";
+
+        child: Gtk.Picture channel_banner_picture {
+          content-fit: cover;
+          can-shrink: true;
+          alternative-text: "Channel banner";
+        };
+      }
     }
   }
 

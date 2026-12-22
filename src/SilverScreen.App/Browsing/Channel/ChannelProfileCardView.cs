@@ -19,6 +19,8 @@ public sealed partial class ChannelProfileCardView(
     private const int BannerDecodeWidth = 1280;
     private const int BannerDecodeHeight = 220;
     private static readonly ILogger Logger = Log.ForContext<ChannelProfileCardView>();
+    private AsyncOperationSnapshot _bannerLoadState;
+    private string? _bannerStateUrl;
 
     protected override void OnViewModelBound()
     {
@@ -40,16 +42,23 @@ public sealed partial class ChannelProfileCardView(
             .LatestWins()
             .Owned()
             .PendingValue(null)
-            .OnStateChanged(_ =>
+            .OnStateChanged(state =>
             {
-                if (!IsRetired)
-                    ChannelBannerContainer.Visible = ChannelBannerPicture.Paintable is not null;
+                if (IsRetired)
+                    return;
+
+                _bannerLoadState = state;
+                _bannerStateUrl = ViewModel.BannerUrl;
+                UpdateBannerState(ViewModel.State);
             });
 
         BindingLifetime.OnRetire(() =>
         {
+            _bannerLoadState = default;
+            _bannerStateUrl = null;
             ChannelAvatarPicture.SetPaintable(null);
             ChannelBannerPicture.SetPaintable(null);
+            ChannelBannerStack.VisibleChildName = MediaStackState.Loading;
             ChannelBannerContainer.Visible = false;
         });
     }
@@ -83,6 +92,40 @@ public sealed partial class ChannelProfileCardView(
         MenuCopyLinkButton.Sensitive = !string.IsNullOrWhiteSpace(state.Url);
         MenuCopyRssButton.Sensitive = !string.IsNullOrWhiteSpace(state.ChannelId);
         MenuQueueLatestButton.Sensitive = state.Videos.Count > 0;
+
+        UpdateBannerState(state);
+    }
+
+    private void UpdateBannerState(ChannelViewState state)
+    {
+        if (state.IsLoading && string.IsNullOrWhiteSpace(state.ChannelId))
+        {
+            ChannelBannerStack.VisibleChildName = MediaStackState.Loading;
+            ChannelBannerContainer.Visible = true;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(state.BannerUrl))
+        {
+            ChannelBannerContainer.Visible = false;
+            return;
+        }
+
+        if (!string.Equals(_bannerStateUrl, state.BannerUrl, StringComparison.Ordinal) || _bannerLoadState.IsRunning)
+        {
+            ChannelBannerStack.VisibleChildName = MediaStackState.Loading;
+            ChannelBannerContainer.Visible = true;
+            return;
+        }
+
+        if (_bannerLoadState.IsSucceeded && ChannelBannerPicture.Paintable is not null)
+        {
+            ChannelBannerStack.VisibleChildName = MediaStackState.Picture;
+            ChannelBannerContainer.Visible = true;
+            return;
+        }
+
+        ChannelBannerContainer.Visible = false;
     }
 
     private void UpdateSubscriptionButton(ChannelViewState state)
