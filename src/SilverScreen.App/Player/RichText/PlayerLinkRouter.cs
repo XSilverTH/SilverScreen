@@ -15,7 +15,8 @@ public sealed class PlayerLinkRouter(
     Action<VideoSummary> videoRequested,
     Action<string, string> channelRequested,
     Action<string> searchRequested,
-    Action<string> externalRequested)
+    Action<string> externalRequested,
+    Action<string>? postRequested = null)
 {
     public bool Activate(string? uri)
     {
@@ -41,10 +42,17 @@ public sealed class PlayerLinkRouter(
             YouTubeUrlParseResult.Video(var videoId) => ActivateVideo(videoId, false, parsed.CanonicalWatchUrl),
             YouTubeUrlParseResult.Shorts(var videoId) => ActivateVideo(videoId, true, parsed.CanonicalWatchUrl),
             YouTubeUrlParseResult.Channel(var channelPath) => ActivateChannel(channelPath),
-            YouTubeUrlParseResult.NotYouTube or YouTubeUrlParseResult.Playlist
+            YouTubeUrlParseResult.Post(var postId) when postRequested is not null => ActivatePost(postId),
+            YouTubeUrlParseResult.Post or YouTubeUrlParseResult.NotYouTube or YouTubeUrlParseResult.Playlist
                 or YouTubeUrlParseResult.UnknownYouTube or YouTubeUrlParseResult.Invalid => ActivateExternal(uri),
             _ => throw new UnreachableException()
         };
+    }
+
+    private bool ActivatePost(string postId)
+    {
+        postRequested?.Invoke(postId);
+        return true;
     }
 
     private bool ActivateVideo(string videoId, bool isShort, string? canonicalWatchUrl)

@@ -134,11 +134,22 @@ public sealed class CommentsViewModel(
         var validVideoId = videoId is not null && PlaybackRequest.LooksLikeYouTubeVideoId(videoId)
             ? videoId
             : null;
-        if (string.Equals(_videoId, validVideoId, StringComparison.Ordinal))
+        SetTarget(validVideoId);
+    }
+
+    public void SetPost(string? postId)
+    {
+        var validPostId = YouTubeUrlParser.IsValidPostId(postId) ? postId!.Trim() : null;
+        SetTarget(validPostId);
+    }
+
+    private void SetTarget(string? targetId)
+    {
+        if (string.Equals(_videoId, targetId, StringComparison.Ordinal))
             return;
 
         CancelLoad();
-        _videoId = validVideoId;
+        _videoId = targetId;
         _hasLoadedCurrentVideo = false;
         _hasMore = false;
         ClearComments();

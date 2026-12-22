@@ -12,6 +12,7 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Browsing.History;
 using SilverScreen.Core.Browsing.Home;
+using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Core.Browsing.Subscriptions;
 using SilverScreen.Core.Domain;
@@ -25,6 +26,7 @@ using SilverScreen.Infrastructure.Account.Session;
 using SilverScreen.Infrastructure.Browsing.Channel;
 using SilverScreen.Infrastructure.Browsing.History;
 using SilverScreen.Infrastructure.Browsing.Home;
+using SilverScreen.Infrastructure.Browsing.Posts;
 using SilverScreen.Infrastructure.Browsing.Search;
 using SilverScreen.Infrastructure.Browsing.Subscriptions;
 using SilverScreen.Infrastructure.Common;
@@ -101,6 +103,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ISearchService, YoutubeApiSearchService>();
         services.AddSingleton<ISearchSuggestionService, YoutubeApiSearchSuggestionService>();
         services.AddSingleton<IChannelService, YoutubeApiChannelService>();
+        services.AddSingleton<IPostService, YoutubeApiPostService>();
         services.AddSingleton<IVideoEngagementService, ReturnYouTubeDislikeService>();
         services.AddSingleton<IYouTubeRatingService, YoutubeApiRatingService>();
         services.AddSingleton<ISponsorBlockService, SponsorBlockService>();
@@ -200,6 +203,11 @@ public static class ApplicationServiceCollectionExtensions
                         ? channelTarget
                         : $"https://www.youtube.com/{channelTarget.TrimStart('/')}";
                     nav.NavigateToChannel(url);
+                    return Task.CompletedTask;
+                },
+                OpenPostRequested = postId =>
+                {
+                    nav.NavigateToPost(postId);
                     return Task.CompletedTask;
                 }
             };

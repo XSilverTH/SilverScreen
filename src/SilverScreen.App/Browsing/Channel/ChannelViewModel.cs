@@ -45,7 +45,10 @@ public sealed record ChannelViewState(
         ChannelVideoSort.Newest, string.Empty, false, true);
 }
 
-public sealed record ChannelNavigationArgs(string Url, string? Name = null);
+public sealed record ChannelNavigationArgs(
+    string Url,
+    string? Name = null,
+    ChannelSection InitialSection = ChannelSection.Videos);
 
 public sealed record ChannelNavigationState(
     string? Url,
@@ -173,7 +176,8 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
     public event EventHandler<ChannelViewState>? StateChanged;
 
     public async Task OpenChannelAsync(string channelUrl, string fallbackName,
-        int count = VideoFeedConstants.DefaultPageSize)
+        int count = VideoFeedConstants.DefaultPageSize,
+        ChannelSection initialSection = ChannelSection.Videos)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
         if (channelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
@@ -182,7 +186,8 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             return;
         }
 
-        await LoadAsync(channelUrl, fallbackName, ChannelVideoSort.Newest, count).ConfigureAwait(false);
+        await LoadAsync(channelUrl, fallbackName, ChannelVideoSort.Newest, count, initialSection)
+            .ConfigureAwait(false);
     }
 
     public Task SetSortSelection(uint selected, int count = VideoFeedConstants.DefaultPageSize)
@@ -392,7 +397,8 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
     }
 
     private async Task LoadAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
-        int count = VideoFeedConstants.DefaultPageSize)
+        int count = VideoFeedConstants.DefaultPageSize,
+        ChannelSection? initialSection = null)
     {
         ThrowIfDisposed();
         bool identityChanged;
@@ -407,9 +413,13 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
                 _handle = null;
                 _isSubscribed = false;
                 _isSubscriptionBusy = false;
-                _activeSection = ChannelSection.Videos;
+                _activeSection = initialSection ?? ChannelSection.Videos;
                 _offlineOnly = false;
                 _channelGeneration++;
+            }
+            else if (initialSection is { } requestedSection)
+            {
+                _activeSection = requestedSection;
             }
 
             _url = channelUrl;

@@ -1,0 +1,388 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin PostCardView {
+  hexpand: true;
+
+  Gtk.Box post_card {
+    orientation: vertical;
+    spacing: 12;
+    hexpand: true;
+
+    styles [
+      "post-card",
+    ]
+
+    Gtk.Box post_header_row {
+      orientation: horizontal;
+      spacing: 8;
+      valign: center;
+
+      Gtk.Button post_author_button {
+        halign: start;
+        valign: center;
+        clicked => $OnAuthorClicked();
+
+        styles [
+          "flat",
+          "post-author-button",
+        ]
+
+        child: Gtk.Box {
+          orientation: horizontal;
+          spacing: 10;
+          valign: center;
+
+          Gtk.Stack post_avatar_stack {
+            width-request: 40;
+            height-request: 40;
+            halign: start;
+            valign: center;
+            overflow: hidden;
+            transition-type: crossfade;
+            transition-duration: 150;
+            accessible-role: presentation;
+
+            styles [
+              "post-author-avatar",
+            ]
+
+            Gtk.StackPage {
+              name: "loading";
+
+              child: Adw.Bin {
+                styles [
+                  "media-skeleton",
+                  "media-skeleton-circle",
+                ]
+              };
+            }
+
+            Gtk.StackPage {
+              name: "picture";
+
+              child: Gtk.Picture post_avatar_picture {
+                content-fit: cover;
+                width-request: 40;
+                height-request: 40;
+                can-shrink: true;
+                alternative-text: "Channel avatar";
+              };
+            }
+
+            Gtk.StackPage {
+              name: "fallback";
+
+              child: Gtk.Image {
+                icon-name: "avatar-default-symbolic";
+                pixel-size: 20;
+                halign: center;
+                valign: center;
+                accessible-role: presentation;
+
+                styles [
+                  "media-fallback-icon",
+                ]
+              };
+            }
+          }
+
+          Gtk.Box {
+            orientation: vertical;
+            spacing: 2;
+            valign: center;
+
+            Gtk.Box {
+              orientation: horizontal;
+              spacing: 6;
+              valign: center;
+
+              Gtk.Label post_author_label {
+                xalign: 0;
+                ellipsize: end;
+
+                styles [
+                  "heading",
+                  "post-author-name",
+                ]
+              }
+
+              Gtk.Image post_verified_icon {
+                icon-name: "emblem-ok-symbolic";
+                pixel-size: 13;
+                valign: center;
+                visible: false;
+                tooltip-text: "Verified channel";
+
+                styles [
+                  "post-verified-icon",
+                ]
+              }
+            }
+
+            Gtk.Box post_members_badge {
+              orientation: horizontal;
+              spacing: 4;
+              halign: start;
+              visible: false;
+
+              styles [
+                "post-members-badge",
+              ]
+
+              Gtk.Image {
+                icon-name: "starred-symbolic";
+                pixel-size: 11;
+                valign: center;
+                accessible-role: presentation;
+              }
+
+              Gtk.Label {
+                label: "Members only";
+              }
+            }
+          }
+        };
+      }
+
+      Gtk.Label post_published_dot {
+        label: "·";
+        visible: false;
+        valign: center;
+
+        styles [
+          "caption",
+          "dim-label",
+        ]
+      }
+
+      Gtk.Label post_published_label {
+        xalign: 0;
+        visible: false;
+        valign: center;
+
+        styles [
+          "caption",
+          "dim-label",
+        ]
+      }
+
+      Gtk.Box {
+        hexpand: true;
+      }
+
+      Gtk.MenuButton post_more_button {
+        icon-name: "view-more-symbolic";
+        tooltip-text: "More post options";
+        valign: center;
+
+        styles [
+          "flat",
+        ]
+
+        popover: Gtk.Popover post_more_popover {
+          child: Gtk.Box {
+            orientation: vertical;
+            spacing: 2;
+            width-request: 188;
+
+            styles [
+              "channel-menu-list",
+            ]
+
+            Gtk.Button menu_go_channel_button {
+              halign: fill;
+              clicked => $OnAuthorClicked();
+
+              styles [
+                "flat",
+                "channel-menu-item",
+              ]
+
+              child: Gtk.Label {
+                label: "Go to Channel";
+                xalign: 0;
+              };
+            }
+
+            Gtk.Separator menu_channel_separator {
+              margin-top: 4;
+              margin-bottom: 4;
+            }
+
+            Gtk.Button menu_copy_link_button {
+              halign: fill;
+              clicked => $OnCopyLinkClicked();
+
+              styles [
+                "flat",
+                "channel-menu-item",
+              ]
+
+              child: Gtk.Label {
+                label: "Copy Post Link";
+                xalign: 0;
+              };
+            }
+
+            Gtk.Button menu_open_browser_button {
+              halign: fill;
+              clicked => $OnOpenInBrowserClicked();
+
+              styles [
+                "flat",
+                "channel-menu-item",
+              ]
+
+              child: Gtk.Label {
+                label: "Open in Browser";
+                xalign: 0;
+              };
+            }
+          };
+        };
+      }
+    }
+
+    Gtk.Box post_body_container {
+      orientation: vertical;
+      spacing: 4;
+      visible: false;
+
+      Gtk.Label post_body_label {
+        xalign: 0;
+        yalign: 0;
+        wrap: true;
+        wrap-mode: word_char;
+        selectable: true;
+        use-markup: true;
+        activate-link => $OnBodyActivateLink();
+
+        styles [
+          "post-body-text",
+        ]
+      }
+
+      Gtk.Button post_read_more_button {
+        label: "Read more";
+        halign: start;
+        visible: false;
+        clicked => $OnReadMoreClicked();
+
+        styles [
+          "flat",
+          "post-read-more-button",
+        ]
+      }
+    }
+
+    Gtk.Box post_attachment_container {
+      orientation: vertical;
+      spacing: 8;
+      visible: false;
+    }
+
+    Gtk.Box post_action_bar {
+      orientation: horizontal;
+      spacing: 6;
+      valign: center;
+
+      styles [
+        "post-action-bar",
+      ]
+
+      Gtk.Button post_like_button {
+        tooltip-text: "Like post";
+        clicked => $OnLikeClicked();
+
+        styles [
+          "flat",
+          "post-action-button",
+        ]
+
+        child: Gtk.Box {
+          orientation: horizontal;
+          spacing: 6;
+          valign: center;
+
+          Gtk.Image post_like_icon {
+            resource: "/giral/SilverScreen/Assets/like-symbolic.svg";
+            pixel-size: 16;
+            accessible-role: presentation;
+          }
+
+          Gtk.Label post_like_count_label {
+            visible: false;
+
+            styles [
+              "caption",
+              "post-action-count",
+            ]
+          }
+        };
+      }
+
+      Gtk.Button post_dislike_button {
+        tooltip-text: "Dislike post";
+        clicked => $OnDislikeClicked();
+
+        styles [
+          "flat",
+          "post-action-button",
+        ]
+
+        child: Gtk.Image post_dislike_icon {
+          resource: "/giral/SilverScreen/Assets/dislike-symbolic.svg";
+          pixel-size: 16;
+          accessible-role: presentation;
+        };
+      }
+
+      Gtk.Button post_comments_button {
+        tooltip-text: "View comments";
+        clicked => $OnCommentsClicked();
+
+        styles [
+          "flat",
+          "post-action-button",
+        ]
+
+        child: Gtk.Box {
+          orientation: horizontal;
+          spacing: 6;
+          valign: center;
+
+          Gtk.Image {
+            resource: "/giral/SilverScreen/Assets/comments-symbolic.svg";
+            pixel-size: 16;
+            accessible-role: presentation;
+          }
+
+          Gtk.Label post_comments_count_label {
+            label: "Comments";
+
+            styles [
+              "caption",
+              "post-action-count",
+            ]
+          }
+        };
+      }
+
+      Gtk.Box {
+        hexpand: true;
+      }
+
+      Gtk.Button post_copy_link_button {
+        icon-name: "edit-copy-symbolic";
+        tooltip-text: "Copy post link";
+        clicked => $OnCopyLinkClicked();
+
+        styles [
+          "flat",
+          "post-action-button",
+        ]
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@ public union YouTubeUrlParseResult(
     YouTubeUrlParseResult.Shorts,
     YouTubeUrlParseResult.Channel,
     YouTubeUrlParseResult.Playlist,
+    YouTubeUrlParseResult.Post,
     YouTubeUrlParseResult.UnknownYouTube,
     YouTubeUrlParseResult.Invalid)
 {
@@ -13,6 +14,12 @@ public union YouTubeUrlParseResult(
     {
         Video(var videoId) => $"https://www.youtube.com/watch?v={Uri.EscapeDataString(videoId)}",
         Shorts(var videoId) => $"https://www.youtube.com/watch?v={Uri.EscapeDataString(videoId)}",
+        _ => null
+    };
+
+    public string? CanonicalPostUrl => Value switch
+    {
+        Post(var postId) => $"https://www.youtube.com/post/{Uri.EscapeDataString(postId)}",
         _ => null
     };
 
@@ -25,6 +32,8 @@ public union YouTubeUrlParseResult(
     public sealed record Channel(string ChannelPath);
 
     public sealed record Playlist(string PlaylistId);
+
+    public sealed record Post(string PostId);
 
     public sealed record UnknownYouTube;
 
@@ -108,6 +117,16 @@ public static class YouTubeUrlParser
                 : new YouTubeUrlParseResult.Invalid();
         }
 
+        if (firstSegment.Equals("post", StringComparison.OrdinalIgnoreCase))
+        {
+            var postId = GetPathSegment(uri, 1);
+            if (postId is null) return new YouTubeUrlParseResult.UnknownYouTube();
+
+            return IsValidPostId(postId)
+                ? new YouTubeUrlParseResult.Post(postId)
+                : new YouTubeUrlParseResult.Invalid();
+        }
+
         if (firstSegment.Equals("playlist", StringComparison.OrdinalIgnoreCase))
         {
             var playlistId = GetQueryValue(uri.Query, "list");
@@ -119,9 +138,25 @@ public static class YouTubeUrlParser
         if (firstSegment.Equals("channel", StringComparison.OrdinalIgnoreCase)
             || firstSegment.Equals("c", StringComparison.OrdinalIgnoreCase)
             || firstSegment.Equals("user", StringComparison.OrdinalIgnoreCase)
+            || firstSegment.Equals("u", StringComparison.OrdinalIgnoreCase)
             || firstSegment.Equals("handle", StringComparison.OrdinalIgnoreCase)
             || firstSegment.StartsWith('@'))
+        {
+            var communitySegmentIndex = firstSegment.StartsWith('@') ? 1 : 2;
+            var tabSegment = GetPathSegment(uri, communitySegmentIndex);
+            if (tabSegment is not null &&
+                (tabSegment.Equals("community", StringComparison.OrdinalIgnoreCase) ||
+                 tabSegment.Equals("posts", StringComparison.OrdinalIgnoreCase)))
+            {
+                var lb = GetQueryValue(uri.Query, "lb");
+                if (!string.IsNullOrWhiteSpace(lb))
+                    return IsValidPostId(lb)
+                        ? new YouTubeUrlParseResult.Post(lb)
+                        : new YouTubeUrlParseResult.Invalid();
+            }
+
             return new YouTubeUrlParseResult.Channel(uri.AbsolutePath.Trim('/'));
+        }
 
         return new YouTubeUrlParseResult.UnknownYouTube();
     }
@@ -179,5 +214,33 @@ public static class YouTubeUrlParser
     {
         return videoId.Length == 11
                && videoId.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+    }
+
+    public static bool IsValidPostId(string? postId)
+    {
+        if (string.IsNullOrWhiteSpace(postId))
+            return false;
+
+        var trimmed = postId.Trim();
+        return trimmed.Length is >= 16 and <= 64
+               && trimmed.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+    }
+
+    public static bool IsChannelPostsPath(string? channelUrlOrPath)
+    {
+        if (string.IsNullOrWhiteSpace(channelUrlOrPath))
+            return false;
+
+        var trimmed = channelUrlOrPath.Trim();
+        var path = Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            ? uri.AbsolutePath
+            : trimmed;
+        var segments = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+            return false;
+
+        var last = segments[^1];
+        return last.Equals("posts", StringComparison.OrdinalIgnoreCase) ||
+               last.Equals("community", StringComparison.OrdinalIgnoreCase);
     }
 }

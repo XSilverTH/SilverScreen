@@ -119,4 +119,56 @@ public static class ThumbnailResolutionSelector
             ? best.Url.ToString()
             : banners.OrderBy(b => (long)b.Width * b.Height).LastOrDefault()?.Url.ToString();
     }
+
+    /// <summary>
+    ///     Selects a crisp image variant for inline post attachment cards (~640px-1200px wide).
+    /// </summary>
+    public static Thumbnail? SelectPostDisplayImage(IReadOnlyList<Thumbnail>? images)
+    {
+        if (images is null || images.Count == 0)
+            return null;
+
+        Thumbnail? best = null;
+        foreach (var image in images)
+        {
+            if (image.Width is < 640 or > 1280) continue;
+            if (best is null || image.Width > best.Width)
+                best = image;
+        }
+
+        if (best is not null)
+            return best;
+
+        foreach (var image in images)
+        {
+            if (image.Width < 640) continue;
+            if (best is null || image.Width < best.Width)
+                best = image;
+        }
+
+        return best ?? images.OrderBy(i => (long)i.Width * i.Height).LastOrDefault();
+    }
+
+    /// <summary>
+    ///     Selects the highest-resolution image variant available for full-screen lightbox viewing.
+    /// </summary>
+    public static Thumbnail? SelectLargestImage(IReadOnlyList<Thumbnail>? images)
+    {
+        if (images is null || images.Count == 0)
+            return null;
+
+        Thumbnail? best = null;
+        long bestArea = -1;
+        foreach (var image in images)
+        {
+            var area = (long)image.Width * image.Height;
+            if (best is null || area > bestArea || (area == bestArea && image.Width > best.Width))
+            {
+                best = image;
+                bestArea = area;
+            }
+        }
+
+        return best;
+    }
 }

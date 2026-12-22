@@ -1,3 +1,5 @@
+using SilverScreen.Core.Browsing.Posts;
+
 namespace SilverScreen.Shell.Navigation;
 
 /// <summary>
@@ -22,6 +24,9 @@ public interface INavigationService
 
     /// <summary>Navigates to the channel view with the specified channel URL and optional name.</summary>
     bool NavigateToChannel(string channelUrl, string? channelName = null);
+
+    /// <summary>Navigates to the standalone post detail view for the specified post.</summary>
+    bool NavigateToPost(string postId, YouTubePost? initialPost = null) => false;
 
     /// <summary>Navigates to the search view with the specified search query.</summary>
     bool NavigateToSearch(string query);

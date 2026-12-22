@@ -1,0 +1,110 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog PostImageDialog {
+  title: "Image";
+  content-width: 960;
+  content-height: 740;
+  follows-content-size: false;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: true;
+
+      [start]
+      Gtk.Button copy_image_link_button {
+        icon-name: "edit-copy-symbolic";
+        tooltip-text: "Copy image link";
+        clicked => $OnCopyLinkClicked();
+
+        styles [
+          "flat",
+        ]
+      }
+
+      [start]
+      Gtk.Button open_image_browser_button {
+        icon-name: "adw-external-link-symbolic";
+        tooltip-text: "Open image in browser";
+        clicked => $OnOpenInBrowserClicked();
+
+        styles [
+          "flat",
+        ]
+      }
+
+      title-widget: Adw.WindowTitle dialog_title {
+        title: "Image";
+      };
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+      spacing: 0;
+      hexpand: true;
+      vexpand: true;
+
+      styles [
+        "post-image-dialog-surface",
+      ]
+
+      Gtk.Overlay {
+        hexpand: true;
+        vexpand: true;
+
+        child: Adw.Carousel image_carousel {
+          hexpand: true;
+          vexpand: true;
+          allow-mouse-drag: true;
+          allow-scroll-wheel: true;
+          interactive: true;
+          page-changed => $OnCarouselPageChanged();
+        };
+
+        [overlay]
+        Gtk.Button prev_image_button {
+          icon-name: "go-previous-symbolic";
+          tooltip-text: "Previous image";
+          halign: start;
+          valign: center;
+          margin-start: 16;
+          visible: false;
+          clicked => $OnPreviousClicked();
+
+          styles [
+            "osd",
+            "circular",
+            "post-gallery-nav-button",
+          ]
+        }
+
+        [overlay]
+        Gtk.Button next_image_button {
+          icon-name: "go-next-symbolic";
+          tooltip-text: "Next image";
+          halign: end;
+          valign: center;
+          margin-end: 16;
+          visible: false;
+          clicked => $OnNextClicked();
+
+          styles [
+            "osd",
+            "circular",
+            "post-gallery-nav-button",
+          ]
+        }
+      }
+
+      Adw.CarouselIndicatorDots indicator_dots {
+        carousel: image_carousel;
+        halign: center;
+        margin-top: 8;
+        margin-bottom: 12;
+        visible: false;
+      }
+    };
+  };
+}

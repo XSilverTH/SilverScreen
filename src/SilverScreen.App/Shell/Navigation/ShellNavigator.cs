@@ -3,7 +3,9 @@ using System.Runtime.CompilerServices;
 using Giral;
 using Serilog;
 using SilverScreen.Browsing.Channel;
+using SilverScreen.Browsing.Posts;
 using SilverScreen.Browsing.Search;
+using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Common;
 
 namespace SilverScreen.Shell.Navigation;
@@ -17,6 +19,7 @@ public enum NavigationPage
     Library,
     Search,
     Channel,
+    Post,
     Player
 }
 
@@ -33,6 +36,9 @@ public sealed record NavigationEntry(NavigationPage Page, object? Parameter = nu
         NavigationPage.Channel => Parameter is ChannelNavigationArgs c && !string.IsNullOrWhiteSpace(c.Name)
             ? c.Name
             : "Channel",
+        NavigationPage.Post => Parameter is PostNavigationArgs p && !string.IsNullOrWhiteSpace(p.InitialPost?.AuthorName)
+            ? $"{p.InitialPost.AuthorName} — Post"
+            : "Post",
         NavigationPage.Player => "Player",
         _ => Page.ToString()
     };
@@ -92,7 +98,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
     public bool IsInPlayer => CurrentEntry.Page == NavigationPage.Player;
 
     public bool ShowShellBackButton =>
-        CanGoBack && CurrentEntry.Page is NavigationPage.Search or NavigationPage.Channel;
+        CanGoBack && CurrentEntry.Page is NavigationPage.Search or NavigationPage.Channel or NavigationPage.Post;
 
     public string BackTooltipText => PreviousEntry is { } prev ? $"Back to {prev.DisplayTitle}" : "Back";
 
@@ -132,7 +138,17 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
     public bool NavigateToChannel(string channelUrl, string? channelName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
-        return NavigateTo(NavigationPage.Channel, new ChannelNavigationArgs(channelUrl.Trim(), channelName));
+        var trimmed = channelUrl.Trim();
+        var initialSection = YouTubeUrlParser.IsChannelPostsPath(trimmed)
+            ? ChannelSection.Posts
+            : ChannelSection.Videos;
+        return NavigateTo(NavigationPage.Channel, new ChannelNavigationArgs(trimmed, channelName, initialSection));
+    }
+
+    public bool NavigateToPost(string postId, YouTubePost? initialPost = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(postId);
+        return NavigateTo(NavigationPage.Post, new PostNavigationArgs(postId.Trim(), initialPost));
     }
 
     public bool NavigateToSearch(string query)
@@ -286,6 +302,13 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
                     NavigationCachePolicy.PerDestination);
                 await nav.PushAsync(route, channelArgs);
             }
+            else if (target is { Page: NavigationPage.Post, Parameter: PostNavigationArgs postArgs })
+            {
+                var route = NavigationRoute.For<PostDetailView, PostNavigationArgs, NavigationUnit>(
+                    target.DisplayTitle,
+                    NavigationCachePolicy.PerDestination);
+                await nav.PushAsync(route, postArgs);
+            }
             else if (target.Page == NavigationPage.Search)
             {
                 var query = target.Parameter as string ?? string.Empty;
@@ -346,7 +369,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
             return;
 
         // Handle native Adw.NavigationView pop (e.g. swipe-back gesture)
-        if (CurrentEntry.Page is not (NavigationPage.Channel or NavigationPage.Search) ||
+        if (CurrentEntry.Page is not (NavigationPage.Channel or NavigationPage.Search or NavigationPage.Post) ||
             _backStack.Count <= 0 ||
             _navigationController.Depth > _backStack.Count) return;
         var previous = CurrentEntry;

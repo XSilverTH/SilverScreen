@@ -2,6 +2,7 @@ using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Browsing.Components;
+using SilverScreen.Browsing.Posts;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -13,7 +14,9 @@ public sealed partial class ChannelHeaderView : View<Revealer>
     private bool _isHeaderCollapsed, _isUserScrollingUp;
     private long _lastHeaderStateChangeTicks, _lastScrollDownTicks, _lastUserScrollTicks;
     private double _lastScrollY;
-    private Adjustment? _vadjustment;
+    private Adjustment? _activeVadjustment;
+    private Adjustment? _videosVadjustment;
+    private Adjustment? _postsVadjustment;
 
     public void AttachVideoList(VideoListView videoList)
     {
@@ -22,12 +25,32 @@ public sealed partial class ChannelHeaderView : View<Revealer>
         if (ControlsHost.MountedView is ChannelControlsBarView controlsBar)
             controlsBar.SetBatchSizeProvider(videoList.GetBatchSize);
 
+        _videosVadjustment = videoList.Vadjustment;
+        _activeVadjustment ??= _videosVadjustment;
         AttachScrollTracking(videoList.ScrolledWindow, videoList.Vadjustment);
+    }
+
+    public void AttachPostsList(ChannelPostsListView postsList)
+    {
+        ArgumentNullException.ThrowIfNull(postsList);
+
+        _postsVadjustment = postsList.Vadjustment;
+        AttachScrollTracking(postsList.ScrolledWindow, postsList.Vadjustment);
+    }
+
+    public void SetActiveSection(ChannelSection section)
+    {
+        _activeVadjustment = section switch
+        {
+            ChannelSection.Posts => _postsVadjustment,
+            ChannelSection.Videos => _videosVadjustment,
+            _ => null
+        };
+        SetHeaderCollapsed(false);
     }
 
     private void AttachScrollTracking(ScrolledWindow scrolledWindow, Adjustment? vadjustment)
     {
-        _vadjustment = vadjustment;
         if (vadjustment is not null)
         {
             SignalHandler<Adjustment> onChanged = OnScrollValueChanged;
@@ -72,8 +95,8 @@ public sealed partial class ChannelHeaderView : View<Revealer>
         _isHeaderCollapsed = collapsed;
         Root.RevealChild = !collapsed;
         _lastHeaderStateChangeTicks = Environment.TickCount64;
-        if (_vadjustment is not null)
-            _lastScrollY = _vadjustment.Value;
+        if (_activeVadjustment is not null)
+            _lastScrollY = _activeVadjustment.Value;
     }
 
     private bool OnScrollEvent(EventControllerScroll sender, EventControllerScroll.ScrollSignalArgs args)
@@ -98,10 +121,10 @@ public sealed partial class ChannelHeaderView : View<Revealer>
 
     private void OnScrollValueChanged(object? sender, EventArgs args)
     {
-        if (IsRetired || _vadjustment is null)
+        if (IsRetired || _activeVadjustment is null || !ReferenceEquals(sender, _activeVadjustment))
             return;
 
-        var currentY = _vadjustment.Value;
+        var currentY = _activeVadjustment.Value;
         var now = Environment.TickCount64;
         if (now - _lastHeaderStateChangeTicks < LayoutStabilizationMs)
         {

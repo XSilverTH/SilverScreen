@@ -1,0 +1,88 @@
+using Gtk 4.0;
+using Adw 1;
+using SilverScreen 1.0;
+
+Adw.OverlaySplitView PostDetailView {
+  sidebar-position: start;
+  collapsed: false;
+  show-sidebar: true;
+  hexpand: true;
+  vexpand: true;
+  notify::show-sidebar => $OnCommentsSidebarToggled();
+
+  styles [
+    "post-detail-view",
+  ]
+
+  sidebar: SilverScreen.CommentsView post_comments_host {
+    hexpand: false;
+    vexpand: true;
+  };
+
+  content: Gtk.Stack post_detail_stack {
+    hexpand: true;
+    vexpand: true;
+    transition-type: crossfade;
+    transition-duration: 150;
+
+    Gtk.StackPage {
+      name: "loading";
+
+      child: Adw.Spinner {
+        width-request: 32;
+        height-request: 32;
+        halign: center;
+        valign: center;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "content";
+
+      child: Gtk.ScrolledWindow post_detail_scrolled_window {
+        hexpand: true;
+        vexpand: true;
+        hscrollbar-policy: never;
+
+        child: Adw.Clamp {
+          maximum-size: 740;
+          tightening-threshold: 580;
+          hexpand: true;
+          valign: start;
+
+          child: Gtk.Box {
+            orientation: vertical;
+            margin-start: 24;
+            margin-end: 24;
+            margin-top: 20;
+            margin-bottom: 24;
+
+            SilverScreen.PostCardView post_card_host {
+              hexpand: true;
+            }
+          };
+        };
+      };
+    }
+
+    Gtk.StackPage {
+      name: "error";
+
+      child: Adw.StatusPage post_detail_error_page {
+        icon-name: "network-error-symbolic";
+        title: "Could not load post";
+        description: "YouTube couldn’t load this post. Try again in a moment.";
+
+        child: Gtk.Button {
+          label: "Retry";
+          halign: center;
+          clicked => $OnRetryClicked();
+
+          styles [
+            "suggested-action",
+          ]
+        };
+      };
+    }
+  };
+}

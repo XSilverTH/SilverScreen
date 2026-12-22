@@ -9,8 +9,12 @@ public sealed class YouTubeUrlParserTests
     [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", typeof(YouTubeUrlParseResult.Video), "dQw4w9WgXcQ")]
     [InlineData("https://www.youtube.com/shorts/dQw4w9WgXcQ", typeof(YouTubeUrlParseResult.Shorts), "dQw4w9WgXcQ")]
     [InlineData("https://youtube.com/playlist?list=PL123", typeof(YouTubeUrlParseResult.Playlist), "PL123")]
+    [InlineData("https://www.youtube.com/post/UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345", typeof(YouTubeUrlParseResult.Post), "UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345")]
+    [InlineData("https://www.youtube.com/@creator/community?lb=UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345", typeof(YouTubeUrlParseResult.Post), "UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345")]
+    [InlineData("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/posts?lb=UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345", typeof(YouTubeUrlParseResult.Post), "UgkxAbCdEfGhIjKlMnOpQrStUvWxYz012345")]
     [InlineData("https://youtube.com.attacker.com/watch?v=dQw4w9WgXcQ", typeof(YouTubeUrlParseResult.NotYouTube), null)]
     [InlineData("https://youtube.com/watch?v=too_long_video_id", typeof(YouTubeUrlParseResult.Invalid), null)]
+    [InlineData("https://www.youtube.com/post/short", typeof(YouTubeUrlParseResult.Invalid), null)]
     public void Parse_ClassifiesRepresentativeInputs(string input, Type expectedCaseType, string? expectedPayload)
     {
         var result = YouTubeUrlParser.Parse(input);
@@ -22,6 +26,7 @@ public sealed class YouTubeUrlParserTests
             YouTubeUrlParseResult.Shorts(var videoId) => videoId,
             YouTubeUrlParseResult.Playlist(var playlistId) => playlistId,
             YouTubeUrlParseResult.Channel(var channelPath) => channelPath,
+            YouTubeUrlParseResult.Post(var postId) => postId,
             YouTubeUrlParseResult.NotYouTube => null,
             YouTubeUrlParseResult.UnknownYouTube => null,
             YouTubeUrlParseResult.Invalid => null
@@ -68,5 +73,16 @@ public sealed class YouTubeUrlParserTests
 
         Assert.IsType(expectedCaseType, result.Value);
         Assert.Null(result.CanonicalWatchUrl);
+    }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/@creator/posts", true)]
+    [InlineData("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/community", true)]
+    [InlineData("@creator/posts", true)]
+    [InlineData("https://www.youtube.com/@creator/videos", false)]
+    [InlineData("https://www.youtube.com/@creator", false)]
+    public void IsChannelPostsPath_DetectsPostsAndCommunityTabs(string input, bool expected)
+    {
+        Assert.Equal(expected, YouTubeUrlParser.IsChannelPostsPath(input));
     }
 }

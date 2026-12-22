@@ -90,7 +90,9 @@ public sealed partial class SearchPopoverView(
         if (string.IsNullOrWhiteSpace(trimmed))
             return;
 
-        if (!SearchViewModel.IsDirectVideoUrl(trimmed) && !SearchViewModel.IsChannelTarget(trimmed))
+        if (!SearchViewModel.IsDirectVideoUrl(trimmed) &&
+            !SearchViewModel.IsChannelTarget(trimmed) &&
+            !SearchViewModel.IsPostTarget(trimmed))
             navigationService.NavigateToSearch(trimmed);
 
         SubmitSearchAsync(trimmed).FireAndForget(Logger);

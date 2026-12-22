@@ -1,0 +1,268 @@
+/* Community Posts & Post Detail Styles */
+
+.post-card {
+    background-color: @card_bg_color;
+    border: 1px solid alpha(@borders, 0.72);
+    border-radius: 16px;
+    box-shadow: 0 2px 8px 1px alpha(@shade_color, 0.14);
+    padding: 16px 18px 14px 18px;
+    transition: border-color 180ms ease;
+}
+
+.post-card:hover {
+    border-color: alpha(@borders, 0.92);
+}
+
+.post-card link {
+    color: @accent_color;
+}
+
+.post-author-button {
+    padding: 2px 6px 2px 2px;
+    margin-left: -2px;
+    min-height: 0;
+    border-radius: 10px;
+}
+
+.post-author-button:hover .post-author-name {
+    color: @accent_color;
+}
+
+.post-author-avatar {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 9999px;
+    border: 1px solid alpha(@borders, 0.45);
+}
+
+.post-author-avatar > picture,
+.post-author-avatar > image {
+    border-radius: 9999px;
+}
+
+.post-author-name {
+    font-weight: 700;
+}
+
+.post-verified-icon {
+    opacity: 0.72;
+}
+
+.post-members-badge {
+    background-color: alpha(@accent_bg_color, 0.16);
+    color: @accent_color;
+    border: 1px solid alpha(@accent_bg_color, 0.35);
+    border-radius: 9999px;
+    padding: 2px 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.post-body-text {
+    font-size: 0.98rem;
+    line-height: 1.45;
+}
+
+.post-read-more-button {
+    padding: 2px 8px;
+    min-height: 24px;
+    margin-left: -8px;
+    color: @accent_color;
+    font-weight: 600;
+    font-size: 0.88rem;
+}
+
+/* Post Image & Gallery Attachments */
+
+.post-media-frame {
+    background-color: alpha(@window_fg_color, 0.05);
+    border: 1px solid alpha(@borders, 0.5);
+    border-radius: 12px;
+}
+
+.post-media-frame > picture {
+    border-radius: 11px;
+}
+
+.post-gallery-counter {
+    background-color: alpha(#000000, 0.74);
+    color: #ffffff;
+    border-radius: 9999px;
+    padding: 3px 9px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.post-gallery-nav-button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+}
+
+/* Poll & Quiz Attachments */
+
+.post-poll-box {
+    margin-top: 2px;
+}
+
+button.post-poll-option {
+    padding: 0;
+    margin: 0;
+    min-height: 44px;
+    border-radius: 10px;
+    background-color: alpha(@window_fg_color, 0.035);
+    border: 1px solid alpha(@borders, 0.65);
+    box-shadow: none;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button.post-poll-option:hover:not(:disabled) {
+    background-color: alpha(@window_fg_color, 0.07);
+    border-color: alpha(@borders, 0.95);
+}
+
+button.post-poll-option.post-poll-selected {
+    border-color: alpha(@accent_bg_color, 0.85);
+    background-color: alpha(@accent_bg_color, 0.08);
+}
+
+button.post-poll-option.post-quiz-correct {
+    border-color: alpha(@success_color, 0.85);
+    background-color: alpha(@success_color, 0.10);
+}
+
+button.post-poll-option.post-quiz-wrong {
+    border-color: alpha(@error_color, 0.85);
+    background-color: alpha(@error_color, 0.10);
+}
+
+.post-poll-option-content {
+    padding: 10px 14px;
+}
+
+.post-poll-choice-label {
+    font-weight: 500;
+}
+
+button.post-poll-option.post-poll-selected .post-poll-choice-label,
+button.post-poll-option.post-quiz-correct .post-poll-choice-label {
+    font-weight: 700;
+}
+
+.post-poll-image-thumb {
+    border-radius: 8px;
+    border: 1px solid alpha(@borders, 0.45);
+    background-color: alpha(@window_fg_color, 0.06);
+}
+
+.post-poll-image-thumb > picture {
+    border-radius: 7px;
+}
+
+.post-poll-percent {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.post-quiz-correct-icon {
+    color: @success_color;
+}
+
+.post-quiz-wrong-icon {
+    color: @error_color;
+}
+
+.post-poll-selected-icon {
+    color: @accent_color;
+}
+
+.post-quiz-explanation {
+    background-color: alpha(@window_fg_color, 0.045);
+    border: 1px solid alpha(@borders, 0.55);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-top: 2px;
+}
+
+/* Embedded Video & Playlist Cards */
+
+.post-embedded-card {
+    background-color: alpha(@window_fg_color, 0.035);
+    border: 1px solid alpha(@borders, 0.65);
+    border-radius: 12px;
+    padding: 0;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.post-embedded-card:hover {
+    background-color: alpha(@window_fg_color, 0.07);
+    border-color: alpha(@borders, 0.92);
+}
+
+.post-embedded-thumb {
+    background-color: alpha(@window_fg_color, 0.08);
+    border-radius: 11px 0 0 11px;
+}
+
+.post-embedded-thumb > picture {
+    border-radius: 11px 0 0 11px;
+}
+
+.post-embedded-meta {
+    padding: 10px 14px;
+}
+
+/* Shared / Reposted Post Card */
+
+.post-shared-card {
+    background-color: alpha(@window_fg_color, 0.035);
+    border: 1px solid alpha(@borders, 0.65);
+    border-radius: 12px;
+    padding: 12px 14px;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.post-shared-card:hover {
+    background-color: alpha(@window_fg_color, 0.065);
+    border-color: alpha(@borders, 0.9);
+}
+
+.post-unknown-attachment {
+    background-color: alpha(@window_fg_color, 0.04);
+    border: 1px solid alpha(@borders, 0.55);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+
+/* Post Action Bar */
+
+.post-action-bar {
+    padding-top: 4px;
+}
+
+button.flat.post-action-button {
+    padding: 5px 10px;
+    min-height: 30px;
+    border-radius: 8px;
+    font-weight: 500;
+}
+
+button.flat.post-action-button.accent {
+    color: @accent_color;
+}
+
+.post-action-count {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Post Detail View */
+
+.post-detail-view {
+    background-color: @window_bg_color;
+}
+
+/* Lightbox Dialog */
+
+.post-image-dialog-surface {
+    background-color: @view_bg_color;
+}

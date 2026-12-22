@@ -1,0 +1,141 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin ChannelPostsListView {
+  hexpand: true;
+  vexpand: true;
+
+  Gtk.Stack posts_stack {
+    hexpand: true;
+    vexpand: true;
+
+    Gtk.StackPage {
+      name: "loading";
+
+      child: Adw.Spinner {
+        width-request: 32;
+        height-request: 32;
+        halign: center;
+        valign: center;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "content";
+
+      child: Gtk.Overlay posts_content_overlay {
+        hexpand: true;
+        vexpand: true;
+
+        child: Gtk.ScrolledWindow posts_scrolled_window {
+          hexpand: true;
+          vexpand: true;
+          hscrollbar-policy: never;
+
+          child: Adw.Clamp {
+            maximum-size: 720;
+            tightening-threshold: 600;
+            hexpand: true;
+            valign: start;
+
+            child: Gtk.Box posts_list {
+              orientation: vertical;
+              spacing: 16;
+              margin-start: 24;
+              margin-end: 24;
+              margin-top: 12;
+              margin-bottom: 24;
+            };
+          };
+        };
+
+        [overlay]
+        Gtk.Revealer posts_pagination_loading_revealer {
+          halign: center;
+          valign: end;
+          reveal-child: false;
+          transition-type: crossfade;
+          transition-duration: 200;
+          margin-bottom: 24;
+
+          child: Gtk.Box {
+            halign: center;
+            spacing: 10;
+            can-focus: false;
+
+            styles [
+              "pagination-loading-pill",
+            ]
+
+            Adw.Spinner {
+              width-request: 16;
+              height-request: 16;
+              valign: center;
+            }
+
+            Gtk.Label {
+              label: "Loading more posts…";
+
+              styles [
+                "caption",
+                "dim-label",
+              ]
+            }
+          };
+        }
+
+        [overlay]
+        Gtk.Revealer posts_pagination_error_revealer {
+          halign: center;
+          valign: end;
+          reveal-child: false;
+          transition-type: crossfade;
+          transition-duration: 200;
+          margin-bottom: 24;
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 10;
+            halign: center;
+            valign: center;
+
+            styles [
+              "pagination-loading-pill",
+            ]
+
+            Gtk.Label posts_pagination_error_label {
+              wrap: true;
+              max-width-chars: 60;
+              xalign: 0;
+            }
+
+            Gtk.Button {
+              label: "Retry";
+              clicked => $OnPaginationRetryClicked();
+            }
+          };
+        }
+      };
+    }
+
+    Gtk.StackPage {
+      name: "status";
+
+      child: Adw.StatusPage posts_status_page {
+        hexpand: true;
+        vexpand: true;
+
+        child: Gtk.Button posts_retry_button {
+          label: "Retry";
+          halign: center;
+          visible: false;
+          clicked => $OnRetryButtonClicked();
+
+          styles [
+            "suggested-action",
+          ]
+        };
+      };
+    }
+  }
+}

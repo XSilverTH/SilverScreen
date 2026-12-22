@@ -58,6 +58,8 @@ public sealed class SearchViewModel : IVideoListSource
 
     public Func<string, Task>? OpenChannelRequested { get; set; }
 
+    public Func<string, Task>? OpenPostRequested { get; set; }
+
     public string? CurrentQuery
     {
         get
@@ -132,6 +134,15 @@ public sealed class SearchViewModel : IVideoListSource
         return YouTubeUrlParser.Parse(trimmed) is YouTubeUrlParseResult.Channel;
     }
 
+    /// <summary>
+    ///     Checks if the provided text represents a direct YouTube community post URL.
+    /// </summary>
+    public static bool IsPostTarget(string? text)
+    {
+        return !string.IsNullOrWhiteSpace(text) &&
+               YouTubeUrlParser.Parse(text.Trim()) is YouTubeUrlParseResult.Post;
+    }
+
 
     public void Reset()
     {
@@ -195,6 +206,12 @@ public sealed class SearchViewModel : IVideoListSource
         try
         {
             var parsedUrl = YouTubeUrlParser.Parse(query);
+            if (parsedUrl is YouTubeUrlParseResult.Post(var postId) && OpenPostRequested is not null)
+            {
+                await OpenPostRequested(postId).ConfigureAwait(false);
+                return null;
+            }
+
             if (parsedUrl is YouTubeUrlParseResult.Channel(var channelPath) && OpenChannelRequested is not null)
             {
                 await OpenChannelRequested(channelPath).ConfigureAwait(false);
@@ -211,7 +228,7 @@ public sealed class SearchViewModel : IVideoListSource
             {
                 YouTubeUrlParseResult.Video or YouTubeUrlParseResult.Shorts =>
                     await PlayYouTubeUrlAsync(parsedUrl).ConfigureAwait(false),
-                YouTubeUrlParseResult.Channel or YouTubeUrlParseResult.Playlist
+                YouTubeUrlParseResult.Channel or YouTubeUrlParseResult.Playlist or YouTubeUrlParseResult.Post
                     or YouTubeUrlParseResult.UnknownYouTube or YouTubeUrlParseResult.Invalid =>
                     ShowUnsupportedUrlNotice(),
                 YouTubeUrlParseResult.NotYouTube =>
@@ -277,7 +294,8 @@ public sealed class SearchViewModel : IVideoListSource
         {
             YouTubeUrlParseResult.Video(var id) => id,
             YouTubeUrlParseResult.Shorts(var id) => id,
-            YouTubeUrlParseResult.Channel or YouTubeUrlParseResult.Playlist or YouTubeUrlParseResult.UnknownYouTube
+            YouTubeUrlParseResult.Channel or YouTubeUrlParseResult.Playlist or YouTubeUrlParseResult.Post
+                or YouTubeUrlParseResult.UnknownYouTube
                 or YouTubeUrlParseResult.Invalid or YouTubeUrlParseResult.NotYouTube => null
         };
 

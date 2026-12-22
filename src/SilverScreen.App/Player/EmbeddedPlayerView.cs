@@ -117,7 +117,8 @@ public sealed partial class EmbeddedPlayerView(
                 video => vm.PresentAsync(new PlaybackRequest([video])).FireAndForget(Logger),
                 (url, name) => nav.NavigateToChannel(url, name),
                 tag => nav.NavigateToSearch("#" + tag),
-                vm.OpenExternalLink);
+                vm.OpenExternalLink,
+                postId => nav.NavigateToPost(postId));
         });
         services.AddScoped<CommentsViewModel>(static sp =>
             new CommentsViewModel(

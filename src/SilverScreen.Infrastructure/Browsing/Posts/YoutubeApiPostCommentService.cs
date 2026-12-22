@@ -1,0 +1,699 @@
+using Serilog;
+using SilverScreen.Core.Player.Comments;
+using SilverScreen.Infrastructure.YouTube;
+using YoutubeAPI.Exceptions;
+using YoutubeAPI.Models.Comments;
+using YoutubeAPI.Models.Continuations;
+using YoutubeAPI.Models.Enums;
+using YoutubeAPI.Models.ValueTypes;
+
+namespace SilverScreen.Infrastructure.Browsing.Posts;
+
+/// <summary>
+///     Loads and mutates comment threads for a YouTube community post while conforming to
+///     <see cref="IYouTubeCommentService" /> so the full comments UI works identically on posts.
+/// </summary>
+public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientProvider)
+    : IYouTubeCommentService, IDisposable
+{
+    private static readonly ILogger Logger = Log.ForContext<YoutubeApiPostCommentService>();
+    private readonly Dictionary<string, Comment> _apiComments = new(StringComparer.Ordinal);
+
+    private readonly IYouTubeClientProvider _clientProvider =
+        clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
+
+    private readonly Lock _gate = new();
+    private readonly HashSet<string> _loadedCommentIds = new(StringComparer.Ordinal);
+    private readonly List<YouTubeComment> _loadedComments = [];
+
+    private readonly Dictionary<string, CommentRepliesContinuation> _replyContinuationsByParentId =
+        new(StringComparer.Ordinal);
+
+    private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private bool _disposed;
+    private string? _postId;
+    private YouTubeCommentSort _sort;
+    private PostCommentThreadsContinuation? _threadContinuation;
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        Clear();
+        _requestGate.Dispose();
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _postId = null;
+            _threadContinuation = null;
+            _replyContinuationsByParentId.Clear();
+            _loadedComments.Clear();
+            _loadedCommentIds.Clear();
+            _apiComments.Clear();
+        }
+    }
+
+    public async Task<YouTubeCommentsResult> LoadFirstPageAsync(
+        string postId,
+        YouTubeCommentSort sort,
+        int count = 20,
+        CancellationToken cancellationToken = default)
+    {
+        if (!PostId.TryParse(postId, out var parsedPostId) || count < 1)
+            return Failure("Comments are unavailable for this post.");
+
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Reset(parsedPostId.Value, sort);
+            return await FetchThreadPageAsync(parsedPostId, sort, null, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentsResult> LoadNextPageAsync(
+        int count = 20,
+        CancellationToken cancellationToken = default)
+    {
+        if (count < 1)
+            return Failure("Comments are unavailable for this post.");
+
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string? postId;
+            YouTubeCommentSort sort;
+            PostCommentThreadsContinuation? threadContinuation;
+            lock (_gate)
+            {
+                postId = _postId;
+                sort = _sort;
+                threadContinuation = _threadContinuation;
+            }
+
+            if (postId is null)
+                return Failure("Comments are unavailable for this post.");
+            if (threadContinuation is null)
+                return Snapshot("No additional comments are available for this post.", false);
+
+            var parsedPostId = PostId.Parse(postId);
+            return await FetchThreadPageAsync(parsedPostId, sort, threadContinuation, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentsResult> LoadRepliesAsync(
+        string parentCommentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(parentCommentId))
+            return Failure("Could not load replies.");
+
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string? postId;
+            CommentRepliesContinuation? replyContinuation;
+            lock (_gate)
+            {
+                postId = _postId;
+                _replyContinuationsByParentId.TryGetValue(parentCommentId, out replyContinuation);
+            }
+
+            if (postId is null)
+                return Failure("Comments are unavailable for this post.");
+            if (replyContinuation is null)
+                return Snapshot("No additional replies are available.", HasMore());
+
+            return await FetchReplyPageAsync(parentCommentId, replyContinuation, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentTranslationResult> TranslateCommentAsync(
+        string commentId,
+        string text,
+        string? targetLanguage = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!CommentId.TryParse(commentId, out var parsedCommentId) || string.IsNullOrWhiteSpace(text))
+            return new YouTubeCommentTranslationResult(false, ErrorMessage: "Comment could not be translated.");
+
+        try
+        {
+            var client = _clientProvider.GetClient();
+            var translated = await client.Videos.Comments
+                .TranslateAsync(parsedCommentId, text, targetLanguage, cancellationToken)
+                .ConfigureAwait(false);
+            return new YouTubeCommentTranslationResult(true, translated);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (YouTubeException exception)
+        {
+            Logger.Warning(exception, "YoutubeAPI failed to translate post comment");
+            return new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment.");
+        }
+        catch (Exception exception)
+        {
+            Logger.Warning(exception, "Unexpected failure translating post comment");
+            return new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment.");
+        }
+    }
+
+    public async Task<bool> SetCommentLikeAsync(
+        string commentId,
+        bool like,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(commentId))
+            return false;
+
+        try
+        {
+            Comment comment;
+            lock (_gate)
+            {
+                if (!_apiComments.TryGetValue(commentId, out comment!))
+                    return false;
+            }
+
+            if (!comment.CanLike)
+                return false;
+
+            if (like)
+                await comment.LikeAsync(cancellationToken).ConfigureAwait(false);
+            else
+                await comment.UnlikeAsync(cancellationToken).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                if (_apiComments.TryGetValue(commentId, out var cached) && ReferenceEquals(cached, comment))
+                {
+                    var likeCount = comment.LikeCount.GetValueOrDefault();
+                    if (comment.IsLiked != like)
+                        likeCount = Math.Max(0, likeCount + (like ? 1 : -1));
+                    _apiComments[commentId] = comment with { IsLiked = like, LikeCount = likeCount };
+                }
+
+                UpdateLoadedLikeState(commentId, like);
+            }
+
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to update post comment like state");
+            return false;
+        }
+    }
+
+    public async Task<YouTubeCommentPostResult> PostCommentAsync(
+        string postId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        if (!PostId.TryParse(postId, out var parsedPostId) || string.IsNullOrWhiteSpace(text))
+            return new YouTubeCommentPostResult(false, ErrorMessage: "Could not post comment.");
+
+        var trimmedText = text.Trim();
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var created = await _clientProvider.GetClient().Posts
+                .CreateCommentAsync(parsedPostId, trimmedText, cancellationToken)
+                .ConfigureAwait(false);
+
+            var mapped = MapComment(created, null);
+            lock (_gate)
+            {
+                _apiComments[mapped.Id] = created;
+                if (string.Equals(_postId, parsedPostId.Value, StringComparison.Ordinal) &&
+                    _loadedCommentIds.Add(mapped.Id))
+                    _loadedComments.Insert(0, mapped);
+            }
+
+            return new YouTubeCommentPostResult(true, mapped);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new YouTubeCommentPostResult(false, ErrorMessage: MapMutationError(exception, "post"));
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentPostResult> PostReplyAsync(
+        string parentCommentId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(parentCommentId) || string.IsNullOrWhiteSpace(text))
+            return new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply.");
+
+        var trimmedText = text.Trim();
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Comment parentComment;
+            lock (_gate)
+            {
+                if (!_apiComments.TryGetValue(parentCommentId, out parentComment!))
+                    return new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply.");
+            }
+
+            var created = await _clientProvider.GetClient().Videos.Comments
+                .ReplyAsync(parentComment, trimmedText, cancellationToken)
+                .ConfigureAwait(false);
+            var mapped = MapComment(created, parentCommentId);
+            lock (_gate)
+            {
+                _apiComments[mapped.Id] = created;
+                if (_loadedCommentIds.Add(mapped.Id))
+                {
+                    _loadedComments.Add(mapped);
+                    IncrementParentReplyCount(parentCommentId);
+                }
+            }
+
+            return new YouTubeCommentPostResult(true, mapped);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new YouTubeCommentPostResult(false, ErrorMessage: MapMutationError(exception, "reply to"));
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentPostResult> UpdateCommentAsync(
+        string commentId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        var trimmedText = text.Trim();
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Comment existingComment;
+            lock (_gate)
+            {
+                if (!_apiComments.TryGetValue(commentId, out existingComment!))
+                    return new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment.");
+            }
+
+            var updated = await _clientProvider.GetClient().Videos.Comments
+                .EditAsync(existingComment, trimmedText, cancellationToken)
+                .ConfigureAwait(false);
+
+            var mapped = MapComment(updated, null) with { IsEdited = true };
+            lock (_gate)
+            {
+                _apiComments[commentId] = updated;
+                for (var i = 0; i < _loadedComments.Count; i++)
+                {
+                    if (!string.Equals(_loadedComments[i].Id, commentId, StringComparison.Ordinal))
+                        continue;
+
+                    var existing = _loadedComments[i];
+                    _loadedComments[i] = mapped with
+                    {
+                        Id = existing.Id,
+                        ParentId = existing.ParentId,
+                        ReplyCount = existing.ReplyCount,
+                        HasMoreReplies = existing.HasMoreReplies,
+                        IsEdited = true
+                    };
+                    mapped = _loadedComments[i];
+                    break;
+                }
+            }
+
+            return new YouTubeCommentPostResult(true, mapped);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new YouTubeCommentPostResult(false, ErrorMessage: MapMutationError(exception, "update"));
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    public async Task<YouTubeCommentActionResult> DeleteCommentAsync(
+        string commentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(commentId))
+            return new YouTubeCommentActionResult(false, "Could not delete comment.");
+
+        await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Comment existingComment;
+            lock (_gate)
+            {
+                if (!_apiComments.TryGetValue(commentId, out existingComment!))
+                    return new YouTubeCommentActionResult(false, "Could not delete comment.");
+            }
+
+            await _clientProvider.GetClient().Videos.Comments
+                .DeleteAsync(existingComment, cancellationToken)
+                .ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                var parentId = _loadedComments
+                    .FirstOrDefault(item => string.Equals(item.Id, commentId, StringComparison.Ordinal))
+                    ?.ParentId;
+
+                for (var i = _loadedComments.Count - 1; i >= 0; i--)
+                {
+                    var item = _loadedComments[i];
+                    if (!string.Equals(item.Id, commentId, StringComparison.Ordinal) &&
+                        !string.Equals(item.ParentId, commentId, StringComparison.Ordinal))
+                        continue;
+
+                    _loadedCommentIds.Remove(item.Id);
+                    _apiComments.Remove(item.Id);
+                    _loadedComments.RemoveAt(i);
+                }
+
+                _apiComments.Remove(commentId);
+                _replyContinuationsByParentId.Remove(commentId);
+
+                if (parentId is not null)
+                    for (var i = 0; i < _loadedComments.Count; i++)
+                    {
+                        if (!string.Equals(_loadedComments[i].Id, parentId, StringComparison.Ordinal))
+                            continue;
+                        var parent = _loadedComments[i];
+                        _loadedComments[i] = parent with { ReplyCount = Math.Max(0, parent.ReplyCount - 1) };
+                        break;
+                    }
+            }
+
+            return new YouTubeCommentActionResult(true);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new YouTubeCommentActionResult(false, MapMutationError(exception, "delete"));
+        }
+        finally
+        {
+            _requestGate.Release();
+        }
+    }
+
+    private async Task<YouTubeCommentsResult> FetchThreadPageAsync(
+        PostId postId,
+        YouTubeCommentSort sort,
+        PostCommentThreadsContinuation? continuation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var client = _clientProvider.GetClient();
+            var apiSort = sort switch
+            {
+                YouTubeCommentSort.Top => CommentSort.Top,
+                YouTubeCommentSort.Newest => CommentSort.Newest,
+                _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, null)
+            };
+
+            var page = continuation is null
+                ? await client.Posts.GetCommentsPageAsync(postId, apiSort, cancellationToken).ConfigureAwait(false)
+                : await client.Posts.GetCommentsPageAsync(continuation, cancellationToken).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                foreach (var thread in page.Items)
+                {
+                    var parentId = thread.TopLevelComment.Id.Value;
+                    var replyCount = Math.Max(thread.ReplyCount ?? thread.Replies.Count, thread.Replies.Count);
+                    var hasMoreReplies = thread.NextReplies is not null;
+                    AddComment(thread.TopLevelComment, null, replyCount, hasMoreReplies);
+                    foreach (var reply in thread.Replies)
+                        AddComment(reply, parentId);
+                    if (thread.NextReplies is not null)
+                        _replyContinuationsByParentId[parentId] = thread.NextReplies;
+                }
+
+                _threadContinuation = page.Next;
+            }
+
+            return Snapshot(
+                _loadedComments.Count == 0 ? "No comments yet on this post." : "Comments loaded.",
+                HasMore());
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (CommentsUnavailableException exception)
+        {
+            Logger.Warning(exception, "YoutubeAPI reports comments unavailable for post");
+            return Failure("Comments are turned off for this post.");
+        }
+        catch (YouTubeException exception)
+        {
+            Logger.Warning(exception, "YoutubeAPI failed to fetch post comment threads");
+            return Failure("Could not load comments.");
+        }
+        catch (Exception exception)
+        {
+            Logger.Warning(exception, "Unexpected failure fetching post comment threads");
+            return Failure("Could not load comments.");
+        }
+    }
+
+    private async Task<YouTubeCommentsResult> FetchReplyPageAsync(
+        string parentId,
+        CommentRepliesContinuation continuation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var page = await _clientProvider.GetClient().Posts
+                .GetCommentRepliesPageAsync(continuation, cancellationToken)
+                .ConfigureAwait(false);
+            lock (_gate)
+            {
+                foreach (var reply in page.Items)
+                    AddComment(reply, parentId);
+
+                if (page.Next is not null)
+                    _replyContinuationsByParentId[parentId] = page.Next;
+                else
+                    _replyContinuationsByParentId.Remove(parentId);
+
+                UpdateParentReplyMetadata(parentId, page.Next is not null);
+            }
+
+            return Snapshot("Replies loaded.", HasMore());
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (YouTubeException exception)
+        {
+            Logger.Warning(exception, "YoutubeAPI failed to fetch post comment replies");
+            return Failure("Could not load replies.");
+        }
+        catch (Exception exception)
+        {
+            Logger.Warning(exception, "Unexpected failure fetching post comment replies");
+            return Failure("Could not load replies.");
+        }
+    }
+
+    private static string MapMutationError(Exception exception, string verb)
+    {
+        switch (exception)
+        {
+            case AuthenticationRequiredException:
+                return $"Sign in to YouTube to {verb} a comment.";
+            case AuthenticationExpiredException:
+                return $"Your YouTube session expired. Sign in again to {verb} comments.";
+            case CommentsUnavailableException:
+                return "Comments are turned off for this post.";
+            case RateLimitedException:
+                return "You are making requests too quickly. Try again shortly.";
+            case YouTubeException:
+                Logger.Warning(exception, "YoutubeAPI failed to {Verb} post comment", verb);
+                return $"Could not {verb} comment. Try again shortly.";
+            default:
+                Logger.Warning(exception, "Unexpected failure trying to {Verb} post comment", verb);
+                return $"Could not {verb} comment. Try again shortly.";
+        }
+    }
+
+    private void Reset(string postId, YouTubeCommentSort sort)
+    {
+        lock (_gate)
+        {
+            _postId = postId;
+            _sort = sort;
+            _threadContinuation = null;
+            _replyContinuationsByParentId.Clear();
+            _loadedComments.Clear();
+            _loadedCommentIds.Clear();
+            _apiComments.Clear();
+        }
+    }
+
+    private void AddComment(Comment comment, string? parentId, int replyCount = 0, bool hasMoreReplies = false)
+    {
+        _apiComments[comment.Id.Value] = comment;
+        if (!_loadedCommentIds.Add(comment.Id.Value))
+            return;
+        _loadedComments.Add(MapComment(comment, parentId, replyCount, hasMoreReplies));
+    }
+
+    private static YouTubeComment MapComment(
+        Comment comment,
+        string? parentId,
+        int replyCount = 0,
+        bool hasMoreReplies = false)
+    {
+        var authorName = string.IsNullOrWhiteSpace(comment.Author.Name) ? "YouTube user" : comment.Author.Name;
+        return new YouTubeComment(
+            comment.Id.Value,
+            authorName,
+            comment.Text,
+            comment.PublishedText,
+            Math.Max(comment.LikeCount.GetValueOrDefault(), 0),
+            parentId,
+            replyCount,
+            hasMoreReplies,
+            comment.Author.Avatar?.Url.ToString(),
+            comment.IsLiked,
+            comment.CanLike,
+            comment.CanEdit,
+            comment.CanDelete,
+            comment.CanReply,
+            comment.IsEdited)
+        {
+            GifUrl = comment.Gif?.Url.AbsoluteUri
+        };
+    }
+
+    private void UpdateLoadedLikeState(string commentId, bool isLiked)
+    {
+        for (var i = 0; i < _loadedComments.Count; i++)
+        {
+            if (!string.Equals(_loadedComments[i].Id, commentId, StringComparison.Ordinal))
+                continue;
+
+            var item = _loadedComments[i];
+            if (item.IsLiked != isLiked)
+                _loadedComments[i] = item with
+                {
+                    IsLiked = isLiked,
+                    LikeCount = Math.Max(0, item.LikeCount + (isLiked ? 1 : -1))
+                };
+            break;
+        }
+    }
+
+    private void IncrementParentReplyCount(string parentId)
+    {
+        for (var i = 0; i < _loadedComments.Count; i++)
+        {
+            if (!string.Equals(_loadedComments[i].Id, parentId, StringComparison.Ordinal))
+                continue;
+
+            var parent = _loadedComments[i];
+            _loadedComments[i] = parent with { ReplyCount = parent.ReplyCount + 1 };
+            break;
+        }
+    }
+
+    private void UpdateParentReplyMetadata(string parentId, bool hasMoreReplies)
+    {
+        var loadedRepliesCount = 0;
+        var parentIndex = -1;
+        for (var i = 0; i < _loadedComments.Count; i++)
+        {
+            var item = _loadedComments[i];
+            if (string.Equals(item.Id, parentId, StringComparison.Ordinal))
+                parentIndex = i;
+            else if (string.Equals(item.ParentId, parentId, StringComparison.Ordinal))
+                loadedRepliesCount++;
+        }
+
+        if (parentIndex < 0)
+            return;
+
+        var parent = _loadedComments[parentIndex];
+        _loadedComments[parentIndex] = parent with
+        {
+            ReplyCount = Math.Max(parent.ReplyCount, loadedRepliesCount),
+            HasMoreReplies = hasMoreReplies
+        };
+    }
+
+    private bool HasMore()
+    {
+        lock (_gate)
+        {
+            return _threadContinuation is not null;
+        }
+    }
+
+    private YouTubeCommentsResult Snapshot(string message, bool hasMore)
+    {
+        lock (_gate)
+        {
+            return new YouTubeCommentsResult([.. _loadedComments], true, message, hasMore);
+        }
+    }
+
+    private static YouTubeCommentsResult Failure(string statusMessage)
+    {
+        return new YouTubeCommentsResult([], false, statusMessage);
+    }
+}

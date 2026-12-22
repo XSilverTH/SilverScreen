@@ -393,7 +393,22 @@ public sealed partial class MainWindow(
         {
             if (IsRetired)
                 return;
-            navigator.NavigateToSearch(query);
+
+            var trimmed = query.Trim();
+            var parsed = YouTubeUrlParser.Parse(trimmed);
+            switch (parsed)
+            {
+                case YouTubeUrlParseResult.Post(var postId):
+                    navigator.NavigateToPost(postId);
+                    break;
+                case YouTubeUrlParseResult.Channel(var channelPath):
+                    navigator.NavigateToChannel($"https://www.youtube.com/{channelPath.Trim('/')}");
+                    break;
+                default:
+                    navigator.NavigateToSearch(trimmed);
+                    break;
+            }
+
             Root.Present();
         });
     }

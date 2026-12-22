@@ -85,9 +85,28 @@ public sealed partial class CommentsView(
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
     private string? _stickyCollapseCommentId;
 
+    public event EventHandler? CloseRequested;
+
     public static void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<CommentsRowContext>();
+    }
+
+    public void SetSidebarVisible(bool visible)
+    {
+        if (IsRetired || _isSidebarVisible == visible)
+            return;
+
+        _isSidebarVisible = visible;
+        if (visible)
+        {
+            viewModel.EnsureLoaded();
+            SyncVisibleRows();
+        }
+        else
+        {
+            ClearMountedRows();
+        }
     }
 
     protected override void OnInitialized()
@@ -175,13 +194,14 @@ public sealed partial class CommentsView(
         }
         else
         {
-            _isSidebarVisible = true;
+            _isSidebarVisible = false;
         }
     }
 
     private void OnCloseButtonClicked()
     {
         playerViewModel?.SetCommentsOpen(false);
+        CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnRetryButtonClicked()
