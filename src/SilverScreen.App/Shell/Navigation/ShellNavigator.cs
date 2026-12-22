@@ -265,11 +265,14 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
 
             if (IsPrimaryTab(target.Page))
             {
-                if (nav.CanGoBack)
+                var cleared = nav.CanGoBack;
+                if (cleared)
                     await nav.PopToRootAsync();
                 await nav.ClearCacheAsync();
                 if (PrimaryTabIds.TryGetValue(target.Page, out var tabId))
                     await tabs.SelectAsync(tabId);
+                if (cleared)
+                    NativeMemoryTrimmer.RequestTrim();
             }
             else if (isBackNavigation)
             {
@@ -329,6 +332,7 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         {
             await nav.PopToRootAsync();
             await nav.ClearCacheAsync();
+            NativeMemoryTrimmer.RequestTrim();
         }
         finally
         {
