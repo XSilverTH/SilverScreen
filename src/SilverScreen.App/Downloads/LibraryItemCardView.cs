@@ -30,14 +30,15 @@ public sealed partial class LibraryItemCardView(
 {
     private const int CardWidth = 336, ThumbnailHeight = 189;
     private static readonly ILogger Logger = Log.ForContext<LibraryItemCardView>();
-    private static readonly SemaphoreSlim DecodeSemaphore = new(4, 4);
+    private readonly NativeMemoryPressure _texturePressure = new();
 
     private ChannelPickerPopover? _channelPicker;
+    private Gio.Menu? _menuModel;
     private PopoverMenu? _popoverMenu;
 
     protected override void OnInitialized()
     {
-        var menu = NativeMenu.Create(Commands)
+        _menuModel = NativeMenu.Create(Commands)
             .Item("Play", "libcard.play")
             .Item("Open in other player", "libcard.play-alternate")
             .Item("Add to queue", "libcard.add-to-queue")
@@ -47,11 +48,7 @@ public sealed partial class LibraryItemCardView(
             .Item("Delete file from disk", "libcard.delete-disk")
             .Menu;
 
-        MenuButton.MenuModel = menu;
-
-        _popoverMenu = PopoverMenu.NewFromModel(menu);
-        _popoverMenu.HasArrow = false;
-        _popoverMenu.SetParent(Card);
+        MenuButton.MenuModel = _menuModel;
 
         var click = GestureClick.New();
         click.Button = 0;
@@ -93,6 +90,7 @@ public sealed partial class LibraryItemCardView(
 
             _channelPicker?.Dispose();
             _channelPicker = null;
+            _texturePressure.Dispose();
 
             if (_popoverMenu is null) return;
             _popoverMenu.Popdown();
@@ -147,7 +145,10 @@ public sealed partial class LibraryItemCardView(
             .OnStateChanged(state =>
             {
                 if (!IsRetired)
+                {
+                    _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbPicture.Paintable));
                     MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
+                }
             });
 
         BindingLifetime.OnRetire(() =>
@@ -156,6 +157,8 @@ public sealed partial class LibraryItemCardView(
             _channelPicker?.Dismiss();
             ChannelChevron.Visible = false;
             ChannelTrigger.TooltipText = null;
+            ThumbPicture.SetPaintable(null);
+            _texturePressure.Release();
             ThumbStack.VisibleChildName = MediaStackState.Loading;
         });
     }
@@ -175,7 +178,7 @@ public sealed partial class LibraryItemCardView(
                 return null;
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                localThumb, CardWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
+                localThumb, CardWidth, ThumbnailHeight, ct).ConfigureAwait(false);
             return pixbuf is not null ? Texture.NewForPixbuf(pixbuf) : null;
         }
         catch (OperationCanceledException)
@@ -286,19 +289,30 @@ public sealed partial class LibraryItemCardView(
             AddToQueue(e);
     }
 
+    private PopoverMenu? EnsurePopoverMenu()
+    {
+        if (_popoverMenu is not null || _menuModel is null)
+            return _popoverMenu;
+
+        _popoverMenu = PopoverMenu.NewFromModel(_menuModel);
+        _popoverMenu.HasArrow = false;
+        _popoverMenu.SetParent(Card);
+        return _popoverMenu;
+    }
+
     private void OnCardRightClicked(GestureClick sender, GestureClick.PressedSignalArgs args)
     {
-        if (!TryGetViewModel(out _) || _popoverMenu is null)
+        if (!TryGetViewModel(out _) || EnsurePopoverMenu() is not { } popover)
             return;
         sender.SetState(EventSequenceState.Claimed);
-        _popoverMenu.SetPointingTo(new Rectangle
+        popover.SetPointingTo(new Rectangle
         {
             X = (int)args.X,
             Y = (int)args.Y,
             Width = 1,
             Height = 1
         });
-        _popoverMenu.Popup();
+        popover.Popup();
     }
 
     private void OnChannelClicked(GestureClick sender, GestureClick.ReleasedSignalArgs args)
@@ -320,15 +334,15 @@ public sealed partial class LibraryItemCardView(
                 Play(entry, false);
                 return true;
             case Constants.KEY_Menu or Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
-                if (_popoverMenu is null) return true;
-                _popoverMenu.SetPointingTo(new Rectangle
+                if (EnsurePopoverMenu() is not { } popover) return true;
+                popover.SetPointingTo(new Rectangle
                 {
                     X = Math.Max(0, Card.GetWidth() / 2),
                     Y = Math.Max(0, Card.GetHeight() / 2),
                     Width = 1,
                     Height = 1
                 });
-                _popoverMenu.Popup();
+                popover.Popup();
 
                 return true;
             default:

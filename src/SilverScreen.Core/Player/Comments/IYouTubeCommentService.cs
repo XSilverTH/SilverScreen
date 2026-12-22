@@ -86,4 +86,9 @@ public interface IYouTubeCommentService
             false,
             "Deleting comments is not supported."));
     }
+
+    /// <summary>Clears any retained comment state and continuation tokens when playback ends.</summary>
+    void Clear()
+    {
+    }
 }

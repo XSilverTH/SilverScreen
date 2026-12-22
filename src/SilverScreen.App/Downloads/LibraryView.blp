@@ -5,88 +5,88 @@ Adw.Bin LibraryView {
   hexpand: true;
   vexpand: true;
 
-  Gtk.ScrolledWindow scrolled_window {
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 12;
     hexpand: true;
     vexpand: true;
-    hscrollbar-policy: never;
 
-    child: Gtk.Box {
-      orientation: vertical;
+    Gtk.Box {
+      orientation: horizontal;
       spacing: 12;
       margin-start: 20;
       margin-end: 20;
       margin-top: 16;
-      margin-bottom: 24;
-      vexpand: true;
 
       Gtk.Box {
-        orientation: horizontal;
-        spacing: 12;
+        orientation: vertical;
+        spacing: 2;
+        hexpand: true;
 
-        Gtk.Box {
-          orientation: vertical;
-          spacing: 2;
-          hexpand: true;
+        Gtk.Label {
+          label: "Library";
+          xalign: 0;
 
-          Gtk.Label {
-            label: "Library";
-            xalign: 0;
-
-            styles [
-              "title-3",
-            ]
-          }
-
-          Gtk.Label library_summary_label {
-            label: "0 items";
-            xalign: 0;
-
-            styles [
-              "caption",
-              "dim-label",
-            ]
-          }
+          styles [
+            "title-3",
+          ]
         }
 
-        Gtk.DropDown filter_dropdown {
-          valign: center;
-          notify::selected => $OnFilterChanged();
+        Gtk.Label library_summary_label {
+          label: "0 items";
+          xalign: 0;
 
-          model: Gtk.StringList {
-            strings: [
-              "All",
-              "Videos",
-              "Audio",
-            ];
-          };
-        }
-
-        Gtk.SearchEntry search_entry {
-          placeholder-text: "Search library…";
-          valign: center;
-          width-request: 220;
-          search-changed => $OnSearchChanged();
+          styles [
+            "caption",
+            "dim-label",
+          ]
         }
       }
 
-      Gtk.Stack library_content_stack {
-        hexpand: true;
-        vexpand: true;
+      Gtk.DropDown filter_dropdown {
+        valign: center;
+        notify::selected => $OnFilterChanged();
 
-        Gtk.StackPage {
-          name: "empty";
+        model: Gtk.StringList {
+          strings: [
+            "All",
+            "Videos",
+            "Audio",
+          ];
+        };
+      }
 
-          child: Adw.StatusPage library_empty_page {
-            icon-name: "folder-download-symbolic";
-            title: "Your Library is empty";
-            description: "Download videos to browse and watch them offline";
-            hexpand: true;
-            vexpand: true;
-          };
-        }
+      Gtk.SearchEntry search_entry {
+        placeholder-text: "Search library…";
+        valign: center;
+        width-request: 220;
+        search-changed => $OnSearchChanged();
+      }
+    }
 
-        Gtk.StackPage {
-          name: "grid";
+    Gtk.Stack library_content_stack {
+      hexpand: true;
+      vexpand: true;
+
+      Gtk.StackPage {
+        name: "empty";
+
+        child: Adw.StatusPage library_empty_page {
+          icon-name: "folder-download-symbolic";
+          title: "Your Library is empty";
+          description: "Download videos to browse and watch them offline";
+          hexpand: true;
+          vexpand: true;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "grid";
+
+        child: Gtk.ScrolledWindow scrolled_window {
+          hexpand: true;
+          vexpand: true;
+          hscrollbar-policy: never;
 
           child: Gtk.GridView library_grid {
             hexpand: true;
@@ -94,9 +94,12 @@ Adw.Bin LibraryView {
             min-columns: 1;
             max-columns: 8;
             single-click-activate: false;
+            margin-start: 20;
+            margin-end: 20;
+            margin-bottom: 24;
           };
-        }
+        };
       }
-    };
+    }
   }
 }
