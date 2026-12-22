@@ -51,7 +51,7 @@ public sealed class MpvEngineTests
         Assert.True(SpinWait.SpinUntil(() => errors.TryPeek(out _), TimeSpan.FromSeconds(2)));
         Assert.Single(errors);
         Assert.Contains("error -1", errors.Single());
-        Assert.Contains(states, s => !s.IsLoading && !s.HasMedia);
+        Assert.Contains(states, s => s is { IsLoading: false, HasMedia: false });
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class MpvEngineTests
     [InlineData("Normal info message", false, 0)]
     public void TryParseStreamDelay_ParsesExpectedDelay(string text, bool expected, double seconds)
     {
-        var matched = MpvEngine.TryParseStreamDelay("ytdl", text, out var delay);
+        var matched = MpvEngine.TryParseStreamDelay(text, out var delay);
         Assert.Equal(expected, matched);
         if (expected) Assert.Equal(TimeSpan.FromSeconds(seconds), delay);
     }
@@ -421,11 +421,10 @@ public sealed class MpvEngineTests
     {
         private readonly AutoResetEvent _eventSignal = new(false);
         private bool _shutdown;
-        public bool KeepEventLoopAlive { get; set; }
-        public string? RejectedCommand { get; set; }
+        public bool KeepEventLoopAlive { get; init; }
+        public string? RejectedCommand { get; init; }
         public long EntryId { get; private set; }
         public ConcurrentQueue<string> Commands { get; } = new();
-        public ConcurrentQueue<(string Name, string Value)> OptionStrings { get; } = new();
         public ConcurrentQueue<(string Name, string Value)> StringProperties { get; } = new();
         public ConcurrentQueue<(string Name, bool Value)> FlagProperties { get; } = new();
         public ConcurrentQueue<(string Name, double Value)> DoubleProperties { get; } = new();
@@ -433,8 +432,8 @@ public sealed class MpvEngineTests
         public Dictionary<string, string> ReadableProperties { get; } = new(StringComparer.Ordinal);
 
         public LibMpvRenderFrameInfo? NextFrameInfo { get; set; }
-        public long TimeUs { get; set; }
-        public long? TimeNs { get; set; }
+        public long TimeUs { get; init; }
+        public long? TimeNs { get; init; }
 
         public bool IsAvailable => true;
         public string? AvailabilityError => null;
@@ -455,7 +454,6 @@ public sealed class MpvEngineTests
 
         public int SetOptionString(nint handle, string name, string value)
         {
-            OptionStrings.Enqueue((name, value));
             return 0;
         }
 
@@ -484,9 +482,9 @@ public sealed class MpvEngineTests
 
         public string? GetPropertyString(nint handle, string name)
         {
-            if (name == "playlist/0/id")
-                return EntryId.ToString(CultureInfo.InvariantCulture);
-            return ReadableProperties.TryGetValue(name, out var val) ? val : null;
+            return name == "playlist/0/id"
+                ? EntryId.ToString(CultureInfo.InvariantCulture)
+                : ReadableProperties.GetValueOrDefault(name);
         }
 
         public int ObserveProperty(nint handle, ulong replyUserdata, string name, LibMpvFormat format)

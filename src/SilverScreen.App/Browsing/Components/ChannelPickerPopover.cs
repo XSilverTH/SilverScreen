@@ -425,11 +425,6 @@ public sealed class ChannelPickerPopover(
 
     private static List<VideoChannel> FilterNavigable(IReadOnlyList<VideoChannel> channels)
     {
-        var result = new List<VideoChannel>(channels.Count);
-        foreach (var ch in channels)
-            if (ch.IsNavigable)
-                result.Add(ch);
-
-        return result;
+        return [.. channels.Where(static ch => ch.IsNavigable)];
     }
 }

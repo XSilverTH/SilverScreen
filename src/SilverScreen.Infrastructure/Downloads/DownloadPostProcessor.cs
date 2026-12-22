@@ -146,11 +146,9 @@ internal static class DownloadPostProcessor
         }
 
         var watchUrl = PlaybackRequest.BuildWatchUrl(job.Video.Id);
-        if (!string.IsNullOrWhiteSpace(watchUrl))
-        {
-            args.Add("-metadata");
-            args.Add($"comment={watchUrl}");
-        }
+        if (string.IsNullOrWhiteSpace(watchUrl)) return;
+        args.Add("-metadata");
+        args.Add($"comment={watchUrl}");
     }
 
     private static string BuildChaptersMetadata(IReadOnlyList<SponsorBlockSegment> segments)
@@ -175,10 +173,10 @@ internal static class DownloadPostProcessor
     private static string EscapeFfMetadata(string value)
     {
         return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("=", "\\=", StringComparison.Ordinal)
-            .Replace(";", "\\;", StringComparison.Ordinal)
-            .Replace("#", "\\#", StringComparison.Ordinal)
+            .Replace(@"\", @"\\", StringComparison.Ordinal)
+            .Replace("=", @"\=", StringComparison.Ordinal)
+            .Replace(";", @"\;", StringComparison.Ordinal)
+            .Replace("#", @"\#", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal)
             .Replace("\r", "", StringComparison.Ordinal);
     }
@@ -240,15 +238,14 @@ internal static class DownloadPostProcessor
             sb.Append($"{concatInputs}concat=n={keep.Count}:v=1:a=1[outv][outa]");
             mapArgs.Add("-map");
             mapArgs.Add("[outv]");
-            mapArgs.Add("-map");
-            mapArgs.Add("[outa]");
         }
         else
         {
             sb.Append($"{concatInputs}concat=n={keep.Count}:v=0:a=1[outa]");
-            mapArgs.Add("-map");
-            mapArgs.Add("[outa]");
         }
+
+        mapArgs.Add("-map");
+        mapArgs.Add("[outa]");
 
         filterComplex = sb.ToString();
         return true;
@@ -290,7 +287,8 @@ internal static class DownloadPostProcessor
         foreach (var arg in arguments)
             startInfo.ArgumentList.Add(arg);
 
-        using var process = new Process { StartInfo = startInfo };
+        using var process = new Process();
+        process.StartInfo = startInfo;
         if (!process.Start())
             return -1;
 
@@ -314,7 +312,8 @@ internal static class DownloadPostProcessor
 
             try
             {
-                await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))
+                await process.WaitForExitAsync(CancellationToken.None)
+                    .WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None)
                     .ConfigureAwait(false);
             }
             catch
@@ -328,7 +327,7 @@ internal static class DownloadPostProcessor
         return process.ExitCode;
     }
 
-    internal static string? FindFfmpegExecutable()
+    private static string? FindFfmpegExecutable()
     {
         var configured = Environment.GetEnvironmentVariable("YTAPI_FFMPEG_PATH");
         if (!string.IsNullOrWhiteSpace(configured))
@@ -340,10 +339,7 @@ internal static class DownloadPostProcessor
 
         var name = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
         var local = Path.Combine(AppContext.BaseDirectory, name);
-        if (File.Exists(local))
-            return local;
-
-        return FindExecutable(name);
+        return File.Exists(local) ? local : FindExecutable(name);
     }
 
     private static string? FindExecutable(string path)
@@ -354,14 +350,7 @@ internal static class DownloadPostProcessor
 
         var dirs = Environment.GetEnvironmentVariable("PATH")
             ?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
-        foreach (var dir in dirs)
-        {
-            var candidate = Path.Combine(dir.Trim('"'), path);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        return null;
+        return dirs.Select(dir => Path.Combine(dir.Trim('"'), path)).FirstOrDefault(File.Exists);
     }
 
     private static void TryDelete(string path)

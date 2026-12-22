@@ -20,7 +20,7 @@ public sealed record ResolvedMedia(
     IReadOnlyList<ResolvedSubtitleTrack>? Subtitles = null,
     DateTimeOffset? AvailableAt = null)
 {
-    public IReadOnlyList<ResolvedSubtitleTrack> Subtitles { get; init; } = Subtitles ?? [];
+    public IReadOnlyList<ResolvedSubtitleTrack> Subtitles { get; } = Subtitles ?? [];
     public string? ClientProfile { get; init; }
     public bool UsedExperimentalFastStartup { get; init; }
 }

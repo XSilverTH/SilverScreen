@@ -55,7 +55,7 @@ public sealed class SessionTests
                 setEvents++;
         };
 
-        firstService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await firstService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
 
         Assert.Equal(1, setEvents);
         Assert.Equal(FakeCookieContent, store.StoredContent);
@@ -71,7 +71,7 @@ public sealed class SessionTests
                 clearEvents++;
         };
 
-        restartedService.ClearSession();
+        await restartedService.ClearSessionAsync();
 
         Assert.Equal(1, clearEvents);
         Assert.Null(store.StoredContent);
@@ -84,8 +84,8 @@ public sealed class SessionTests
     public async Task SecretServiceSessionIgnoresStoredCookiesWithoutAuthentication()
     {
         var store = new FakeCookieSecretStore();
-        await store.SaveAsync(Encoding.UTF8.GetBytes(
-            "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsession-only\n"));
+        await store.SaveAsync(
+            "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsession-only\n"u8.ToArray());
         var service = new SecretServiceSessionService(store);
 
         Assert.True(service.IsAvailable);
@@ -117,12 +117,12 @@ public sealed class SessionTests
         using var tempRoot = new TemporaryDirectory();
         var store = new FakeCookieSecretStore();
         var service = new SecretServiceSessionService(store, tempRoot.Path);
-        service.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await service.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var changes = 0;
         service.SessionChanged += (_, _) => changes++;
 
         store.FailDelete = true;
-        service.ClearSession();
+        await service.ClearSessionAsync();
 
         Assert.False(service.IsAvailable);
         Assert.Null(service.GetManualSessionCookies());
@@ -136,7 +136,7 @@ public sealed class SessionTests
         Assert.Null(restartedService.GetManualSessionCookies());
 
         store.FailDelete = false;
-        restartedService.ClearSession();
+        await restartedService.ClearSessionAsync();
         Assert.Null(store.StoredContent);
 
         // A successful retry clears the intent, so a later startup remains signed out.
@@ -159,7 +159,7 @@ public sealed class SessionTests
         });
         using var service = new SecretServiceSessionService(
             store, tempRoot.Path, () => profile);
-        service.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await service.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
 
         await service.ValidateSessionAsync();
 
@@ -179,7 +179,7 @@ public sealed class SessionTests
         Assert.False(service.IsAvailable);
 
         store.FailLoad = false;
-        service.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await service.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         Assert.True(service.IsAvailable);
 
         Assert.True(service.GetCurrentSession().IsSignedIn);
@@ -283,11 +283,10 @@ public sealed class SessionTests
     {
         var root = TemporaryCookieFile.GetDefaultTempRoot();
         Assert.False(string.IsNullOrWhiteSpace(root));
-        if (OperatingSystem.IsLinux())
-        {
-            var xdg = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-            if (!string.IsNullOrWhiteSpace(xdg) && Directory.Exists(xdg)) Assert.Equal(xdg, root);
-        }
+        if (!OperatingSystem.IsLinux()) return;
+
+        var xdg = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (!string.IsNullOrWhiteSpace(xdg) && Directory.Exists(xdg)) Assert.Equal(xdg, root);
     }
 
     [Fact]
@@ -496,7 +495,7 @@ public sealed class SessionTests
     public async Task CookieSecretStore_AsyncOperations_SucceedAndPersist()
     {
         ICookieSecretStore store = new FakeCookieSecretStore();
-        var secret = Encoding.UTF8.GetBytes("secret-token");
+        var secret = "secret-token"u8.ToArray();
 
         await store.SaveAsync(secret);
         var loaded = await store.LoadAsync();

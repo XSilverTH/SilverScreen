@@ -33,13 +33,13 @@ public static partial class NativeMemoryTrimmer
         try
         {
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MALLOC_ARENA_MAX")))
-                Mallopt(MArenaMax, DefaultArenaMax);
+                _ = Mallopt(MArenaMax, DefaultArenaMax);
 
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MALLOC_MMAP_THRESHOLD_")))
-                Mallopt(MMmapThreshold, DefaultMmapThresholdBytes);
+                _ = Mallopt(MMmapThreshold, DefaultMmapThresholdBytes);
 
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MALLOC_TRIM_THRESHOLD_")))
-                Mallopt(MTrimThreshold, DefaultTrimThresholdBytes);
+                _ = Mallopt(MTrimThreshold, DefaultTrimThresholdBytes);
         }
         catch (EntryPointNotFoundException)
         {
@@ -97,7 +97,7 @@ public static partial class NativeMemoryTrimmer
 
         try
         {
-            MallocTrim(0);
+            _ = MallocTrim(0);
         }
         catch (EntryPointNotFoundException)
         {

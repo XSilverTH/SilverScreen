@@ -19,11 +19,12 @@ public sealed class YoutubeApiChannelSubscriptionTests
         var channels = DispatchProxy.Create<IChannelsClient, ChannelsProxy>();
         var proxy = (ChannelsProxy)channels;
         var resolvedId = new ChannelId(ChannelIdValue);
-        proxy.GetChannel = (reference, _) => Task.FromResult(new ApiChannel(
+        proxy.GetChannel = (_, _) => Task.FromResult(new ApiChannel(
             resolvedId, "Example", Handle, new Uri("https://www.youtube.com/@example"),
             [], false, null, "", []));
 
-        var actualId = await YoutubeApiChannelService.MutateSubscriptionAsync(channels, Handle, subscribe, default);
+        var actualId =
+            await YoutubeApiChannelService.MutateSubscriptionAsync(channels, Handle, subscribe, CancellationToken.None);
 
         Assert.Equal(resolvedId, actualId);
         Assert.Equal(["GetAsync", mutation], proxy.Calls.Select(call => call.Method).ToArray());
@@ -39,7 +40,7 @@ public sealed class YoutubeApiChannelSubscriptionTests
         proxy.GetChannel = (_, _) => throw new InvalidOperationException("resolution failed");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            YoutubeApiChannelService.MutateSubscriptionAsync(channels, Handle, true, default));
+            YoutubeApiChannelService.MutateSubscriptionAsync(channels, Handle, true, CancellationToken.None));
 
         Assert.Equal(["GetAsync"], proxy.Calls.Select(call => call.Method).ToArray());
     }

@@ -33,11 +33,11 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
         Lifetime.OnRetire(() =>
         {
             downloads.JobsChanged -= OnJobsChanged;
-            if (_styleManager is not null)
-            {
-                _styleManager.OnNotify -= OnStyleManagerNotify;
-                _styleManager = null;
-            }
+            if (_styleManager is null)
+                return;
+
+            _styleManager.OnNotify -= OnStyleManagerNotify;
+            _styleManager = null;
         });
 
         UpdateIndicator();
@@ -95,18 +95,21 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
                 if (job.SpeedBytesPerSecond is > 0)
                     totalSpeed += job.SpeedBytesPerSecond.Value;
             }
-            else if (job.Status == DownloadJobStatus.Paused)
+            else
             {
-                pausedCount++;
-                pausedProgressSum += Math.Clamp(job.ProgressFraction, 0.0, 1.0);
-            }
-            else if (job.Status == DownloadJobStatus.Failed)
-            {
-                failedCount++;
-            }
-            else if (job.Status == DownloadJobStatus.Completed)
-            {
-                completedCount++;
+                switch (job.Status)
+                {
+                    case DownloadJobStatus.Paused:
+                        pausedCount++;
+                        pausedProgressSum += Math.Clamp(job.ProgressFraction, 0.0, 1.0);
+                        break;
+                    case DownloadJobStatus.Failed:
+                        failedCount++;
+                        break;
+                    case DownloadJobStatus.Completed:
+                        completedCount++;
+                        break;
+                }
             }
 
         StatusIcon.RemoveCssClass("success");

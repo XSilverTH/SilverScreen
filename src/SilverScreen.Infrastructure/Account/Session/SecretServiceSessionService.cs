@@ -476,10 +476,9 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
 
     private static string GetSignOutIntentPath(string? tempRoot)
     {
-        if (!string.IsNullOrWhiteSpace(tempRoot))
-            return Path.Combine(tempRoot, $".{ApplicationPaths.Slug}-signed-out");
-
-        return Path.Combine(ApplicationPaths.ConfigAppDirectory, "sign-out-intent");
+        return !string.IsNullOrWhiteSpace(tempRoot)
+            ? Path.Combine(tempRoot, $".{ApplicationPaths.Slug}-signed-out")
+            : Path.Combine(ApplicationPaths.ConfigAppDirectory, "sign-out-intent");
     }
 
     private static byte[] Encode(string cookieContent)

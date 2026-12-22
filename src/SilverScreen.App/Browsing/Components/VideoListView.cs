@@ -317,7 +317,7 @@ public sealed partial class VideoListView(IVideoListSource source, IThumbnailSer
             VideoListPaginationLoadingRevealer.RevealChild = state.IsLoadingMore;
             VideoListPaginationLoadingLabel.SetText(state.PaginationLoadingMessage);
             VideoListStack.VisibleChildName = "content";
-            if (!state.IsLoading && !state.IsLoadingMore && source.HasMore &&
+            if (state is { IsLoading: false, IsLoadingMore: false } && source.HasMore &&
                 string.IsNullOrWhiteSpace(state.PaginationError))
                 ScheduleCheckLoadMore();
             return;

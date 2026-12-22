@@ -385,13 +385,13 @@ public sealed class ExternalMpvPlaybackService(
         TimeProvider timeProvider)
     {
         var availabilityDelay = availableAt - timeProvider.GetUtcNow();
-        if (availabilityDelay > TimeSpan.Zero)
-        {
-            var boundedDelay = availabilityDelay > TimeSpan.FromSeconds(30)
-                ? TimeSpan.FromSeconds(30)
-                : availabilityDelay;
-            await Task.Delay(boundedDelay, timeProvider).ConfigureAwait(false);
-        }
+        if (availabilityDelay <= TimeSpan.Zero)
+            return true;
+
+        var boundedDelay = availabilityDelay > TimeSpan.FromSeconds(30)
+            ? TimeSpan.FromSeconds(30)
+            : availabilityDelay;
+        await Task.Delay(boundedDelay, timeProvider).ConfigureAwait(false);
 
         return timeProvider.GetUtcNow() >= availableAt;
     }

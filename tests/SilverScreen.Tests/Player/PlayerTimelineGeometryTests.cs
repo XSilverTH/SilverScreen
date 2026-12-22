@@ -154,7 +154,7 @@ public class PlayerTimelineGeometryTests
             false);
 
         Assert.NotNull(range);
-        Assert.Equal(0.25, range!.Value.StartFraction, 6);
+        Assert.Equal(0.25, range.Value.StartFraction, 6);
         Assert.Equal(0.60, range.Value.EndFraction, 6);
     }
 
@@ -214,7 +214,7 @@ public class PlayerTimelineGeometryTests
         Assert.Equal(TimeSpan.FromSeconds(10), state.DisplayPosition);
         var range = state.GetBufferedRange();
         Assert.NotNull(range);
-        Assert.Equal(0.30, range!.Value.StartFraction, 6);
+        Assert.Equal(0.30, range.Value.StartFraction, 6);
         Assert.Equal(0.65, range.Value.EndFraction, 6);
 
         // Incoming buffer updates while scrubbing still update BufferedUntil
@@ -229,7 +229,7 @@ public class PlayerTimelineGeometryTests
         Assert.False(accepted);
         var updatedRange = state.GetBufferedRange();
         Assert.NotNull(updatedRange);
-        Assert.Equal(0.30, updatedRange!.Value.StartFraction, 6);
+        Assert.Equal(0.30, updatedRange.Value.StartFraction, 6);
         Assert.Equal(0.75, updatedRange.Value.EndFraction, 6);
 
         state.Reset();

@@ -21,7 +21,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
     /// <summary>Maximum cached video+categories requests; least-recently-used entry evicted past this bound.</summary>
     internal const int MaxCachedRequests = 100;
 
-    internal static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(10);
 
     private static readonly ILogger Logger = Log.ForContext<SponsorBlockService>();
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
@@ -76,12 +76,13 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
             return cached;
         }
 
-        Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>? created = null;
-        var lazy = _inFlight.GetOrAdd(cacheKey, _ =>
+        var lazy = _inFlight.GetOrAdd(cacheKey, key =>
         {
-            created = new Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>(
-                () => ExecuteSingleflightAsync(videoId, selectedCategories, cacheKey, created!),
+            var entry = new System.Runtime.CompilerServices.StrongBox<Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>>();
+            var created = new Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>(
+                () => ExecuteSingleflightAsync(videoId, selectedCategories, key, entry.Value!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
+            entry.Value = created;
             return created;
         });
 
@@ -129,26 +130,24 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         try
         {
             Logger.Information("Fetching SponsorBlock segments with categories {Categories}", selectedCategories);
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri)
-            {
-                Version = _httpClient.DefaultRequestVersion,
-                VersionPolicy = _httpClient.DefaultVersionPolicy
-            };
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            request.Version = _httpClient.DefaultRequestVersion;
+            request.VersionPolicy = _httpClient.DefaultVersionPolicy;
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            switch (response.StatusCode)
             {
-                IReadOnlyList<SponsorBlockSegment> empty = [];
-                _cache.Set(cacheKey, empty, NegativeCacheTtl);
-                return empty;
-            }
-
-            if (response.StatusCode is < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices)
-            {
-                Logger.Warning("SponsorBlock request returned HTTP status {StatusCode}", response.StatusCode);
-                return [];
+                case HttpStatusCode.NotFound:
+                {
+                    IReadOnlyList<SponsorBlockSegment> empty = [];
+                    _cache.Set(cacheKey, empty, NegativeCacheTtl);
+                    return empty;
+                }
+                case < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices:
+                    Logger.Warning("SponsorBlock request returned HTTP status {StatusCode}", response.StatusCode);
+                    return [];
             }
 
             await using var responseStream =

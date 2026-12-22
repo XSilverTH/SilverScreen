@@ -44,7 +44,6 @@ public sealed record PlayerPromptState(
     SponsorBlockSegment? ManualSkipSegment)
 {
     public static PlayerPromptState None { get; } = new(ResumePromptMode.None, TimeSpan.Zero, null);
-    public bool HasPrompt => ResumeMode != ResumePromptMode.None || ManualSkipSegment is not null;
 }
 
 public sealed record PlayerVideoDetailsState(

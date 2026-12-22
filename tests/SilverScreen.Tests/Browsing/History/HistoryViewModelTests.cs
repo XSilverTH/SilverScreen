@@ -102,13 +102,10 @@ public sealed class HistoryViewModelTests
             AuthenticatedHistoryStatus.Empty, FeedPage.Empty, "No additional watch history is available.");
 
         public int NextPageCallCount { get; private set; }
-        public List<int> FirstPageCounts { get; } = [];
-        public List<int> NextPageCounts { get; } = [];
 
         public Task<AuthenticatedHistoryResult> LoadFirstPageAsync(int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
-            FirstPageCounts.Add(count);
             return Task.FromResult(FirstPage);
         }
 
@@ -116,7 +113,6 @@ public sealed class HistoryViewModelTests
             CancellationToken cancellationToken = default)
         {
             NextPageCallCount++;
-            NextPageCounts.Add(count);
             return Task.FromResult(NextPage);
         }
     }

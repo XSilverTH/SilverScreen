@@ -243,6 +243,8 @@ public class PagedFeedEngine : IVideoListSource
             _disposed = true;
             CancelPendingRequestsUnsafe();
         }
+
+        GC.SuppressFinalize(this);
     }
 
     public event EventHandler<FeedEngineState>? EngineStateChanged;

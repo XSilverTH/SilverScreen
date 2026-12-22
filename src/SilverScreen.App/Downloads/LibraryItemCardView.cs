@@ -145,11 +145,11 @@ public sealed partial class LibraryItemCardView(
             .PendingValue(null)
             .OnStateChanged(state =>
             {
-                if (!IsRetired)
-                {
-                    _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbPicture.Paintable));
-                    MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
-                }
+                if (IsRetired)
+                    return;
+
+                _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbPicture.Paintable));
+                MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>

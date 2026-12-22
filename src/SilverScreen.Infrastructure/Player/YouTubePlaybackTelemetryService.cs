@@ -16,11 +16,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(15);
     private readonly Lock _lock = new();
     private readonly HashSet<TelemetrySession> _sessions = [];
-    private readonly TimeProvider clock;
-    private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter;
-    private readonly IPreferencesService preferences;
-    private readonly ISessionService sessionService;
-    private readonly IWatchHistoryPauseState? watchHistoryPause;
+    private readonly TimeProvider _clock;
+    private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? _createReporter;
+    private readonly IPreferencesService _preferences;
+    private readonly ISessionService _sessionService;
+    private readonly IWatchHistoryPauseState? _watchHistoryPause;
     private bool _disposed;
 
     public YouTubePlaybackTelemetryService(
@@ -45,15 +45,15 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? createReporter,
         IWatchHistoryPauseState? watchHistoryPause = null)
     {
-        this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
-        this.sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
-        this.clock = clock;
-        this.createReporter = createReporter;
-        this.watchHistoryPause = watchHistoryPause;
+        _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        _sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
+        _clock = clock;
+        _createReporter = createReporter;
+        _watchHistoryPause = watchHistoryPause;
         preferences.PreferencesChanged += OnPreferencesChanged;
         sessionService.SessionChanged += OnSessionChanged;
-        if (this.watchHistoryPause is not null)
-            this.watchHistoryPause.Changed += OnWatchHistoryPauseChanged;
+        if (_watchHistoryPause is not null)
+            _watchHistoryPause.Changed += OnWatchHistoryPauseChanged;
     }
 
     public IYouTubePlaybackTelemetrySession Start(PlaybackRequest request)
@@ -78,18 +78,18 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             sessions = [.. _sessions];
         }
 
-        preferences.PreferencesChanged -= OnPreferencesChanged;
-        sessionService.SessionChanged -= OnSessionChanged;
-        if (watchHistoryPause is not null)
-            watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
+        _preferences.PreferencesChanged -= OnPreferencesChanged;
+        _sessionService.SessionChanged -= OnSessionChanged;
+        if (_watchHistoryPause is not null)
+            _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
         foreach (var session in sessions) session.Cancel();
     }
 
 
     private bool IsEnabled()
     {
-        return preferences.GetPreferences().YouTubePlaybackTelemetryEnabled
-               && (watchHistoryPause is null || !watchHistoryPause.IsPaused);
+        return _preferences.GetPreferences().YouTubePlaybackTelemetryEnabled
+               && (_watchHistoryPause is null || !_watchHistoryPause.IsPaused);
     }
 
     private void OnPreferencesChanged(object? sender, AppPreferences value)
@@ -100,7 +100,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 
     private void OnWatchHistoryPauseChanged(object? sender, EventArgs e)
     {
-        if (watchHistoryPause is not { IsPaused: true }) return;
+        if (_watchHistoryPause is not { IsPaused: true }) return;
         DisableConsentOnAllSessions();
     }
 
@@ -142,16 +142,16 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 
     private sealed class PlaybackReporter(Video video) : IPlaybackReporter
     {
-        private readonly PlaybackTracker tracker = video.CreatePlaybackTracker();
+        private readonly PlaybackTracker _tracker = video.CreatePlaybackTracker();
 
         public Task StartAsync(CancellationToken token)
         {
-            return tracker.ReportPlaybackStartAsync(token);
+            return _tracker.ReportPlaybackStartAsync(token);
         }
 
         public Task ReportAsync(PlaybackPresenceState state, CancellationToken token)
         {
-            return tracker.ReportProgressAsync(
+            return _tracker.ReportProgressAsync(
                 state.Position < TimeSpan.Zero ? TimeSpan.Zero : state.Position,
                 state.Duration > TimeSpan.Zero ? state.Duration : video.Duration,
                 !state.IsPaused, token);
@@ -187,7 +187,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 
         public void UpdateState(PlaybackPresenceState state)
         {
-            if (owner.createReporter is null || !owner.IsEnabled()) return;
+            if (owner._createReporter is null || !owner.IsEnabled()) return;
             lock (_lock)
             {
                 if (_disposed || _completing || !owner.IsEnabled() ||
@@ -228,12 +228,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     _disposed = true;
                     _completing = true;
                     item.Pending = latest;
-                    if (!item.WorkerRunning)
-                    {
-                        item.WorkerRunning = true;
-                        _ = Task.Run(() => ReportPendingAsync(item, item.Token));
-                    }
+                    if (item.WorkerRunning)
+                        return;
 
+                    item.WorkerRunning = true;
+                    _ = Task.Run(() => ReportPendingAsync(item, item.Token));
                     return;
                 }
 
@@ -246,11 +245,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             return !item.Started
                 ? !state.IsPaused &&
                   (item.LastReport is not { } last ||
-                   owner.clock.GetElapsedTime(last) >= ProgressInterval)
+                   owner._clock.GetElapsedTime(last) >= ProgressInterval)
                 : item.LastReport is not { } lastReport
                     ? !state.IsPaused
                     : item.LastPaused != state.IsPaused ||
-                      (!state.IsPaused && owner.clock.GetElapsedTime(lastReport) >= ProgressInterval);
+                      (!state.IsPaused && owner._clock.GetElapsedTime(lastReport) >= ProgressInterval);
         }
 
         private async Task ReportPendingAsync(Item item, CancellationToken token)
@@ -276,14 +275,14 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                     state = item.Pending!;
                     item.Pending = null;
                     item.LastSelected = state;
-                    item.LastReport = owner.clock.GetTimestamp();
+                    item.LastReport = owner._clock.GetTimestamp();
                     item.LastPaused = state.IsPaused;
                 }
 
                 try
                 {
                     if (!CanReport(item, token)) continue;
-                    item.Reporter ??= await owner.createReporter!(item.VideoId, token).ConfigureAwait(false);
+                    item.Reporter ??= await owner._createReporter!(item.VideoId, token).ConfigureAwait(false);
                     if (!CanReport(item, token)) continue;
                     if (!item.Started)
                     {
@@ -303,7 +302,7 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
                         if (token.IsCancellationRequested || !ReferenceEquals(_item, item) ||
                             !item.Started || !owner.IsEnabled())
                             continue;
-                        item.LastReport = owner.clock.GetTimestamp();
+                        item.LastReport = owner._clock.GetTimestamp();
                     }
 
                     await item.Reporter.ReportAsync(state, token).ConfigureAwait(false);

@@ -73,21 +73,19 @@ public static partial class YouTubeChapterParser
         }
 
         var trailing = TrailingTimestampRegex().Match(line);
-        if (trailing.Success &&
-            YouTubeRichText.TryParseTimestamp(trailing.Groups["ts"].ValueSpan, out var trailingStart))
-        {
-            var title = CleanTitle(trailing.Groups["title"].Value);
-            if (!string.IsNullOrWhiteSpace(title))
-            {
-                chapter = new VideoChapter(trailingStart, title);
-                return true;
-            }
-        }
+        if (!trailing.Success ||
+            !YouTubeRichText.TryParseTimestamp(trailing.Groups["ts"].ValueSpan, out var trailingStart))
+            return false;
 
-        return false;
+        var trailingTitle = CleanTitle(trailing.Groups["title"].Value);
+        if (string.IsNullOrWhiteSpace(trailingTitle))
+            return false;
+
+        chapter = new VideoChapter(trailingStart, trailingTitle);
+        return true;
     }
 
-    private static IReadOnlyList<VideoChapter> ExtractBestChapterSequence(List<VideoChapter> candidates)
+    private static List<VideoChapter> ExtractBestChapterSequence(List<VideoChapter> candidates)
     {
         if (candidates.Count < 2)
             return [];

@@ -191,7 +191,7 @@ internal static class MpvIpcPlaybackProtocol
         }
     }
 
-    public static bool TryApply(ReadOnlySpan<byte> utf8Message, ref PlaybackPresenceState state, out string? property)
+    private static bool TryApply(ReadOnlySpan<byte> utf8Message, ref PlaybackPresenceState state, out string? property)
     {
         property = null;
         try
@@ -229,18 +229,28 @@ internal static class MpvIpcPlaybackProtocol
                 else if (reader.ValueTextEquals("name"u8))
                 {
                     if (!reader.Read()) return false;
-                    if (reader.TokenType == JsonTokenType.String)
-                        eventPropertyName = MatchKnownProperty(ref reader);
-                    else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
-                        reader.Skip();
+                    switch (reader.TokenType)
+                    {
+                        case JsonTokenType.String:
+                            eventPropertyName = MatchKnownProperty(ref reader);
+                            break;
+                        case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                            reader.Skip();
+                            break;
+                    }
                 }
                 else if (reader.ValueTextEquals("request_id"u8))
                 {
                     if (!reader.Read()) return false;
-                    if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var parsedRequestId))
-                        requestId = parsedRequestId;
-                    else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
-                        reader.Skip();
+                    switch (reader.TokenType)
+                    {
+                        case JsonTokenType.Number when reader.TryGetInt32(out var parsedRequestId):
+                            requestId = parsedRequestId;
+                            break;
+                        case JsonTokenType.StartObject or JsonTokenType.StartArray:
+                            reader.Skip();
+                            break;
+                    }
                 }
                 else if (reader.ValueTextEquals("data"u8))
                 {
@@ -322,8 +332,7 @@ internal static class MpvIpcPlaybackProtocol
         if (reader.ValueTextEquals("duration"u8)) return "duration";
         if (reader.ValueTextEquals("pause"u8)) return "pause";
         if (reader.ValueTextEquals("playlist-pos"u8)) return "playlist-pos";
-        if (reader.ValueTextEquals("speed"u8)) return "speed";
-        return null;
+        return reader.ValueTextEquals("speed"u8) ? "speed" : null;
     }
 
     private static string? PropertyForRequestId(int requestId)

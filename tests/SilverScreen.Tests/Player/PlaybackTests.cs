@@ -20,17 +20,17 @@ public sealed class PlaybackTests
         {
             var executable = Path.Combine(directory.FullName, "fake-mpv");
             var launchLog = Path.Combine(directory.FullName, "stock-arguments");
-            File.WriteAllText(executable, $$"""
-                                            #!/bin/sh
-                                            for arg in "$@"; do
-                                                if [ "$arg" = "{{directUrl}}" ]; then
-                                                    printf '%s\n' "$@" > "${0%/*}/arguments.tmp"
-                                                    mv "${0%/*}/arguments.tmp" "${0%/*}/stock-arguments"
-                                                    exit 0
-                                                fi
-                                            done
-                                            exit 1
-                                            """);
+            await File.WriteAllTextAsync(executable, $$"""
+                                                       #!/bin/sh
+                                                       for arg in "$@"; do
+                                                           if [ "$arg" = "{{directUrl}}" ]; then
+                                                               printf '%s\n' "$@" > "${0%/*}/arguments.tmp"
+                                                               mv "${0%/*}/arguments.tmp" "${0%/*}/stock-arguments"
+                                                               exit 0
+                                                           fi
+                                                       done
+                                                       exit 1
+                                                       """);
             File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             var resolver = new FakeMediaResolver
             {
@@ -44,7 +44,7 @@ public sealed class PlaybackTests
             while (!File.Exists(launchLog))
                 await Task.Delay(10, timeout.Token);
 
-            var arguments = File.ReadAllLines(launchLog);
+            var arguments = await File.ReadAllLinesAsync(launchLog, timeout.Token);
             Assert.Contains(directUrl, arguments);
             Assert.Contains($"--audio-file={audioUrl}", arguments);
             Assert.Contains($"--user-agent={userAgent}", arguments);
@@ -480,7 +480,7 @@ public sealed class PlaybackTests
 
         public IYouTubePlaybackTelemetrySession Start(PlaybackRequest request)
         {
-            var session = new TrackingTelemetrySession(request);
+            var session = new TrackingTelemetrySession();
             Sessions.Add((request, session));
             return session;
         }
@@ -490,9 +490,8 @@ public sealed class PlaybackTests
         }
     }
 
-    private sealed class TrackingTelemetrySession(PlaybackRequest request) : IYouTubePlaybackTelemetrySession
+    private sealed class TrackingTelemetrySession : IYouTubePlaybackTelemetrySession
     {
-        public PlaybackRequest Request { get; } = request;
         public List<PlaybackPresenceState> Updates { get; } = [];
         public List<(PlaybackRequest Request, int CurrentIndex)> QueueUpdates { get; } = [];
         public bool IsDisposed { get; private set; }

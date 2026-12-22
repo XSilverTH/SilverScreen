@@ -8,7 +8,7 @@ namespace SilverScreen.Core.Preferences;
 public sealed record AppPreferences
 {
     public const string DefaultMpvExecutablePath = "mpv";
-    public const VideoQuality DefaultVideoQuality = VideoQuality.Best;
+    public const VideoQualityEnum DefaultVideoQuality = VideoQualityEnum.Best;
 
     public const int DefaultMaxConcurrentDownloads = 2;
     public const int MinConcurrentDownloads = 1;
@@ -68,13 +68,13 @@ public sealed record AppPreferences
     public static string GetDefaultLibraryDirectory()
     {
         var videosDir = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        if (string.IsNullOrWhiteSpace(videosDir))
-        {
-            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            videosDir = string.IsNullOrWhiteSpace(userHome)
-                ? Path.GetTempPath()
-                : Path.Combine(userHome, "Videos");
-        }
+        if (!string.IsNullOrWhiteSpace(videosDir))
+            return Path.Combine(videosDir, ApplicationPaths.Name);
+
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        videosDir = string.IsNullOrWhiteSpace(userHome)
+            ? Path.GetTempPath()
+            : Path.Combine(userHome, "Videos");
 
         return Path.Combine(videosDir, ApplicationPaths.Name);
     }

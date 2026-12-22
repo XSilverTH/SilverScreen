@@ -33,7 +33,7 @@ public class ChannelFormatterTests
     [Fact]
     public void ExtractContactInfo_FiltersMatchingLines()
     {
-        var description =
+        const string description =
             "Welcome to my channel!\nFor business inquir: biz@example.com\nFollow me on Twitter\nContact: 555-1234";
         var result = ChannelFormatter.ExtractContactInfo(description);
         Assert.NotNull(result);
@@ -45,7 +45,7 @@ public class ChannelFormatterTests
     [Fact]
     public void ExtractContactInfo_WithNoContactLines_ReturnsNull()
     {
-        var description = "Just playing video games and having fun.";
+        const string description = "Just playing video games and having fun.";
         var result = ChannelFormatter.ExtractContactInfo(description);
         Assert.Null(result);
     }

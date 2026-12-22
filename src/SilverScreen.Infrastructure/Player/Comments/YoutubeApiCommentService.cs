@@ -20,7 +20,7 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
         clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
 
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _loadedCommentIds = [with(StringComparer.Ordinal)];
+    private readonly HashSet<string> _loadedCommentIds = new(StringComparer.Ordinal);
     private readonly List<YouTubeComment> _loadedComments = [];
 
     private readonly Dictionary<string, CommentRepliesContinuation> _replyContinuationsByParentId =
@@ -400,13 +400,9 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
 
             lock (_gate)
             {
-                string? parentId = null;
-                foreach (var item in _loadedComments)
-                    if (string.Equals(item.Id, commentId, StringComparison.Ordinal))
-                    {
-                        parentId = item.ParentId;
-                        break;
-                    }
+                var parentId = _loadedComments
+                    .FirstOrDefault(item => string.Equals(item.Id, commentId, StringComparison.Ordinal))
+                    ?.ParentId;
 
                 for (var i = _loadedComments.Count - 1; i >= 0; i--)
                 {
@@ -670,15 +666,15 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
                 loadedRepliesCount++;
         }
 
-        if (parentIndex >= 0)
+        if (parentIndex < 0)
+            return;
+
+        var parent = _loadedComments[parentIndex];
+        _loadedComments[parentIndex] = parent with
         {
-            var parent = _loadedComments[parentIndex];
-            _loadedComments[parentIndex] = parent with
-            {
-                ReplyCount = Math.Max(parent.ReplyCount, loadedRepliesCount),
-                HasMoreReplies = hasMoreReplies
-            };
-        }
+            ReplyCount = Math.Max(parent.ReplyCount, loadedRepliesCount),
+            HasMoreReplies = hasMoreReplies
+        };
     }
 
     private bool HasMore()

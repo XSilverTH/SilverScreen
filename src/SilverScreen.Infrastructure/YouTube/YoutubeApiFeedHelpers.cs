@@ -53,7 +53,7 @@ internal static class YoutubeApiFeedHelpers
 
         return mapped.Count == 0
             ? EquatableArray<VideoChannel>.Empty
-            : new EquatableArray<VideoChannel>(mapped.ToArray());
+            : new EquatableArray<VideoChannel>([.. mapped]);
     }
 
     public static VideoSummary MapVideo(ApiVideoSummary video)

@@ -9,9 +9,9 @@ namespace SilverScreen.Player.Timeline;
 /// </summary>
 public sealed class TimelineHeatmapCurve
 {
-    public const double MinPeakIntensity = 1e-4;
-    public const double MinNormalizedRange = 0.08;
-    public const double MinNormalizedStdDev = 0.025;
+    private const double MinPeakIntensity = 1e-4;
+    private const double MinNormalizedRange = 0.08;
+    private const double MinNormalizedStdDev = 0.025;
 
     private readonly double[] _fractions;
     private readonly double[] _values;
@@ -21,8 +21,6 @@ public sealed class TimelineHeatmapCurve
         _fractions = fractions;
         _values = values;
     }
-
-    public int SampleCount => _values.Length;
 
     public static TimelineHeatmapCurve? TryCreate(
         IReadOnlyList<YouTubeReplayHeatmapSegment>? segments,
@@ -37,9 +35,8 @@ public sealed class TimelineHeatmapCurve
         var maxRaw = 0.0;
         var minRaw = double.PositiveInfinity;
 
-        for (var i = 0; i < segments.Count; i++)
+        foreach (var seg in segments)
         {
-            var seg = segments[i];
             if (seg.Duration <= TimeSpan.Zero || !double.IsFinite(seg.Intensity) || seg.Intensity < 0.0)
                 continue;
 
@@ -87,10 +84,7 @@ public sealed class TimelineHeatmapCurve
         }
 
         var stdDev = Math.Sqrt(varianceSum / count);
-        if (stdDev < MinNormalizedStdDev)
-            return null;
-
-        return new TimelineHeatmapCurve(fractions, values);
+        return stdDev < MinNormalizedStdDev ? null : new TimelineHeatmapCurve(fractions, values);
     }
 
     public double Sample(double fraction)

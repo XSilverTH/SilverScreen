@@ -7,7 +7,7 @@ using SilverScreen.Infrastructure.Account.Session;
 
 namespace SilverScreen.Tests.Account.Session;
 
-public sealed class DBusCookieSecretStoreTests
+public sealed partial class DBusCookieSecretStoreTests
 {
     [Fact]
     public async Task SaveAsync_WithNullSecret_ThrowsArgumentNullException()
@@ -22,7 +22,7 @@ public sealed class DBusCookieSecretStoreTests
         var store = new DBusCookieSecretStore(() =>
             Task.FromException<SecretService>(new InvalidOperationException("D-Bus connection simulated failure")));
 
-        var buffer = Encoding.UTF8.GetBytes("super-secret-cookie-content");
+        var buffer = "super-secret-cookie-content"u8.ToArray();
         Assert.Contains(buffer, b => b != 0);
 
         var ex = await Assert.ThrowsAsync<SessionPersistenceException>(() => store.SaveAsync(buffer));
@@ -38,7 +38,7 @@ public sealed class DBusCookieSecretStoreTests
         var store = new DBusCookieSecretStore(() =>
             Task.FromException<SecretService>(new InvalidOperationException("D-Bus daemon unavailable")));
 
-        var ex = await Assert.ThrowsAsync<SessionPersistenceException>(() => store.LoadAsync());
+        var ex = await Assert.ThrowsAsync<SessionPersistenceException>(store.LoadAsync);
         Assert.NotNull(ex);
     }
 
@@ -48,7 +48,7 @@ public sealed class DBusCookieSecretStoreTests
         var store = new DBusCookieSecretStore(() =>
             Task.FromException<SecretService>(new InvalidOperationException("D-Bus daemon unavailable")));
 
-        var ex = await Assert.ThrowsAsync<SessionPersistenceException>(() => store.DeleteAsync());
+        var ex = await Assert.ThrowsAsync<SessionPersistenceException>(store.DeleteAsync);
         Assert.NotNull(ex);
     }
 
@@ -107,8 +107,8 @@ public sealed class DBusCookieSecretStoreTests
         }
     }
 
-    [DllImport("libc", EntryPoint = "getuid")]
-    private static extern uint PInvokeGetUid();
+    [LibraryImport("libc", EntryPoint = "getuid")]
+    private static partial uint PInvokeGetUid();
 
     private sealed class TemporaryDirectory : IDisposable
     {

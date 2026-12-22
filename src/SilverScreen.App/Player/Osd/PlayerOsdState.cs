@@ -169,11 +169,6 @@ public class PlayerOsdState(
         return new OsdDisplayModel("media-playback-start-symbolic", "Resumed");
     }
 
-    public OsdDisplayModel ProcessSkippedSponsor()
-    {
-        return ProcessSkippedSegment("Sponsor");
-    }
-
     public OsdDisplayModel ProcessSkippedSegment(string categoryLabel)
     {
         RecordAction(OsdActionKind.SkipSponsor);

@@ -83,7 +83,7 @@ public sealed class RichLabelMarkupTests
     [Fact]
     public void Build_EscapesAllXmlSpecialCharactersInTextAndLinks()
     {
-        var input = "A & B < C > D \"quote\" 'apos' https://example.com/?a=1&b=2";
+        const string input = "A & B < C > D \"quote\" 'apos' https://example.com/?a=1&b=2";
         var markup = RichLabelMarkup.Build(input);
 
         Assert.Contains("A &amp; B &lt; C &gt; D &quot;quote&quot; &apos;apos&apos;", markup);

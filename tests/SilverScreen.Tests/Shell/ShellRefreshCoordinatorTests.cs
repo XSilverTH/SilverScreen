@@ -65,8 +65,8 @@ public sealed class ShellRefreshCoordinatorTests
     {
         var coordinator = new ShellRefreshCoordinator();
         var calls = new List<string>();
-        var pageALoading = false;
-        var pageBLoading = true;
+        const bool pageALoading = false;
+        const bool pageBLoading = true;
 
         using var regA = coordinator.RegisterActivePage(
             () =>

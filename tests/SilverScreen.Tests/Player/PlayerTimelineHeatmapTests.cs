@@ -78,7 +78,7 @@ public class PlayerTimelineHeatmapTests
         Assert.NotNull(curve);
 
         // Peak (0.60) normalizes to 1.0, while moderately-watched sections (0.30) stay at 0.50 — NOT stretched to 0.0
-        Assert.Equal(0.50, curve!.Sample(0.125), 4);
+        Assert.Equal(0.50, curve.Sample(0.125), 4);
         Assert.Equal(0.50, curve.Sample(0.375), 4);
         Assert.Equal(1.00, curve.Sample(0.625), 4);
         Assert.Equal(0.50, curve.Sample(0.875), 4);
@@ -98,7 +98,7 @@ public class PlayerTimelineHeatmapTests
         Assert.NotNull(curve);
 
         // Midpoints are at 0.25 (0.20) and 0.75 (1.00)
-        Assert.Equal(0.20, curve!.Sample(-0.5), 4);
+        Assert.Equal(0.20, curve.Sample(-0.5), 4);
         Assert.Equal(0.20, curve.Sample(0.0), 4);
         Assert.Equal(0.20, curve.Sample(0.25), 4);
         Assert.Equal(0.60, curve.Sample(0.50), 4);

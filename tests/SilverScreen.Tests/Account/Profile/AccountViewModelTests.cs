@@ -142,7 +142,7 @@ public sealed class AccountViewModelTests
     }
 
     [Fact]
-    public async Task PresentationStatus_WithoutManualSession_IsSignedOut()
+    public void PresentationStatus_WithoutManualSession_IsSignedOut()
     {
         using var vm = new AccountViewModel(_profileService, _sessionService);
 

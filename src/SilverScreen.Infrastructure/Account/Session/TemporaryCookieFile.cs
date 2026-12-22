@@ -183,19 +183,6 @@ public static partial class TemporaryCookieFile
         if (!string.Equals(defaultRoot, fallbackRoot, StringComparison.Ordinal)) SweepDirectory(fallbackRoot, age);
     }
 
-    /// <summary>
-    ///     Runs <see cref="SweepStale" /> asynchronously on a thread-pool worker so startup is not stalled.
-    /// </summary>
-    public static Task SweepStaleAsync(
-        TimeSpan? maxAge = null,
-        string? tempRoot = null,
-        CancellationToken cancellationToken = default)
-    {
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled(cancellationToken)
-            : Task.Run(() => SweepStale(maxAge, tempRoot), cancellationToken);
-    }
-
     private static void SweepDirectory(string root, TimeSpan age)
     {
         try

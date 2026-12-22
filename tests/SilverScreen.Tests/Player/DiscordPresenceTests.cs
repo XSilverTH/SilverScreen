@@ -125,7 +125,7 @@ public sealed class DiscordPresenceTests
     [Fact]
     public void LongYouTubeThumbnailUrlStripsQueryToStayWithinProxyLimit()
     {
-        var baseUrl = "https://i.ytimg.com/vi/abc123_X-yZ/hqdefault.jpg";
+        const string baseUrl = "https://i.ytimg.com/vi/abc123_X-yZ/hqdefault.jpg";
         var longUrl = $"{baseUrl}?sqp={new string('a', 120)}&rs={new string('b', 40)}";
         var request = new PlaybackRequest([
             new VideoSummary("abc123_X-yZ", "Video abc123_X-yZ", "Test Channel", TimeSpan.FromMinutes(3),
@@ -158,15 +158,9 @@ public sealed class DiscordPresenceTests
             observedAt ?? DateTimeOffset.UtcNow);
     }
 
-    private sealed class MutablePreferencesService : IPreferencesService
+    private sealed class MutablePreferencesService(bool enabled = false) : IPreferencesService
     {
-        private AppPreferences _preferences;
-
-
-        public MutablePreferencesService(bool enabled = false)
-        {
-            _preferences = new AppPreferences { DiscordRichPresenceEnabled = enabled };
-        }
+        private AppPreferences _preferences = new() { DiscordRichPresenceEnabled = enabled };
 
         public event EventHandler<AppPreferences>? PreferencesChanged;
 

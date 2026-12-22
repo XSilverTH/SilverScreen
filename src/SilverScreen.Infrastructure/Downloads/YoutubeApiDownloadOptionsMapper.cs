@@ -65,7 +65,7 @@ public static class YoutubeApiDownloadOptionsMapper
         };
     }
 
-    public static bool CanEmbedSubtitles(bool isAudioOnly, string? audioFormat)
+    private static bool CanEmbedSubtitles(bool isAudioOnly, string? audioFormat)
     {
         if (!isAudioOnly)
             return true;
@@ -73,7 +73,7 @@ public static class YoutubeApiDownloadOptionsMapper
         return audioFormat is not ("mp3" or "opus" or "flac");
     }
 
-    public static bool CanEmbedThumbnail(bool isAudioOnly, DownloadContainerFormat container, string? audioFormat)
+    private static bool CanEmbedThumbnail(bool isAudioOnly, DownloadContainerFormat container, string? audioFormat)
     {
         if (isAudioOnly)
             return !string.Equals(audioFormat, "opus", StringComparison.OrdinalIgnoreCase);

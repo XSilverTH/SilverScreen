@@ -99,11 +99,14 @@ public sealed class PlaybackSourceLoader(
                 .ResolveMediaAsync(video.Id, options.Quality, true, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (refreshed is YouTubeMediaResolutionResult.Success(var freshMedia))
-                media = freshMedia;
-            else if (refreshed is YouTubeMediaResolutionResult.Failure(var refreshError) &&
-                     IsExpired(media.ExpiresAt))
-                return new PlaybackSourceLoadResult.Failure(refreshError);
+            switch (refreshed)
+            {
+                case YouTubeMediaResolutionResult.Success(var freshMedia):
+                    media = freshMedia;
+                    break;
+                case YouTubeMediaResolutionResult.Failure(var refreshError) when IsExpired(media.ExpiresAt):
+                    return new PlaybackSourceLoadResult.Failure(refreshError);
+            }
 
             result = new YouTubeMediaResolutionResult.Success(media);
         }

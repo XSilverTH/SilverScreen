@@ -422,17 +422,15 @@ internal static class DiscordPresenceFormatter
             return true;
         }
 
-        if (uri.Host.Equals("i.ytimg.com", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(uri.Query))
-        {
-            var stripped = uri.GetLeftPart(UriPartial.Path);
-            if (stripped.Length <= MaxAssetImageUrlLength)
-            {
-                url = stripped;
-                return true;
-            }
-        }
+        if (!uri.Host.Equals("i.ytimg.com", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(uri.Query))
+            return false;
 
-        return false;
+        var stripped = uri.GetLeftPart(UriPartial.Path);
+        if (stripped.Length > MaxAssetImageUrlLength)
+            return false;
+
+        url = stripped;
+        return true;
     }
 
     private static bool IsHttpUrlWithinLimit(string? value, int limit)

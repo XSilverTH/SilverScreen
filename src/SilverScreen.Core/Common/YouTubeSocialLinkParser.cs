@@ -32,50 +32,58 @@ public sealed record SocialLinkChip(
 /// </summary>
 public static class YouTubeSocialLinkParser
 {
-    private static readonly HashSet<string> XTwitterReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> XTwitterReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "home", "explore", "notifications", "messages", "i", "intent",
         "search", "hashtag", "compose", "settings", "tos", "privacy", "share"
-    };
+    ];
 
-    private static readonly HashSet<string> TwitchReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> TwitchReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "directory", "downloads", "jobs", "p", "products", "search",
         "settings", "store", "turbo", "videos"
-    };
+    ];
 
-    private static readonly HashSet<string> InstagramReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> InstagramReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "p", "reel", "reels", "stories", "explore", "accounts", "direct", "tv", "about"
-    };
+    ];
 
-    private static readonly HashSet<string> GitHubReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> GitHubReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "features", "enterprise", "topics", "collections", "trending", "events",
         "sponsors", "marketplace", "pricing", "login", "signup", "orgs",
         "settings", "explore", "about", "security", "search"
-    };
+    ];
 
-    private static readonly HashSet<string> FacebookReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> FacebookReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "watch", "groups", "events", "marketplace", "gaming", "help",
         "policies", "login", "sharer.php", "share.php", "photo", "photos", "videos"
-    };
+    ];
 
-    private static readonly HashSet<string> PatreonReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> PatreonReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "join", "login", "signup", "home", "explore", "posts", "about"
-    };
+    ];
 
-    private static readonly HashSet<string> KoFiReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> KoFiReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "home", "explore", "about", "manage", "post", "shop"
-    };
+    ];
 
-    private static readonly HashSet<string> KickReserved = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> KickReserved =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "categories", "browse", "following", "search", "terms-of-service", "privacy-policy"
-    };
+    ];
 
     public static bool TryParse(string? url, [NotNullWhen(true)] out SocialLinkChip? chip)
     {
@@ -151,10 +159,7 @@ public static class YouTubeSocialLinkParser
     private static string[] GetPathSegments(Uri uri)
     {
         var path = uri.AbsolutePath.Trim('/');
-        if (string.IsNullOrEmpty(path))
-            return [];
-
-        return path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return string.IsNullOrEmpty(path) ? [] : path.Split('/', StringSplitOptions.RemoveEmptyEntries);
     }
 
     private static string? ParseYouTube(string[] segments)
@@ -205,13 +210,12 @@ public static class YouTubeSocialLinkParser
 
     private static string? ParseGitHub(string[] segments)
     {
-        if (segments.Length == 1 && !GitHubReserved.Contains(segments[0]))
-            return segments[0];
-
-        if (segments.Length == 2 && !GitHubReserved.Contains(segments[0]))
-            return $"{segments[0]}/{segments[1]}";
-
-        return null;
+        return segments.Length switch
+        {
+            1 when !GitHubReserved.Contains(segments[0]) => segments[0],
+            2 when !GitHubReserved.Contains(segments[0]) => $"{segments[0]}/{segments[1]}",
+            _ => null
+        };
     }
 
     private static string? ParseReddit(string[] segments)
@@ -239,12 +243,11 @@ public static class YouTubeSocialLinkParser
 
     private static string? ParsePatreon(string[] segments)
     {
-        if (segments.Length == 1 && !PatreonReserved.Contains(segments[0]))
-            return segments[0];
-
-        if (segments.Length == 2 && segments[0].Equals("c", StringComparison.OrdinalIgnoreCase))
-            return segments[1];
-
-        return null;
+        return segments.Length switch
+        {
+            1 when !PatreonReserved.Contains(segments[0]) => segments[0],
+            2 when segments[0].Equals("c", StringComparison.OrdinalIgnoreCase) => segments[1],
+            _ => null
+        };
     }
 }

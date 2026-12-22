@@ -25,7 +25,7 @@ public sealed class PagedFeedEngineTests
         var v2 = CreateVideo("2");
         var shortVideo = CreateVideo("short", true);
 
-        using var engine = new PagedFeedEngine((token, count, ct) => Task.FromResult(new FeedPageResult(
+        using var engine = new PagedFeedEngine((_, _, _) => Task.FromResult(new FeedPageResult(
             [v1, v1Dup, v2, shortVideo],
             "token_page_2")));
 
@@ -49,19 +49,17 @@ public sealed class PagedFeedEngineTests
         var passedTokens = new List<string?>();
         var page = 1;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((token, _, _) =>
         {
             passedTokens.Add(token);
-            if (page == 1)
-            {
-                page++;
+            if (page != 1)
                 return Task.FromResult(new FeedPageResult(
-                    [CreateVideo("1"), CreateVideo("2")],
-                    "token_2"));
-            }
+                    [CreateVideo("2"), CreateVideo("3")]));
 
+            page++;
             return Task.FromResult(new FeedPageResult(
-                [CreateVideo("2"), CreateVideo("3")]));
+                [CreateVideo("1"), CreateVideo("2")],
+                "token_2"));
         });
 
         await engine.RefreshAsync();
@@ -82,7 +80,7 @@ public sealed class PagedFeedEngineTests
         var fetchTcs = new TaskCompletionSource<FeedPageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var fetchCount = 0;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((_, _, _) =>
         {
             fetchCount++;
             return fetchTcs.Task;
@@ -105,7 +103,7 @@ public sealed class PagedFeedEngineTests
 
         // 4. Start a LoadMore
         var nextTcs = new TaskCompletionSource<FeedPageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        engine.Configure((token, count, ct) =>
+        engine.Configure((_, _, _) =>
         {
             fetchCount++;
             return nextTcs.Task;
@@ -155,7 +153,7 @@ public sealed class PagedFeedEngineTests
         var tokens = new List<CancellationToken>();
         var call = 0;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((_, _, ct) =>
         {
             tokens.Add(ct);
             call++;
@@ -238,7 +236,7 @@ public sealed class PagedFeedEngineTests
     public async Task ServiceException_SetsErrorState_WithoutCrashing()
     {
         using var engine = new PagedFeedEngine(
-            (token, count, ct) => throw new InvalidOperationException("Network down"),
+            (_, _, _) => throw new InvalidOperationException("Network down"),
             defaultTitle: "Test Feed");
 
         await engine.RefreshAsync();
@@ -256,15 +254,13 @@ public sealed class PagedFeedEngineTests
     {
         var page = 1;
         using var engine = new PagedFeedEngine(
-            (token, count, ct) =>
+            (_, _, _) =>
             {
-                if (page == 1)
-                {
-                    page++;
-                    return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-                }
+                if (page != 1)
+                    return Task.FromResult(FeedPageResult.Failed("Server error"));
 
-                return Task.FromResult(FeedPageResult.Failed("Server error"));
+                page++;
+                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
             },
             clearOnRefresh: false);
 
@@ -283,15 +279,13 @@ public sealed class PagedFeedEngineTests
     {
         var page = 1;
         using var engine = new PagedFeedEngine(
-            (token, count, ct) =>
+            (_, _, _) =>
             {
-                if (page == 1)
-                {
-                    page++;
-                    return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-                }
+                if (page != 1)
+                    return Task.FromResult(FeedPageResult.Failed("Auth required", true));
 
-                return Task.FromResult(FeedPageResult.Failed("Auth required", true));
+                page++;
+                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
             },
             clearOnRefresh: false);
 
@@ -308,15 +302,13 @@ public sealed class PagedFeedEngineTests
     public async Task FailedRefresh_WithDefaultSettings_PreservesExistingVideosOnResultFailure()
     {
         var page = 1;
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((_, _, _) =>
         {
-            if (page == 1)
-            {
-                page++;
-                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            }
+            if (page != 1)
+                return Task.FromResult(FeedPageResult.Failed("Server error"));
 
-            return Task.FromResult(FeedPageResult.Failed("Server error"));
+            page++;
+            return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
         });
 
         await engine.RefreshAsync();
@@ -333,17 +325,15 @@ public sealed class PagedFeedEngineTests
     public async Task FailedRefresh_OnNetworkException_PreservesExistingVideosAndSetsPaginationError()
     {
         var page = 1;
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((_, _, _) =>
         {
-            if (page == 1)
-            {
-                page++;
-                return Task.FromResult(new FeedPageResult(
-                    [CreateVideo("1"), CreateVideo("2")],
-                    "token_1"));
-            }
+            if (page != 1)
+                throw new InvalidOperationException("Network down");
 
-            throw new InvalidOperationException("Network down");
+            page++;
+            return Task.FromResult(new FeedPageResult(
+                [CreateVideo("1"), CreateVideo("2")],
+                "token_1"));
         });
 
         await engine.RefreshAsync();
@@ -366,15 +356,13 @@ public sealed class PagedFeedEngineTests
     {
         var page = 1;
         using var engine = new PagedFeedEngine(
-            (token, count, ct) =>
+            (_, _, _) =>
             {
-                if (page == 1)
-                {
-                    page++;
-                    return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-                }
+                if (page != 1)
+                    return Task.FromResult(FeedPageResult.Failed("Server error"));
 
-                return Task.FromResult(FeedPageResult.Failed("Server error"));
+                page++;
+                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
             },
             clearOnRefresh: true);
 
@@ -392,9 +380,9 @@ public sealed class PagedFeedEngineTests
     public async Task Reset_ClearsVideos_CancelsPendingRequest_AndResetsState()
     {
         var tcs = new TaskCompletionSource<FeedPageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken capturedToken = default;
+        var capturedToken = CancellationToken.None;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((_, _, ct) =>
         {
             capturedToken = ct;
             return tcs.Task;
@@ -420,7 +408,7 @@ public sealed class PagedFeedEngineTests
     public async Task SetVideos_CancelsPendingRequests_AndOverwritesWithGivenVideos()
     {
         var tcs = new TaskCompletionSource<FeedPageResult>();
-        using var engine = new PagedFeedEngine((token, count, ct) => tcs.Task);
+        using var engine = new PagedFeedEngine((_, _, _) => tcs.Task);
 
         var refreshTask = engine.RefreshAsync();
         Assert.True(engine.IsLoading);
@@ -446,12 +434,12 @@ public sealed class PagedFeedEngineTests
         var nextPageCalled = false;
 
         using var engine = PagedFeedEngine.Create(
-            (count, ct) =>
+            (_, _) =>
             {
                 firstPageCalled = true;
                 return Task.FromResult("page_1_data");
             },
-            (token, count, ct) =>
+            (_, _, _) =>
             {
                 nextPageCalled = true;
                 return Task.FromResult("page_2_data");
@@ -478,16 +466,16 @@ public sealed class PagedFeedEngineTests
         var requestedTokens = new List<string?>();
         var failNextPageTwo = true;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((token, _, _) =>
         {
             requestedTokens.Add(token);
             if (token is null)
                 return Task.FromResult(new FeedPageResult(
                     [CreateVideo("1"), CreateVideo("2")],
                     "token_2"));
-            if (failNextPageTwo)
-                throw new InvalidOperationException("Flaky page");
-            return Task.FromResult(new FeedPageResult([CreateVideo("3")]));
+            return failNextPageTwo
+                ? throw new InvalidOperationException("Flaky page")
+                : Task.FromResult(new FeedPageResult([CreateVideo("3")]));
         });
 
         await engine.RefreshAsync();
@@ -521,16 +509,16 @@ public sealed class PagedFeedEngineTests
         var requestedTokens = new List<string?>();
         var failNextPageTwo = true;
 
-        using var engine = new PagedFeedEngine((token, count, ct) =>
+        using var engine = new PagedFeedEngine((token, _, _) =>
         {
             requestedTokens.Add(token);
             if (token is null)
                 return Task.FromResult(new FeedPageResult(
                     [CreateVideo("1"), CreateVideo("2")],
                     "token_2"));
-            if (failNextPageTwo)
-                return Task.FromResult(FeedPageResult.Failed("Server error"));
-            return Task.FromResult(new FeedPageResult([CreateVideo("3")]));
+            return Task.FromResult(failNextPageTwo
+                ? FeedPageResult.Failed("Server error")
+                : new FeedPageResult([CreateVideo("3")]));
         });
 
         await engine.RefreshAsync();
@@ -553,7 +541,7 @@ public sealed class PagedFeedEngineTests
     public void Dispose_CancelsOngoingRequest_AndPreventsFurtherOperations()
     {
         var tcs = new TaskCompletionSource<FeedPageResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationToken token = default;
+        var token = CancellationToken.None;
 
         var engine = new PagedFeedEngine((_, _, ct) =>
         {

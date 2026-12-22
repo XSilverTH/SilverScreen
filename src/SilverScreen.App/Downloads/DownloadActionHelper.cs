@@ -90,7 +90,6 @@ public static class DownloadActionHelper
         Func<IReadOnlyList<VideoSummary>> getVideos,
         Widget parentWidget,
         ViewContext context,
-        IPreferencesService preferencesService,
         IDownloadService downloadService,
         INotificationService? notifications)
     {
@@ -203,7 +202,6 @@ public static class DownloadActionHelper
             getVideos,
             anchorWidget,
             context,
-            preferencesService,
             downloadService,
             notifications);
 

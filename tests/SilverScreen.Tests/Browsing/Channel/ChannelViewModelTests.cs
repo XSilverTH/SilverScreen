@@ -295,7 +295,7 @@ public sealed class ChannelViewModelTests
         public int RequestCount { get; private set; }
         public string? ChannelIdToReturn { get; init; }
         public bool? InitialIsSubscribed { get; init; }
-        public bool FailNextSubscription { get; set; }
+        public bool FailNextSubscription { get; init; }
 
         public Task<ChannelPage> GetChannelAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
             string? continuationToken, int count, CancellationToken cancellationToken)
@@ -318,21 +318,19 @@ public sealed class ChannelViewModelTests
             CancellationToken cancellationToken = default)
         {
             LastSubscriptionCall = (channelIdOrUrl, true);
-            if (FailNextSubscription)
-                return Task.FromResult(new ChannelSubscriptionResult(false, false, "Could not subscribe to channel."));
-
-            return Task.FromResult(new ChannelSubscriptionResult(true, true, null, ChannelIdToReturn));
+            return FailNextSubscription
+                ? Task.FromResult(new ChannelSubscriptionResult(false, false, "Could not subscribe to channel."))
+                : Task.FromResult(new ChannelSubscriptionResult(true, true, null, ChannelIdToReturn));
         }
 
         public Task<ChannelSubscriptionResult> UnsubscribeAsync(string channelIdOrUrl,
             CancellationToken cancellationToken = default)
         {
             LastSubscriptionCall = (channelIdOrUrl, false);
-            if (FailNextSubscription)
-                return Task.FromResult(
-                    new ChannelSubscriptionResult(false, true, "Could not unsubscribe from channel."));
-
-            return Task.FromResult(new ChannelSubscriptionResult(true, false, null, ChannelIdToReturn));
+            return FailNextSubscription
+                ? Task.FromResult(
+                    new ChannelSubscriptionResult(false, true, "Could not unsubscribe from channel."))
+                : Task.FromResult(new ChannelSubscriptionResult(true, false, null, ChannelIdToReturn));
         }
     }
 

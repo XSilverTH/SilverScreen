@@ -140,9 +140,9 @@ public sealed class SponsorBlockServiceTests
     [Fact]
     public async Task GetSegmentsAsync_ConcurrentRequests_DeduplicateInFlightHttpCall()
     {
-        var handler = new FakeHttpMessageHandler(async (_, _) =>
+        var handler = new FakeHttpMessageHandler(async (_, cancellationToken) =>
         {
-            await Task.Delay(20);
+            await Task.Delay(20, cancellationToken);
             return JsonResponse("""
                                 [
                                   {

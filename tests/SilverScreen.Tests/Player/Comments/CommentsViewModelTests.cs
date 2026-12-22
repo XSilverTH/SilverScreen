@@ -238,7 +238,7 @@ public sealed class CommentsViewModelTests
     {
         var service = new ControlledCommentService
         {
-            TranslateHandler = (commentId, text, targetLanguage) =>
+            TranslateHandler = (_, text, targetLanguage) =>
                 Task.FromResult(new YouTubeCommentTranslationResult(true, $"[translated:{targetLanguage}] {text}"))
         };
         var prefs = new StubPreferencesService(new AppPreferences { YouTubeLanguage = "es" });
@@ -324,7 +324,7 @@ public sealed class CommentsViewModelTests
             "Replies loaded."));
 
         await WaitForStateAsync(viewModel, state =>
-            state.VisibleComments.Count == 3 && !state.VisibleComments[0].IsLoadingReplies);
+            state is { VisibleComments.Count: 3 } && !state.VisibleComments[0].IsLoadingReplies);
 
         Assert.Equal(["root", "reply1", "reply2"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
         Assert.Equal(0, viewModel.State.VisibleComments[0].Depth);
@@ -467,7 +467,7 @@ public sealed class CommentsViewModelTests
             .RunContinuationsAsynchronously);
         var service = new ControlledCommentService
         {
-            PostCommentHandler = (videoId, text) => tcs.Task
+            PostCommentHandler = (_, _) => tcs.Task
         };
         using var viewModel = new CommentsViewModel(service);
         viewModel.SetVideo("aaaaaaaaaaa");
@@ -772,7 +772,7 @@ public sealed class CommentsViewModelTests
 
     private sealed class ControlledCommentService : IYouTubeCommentService
     {
-        public bool SetCommentLikeResult { get; set; } = true;
+        public bool SetCommentLikeResult { get; init; } = true;
         public List<(string CommentId, bool Like)> LikeCalls { get; } = [];
         public List<(string VideoId, string Text)> PostCalls { get; } = [];
         public List<(string ParentCommentId, string Text)> ReplyPostCalls { get; } = [];
@@ -848,7 +848,7 @@ public sealed class CommentsViewModelTests
             int count = 20,
             CancellationToken cancellationToken = default)
         {
-            var pending = new Pending(videoId, sort, count, cancellationToken, true);
+            var pending = new Pending(sort, count, true, cancellationToken);
             Requests.Add(pending);
             return pending.Completion.Task;
         }
@@ -857,7 +857,7 @@ public sealed class CommentsViewModelTests
             int count = 20,
             CancellationToken cancellationToken = default)
         {
-            var pending = new Pending(null, YouTubeCommentSort.Top, count, cancellationToken, false);
+            var pending = new Pending(YouTubeCommentSort.Top, count, false, cancellationToken);
             Requests.Add(pending);
             return pending.Completion.Task;
         }
@@ -866,7 +866,7 @@ public sealed class CommentsViewModelTests
             string parentCommentId,
             CancellationToken cancellationToken = default)
         {
-            var pending = new PendingReplies(parentCommentId, cancellationToken);
+            var pending = new PendingReplies(parentCommentId);
             ReplyRequests.Add(pending);
             return pending.Completion.Task;
         }
@@ -889,13 +889,11 @@ public sealed class CommentsViewModelTests
         }
 
         public sealed class Pending(
-            string? videoId,
             YouTubeCommentSort sort,
             int count,
-            CancellationToken token,
-            bool isFirstPage)
+            bool isFirstPage,
+            CancellationToken token)
         {
-            public string? VideoId { get; } = videoId;
             public YouTubeCommentSort Sort { get; } = sort;
             public int Count { get; } = count;
             public CancellationToken Token { get; } = token;
@@ -905,10 +903,9 @@ public sealed class CommentsViewModelTests
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        public sealed class PendingReplies(string parentCommentId, CancellationToken token)
+        public sealed class PendingReplies(string parentCommentId)
         {
             public string ParentCommentId { get; } = parentCommentId;
-            public CancellationToken Token { get; } = token;
 
             public TaskCompletionSource<YouTubeCommentsResult> Completion { get; } =
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -918,16 +915,18 @@ public sealed class CommentsViewModelTests
     private sealed class StubPreferencesService(AppPreferences preferences)
         : IPreferencesService
     {
+        private AppPreferences _preferences = preferences;
+
         public event EventHandler<AppPreferences>? PreferencesChanged;
 
         public AppPreferences GetPreferences()
         {
-            return preferences;
+            return _preferences;
         }
 
         public void SavePreferences(AppPreferences updated)
         {
-            preferences = updated;
+            _preferences = updated;
             PreferencesChanged?.Invoke(this, updated);
         }
     }

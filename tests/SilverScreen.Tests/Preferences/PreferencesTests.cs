@@ -7,12 +7,8 @@ namespace SilverScreen.Tests.Preferences;
 
 public sealed class PreferencesTests : IDisposable
 {
-    private readonly string _tempFilePath;
-
-    public PreferencesTests()
-    {
-        _tempFilePath = Path.Combine(Path.GetTempPath(), $"silverscreen-test-prefs-{Guid.NewGuid()}.json");
-    }
+    private readonly string _tempFilePath =
+        Path.Combine(Path.GetTempPath(), $"silverscreen-test-prefs-{Guid.NewGuid()}.json");
 
     public void Dispose()
     {

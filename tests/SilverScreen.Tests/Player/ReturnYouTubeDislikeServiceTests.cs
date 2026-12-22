@@ -135,7 +135,7 @@ public sealed class ReturnYouTubeDislikeServiceTests
         var handler = new FakeHttpMessageHandler((request, _) =>
         {
             var query = request.RequestUri!.Query;
-            var id = query.Substring(query.IndexOf('=') + 1);
+            var id = query[(query.IndexOf('=') + 1)..];
             return Task.FromResult(JsonResponse($"{{\"id\": \"{id}\", \"likes\": 1, \"dislikes\": 2}}"));
         });
         using var client = new HttpClient(handler);
@@ -159,9 +159,9 @@ public sealed class ReturnYouTubeDislikeServiceTests
     [Fact]
     public async Task GetEngagementAsync_ConcurrentRequests_DeduplicateInFlightHttpCall()
     {
-        var handler = new FakeHttpMessageHandler(async (_, _) =>
+        var handler = new FakeHttpMessageHandler(async (_, cancellationToken) =>
         {
-            await Task.Delay(20);
+            await Task.Delay(20, cancellationToken);
             return JsonResponse("""{ "id": "dQw4w9WgXcQ", "likes": 100, "dislikes": 5 }""");
         });
         using var client = new HttpClient(handler);

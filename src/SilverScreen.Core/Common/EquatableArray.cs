@@ -151,18 +151,20 @@ public sealed class EquatableArrayStringJsonConverter : JsonConverter<EquatableA
         var list = new List<string>();
         while (reader.Read())
         {
-            if (reader.TokenType == JsonTokenType.EndArray)
-                return list.Count == 0 ? EquatableArray<string>.Empty : new EquatableArray<string>(list.ToArray());
-
-            if (reader.TokenType == JsonTokenType.Null)
-                continue;
-
-            if (reader.TokenType != JsonTokenType.String)
-                throw new JsonException($"Expected String token, got {reader.TokenType}");
-
-            var element = reader.GetString();
-            if (element is not null)
-                list.Add(element);
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.EndArray:
+                    return list.Count == 0 ? EquatableArray<string>.Empty : [.. list];
+                case JsonTokenType.Null:
+                    continue;
+                case JsonTokenType.String:
+                    var element = reader.GetString();
+                    if (element is not null)
+                        list.Add(element);
+                    break;
+                default:
+                    throw new JsonException($"Expected String token, got {reader.TokenType}");
+            }
         }
 
         throw new JsonException("Expected EndArray token, but reached end of input");

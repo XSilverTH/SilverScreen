@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Infrastructure.Common;
@@ -37,13 +38,13 @@ public sealed class YoutubeApiSearchSuggestionService(
         if (_cache.TryGetValue(normalized, out var cached))
             return cached;
 
-        Lazy<Task<IReadOnlyList<string>>>? created = null;
         var lazy = _inFlight.GetOrAdd(normalized, _ =>
         {
-            created = new Lazy<Task<IReadOnlyList<string>>>(
-                () => FetchAndCacheAsync(normalized, created!),
+            var box = new StrongBox<Lazy<Task<IReadOnlyList<string>>>>();
+            box.Value = new Lazy<Task<IReadOnlyList<string>>>(
+                () => FetchAndCacheAsync(normalized, box.Value!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
-            return created;
+            return box.Value;
         });
 
         try

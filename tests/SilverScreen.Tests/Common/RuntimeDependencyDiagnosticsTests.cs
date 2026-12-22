@@ -70,13 +70,13 @@ public sealed class RuntimeDependencyDiagnosticsTests
                 return true;
             });
 
-        Assert.Empty(diagnostics.GetStartupWarnings());
+        Assert.Empty(await diagnostics.GetStartupWarningsAsync());
         Assert.Empty(await diagnostics.GetStartupWarningsAsync());
         Assert.Equal(0, execCalls);
         Assert.Equal(1, libMpvCalls);
 
         diagnostics.InvalidateCache();
-        Assert.Empty(diagnostics.GetStartupWarnings());
+        Assert.Empty(await diagnostics.GetStartupWarningsAsync());
         Assert.Equal(0, execCalls);
         Assert.Equal(2, libMpvCalls);
     }

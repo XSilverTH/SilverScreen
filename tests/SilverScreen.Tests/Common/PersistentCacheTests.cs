@@ -30,7 +30,7 @@ public sealed class PersistentCacheTests : IDisposable
     {
         var session = new InMemorySessionService();
         var futureExpiry = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
-        session.SetManualSession($".youtube.com\tTRUE\t/\tTRUE\t{futureExpiry}\tSAPISID\tauth_val\n",
+        await session.SetManualSessionAsync($".youtube.com\tTRUE\t/\tTRUE\t{futureExpiry}\tSAPISID\tauth_val\n",
             SessionCookieFormat.NetscapeCookiesText);
 
         var networkTcs = new TaskCompletionSource<AccountProfileResult>(

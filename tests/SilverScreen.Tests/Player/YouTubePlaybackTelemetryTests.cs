@@ -111,7 +111,7 @@ public sealed class YouTubePlaybackTelemetryTests
                     ? async token =>
                     {
                         started.SetResult();
-                        using var registration = token.Register(canceled.SetResult);
+                        await using var registration = token.Register(canceled.SetResult);
                         await release.Task;
                     }
                     : null)));
@@ -205,6 +205,8 @@ public sealed class YouTubePlaybackTelemetryTests
         telemetry.UpdateState(State(0, 2));
         Assert.Equal(TimeSpan.FromSeconds(2), (await NextReport()).State.Position);
 
+        return;
+
         Task<(string Id, PlaybackPresenceState State)> NextReport()
         {
             return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
@@ -260,6 +262,8 @@ public sealed class YouTubePlaybackTelemetryTests
             releaseSecond.TrySetResult();
         }
 
+        return;
+
         Task<(string Id, PlaybackPresenceState State)> NextReport()
         {
             return reports.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
@@ -286,6 +290,8 @@ public sealed class YouTubePlaybackTelemetryTests
 
         Assert.Equal(TimeSpan.FromSeconds(9), (await NextReport()).State.Position);
         Assert.False(reports.Reader.TryRead(out _));
+
+        return;
 
         Task<(string Id, PlaybackPresenceState State)> NextReport()
         {
@@ -334,6 +340,8 @@ public sealed class YouTubePlaybackTelemetryTests
             release.TrySetResult();
             telemetry.Dispose();
         }
+
+        return;
 
         Task<(string Id, PlaybackPresenceState State)> NextReport()
         {

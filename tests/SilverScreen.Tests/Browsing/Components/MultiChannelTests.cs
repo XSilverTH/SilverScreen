@@ -1,5 +1,4 @@
 using SilverScreen.Browsing.Components;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Tests.Browsing.Components;
@@ -83,9 +82,9 @@ public sealed class MultiChannelTests
         var ch2 = new VideoChannel("Plan3", "https://www.youtube.com/channel/UC2");
 
         var a = new VideoSummary("id", "t", "Hart and Plan3", TimeSpan.FromMinutes(1), "", false,
-            Channels: new EquatableArray<VideoChannel>([ch1, ch2]));
+            Channels: [ch1, ch2]);
         var b = new VideoSummary("id", "t", "Hart and Plan3", TimeSpan.FromMinutes(1), "", false,
-            Channels: new EquatableArray<VideoChannel>([ch1, ch2]));
+            Channels: [ch1, ch2]);
 
         Assert.Equal(a, b);
     }

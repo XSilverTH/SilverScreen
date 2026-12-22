@@ -112,7 +112,7 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
         try
         {
             var videos = new List<VideoSummary>();
-            HashSet<string> knownVideoIds = [with(StringComparer.Ordinal)];
+            var knownVideoIds = new HashSet<string>(StringComparer.Ordinal);
             if (!isFirstPage)
                 lock (_lock)
                 {

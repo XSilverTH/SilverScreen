@@ -24,21 +24,20 @@ public sealed class PlayerTimelineState(
     double seekToleranceSeconds = PlayerTimelineState.DefaultSeekReconciliationToleranceSeconds,
     Func<long>? tickCountProvider = null)
 {
-    public const uint DefaultSeekThrottleIntervalMilliseconds = 120;
-    public const long DefaultReconciliationLatchMilliseconds = 400;
-    public const double DefaultSeekReconciliationToleranceSeconds = 1.5;
-    public const double FullyBufferedToleranceSeconds = 0.5;
+    private const uint DefaultSeekThrottleIntervalMilliseconds = 120;
+    private const long DefaultReconciliationLatchMilliseconds = 400;
+    private const double DefaultSeekReconciliationToleranceSeconds = 1.5;
+    private const double FullyBufferedToleranceSeconds = 0.5;
 
     private readonly Func<long> _getTickCount = tickCountProvider ?? (() => Environment.TickCount64);
     private TimelineHeatmapCurve? _cachedHeatmapCurve;
-    private IReadOnlyList<TimelineChapterSegment> _cachedSegments = [new(0.0, 1.0, string.Empty)];
     private bool _heatmapDirty = true;
     private bool _segmentsDirty = true;
 
     public bool IsScrubbing { get; private set; }
     public bool IsPaused { get; private set; } = true;
-    public bool IsSeekable { get; private set; }
-    public bool IsLoading { get; private set; }
+    private bool IsSeekable { get; set; }
+    private bool IsLoading { get; set; }
     public bool ResumeAfterScrub { get; private set; }
     public TimeSpan PlaybackPosition { get; private set; }
     public TimeSpan Duration { get; private set; }
@@ -52,7 +51,7 @@ public sealed class PlayerTimelineState(
     public long LastThrottledSeekTime { get; private set; }
     public bool IsLive { get; private set; }
     public TimeSpan? ExpectedDuration { get; private set; }
-    public TimeSpan BufferedUntil { get; private set; }
+    private TimeSpan BufferedUntil { get; set; }
     public bool IsBuffering { get; private set; }
     public bool IsNetworkStream { get; private set; }
 
@@ -72,28 +71,26 @@ public sealed class PlayerTimelineState(
     {
         get
         {
-            if (_segmentsDirty)
-            {
-                _cachedSegments = ComputeChapterSegments(Chapters, EffectiveDuration);
-                _segmentsDirty = false;
-            }
+            if (!_segmentsDirty)
+                return field;
 
-            return _cachedSegments;
+            field = ComputeChapterSegments(Chapters, EffectiveDuration);
+            _segmentsDirty = false;
+            return field;
         }
-    }
+    } = [new(0.0, 1.0, string.Empty)];
 
     public TimelineHeatmapCurve? HeatmapCurve
     {
         get
         {
-            if (_heatmapDirty)
-            {
-                _cachedHeatmapCurve = IsLive
-                    ? null
-                    : TimelineHeatmapCurve.TryCreate(HeatmapSegments, EffectiveDuration);
-                _heatmapDirty = false;
-            }
+            if (!_heatmapDirty)
+                return _cachedHeatmapCurve;
 
+            _cachedHeatmapCurve = IsLive
+                ? null
+                : TimelineHeatmapCurve.TryCreate(HeatmapSegments, EffectiveDuration);
+            _heatmapDirty = false;
             return _cachedHeatmapCurve;
         }
     }
@@ -113,12 +110,10 @@ public sealed class PlayerTimelineState(
 
         if (expectedDuration is { } duration && duration > TimeSpan.Zero)
         {
-            if (Duration != duration)
-            {
-                Duration = duration;
-                _segmentsDirty = true;
-                _heatmapDirty = true;
-            }
+            if (Duration == duration) return;
+            Duration = duration;
+            _segmentsDirty = true;
+            _heatmapDirty = true;
         }
         else if (isLive)
         {
@@ -374,8 +369,7 @@ public sealed class PlayerTimelineState(
     public static double GetFractionAtX(double x, double width, double horizontalPadding)
     {
         var trackWidth = width - horizontalPadding * 2.0;
-        if (trackWidth <= 0) return 0.0;
-        return Math.Clamp((x - horizontalPadding) / trackWidth, 0.0, 1.0);
+        return trackWidth <= 0 ? 0.0 : Math.Clamp((x - horizontalPadding) / trackWidth, 0.0, 1.0);
     }
 
     public static double GetXAtFraction(double fraction, double width, double horizontalPadding)
@@ -447,7 +441,7 @@ public sealed class PlayerTimelineState(
         return new TimelineBufferRange(startFraction, endFraction);
     }
 
-    public static bool IsFullyBufferedAt(TimeSpan bufferedUntil, TimeSpan duration)
+    private static bool IsFullyBufferedAt(TimeSpan bufferedUntil, TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero || bufferedUntil <= TimeSpan.Zero)
             return false;

@@ -124,7 +124,7 @@ public static partial class CommentTranslationDetector
         return MatchesForeignLatinStopwords(cleaned, targetBase);
     }
 
-    internal static string NormalizeBaseLanguage(string? language)
+    private static string NormalizeBaseLanguage(string? language)
     {
         if (string.IsNullOrWhiteSpace(language))
             return AppPreferences.DefaultYouTubeLanguage;

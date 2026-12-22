@@ -408,10 +408,9 @@ public sealed partial class PlayerInfoPanelView(
         var handle = details.ChannelHandle.StartsWith('@')
             ? details.ChannelHandle
             : $"@{details.ChannelHandle}";
-        if (!string.Equals(name, handle, StringComparison.OrdinalIgnoreCase))
-            return $"{name} · {handle}";
-
-        return name;
+        return !string.Equals(name, handle, StringComparison.OrdinalIgnoreCase)
+            ? $"{name} · {handle}"
+            : name;
     }
 
     private void PopulateDetailsSection(YouTubeVideoDetails details)

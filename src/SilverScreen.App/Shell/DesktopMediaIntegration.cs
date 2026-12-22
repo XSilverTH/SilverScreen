@@ -210,10 +210,9 @@ public sealed class DesktopMediaIntegration(
             return null;
 
         var sender = uniqueName.TrimStart(':').Replace('.', '_');
-        if (string.IsNullOrEmpty(sender))
-            return null;
-
-        return new ObjectPath($"/org/freedesktop/portal/desktop/request/{sender}/{token}");
+        return string.IsNullOrEmpty(sender)
+            ? null
+            : new ObjectPath?($"/org/freedesktop/portal/desktop/request/{sender}/{token}");
     }
 
     private static bool IsObjectNotFound(DBusErrorReplyException exception)

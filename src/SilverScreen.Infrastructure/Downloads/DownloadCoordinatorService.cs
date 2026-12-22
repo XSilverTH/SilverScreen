@@ -46,7 +46,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     private readonly List<CoreDownloadJob> _jobs = [];
     private readonly ILibraryService _libraryService;
     private readonly Lock _lock = new();
-    private readonly HashSet<Guid> _pauseRequested = [];
     private readonly IPreferencesService _preferencesService;
     private readonly string _queueFilePath;
     private readonly ISponsorBlockService? _sponsorBlockService;
@@ -133,17 +132,14 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             for (var i = 0; i < _jobs.Count; i++)
             {
                 var job = _jobs[i];
-                if (job.IsActive)
+                if (!job.IsActive) continue;
+                _jobs[i] = job with
                 {
-                    _pauseRequested.Add(job.Id);
-                    _jobs[i] = job with
-                    {
-                        Status = DownloadJobStatus.Paused,
-                        SpeedBytesPerSecond = null,
-                        Eta = null,
-                        StatusText = "Paused"
-                    };
-                }
+                    Status = DownloadJobStatus.Paused,
+                    SpeedBytesPerSecond = null,
+                    Eta = null,
+                    StatusText = "Paused"
+                };
             }
 
             PersistQueueLocked(true);
@@ -281,7 +277,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             }
             else if (_activeCts.TryGetValue(jobId, out var cts))
             {
-                _pauseRequested.Add(jobId);
                 cts.Cancel();
             }
         }
@@ -294,7 +289,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     public Task ResumeAsync(Guid jobId)
     {
-        var changed = false;
         lock (_lock)
         {
             if (_disposed) return Task.CompletedTask;
@@ -304,7 +298,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             var job = _jobs[index];
             if (!job.CanResume) return Task.CompletedTask;
 
-            _pauseRequested.Remove(jobId);
             _cancelRequested.Remove(jobId);
             _jobs[index] = job with
             {
@@ -313,14 +306,10 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 StatusText = "Queued"
             };
             PersistQueueLocked(true);
-            changed = true;
         }
 
-        if (changed)
-        {
-            ScheduleProcessing();
-            JobsChanged?.Invoke(this, EventArgs.Empty);
-        }
+        ScheduleProcessing();
+        JobsChanged?.Invoke(this, EventArgs.Empty);
 
         return Task.CompletedTask;
     }
@@ -372,7 +361,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     public Task RetryAsync(Guid jobId)
     {
-        var changed = false;
         lock (_lock)
         {
             if (_disposed) return Task.CompletedTask;
@@ -382,7 +370,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             var job = _jobs[index];
             if (!job.CanRetry) return Task.CompletedTask;
 
-            _pauseRequested.Remove(jobId);
             _cancelRequested.Remove(jobId);
             _jobs[index] = job with
             {
@@ -397,14 +384,10 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 CompletedAt = null
             };
             PersistQueueLocked(true);
-            changed = true;
         }
 
-        if (changed)
-        {
-            ScheduleProcessing();
-            JobsChanged?.Invoke(this, EventArgs.Empty);
-        }
+        ScheduleProcessing();
+        JobsChanged?.Invoke(this, EventArgs.Empty);
 
         return Task.CompletedTask;
     }
@@ -432,7 +415,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     public Task ClearFinishedAsync()
     {
-        var removed = 0;
+        int removed;
         lock (_lock)
         {
             if (_disposed) return Task.CompletedTask;
@@ -613,7 +596,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 if (_activeCts.Remove(jobId, out var cts))
                     cts.Dispose();
                 _activeTasks.Remove(jobId);
-                _pauseRequested.Remove(jobId);
                 _cancelRequested.Remove(jobId);
             }
 
@@ -780,7 +762,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 _ => (job.Status, job.StatusText ?? "Downloading…")
             };
 
-            var fraction = progress.TotalBytes is > 0 && progress.BytesDownloaded >= 0
+            var fraction = progress is { TotalBytes: > 0, BytesDownloaded: >= 0 }
                 ? Math.Clamp((double)progress.BytesDownloaded / progress.TotalBytes.Value, 0, 1)
                 : job.ProgressFraction;
 
@@ -820,7 +802,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private void MarkPostProcessing(Guid jobId)
     {
-        var changed = false;
         lock (_lock)
         {
             if (_disposed) return;
@@ -837,16 +818,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 StatusText = "Processing…"
             };
             PersistQueueLocked(true);
-            changed = true;
         }
 
-        if (changed)
-            JobsChanged?.Invoke(this, EventArgs.Empty);
+        JobsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void HandleJobCanceled(Guid jobId, CoreDownloadJob initialJob)
     {
-        DownloadJobStatus targetStatus;
         var shouldCleanup = false;
         lock (_lock)
         {
@@ -854,6 +832,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             var index = FindJobIndexLocked(jobId);
             if (index < 0) return;
 
+            DownloadJobStatus targetStatus;
             if (_cancelRequested.Contains(jobId))
             {
                 targetStatus = DownloadJobStatus.Canceled;
@@ -883,7 +862,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private void CompleteJob(Guid jobId, string resolvedPath)
     {
-        CoreDownloadJob? completed = null;
+        CoreDownloadJob completed;
         lock (_lock)
         {
             if (_disposed) return;
@@ -906,13 +885,12 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
 
         JobsChanged?.Invoke(this, EventArgs.Empty);
-        if (completed is not null)
-            JobCompleted?.Invoke(this, new DownloadJobEventArgs(completed));
+        JobCompleted?.Invoke(this, new DownloadJobEventArgs(completed));
     }
 
     private void FailJob(Guid jobId, string errorMessage)
     {
-        CoreDownloadJob? failed = null;
+        CoreDownloadJob failed;
         lock (_lock)
         {
             if (_disposed) return;
@@ -932,8 +910,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
 
         JobsChanged?.Invoke(this, EventArgs.Empty);
-        if (failed is not null)
-            JobFailed?.Invoke(this, new DownloadJobEventArgs(failed));
+        JobFailed?.Invoke(this, new DownloadJobEventArgs(failed));
     }
 
     private int FindJobIndexLocked(Guid jobId)

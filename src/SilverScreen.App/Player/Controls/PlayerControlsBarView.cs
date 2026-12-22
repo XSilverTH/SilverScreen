@@ -171,12 +171,11 @@ public sealed partial class PlayerControlsBarView(
                 < 66 => "audio-volume-medium-symbolic",
                 _ => "audio-volume-high-symbolic"
             };
-        if (!string.Equals(_lastVolumeIcon, icon, StringComparison.Ordinal))
-        {
-            _lastVolumeIcon = icon;
-            PlayerVolumeButton.SetIconName(icon);
-            PlayerMuteToggleButton.SetIconName(icon);
-        }
+        if (string.Equals(_lastVolumeIcon, icon, StringComparison.Ordinal)) return;
+
+        _lastVolumeIcon = icon;
+        PlayerVolumeButton.SetIconName(icon);
+        PlayerMuteToggleButton.SetIconName(icon);
     }
 
     private void ApplySpeed(double speed)
@@ -315,10 +314,15 @@ public sealed partial class PlayerControlsBarView(
     {
         if (_suppressSubtitleNotification || _tracks.Count == 0) return;
         var selected = (int)PlayerSubtitleDropdown.GetSelected();
-        if (selected == 0)
-            viewModel.SelectSubtitleTrack(0, true);
-        else if (selected > 0 && selected <= _tracks.Count)
-            viewModel.SelectSubtitleTrack(_tracks[selected - 1].Id, true);
+        switch (selected)
+        {
+            case 0:
+                viewModel.SelectSubtitleTrack(0);
+                break;
+            case > 0 when selected <= _tracks.Count:
+                viewModel.SelectSubtitleTrack(_tracks[selected - 1].Id);
+                break;
+        }
     }
 
     private void OnVolumeScaleValueChanged()

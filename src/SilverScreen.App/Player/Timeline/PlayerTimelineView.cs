@@ -167,13 +167,13 @@ public sealed partial class PlayerTimelineView(
             SetExpectedMedia(video.Duration, details.IsLive);
     }
 
-    public void UpdatePosition(MpvState state, bool updateWidgets = true)
+    private void UpdatePosition(MpvState state, bool updateWidgets = true)
     {
         if (!Lifetime.IsActive) return;
 
         var effectiveDuration = state.Duration > TimeSpan.Zero
             ? state.Duration
-            : state.HasMedia && state.IsLive
+            : state is { HasMedia: true, IsLive: true }
                 ? TimeSpan.Zero
                 : _state.ExpectedDuration ?? TimeSpan.Zero;
 
@@ -226,7 +226,7 @@ public sealed partial class PlayerTimelineView(
         PlayerTimelineCanvas.QueueDraw();
     }
 
-    public void SetExpectedMedia(TimeSpan duration, bool isLive)
+    private void SetExpectedMedia(TimeSpan duration, bool isLive)
     {
         _state.SetExpectedMedia(duration > TimeSpan.Zero ? duration : null, isLive);
         SyncCursor();
@@ -250,7 +250,7 @@ public sealed partial class PlayerTimelineView(
         PlayerTimelineCanvas.QueueDraw();
     }
 
-    public void Reset()
+    private void Reset()
     {
         CancelScrubbing(false);
         _state.Reset();
@@ -274,7 +274,7 @@ public sealed partial class PlayerTimelineView(
         PlayerTimelineCanvas.QueueDraw();
     }
 
-    public void SeekAbsolute(double position, bool exact = true)
+    private void SeekAbsolute(double position, bool exact = true)
     {
         viewModel.SeekAbsolute(position, exact);
     }
@@ -335,7 +335,7 @@ public sealed partial class PlayerTimelineView(
                 : range.EndFraction;
             if (endFraction > range.StartFraction)
             {
-                _singleBufferRange[0] = new TimelineBufferRange(range.StartFraction, endFraction);
+                _singleBufferRange[0] = range with { EndFraction = endFraction };
                 bufferedRanges = _singleBufferRange;
             }
         }
@@ -642,10 +642,10 @@ public sealed partial class PlayerTimelineView(
             var shouldFadeOut = animate &&
                                 AreAnimationsEnabled() &&
                                 _bufferOpacity > 0.001 &&
-                                _state.HasMedia &&
-                                _state.IsNetworkStream &&
-                                !_state.IsLive &&
-                                _state.IsFullyBuffered &&
+                                _state is
+                                {
+                                    HasMedia: true, IsNetworkStream: true, IsLive: false, IsFullyBuffered: true
+                                } &&
                                 _displayedBufferEndFraction > _lastBufferStartFraction;
 
             if (shouldFadeOut)
@@ -692,9 +692,7 @@ public sealed partial class PlayerTimelineView(
         }
 
         var shouldPulse = animate &&
-                          _state.IsBuffering &&
-                          _state.HasMedia &&
-                          !_state.IsLive &&
+                          _state is { IsBuffering: true, HasMedia: true, IsLive: false } &&
                           AreAnimationsEnabled();
         if (shouldPulse)
             StartBufferingPulseIfNeeded();
@@ -786,7 +784,7 @@ public sealed partial class PlayerTimelineView(
             if (!Lifetime.IsActive) return;
             _bufferingPulseAnimation = null;
             _bufferingPulse = 0.0;
-            if (_state.IsBuffering && _state.HasMedia && !_state.IsLive && viewModel.IsChromeVisible &&
+            if (_state is { IsBuffering: true, HasMedia: true, IsLive: false } && viewModel.IsChromeVisible &&
                 AreAnimationsEnabled())
                 StartBufferingPulseIfNeeded();
             else

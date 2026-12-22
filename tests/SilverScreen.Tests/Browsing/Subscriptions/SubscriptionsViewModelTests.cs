@@ -299,7 +299,7 @@ public sealed class SubscriptionsViewModelTests
             secondPageMessage: "private-token " + "x".PadRight(4000, 'x'));
 
         using var viewModel = new SubscriptionsViewModel(subsService, new FakeChannelService(), CreateSession());
-        var source = (IVideoListSource)viewModel;
+        IVideoListSource source = viewModel;
 
         await viewModel.LoadAsync(20);
         await viewModel.LoadMoreAsync(20);
@@ -371,7 +371,7 @@ public sealed class SubscriptionsViewModelTests
         var session = CreateSession();
 
         using var viewModel = new SubscriptionsViewModel(subsService, channelService, session);
-        var source = (IVideoListSource)viewModel;
+        IVideoListSource source = viewModel;
 
         var states = new List<VideoListPresentationState>();
         source.StateChanged += (_, s) => states.Add(s);

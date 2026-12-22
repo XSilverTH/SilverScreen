@@ -113,7 +113,7 @@ public sealed partial class EmbeddedPlayerView(
             var vm = sp.GetRequiredService<PlayerViewModel>();
             var nav = sp.GetRequiredService<INavigationService>();
             return new PlayerLinkRouter(
-                pos => vm.SeekAbsolute(pos),
+                vm.SeekAbsolute,
                 video => vm.PresentAsync(new PlaybackRequest([video])).FireAndForget(Logger),
                 (url, name) => nav.NavigateToChannel(url, name),
                 tag => nav.NavigateToSearch("#" + tag),

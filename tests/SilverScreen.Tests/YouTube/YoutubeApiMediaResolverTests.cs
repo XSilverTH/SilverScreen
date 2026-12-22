@@ -208,14 +208,17 @@ public sealed class YoutubeApiMediaResolverTests
         {
             Exception ex = exceptionType switch
             {
-                var t when t == typeof(AuthenticationRequiredException) => new AuthenticationRequiredException(
-                    "Login required"),
-                var t when t == typeof(AuthenticationExpiredException) => new AuthenticationExpiredException(
-                    "Session expired"),
-                var t when t == typeof(ResourceNotFoundException) => new ResourceNotFoundException("Not found"),
-                var t when t == typeof(ResourceUnavailableException) => new ResourceUnavailableException(
+                not null when exceptionType == typeof(AuthenticationRequiredException) => new
+                    AuthenticationRequiredException(
+                        "Login required"),
+                not null when exceptionType == typeof(AuthenticationExpiredException) => new
+                    AuthenticationExpiredException(
+                        "Session expired"),
+                not null when exceptionType == typeof(ResourceNotFoundException) => new ResourceNotFoundException(
+                    "Not found"),
+                not null when exceptionType == typeof(ResourceUnavailableException) => new ResourceUnavailableException(
                     "Private video"),
-                var t when t == typeof(HttpRequestException) => new HttpRequestException("DNS failed"),
+                not null when exceptionType == typeof(HttpRequestException) => new HttpRequestException("DNS failed"),
                 _ => new TimeoutException("Timed out")
             };
             return Task.FromException<StreamManifest>(ex);
@@ -259,11 +262,11 @@ public sealed class YoutubeApiMediaResolverTests
             async (_, _, cancellationToken) =>
             {
                 var call = Interlocked.Increment(ref calls);
-                if (call == 1)
-                {
-                    firstFetchEntered.TrySetResult();
-                    await releaseFirstFetch.Task.WaitAsync(cancellationToken);
-                }
+                if (call != 1)
+                    return CreateManifest(baseTime + TimeSpan.FromHours(6), call);
+
+                firstFetchEntered.TrySetResult();
+                await releaseFirstFetch.Task.WaitAsync(cancellationToken);
 
                 return CreateManifest(baseTime + TimeSpan.FromHours(6), call);
             },
@@ -363,10 +366,9 @@ public sealed class YoutubeApiMediaResolverTests
                     callsById[id.Value] = callsById.GetValueOrDefault(id.Value) + 1;
                 }
 
-                if (id.Value == "fail1111111")
-                    return Task.FromException<StreamManifest>(new ResourceUnavailableException("Unavailable"));
-
-                return Task.FromResult(CreateManifest(clock.GetUtcNow() + TimeSpan.FromMinutes(5)));
+                return id.Value == "fail1111111"
+                    ? Task.FromException<StreamManifest>(new ResourceUnavailableException("Unavailable"))
+                    : Task.FromResult(CreateManifest(clock.GetUtcNow() + TimeSpan.FromMinutes(5)));
             },
             timeProvider: clock);
 

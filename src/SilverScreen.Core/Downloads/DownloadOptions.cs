@@ -59,16 +59,18 @@ public sealed record DownloadOptions
 
     public string FormatSummary()
     {
-        var parts = new List<string>(5);
-        parts.Add(DestinationKind == DownloadDestinationKind.Library
-            ? "Library"
-            : string.IsNullOrWhiteSpace(CustomFolderPath)
-                ? "Custom folder"
-                : Path.GetFileName(
-                        CustomFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is
-                    { Length: > 0 } dirName
-                    ? dirName
-                    : CustomFolderPath);
+        var parts = new List<string>(5)
+        {
+            DestinationKind == DownloadDestinationKind.Library
+                ? "Library"
+                : string.IsNullOrWhiteSpace(CustomFolderPath)
+                    ? "Custom folder"
+                    : Path.GetFileName(
+                            CustomFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is
+                        { Length: > 0 } dirName
+                        ? dirName
+                        : CustomFolderPath
+        };
 
         if (MediaMode == DownloadMediaMode.AudioOnly)
         {

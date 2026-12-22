@@ -293,7 +293,7 @@ public sealed class PlayerViewModelTests : IDisposable
         _engine.EmitState(PlayingState(32, 180));
 
         Assert.Contains(50.0, _engine.AbsoluteSeeks);
-        Assert.Contains(osdMessages, m => m.SecondaryText == "Skipped" && m.Text == "Sponsor");
+        Assert.Contains(osdMessages, m => m is { SecondaryText: "Skipped", Text: "Sponsor" });
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.True(_vm.Audio.IsMuted);
         Assert.Equal(1, _engine.ToggleMuteCalls);
         Assert.Contains(osd,
-            m => m.Text == "0%" && m.IsDimmed && m.LevelFraction == 0.0 && m.IconName == "audio-volume-muted-symbolic");
+            m => m is { Text: "0%", IsDimmed: true, LevelFraction: 0.0, IconName: "audio-volume-muted-symbolic" });
     }
 
     [Fact]
@@ -577,16 +577,6 @@ public sealed class PlayerViewModelTests : IDisposable
         {
             EngineError?.Invoke(this, detail);
         }
-
-        public void RaiseDelay(TimeSpan delay)
-        {
-            StreamDelayDetected?.Invoke(this, delay);
-        }
-
-        public void RaiseRender()
-        {
-            RenderRequested?.Invoke(this, EventArgs.Empty);
-        }
     }
 
     private sealed class FakePreferences : IPreferencesService
@@ -622,7 +612,7 @@ public sealed class PlayerViewModelTests : IDisposable
 
         public Task<YouTubePlaybackProgress?> GetAsync(string videoId, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(Progress.TryGetValue(videoId, out var p) ? p : null);
+            return Task.FromResult(Progress.GetValueOrDefault(videoId));
         }
     }
 
@@ -633,7 +623,7 @@ public sealed class PlayerViewModelTests : IDisposable
         public Task<IReadOnlyList<SponsorBlockSegment>> GetSegmentsAsync(
             string videoId, IReadOnlyCollection<string> categories, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IReadOnlyList<SponsorBlockSegment>>(
+            return Task.FromResult(
                 Segments.TryGetValue(videoId, out var segs) ? segs : []);
         }
     }
@@ -695,11 +685,6 @@ public sealed class PlayerViewModelTests : IDisposable
         public CookieContainer? CreateCookieContainer()
         {
             return null;
-        }
-
-        public void RaiseChanged()
-        {
-            SessionChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

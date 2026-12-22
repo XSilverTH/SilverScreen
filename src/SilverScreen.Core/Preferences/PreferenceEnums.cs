@@ -79,9 +79,9 @@ public static class ThemeModes
         var trimmed = value.AsSpan().Trim();
         if (trimmed.Equals("Light", StringComparison.OrdinalIgnoreCase))
             return ThemeMode.Light;
-        if (trimmed.Equals("Dark", StringComparison.OrdinalIgnoreCase))
-            return ThemeMode.Dark;
-        return ThemeMode.System;
+        return trimmed.Equals("Dark", StringComparison.OrdinalIgnoreCase)
+            ? ThemeMode.Dark
+            : ThemeMode.System;
     }
 }
 
@@ -94,39 +94,42 @@ public static class VideoQualities
     /// <summary>Quality options in display order.</summary>
     public static IReadOnlyList<VideoQuality> All { get; } = Array.AsReadOnly(Enum.GetValues<VideoQuality>());
 
-    /// <summary>Gets the maximum vertical resolution represented by a fixed quality, or null for Best.</summary>
-    public static int? GetTargetHeight(this VideoQuality quality)
+    extension(VideoQuality quality)
     {
-        return quality switch
+        /// <summary>Gets the maximum vertical resolution represented by a fixed quality, or null for Best.</summary>
+        public int? GetTargetHeight()
         {
-            VideoQuality.P4320 => 4320,
-            VideoQuality.P2160 => 2160,
-            VideoQuality.P1440 => 1440,
-            VideoQuality.P1080 => 1080,
-            VideoQuality.P720 => 720,
-            VideoQuality.P480 => 480,
-            VideoQuality.P360 => 360,
-            VideoQuality.P240 => 240,
-            VideoQuality.P144 => 144,
-            _ => null
-        };
-    }
+            return quality switch
+            {
+                VideoQuality.P4320 => 4320,
+                VideoQuality.P2160 => 2160,
+                VideoQuality.P1440 => 1440,
+                VideoQuality.P1080 => 1080,
+                VideoQuality.P720 => 720,
+                VideoQuality.P480 => 480,
+                VideoQuality.P360 => 360,
+                VideoQuality.P240 => 240,
+                VideoQuality.P144 => 144,
+                _ => null
+            };
+        }
 
-    public static string ToPersistedString(this VideoQuality quality)
-    {
-        return quality switch
+        public string ToPersistedString()
         {
-            VideoQuality.P4320 => "4320p",
-            VideoQuality.P2160 => "2160p",
-            VideoQuality.P1440 => "1440p",
-            VideoQuality.P1080 => "1080p",
-            VideoQuality.P720 => "720p",
-            VideoQuality.P480 => "480p",
-            VideoQuality.P360 => "360p",
-            VideoQuality.P240 => "240p",
-            VideoQuality.P144 => "144p",
-            _ => "Best"
-        };
+            return quality switch
+            {
+                VideoQuality.P4320 => "4320p",
+                VideoQuality.P2160 => "2160p",
+                VideoQuality.P1440 => "1440p",
+                VideoQuality.P1080 => "1080p",
+                VideoQuality.P720 => "720p",
+                VideoQuality.P480 => "480p",
+                VideoQuality.P360 => "360p",
+                VideoQuality.P240 => "240p",
+                VideoQuality.P144 => "144p",
+                _ => "Best"
+            };
+        }
     }
 
     public static VideoQuality Parse(string? value)

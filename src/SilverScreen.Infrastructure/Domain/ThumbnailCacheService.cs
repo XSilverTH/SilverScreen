@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Serilog;
@@ -221,13 +222,13 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         string cachePath,
         CancellationToken cancellationToken)
     {
-        Lazy<Task<ThumbnailResult?>>? created = null;
         var lazy = _inFlightDownloads.GetOrAdd(cachePath, _ =>
         {
-            created = new Lazy<Task<ThumbnailResult?>>(
-                () => ExecuteSingleflightAsync(uri, cachePath, created!),
+            var box = new StrongBox<Lazy<Task<ThumbnailResult?>>>();
+            box.Value = new Lazy<Task<ThumbnailResult?>>(
+                () => ExecuteSingleflightAsync(uri, cachePath, box.Value!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
-            return created;
+            return box.Value;
         });
 
         return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -266,11 +267,9 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         var downloadCompleted = false;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri)
-            {
-                Version = _httpClient.DefaultRequestVersion,
-                VersionPolicy = _httpClient.DefaultVersionPolicy
-            };
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Version = _httpClient.DefaultRequestVersion;
+            request.VersionPolicy = _httpClient.DefaultVersionPolicy;
             request.Headers.TryAddWithoutValidation("Accept", "image/webp,image/png,image/jpeg,*/*;q=0.8");
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);

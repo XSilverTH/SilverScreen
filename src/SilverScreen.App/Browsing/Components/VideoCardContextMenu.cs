@@ -241,7 +241,6 @@ public sealed class VideoCardContextMenu : IDisposable
                             () => _video is { } v ? [v] : [],
                             _parentWidget ?? _menuButton!,
                             _context,
-                            _preferences,
                             _downloads,
                             _notifications));
                 }

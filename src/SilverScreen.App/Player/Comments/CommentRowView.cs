@@ -291,7 +291,6 @@ public sealed partial class CommentRowView(
             rowState.IsPostingReply,
             rowState.ReplyDraft,
             rowState.ReplyError,
-            account?.ProfileStatus == AccountProfilePresentationStatus.Ready ? account.DisplayName : null,
             rowContext.ComposerAvatarTexture);
     }
 
@@ -759,7 +758,6 @@ public sealed partial class CommentRowView(
         bool isPostingReply,
         string? replyDraft,
         string? replyError,
-        string? replyAuthorName,
         Texture? replyAvatarTexture)
     {
         CommentReplyButton.SetVisible(canReply);

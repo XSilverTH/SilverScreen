@@ -58,7 +58,7 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         StartHideTransition();
     }
 
-    public void Hide()
+    private void Hide()
     {
         CancelPendingTransition();
         _leftEdgeActive = false;

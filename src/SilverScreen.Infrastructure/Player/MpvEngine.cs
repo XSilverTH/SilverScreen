@@ -171,9 +171,9 @@ public sealed partial class MpvEngine : IMpvEngine
         EnsureInitialized();
         if (!IsAvailable || IsDisposing) return;
 
-        MpvMediaSource? resumeSource = null;
         try
         {
+            MpvMediaSource? resumeSource;
             lock (_gate)
             {
                 if (_renderContext != 0) return;
@@ -269,10 +269,13 @@ public sealed partial class MpvEngine : IMpvEngine
             {
                 var selectedSubLang = _state.SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
                 var updatedSubs = selectedSubLang is not null && _currentSource.ExternalSubtitles is { Count: > 0 } subs
-                    ? subs.Select(s => s with
-                    {
-                        IsSelected = MpvTrackParser.SubtitleLanguageMatches(s.LanguageCode, selectedSubLang)
-                    }).ToArray()
+                    ?
+                    [
+                        .. subs.Select(s => s with
+                        {
+                            IsSelected = MpvTrackParser.SubtitleLanguageMatches(s.LanguageCode, selectedSubLang)
+                        })
+                    ]
                     : _currentSource.ExternalSubtitles;
 
                 _pendingRendererResume = _currentSource with
@@ -941,34 +944,35 @@ public sealed partial class MpvEngine : IMpvEngine
 
         if (property.Format == LibMpvFormat.None || property.Data == 0)
         {
-            if (name == "sid")
+            switch (name)
             {
-                lock (_gate)
-                {
-                    _state = _state with
+                case "sid":
+                    lock (_gate)
                     {
-                        SubtitleTracks = MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, 0)
-                    };
-                }
+                        _state = _state with
+                        {
+                            SubtitleTracks = MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, 0)
+                        };
+                    }
 
-                PublishState();
-                return;
-            }
-
-            if (name == "demuxer-cache-time")
-            {
-                bool changed;
-                lock (_gate)
-                {
-                    changed = _state.BufferedUntil != TimeSpan.Zero;
-                    _lastEmittedBufferedUntil = TimeSpan.Zero;
-                    _lastCacheTimeEmitTimestamp = 0;
-                    if (changed)
-                        _state = _state with { BufferedUntil = TimeSpan.Zero };
-                }
-
-                if (changed)
                     PublishState();
+                    break;
+                case "demuxer-cache-time":
+                {
+                    bool changed;
+                    lock (_gate)
+                    {
+                        changed = _state.BufferedUntil != TimeSpan.Zero;
+                        _lastEmittedBufferedUntil = TimeSpan.Zero;
+                        _lastCacheTimeEmitTimestamp = 0;
+                        if (changed)
+                            _state = _state with { BufferedUntil = TimeSpan.Zero };
+                    }
+
+                    if (changed)
+                        PublishState();
+                    break;
+                }
             }
 
             return;
@@ -1081,13 +1085,12 @@ public sealed partial class MpvEngine : IMpvEngine
         PublishState();
     }
 
-    private IReadOnlyList<MpvSubtitleTrack> MergeSubtitleTracksLocked(List<MpvSubtitleTrack> nativeTracks)
+    private List<MpvSubtitleTrack> MergeSubtitleTracksLocked(List<MpvSubtitleTrack> nativeTracks)
     {
         if (_deferredSubtitles.Count == 0)
             return nativeTracks;
 
-        var merged = new List<MpvSubtitleTrack>(nativeTracks.Count + _deferredSubtitles.Count);
-        merged.AddRange(nativeTracks);
+        List<MpvSubtitleTrack> merged = [.. nativeTracks];
         foreach (var (virtualId, sub) in _deferredSubtitles)
         {
             var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
@@ -1113,7 +1116,7 @@ public sealed partial class MpvEngine : IMpvEngine
         var text = DiagnosticSanitizer.Sanitize(Marshal.PtrToStringUTF8(message.Text)?.TrimEnd('\r', '\n'));
         if (string.IsNullOrWhiteSpace(text)) return;
 
-        if (TryParseStreamDelay(prefix, text, out var streamDelay))
+        if (TryParseStreamDelay(text, out var streamDelay))
             Dispatch(() => StreamDelayDetected?.Invoke(this, streamDelay));
 
         if (message.LogLevel <= LibMpvLogLevel.Error ||
@@ -1269,7 +1272,7 @@ public sealed partial class MpvEngine : IMpvEngine
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HttpStreamErrorRegex();
 
-    internal static bool TryParseStreamDelay(string prefix, string text, out TimeSpan delay)
+    internal static bool TryParseStreamDelay(string text, out TimeSpan delay)
     {
         if (text.Contains("stream to become available", StringComparison.OrdinalIgnoreCase))
         {

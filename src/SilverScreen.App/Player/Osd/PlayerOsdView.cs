@@ -54,7 +54,7 @@ public sealed partial class PlayerOsdView(
         });
     }
 
-    public void HideImmediate()
+    private void HideImmediate()
     {
         _hideDelay?.Cancel();
         _hideDelay = null;

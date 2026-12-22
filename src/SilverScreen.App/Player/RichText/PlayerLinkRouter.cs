@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 
@@ -18,8 +17,6 @@ public sealed class PlayerLinkRouter(
     Action<string> searchRequested,
     Action<string> externalRequested)
 {
-    private static readonly ILogger Logger = Log.ForContext<PlayerLinkRouter>();
-
     public bool Activate(string? uri)
     {
         if (string.IsNullOrWhiteSpace(uri))

@@ -73,7 +73,7 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
         SummaryLabel.SetText(FormatSummary(ordered));
     }
 
-    private static string FormatSummary(IReadOnlyList<DownloadJob> jobs)
+    private static string FormatSummary(DownloadJob[] jobs)
     {
         var active = 0;
         var paused = 0;
@@ -88,17 +88,20 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
                 if (job.SpeedBytesPerSecond is > 0)
                     totalSpeed += job.SpeedBytesPerSecond.Value;
             }
-            else if (job.Status == DownloadJobStatus.Paused)
+            else
             {
-                paused++;
-            }
-            else if (job.Status == DownloadJobStatus.Failed)
-            {
-                failed++;
-            }
-            else if (job.Status == DownloadJobStatus.Completed)
-            {
-                completed++;
+                switch (job.Status)
+                {
+                    case DownloadJobStatus.Paused:
+                        paused++;
+                        break;
+                    case DownloadJobStatus.Failed:
+                        failed++;
+                        break;
+                    case DownloadJobStatus.Completed:
+                        completed++;
+                        break;
+                }
             }
 
         var parts = new List<string>(3);
@@ -118,6 +121,6 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
         if (active == 0 && completed > 0)
             parts.Add($"{completed} completed");
 
-        return parts.Count > 0 ? string.Join(" · ", parts) : $"{jobs.Count} recent";
+        return parts.Count > 0 ? string.Join(" · ", parts) : $"{jobs.Length} recent";
     }
 }

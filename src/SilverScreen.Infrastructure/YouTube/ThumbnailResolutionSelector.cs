@@ -115,8 +115,8 @@ public static class ThumbnailResolutionSelector
                 best = b;
         }
 
-        if (best is not null) return best.Url.ToString();
-
-        return banners.OrderBy(b => (long)b.Width * b.Height).LastOrDefault()?.Url.ToString();
+        return best is not null
+            ? best.Url.ToString()
+            : banners.OrderBy(b => (long)b.Width * b.Height).LastOrDefault()?.Url.ToString();
     }
 }

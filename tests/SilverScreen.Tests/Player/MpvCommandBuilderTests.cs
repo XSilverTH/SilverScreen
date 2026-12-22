@@ -273,22 +273,22 @@ public sealed class MpvCommandBuilderTests
     [Fact]
     public void BuildYtdlFormat_WithPreferredCodec_GeneratesFallbackChain()
     {
-        var av1_1080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Av1);
+        var av11080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Av1);
         Assert.Equal(
             "bestvideo[vcodec^=av01][height<=1080]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-            av1_1080);
+            av11080);
 
-        var av1_best = MpvCommandBuilder.BuildYtdlFormat("Best", PreferredVideoCodec.Av1);
-        Assert.Equal("bestvideo[vcodec^=av01]+bestaudio/bestvideo+bestaudio/best", av1_best);
+        var av1Best = MpvCommandBuilder.BuildYtdlFormat("Best", PreferredVideoCodec.Av1);
+        Assert.Equal("bestvideo[vcodec^=av01]+bestaudio/bestvideo+bestaudio/best", av1Best);
 
-        var vp9_1080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Vp9);
+        var vp91080 = MpvCommandBuilder.BuildYtdlFormat("1080p", PreferredVideoCodec.Vp9);
         Assert.Equal(
             "bestvideo[vcodec^=vp09][height<=1080]+bestaudio/bestvideo[vcodec^=vp9][height<=1080]+bestaudio/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-            vp9_1080);
+            vp91080);
 
-        var h264_720 = MpvCommandBuilder.BuildYtdlFormat("720p", PreferredVideoCodec.H264);
+        var h264720 = MpvCommandBuilder.BuildYtdlFormat("720p", PreferredVideoCodec.H264);
         Assert.Equal(
             "bestvideo[vcodec^=avc1][height<=720]+bestaudio/bestvideo[vcodec^=h264][height<=720]+bestaudio/bestvideo[height<=720]+bestaudio/best[height<=720]",
-            h264_720);
+            h264720);
     }
 }

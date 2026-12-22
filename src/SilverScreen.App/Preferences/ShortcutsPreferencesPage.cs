@@ -139,7 +139,7 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
 
         entry.ShortcutLabel.Visible = hasShortcut;
         entry.DisabledLabel.Visible = !hasShortcut;
-        entry.ResetButton.Visible = entry.Command.Remappable && entry.Command.HasOverride;
+        entry.ResetButton.Visible = entry.Command is { Remappable: true, HasOverride: true };
     }
 
     private void OpenCaptureDialog(CommandDefinition command)

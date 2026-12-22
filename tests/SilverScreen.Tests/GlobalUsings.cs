@@ -6,7 +6,6 @@ global using SilverScreen.Player;
 global using SilverScreen.Player.Controls;
 global using SilverScreen.Player.Timeline;
 global using SilverScreen.Player.Surface;
-global using SilverScreen.Player.Info;
 global using SilverScreen.Player.Osd;
 global using SilverScreen.Player.Prompts;
 global using SilverScreen.Player.Status;

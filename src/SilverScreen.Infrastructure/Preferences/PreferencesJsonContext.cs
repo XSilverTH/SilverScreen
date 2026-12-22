@@ -49,19 +49,20 @@ internal sealed class EquatableArrayDownloadPresetJsonConverter : JsonConverter<
 
         var list = new List<DownloadPreset>();
         while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.EndArray)
-                return list.Count == 0
-                    ? EquatableArray<DownloadPreset>.Empty
-                    : new EquatableArray<DownloadPreset>(list.ToArray());
-
-            if (reader.TokenType == JsonTokenType.Null)
-                continue;
-
-            var preset = JsonSerializer.Deserialize(ref reader, PreferencesJsonContext.Default.DownloadPreset);
-            if (preset is not null)
-                list.Add(preset);
-        }
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.EndArray:
+                    return list.Count == 0
+                        ? EquatableArray<DownloadPreset>.Empty
+                        : new EquatableArray<DownloadPreset>([.. list]);
+                case JsonTokenType.Null:
+                    continue;
+                default:
+                    var preset = JsonSerializer.Deserialize(ref reader, PreferencesJsonContext.Default.DownloadPreset);
+                    if (preset is not null)
+                        list.Add(preset);
+                    break;
+            }
 
         throw new JsonException("Expected EndArray token, but reached end of input");
     }

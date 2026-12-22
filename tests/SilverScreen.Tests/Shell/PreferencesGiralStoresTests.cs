@@ -64,7 +64,7 @@ public sealed class PreferencesGiralStoresTests : IDisposable
         {
             Shortcuts = new PlayerShortcutBindings
             {
-                TogglePause = new EquatableArray<string>(["p", "space"]),
+                TogglePause = ["p", "space"],
                 ToggleMute = EquatableArray<string>.Empty
             }
         };

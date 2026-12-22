@@ -73,7 +73,8 @@ public sealed class HomeFeedCoordinatorTests
 
         using var coordinator = new HomeFeedCoordinator(sessionService, fakeFeed);
         await fakeFeed.FirstPageCalledTask;
-        await WaitForStateAsync(coordinator, s => !s.IsLoading && s.Videos.Count > 0, TimeSpan.FromSeconds(5));
+        await WaitForStateAsync(coordinator, s => s is { IsLoading: false, Videos.Count: > 0 },
+            TimeSpan.FromSeconds(5));
 
         Assert.True(coordinator.HasMore);
         Assert.Equal(1, fakeFeed.LoadFirstPageCallCount);
@@ -147,7 +148,8 @@ public sealed class HomeFeedCoordinatorTests
 
         using var coordinator = new HomeFeedCoordinator(sessionService, fakeFeed);
         await fakeFeed.FirstPageCalledTask;
-        await WaitForStateAsync(coordinator, s => !s.IsLoading && s.Videos.Count > 0, TimeSpan.FromSeconds(5));
+        await WaitForStateAsync(coordinator, s => s is { IsLoading: false, Videos.Count: > 0 },
+            TimeSpan.FromSeconds(5));
 
         Assert.NotEmpty(coordinator.State.Videos);
 
@@ -295,7 +297,8 @@ public sealed class HomeFeedCoordinatorTests
 
         using var coordinator = new HomeFeedCoordinator(sessionService, fakeFeed);
         await fakeFeed.FirstPageCalledTask;
-        await WaitForStateAsync(coordinator, s => !s.IsLoading && s.Videos.Count > 0, TimeSpan.FromSeconds(5));
+        await WaitForStateAsync(coordinator, s => s is { IsLoading: false, Videos.Count: > 0 },
+            TimeSpan.FromSeconds(5));
 
         Assert.Equal(2, coordinator.State.Videos.Count);
 
@@ -337,7 +340,8 @@ public sealed class HomeFeedCoordinatorTests
 
         using var coordinator = new HomeFeedCoordinator(sessionService, fakeFeed);
         await fakeFeed.FirstPageCalledTask;
-        await WaitForStateAsync(coordinator, s => !s.IsLoading && s.Videos.Count > 0, TimeSpan.FromSeconds(5));
+        await WaitForStateAsync(coordinator, s => s is { IsLoading: false, Videos.Count: > 0 },
+            TimeSpan.FromSeconds(5));
 
         fakeFeed.ResetCalledTasks();
         var nextPageTcs = fakeFeed.ExpectLoadNextPage();
@@ -366,7 +370,6 @@ public sealed class HomeFeedCoordinatorTests
         public int LoadFirstPageCallCount { get; private set; }
         public int LoadNextPageCallCount { get; private set; }
         public List<CancellationToken> FirstPageTokens { get; } = [];
-        public List<int> FirstPageCounts { get; } = [];
         public List<int> NextPageCounts { get; } = [];
 
         public Task FirstPageCalledTask => _firstPageCalledTcs.Task;
@@ -377,7 +380,6 @@ public sealed class HomeFeedCoordinatorTests
         {
             LoadFirstPageCallCount++;
             FirstPageTokens.Add(cancellationToken);
-            FirstPageCounts.Add(count);
             _firstPageCalledTcs.TrySetResult();
 
             if (_firstPageTcsQueue.Count == 0)

@@ -29,14 +29,12 @@ public sealed partial class PlayerViewModel
             return true;
         }
 
-        if (TrySkipManualSegment(out var skipped))
-        {
-            EmitOsd(_osdState.ProcessSkippedSegment(
-                PlayerSponsorBlockState.GetSponsorBlockCategoryLabel(skipped!.Category)));
-            return true;
-        }
+        if (!TrySkipManualSegment(out var skipped))
+            return false;
 
-        return false;
+        EmitOsd(_osdState.ProcessSkippedSegment(
+            PlayerSponsorBlockState.GetSponsorBlockCategoryLabel(skipped!.Category)));
+        return true;
     }
 
     public bool TryResume()
@@ -46,7 +44,7 @@ public sealed partial class PlayerViewModel
 
         var pos = Prompt.ResumePosition.TotalSeconds;
         DismissResumePrompt();
-        SeekAbsolute(pos, true, false);
+        SeekAbsolute(pos, true);
         return true;
     }
 
@@ -56,7 +54,7 @@ public sealed partial class PlayerViewModel
             return false;
 
         DismissResumePrompt();
-        SeekAbsolute(0, true, false);
+        SeekAbsolute(0, true);
         return true;
     }
 
@@ -71,7 +69,7 @@ public sealed partial class PlayerViewModel
         return TrySkipManualSegment(out _);
     }
 
-    public bool TrySkipManualSegment(out SponsorBlockSegment? skipped)
+    private bool TrySkipManualSegment(out SponsorBlockSegment? skipped)
     {
         skipped = null;
         if (_disposed) return false;
@@ -89,7 +87,7 @@ public sealed partial class PlayerViewModel
 
         skipped = segment;
         DismissSponsorBlockPrompt();
-        SeekAbsolute(segment.End.TotalSeconds, true, false);
+        SeekAbsolute(segment.End.TotalSeconds, true);
         return true;
     }
 
@@ -323,7 +321,7 @@ public sealed partial class PlayerViewModel
         switch (promptState)
         {
             case ResumePromptState.AutoResume:
-                SeekAbsolute(resumePos.TotalSeconds, true, false);
+                SeekAbsolute(resumePos.TotalSeconds, true);
                 Prompt = Prompt with { ResumeMode = ResumePromptMode.Restart, ResumePosition = TimeSpan.Zero };
                 break;
             case ResumePromptState.ManualResume:
@@ -359,7 +357,7 @@ public sealed partial class PlayerViewModel
                 _autoSkippedSegmentIds,
                 out var skipSegment))
         {
-            SeekAbsolute(skipSegment.End.TotalSeconds, true, false);
+            SeekAbsolute(skipSegment.End.TotalSeconds, true);
             EmitOsd(_osdState.ProcessSkippedSegment(
                 PlayerSponsorBlockState.GetSponsorBlockCategoryLabel(skipSegment.Category)));
         }
@@ -490,11 +488,9 @@ public sealed partial class PlayerViewModel
                     .Select(static c => new MpvChapter(c.Start, c.Title))
                     .ToArray();
 
-            if (chapters.Length > 0)
-            {
-                _apiChapters = chapters;
-                UpdateEffectiveChapters();
-            }
+            if (chapters.Length <= 0) return;
+            _apiChapters = chapters;
+            UpdateEffectiveChapters();
         });
     }
 
@@ -655,9 +651,11 @@ public sealed partial class PlayerViewModel
 
     private static string[] GetActiveSponsorBlockCategories(AppPreferences prefs)
     {
-        return prefs.SponsorBlockCategories
-            .Where(SponsorBlockCategories.All.Contains)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        return
+        [
+            .. prefs.SponsorBlockCategories
+                .Where(SponsorBlockCategories.All.Contains)
+                .Distinct(StringComparer.Ordinal)
+        ];
     }
 }

@@ -32,57 +32,34 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     private string _activeQuality = "Best";
     private IReadOnlyList<MpvChapter> _apiChapters = [];
-    private PlayerAudioState _audio = PlayerAudioState.Default;
     private CookieFileLease? _cookieFile;
-    private int _currentPlaylistIndex = -1;
     private ResolvedMedia? _currentResolvedMedia;
-    private VideoSummary? _currentVideo;
     private bool _disposed;
-    private IReadOnlyList<MpvChapter> _effectiveChapters = [];
     private PlayerEngagementState _engagement;
-    private PlayerErrorState? _error;
     private bool _hadSeek;
     private bool _handledResumeForCurrentVideo;
     private bool _hasMedia;
     private bool _hasRetriedCurrentItem;
-    private bool _isChromeVisible = true;
-    private bool _isCommentsOpen;
     private bool _isEnded;
-    private bool _isFullscreen;
-    private bool _isInfoPanelOpen;
     private bool _isPaused = true;
-    private bool _isQueueOpen;
     private bool _isRendererReady;
     private bool _isResolvingSource;
-    private bool _isScrubbing;
-    private bool _isStatsOpen;
     private bool _isVoting;
     private string? _lastPlaybackVideoId;
     private DateTimeOffset? _lastRecoveryAt;
     private PlaybackRequest? _lastRequest;
-    private PlayerLoadingState _loading = PlayerLoadingState.Idle;
     private bool _pendingLoadWhenRendererReady;
     private MpvMediaSource? _pendingSourceForRenderer;
     private long _pendingSourceVersion;
     private long _playbackId;
     private bool _playbackProgressLoaded;
-    private MpvState _playbackState = MpvState.Idle;
     private SponsorBlockSegment? _previousManualSegment;
-    private PlayerPromptState _prompt = PlayerPromptState.None;
-    private IReadOnlyList<QualityOption> _qualityOptions = [new("Best", "Best", false)];
-    private PlayerQueueState _queue = PlayerQueueState.Empty;
-    private IReadOnlyList<YouTubeReplayHeatmapSegment> _replayHeatmap = [];
-    private int _selectedQualityIndex;
     private CancellationTokenSource? _sidecarCts;
     private long _sidecarVersion;
     private CancellationTokenSource? _sourceCts;
     private long _sourceVersion;
-    private double _speed = 1.0;
-    private string _sponsorBlockConfigKey = string.Empty;
-    private IReadOnlyList<SponsorBlockSegment> _sponsorBlockSegments = [];
-    private IReadOnlyList<MpvSubtitleTrack> _subtitleTracks = [];
+    private string _sponsorBlockConfigKey;
     private bool _syncingQueue;
-    private PlayerVideoDetailsState _videoDetails = PlayerVideoDetailsState.Empty;
     private bool _wasPaused;
     private YouTubePlaybackProgress? _youtubePlaybackProgress;
 
@@ -113,26 +90,26 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     }
 
     public IMpvEngine Engine => _engine;
-    public PlaybackRequest? Request { get; private set; }
+    private PlaybackRequest? Request { get; set; }
     public string? CookieFilePath => _cookieFile?.Path;
 
     public MpvState PlaybackState
     {
-        get => _playbackState;
-        private set => SetProperty(ref _playbackState, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = MpvState.Idle;
 
     public VideoSummary? CurrentVideo
     {
-        get => _currentVideo;
-        private set => SetProperty(ref _currentVideo, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public int CurrentPlaylistIndex
     {
-        get => _currentPlaylistIndex;
-        private set => SetProperty(ref _currentPlaylistIndex, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = -1;
 
     public bool HasMedia
     {
@@ -168,69 +145,69 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public PlayerLoadingState Loading
     {
-        get => _loading;
-        private set => SetProperty(ref _loading, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = PlayerLoadingState.Idle;
 
     public PlayerAudioState Audio
     {
-        get => _audio;
-        private set => SetProperty(ref _audio, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = PlayerAudioState.Default;
 
     public double Speed
     {
-        get => _speed;
-        private set => SetProperty(ref _speed, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = 1.0;
 
     public IReadOnlyList<MpvSubtitleTrack> SubtitleTracks
     {
-        get => _subtitleTracks;
-        private set => SetProperty(ref _subtitleTracks, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
 
     public IReadOnlyList<MpvChapter> EffectiveChapters
     {
-        get => _effectiveChapters;
-        private set => SetProperty(ref _effectiveChapters, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
 
     public IReadOnlyList<SponsorBlockSegment> SponsorBlockSegments
     {
-        get => _sponsorBlockSegments;
-        private set => SetProperty(ref _sponsorBlockSegments, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
 
     public IReadOnlyList<YouTubeReplayHeatmapSegment> ReplayHeatmap
     {
-        get => _replayHeatmap;
-        private set => SetProperty(ref _replayHeatmap, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
 
     public PlayerQueueState Queue
     {
-        get => _queue;
-        private set => SetProperty(ref _queue, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = PlayerQueueState.Empty;
 
     public IReadOnlyList<QualityOption> QualityOptions
     {
-        get => _qualityOptions;
-        private set => SetProperty(ref _qualityOptions, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = [new("Best", "Best", false)];
 
     public int SelectedQualityIndex
     {
-        get => _selectedQualityIndex;
-        private set => SetProperty(ref _selectedQualityIndex, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public PlayerVideoDetailsState VideoDetails
     {
-        get => _videoDetails;
-        private set => SetProperty(ref _videoDetails, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = PlayerVideoDetailsState.Empty;
 
     public PlayerEngagementState Engagement
     {
@@ -240,65 +217,65 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public PlayerPromptState Prompt
     {
-        get => _prompt;
-        private set => SetProperty(ref _prompt, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = PlayerPromptState.None;
 
     public PlayerErrorState? Error
     {
-        get => _error;
-        private set => SetProperty(ref _error, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public bool IsInfoPanelOpen
     {
-        get => _isInfoPanelOpen;
-        private set => SetProperty(ref _isInfoPanelOpen, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public bool IsStatsOpen
     {
-        get => _isStatsOpen;
-        private set => SetProperty(ref _isStatsOpen, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public bool IsCommentsOpen
     {
-        get => _isCommentsOpen;
-        private set => SetProperty(ref _isCommentsOpen, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public bool IsQueueOpen
     {
-        get => _isQueueOpen;
+        get;
         private set
         {
-            if (SetProperty(ref _isQueueOpen, value))
+            if (SetProperty(ref field, value))
                 RefreshQueueState();
         }
     }
 
     public bool IsFullscreen
     {
-        get => _isFullscreen;
-        private set => SetProperty(ref _isFullscreen, value);
+        get;
+        private set => SetProperty(ref field, value);
     }
 
     public bool IsChromeVisible
     {
-        get => _isChromeVisible;
-        private set => SetProperty(ref _isChromeVisible, value);
-    }
+        get;
+        private set => SetProperty(ref field, value);
+    } = true;
 
     public bool IsScrubbing
     {
-        get => _isScrubbing;
-        set => SetProperty(ref _isScrubbing, value);
+        get;
+        set => SetProperty(ref field, value);
     }
 
-    public bool CanVote => CurrentVideo is { } v &&
-                           PlaybackRequest.LooksLikeYouTubeVideoId(v.Id) &&
-                           _dependencies.Session.GetCurrentSession().IsSignedIn;
+    private bool CanVote => CurrentVideo is { } v &&
+                            PlaybackRequest.LooksLikeYouTubeVideoId(v.Id) &&
+                            _dependencies.Session.GetCurrentSession().IsSignedIn;
 
     // --- Playback Controls (also serves IDesktopPlaybackController for MPRIS) ---
 
@@ -326,7 +303,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void Stop()
     {
-        EndSession(true);
+        EndSession();
     }
 
     public void SeekRelative(double seconds)
@@ -336,7 +313,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void SeekAbsolute(double seconds)
     {
-        SeekAbsolute(seconds, true, false);
+        SeekAbsolute(seconds, true);
     }
 
     public void SetVolume(double volume)
@@ -459,7 +436,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void ReturnToShell()
     {
-        EndSession(true);
+        EndSession();
         ReturnToShellRequested?.Invoke();
     }
 
@@ -487,34 +464,33 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             StartPresentation(_lastRequest);
     }
 
-    public void Restart()
+    private void Restart()
     {
         if (_disposed) return;
 
         if (!HasMedia)
         {
-            if (Request is not null && CurrentVideo is not null)
-            {
-                Error = null;
-                IsEnded = false;
-                _hasRetriedCurrentItem = false;
-                _lastRecoveryAt = null;
-                StartLoadCurrentItem();
-                PlaybackStateChanged?.Invoke();
-            }
+            if (Request is null || CurrentVideo is null) return;
+
+            Error = null;
+            IsEnded = false;
+            _hasRetriedCurrentItem = false;
+            _lastRecoveryAt = null;
+            StartLoadCurrentItem();
+            PlaybackStateChanged?.Invoke();
 
             return;
         }
 
         IsEnded = false;
         IsPaused = false;
-        SeekAbsolute(0, true, false);
+        SeekAbsolute(0, true);
         _engine.SetPaused(false);
         EmitOsd(_osdState.ProcessPlayPause(false));
         PlaybackStateChanged?.Invoke();
     }
 
-    public void SeekRelative(double seconds, bool showOsd)
+    private void SeekRelative(double seconds, bool showOsd)
     {
         if (_disposed) return;
         _engine.SeekRelative(seconds);
@@ -535,7 +511,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     public void SeekToBeginning()
     {
         if (_disposed) return;
-        SeekAbsolute(0, true, false);
+        SeekAbsolute(0, true);
         EmitOsd(_osdState.ProcessSeekToBeginning());
     }
 
@@ -557,7 +533,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _engine.StepFrame(forward);
     }
 
-    public void SetVolume(double volume, bool showOsd)
+    private void SetVolume(double volume, bool showOsd)
     {
         if (_disposed) return;
         var clamped = Math.Clamp(volume, 0, 100);
@@ -585,7 +561,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         EmitOsd(_osdState.ProcessVolume(Audio.Volume, nextMuted));
     }
 
-    public void SetSpeed(double speed, bool showOsd)
+    private void SetSpeed(double speed, bool showOsd)
     {
         if (_disposed) return;
         var clamped = Math.Clamp(speed, 0.25, 4.0);
@@ -659,14 +635,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         var current = SubtitleTracks.FirstOrDefault(static t => t.IsSelected);
         if (current is not null)
         {
-            SelectSubtitleTrack(0, true);
+            SelectSubtitleTrack(0);
             EmitOsd(_osdState.ProcessSubtitles("Off"));
             return;
         }
 
         var preferredLang = _dependencies.Preferences.GetPreferences().PreferredSubtitleLanguage;
         var match = FindPreferredTrack(SubtitleTracks, preferredLang) ?? SubtitleTracks[0];
-        SelectSubtitleTrack(match.Id, true);
+        SelectSubtitleTrack(match.Id);
         EmitOsd(_osdState.ProcessSubtitles(match.Label));
     }
 
@@ -737,11 +713,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         IsInfoPanelOpen = open;
         if (showOsd) EmitOsd(_osdState.ProcessVideoInfo(open));
         if (!open && HasMedia) FocusSurfaceRequested?.Invoke();
-    }
-
-    public void ToggleStats()
-    {
-        IsStatsOpen = !IsStatsOpen;
     }
 
     public void SetStatsOpen(bool open)
@@ -955,7 +926,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private void OnEngineStateChanged(object? sender, MpvState state)
     {
         if (_disposed) return;
-        if (Request is null && !state.HasMedia && !state.IsLoading)
+        if (Request is null && state is { HasMedia: false, IsLoading: false })
             return;
 
         var previousPosition = PlaybackState.Position;
@@ -964,7 +935,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         HasMedia = state.HasMedia;
         if (!IsScrubbing)
             IsPaused = state.IsPaused;
-        IsEnded = state.HasMedia && state.IsEofReached;
+        IsEnded = state is { HasMedia: true, IsEofReached: true };
 
         Audio = new PlayerAudioState(state.Volume, state.IsMuted);
         Speed = state.Speed;
@@ -1103,7 +1074,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
             if (newVideos.IsDefaultOrEmpty)
             {
-                EndSession(true);
+                EndSession();
                 return;
             }
 
@@ -1394,11 +1365,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             if (string.Equals(track.Language, trimmed, StringComparison.OrdinalIgnoreCase))
                 return track;
 
-        foreach (var track in tracks)
-            if (MpvTrackParser.SubtitleLanguageMatches(track.Language, trimmed))
-                return track;
-
-        return null;
+        return tracks.FirstOrDefault(track => MpvTrackParser.SubtitleLanguageMatches(track.Language, trimmed));
     }
 
     private static VideoSummary? GetSelectedVideo(PlaybackRequest? request)

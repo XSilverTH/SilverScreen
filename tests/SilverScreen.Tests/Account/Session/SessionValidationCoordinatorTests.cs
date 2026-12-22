@@ -23,7 +23,7 @@ public sealed class SessionValidationTests
             LoadFirstPageAsyncHandler = _ => tcs.Task
         };
         var sessionService = new InMemorySessionService(fakeFeed);
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
 
         // Act & Assert
         // Start first validation
@@ -69,7 +69,7 @@ public sealed class SessionValidationTests
     {
         IAuthenticatedHomeFeedService? homeFeed = null;
         using var sessionService = new InMemorySessionService(() => homeFeed!);
-        sessionService.SetManualSession("corrupted_cookie_content_not_valid_netscape",
+        await sessionService.SetManualSessionAsync("corrupted_cookie_content_not_valid_netscape",
             SessionCookieFormat.NetscapeCookiesText);
         using var provider = new YouTubeClientProvider(sessionService);
         using var service = new YoutubeApiHomeFeedService(sessionService, provider);
@@ -85,7 +85,6 @@ public sealed class SessionValidationTests
     [Fact]
     public async Task ValidateSessionAsync_Cancellation_ReturnsCancellationMessage()
     {
-        var tcs = new TaskCompletionSource<AuthenticatedHomeFeedResult>();
         var fakeFeed = new FakeAuthenticatedHomeFeedService
         {
             LoadFirstPageAsyncHandler = token =>
@@ -96,7 +95,7 @@ public sealed class SessionValidationTests
             }
         };
         var sessionService = new InMemorySessionService(fakeFeed);
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
 
         var task = sessionService.ValidateSessionAsync();
         Assert.True(sessionService.IsValidating);

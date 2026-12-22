@@ -56,9 +56,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         {
             lock (_lock)
             {
-                return _entries.Values
-                    .OrderByDescending(e => e.DownloadedAt)
-                    .ToArray();
+                return [.. _entries.Values.OrderByDescending(e => e.DownloadedAt)];
             }
         }
     }
@@ -178,15 +176,9 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         return Task.CompletedTask;
     }
 
-    internal string GetThumbnailsDirectory()
-    {
-        return Path.Combine(LibraryDirectory, ThumbnailsDirectoryName);
-    }
-
     private void OnPreferencesChanged(object? sender, AppPreferences preferences)
     {
         var nextDir = ResolveDirectory(preferences.LibraryDirectory);
-        var changed = false;
         lock (_lock)
         {
             if (_disposed || string.Equals(_libraryDirectory, nextDir, StringComparison.Ordinal))
@@ -194,11 +186,9 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
 
             _libraryDirectory = nextDir;
             LoadFromDiskLocked();
-            changed = true;
         }
 
-        if (changed)
-            LibraryChanged?.Invoke(this, EventArgs.Empty);
+        LibraryChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void LoadFromDiskLocked()
@@ -237,7 +227,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         var indexPath = Path.Combine(_libraryDirectory, IndexFileName);
         var payload = new PersistedLibraryIndex(
             CurrentSchemaVersion,
-            _entries.Values.OrderByDescending(e => e.DownloadedAt).ToArray());
+            [.. _entries.Values.OrderByDescending(e => e.DownloadedAt)]);
 
         try
         {

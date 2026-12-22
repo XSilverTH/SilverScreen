@@ -375,7 +375,6 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
     private async Task<(bool IsSuccess, CachedVideoEntry? Entry, string? ErrorMessage)> EnsureManifestCachedAsync(
         ResolverKey key, bool forceRefresh, bool allowExperimental, CancellationToken cancellationToken)
     {
-        var videoId = key.VideoId;
         var fetchLock = AcquireFetchLock(key);
         var acquired = false;
         try
@@ -389,12 +388,12 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 existingDetails = rawEntry.Details;
             var cached = TryGetValidEntry(key, forceRefresh, true, allowExperimental);
             if (cached?.Manifest is not null) return (true, cached, null);
-            var fetchResult = await FetchStreamManifestAsync(key, allowExperimental, cancellationToken)
-                .ConfigureAwait(false);
+            var (isSuccess, manifest, errorMessage) =
+                await FetchStreamManifestAsync(key, allowExperimental, cancellationToken)
+                    .ConfigureAwait(false);
             if (!IsCurrent(key)) return (false, null, "YouTube account changed.");
-            if (!fetchResult.IsSuccess || fetchResult.Manifest is null)
-                return (false, null, fetchResult.ErrorMessage ?? "Failed to extract video formats.");
-            var manifest = fetchResult.Manifest;
+            if (!isSuccess || manifest is null)
+                return (false, null, errorMessage ?? "Failed to extract video formats.");
             var newEntry = new CachedVideoEntry(manifest, existingDetails, _timeProvider.GetUtcNow(),
                 ComputeManifestExpiry(manifest), YouTubeStreamSelector.GetAvailableQualityTracks(manifest));
             _cache.Set(key, newEntry);
@@ -577,7 +576,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         }
     }
 
-    private ResolvedMedia? TrySelectMedia(
+    private static ResolvedMedia? TrySelectMedia(
         StreamManifest manifest,
         string quality,
         PreferredVideoCodec preferredCodec,
@@ -642,14 +641,6 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
     {
         var earliest = manifest.ExpiresAt;
 
-        void ConsiderUrl(string? url)
-        {
-            var urlExpiry = YouTubeMediaExpiryParser.TryExtractExpiry(url);
-            if (urlExpiry is null) return;
-            if (earliest is null || urlExpiry < earliest)
-                earliest = urlExpiry;
-        }
-
         ConsiderUrl(manifest.HlsManifestUrl);
         ConsiderUrl(manifest.DashManifestUrl);
         foreach (var s in manifest.VideoOnlyStreams) ConsiderUrl(s.Url);
@@ -657,6 +648,14 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         foreach (var s in manifest.MuxedStreams) ConsiderUrl(s.Url);
 
         return earliest;
+
+        void ConsiderUrl(string? url)
+        {
+            var urlExpiry = YouTubeMediaExpiryParser.TryExtractExpiry(url);
+            if (urlExpiry is null) return;
+            if (earliest is null || urlExpiry < earliest)
+                earliest = urlExpiry;
+        }
     }
 
     private RefCountedLock AcquireFetchLock(ResolverKey key)
@@ -680,13 +679,12 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             entry.Semaphore.Release();
         lock (_fetchLocksGate)
         {
-            if (--entry.RefCount == 0 &&
-                _fetchLocks.TryGetValue(key, out var current) &&
-                ReferenceEquals(current, entry))
-            {
-                _fetchLocks.Remove(key);
-                entry.Semaphore.Dispose();
-            }
+            if (--entry.RefCount != 0 ||
+                !_fetchLocks.TryGetValue(key, out var current) ||
+                !ReferenceEquals(current, entry))
+                return;
+            _fetchLocks.Remove(key);
+            entry.Semaphore.Dispose();
         }
     }
 

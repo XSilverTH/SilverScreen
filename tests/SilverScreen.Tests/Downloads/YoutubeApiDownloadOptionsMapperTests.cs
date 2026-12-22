@@ -91,18 +91,18 @@ public sealed class YoutubeApiDownloadOptionsMapperTests
         Assert.False(opusMapped.EmbedThumbnail);
         Assert.Equal(["en", "ja"], opusMapped.SubtitleLanguages);
 
-        var m4aJob = CreateJob(new CoreDownloadOptions
+        var m4AJob = CreateJob(new CoreDownloadOptions
         {
             MediaMode = DownloadMediaMode.AudioOnly,
-            Container = DownloadContainerFormat.M4a,
+            Container = DownloadContainerFormat.M4A,
             SubtitleMode = DownloadSubtitleMode.Embedded,
             EmbedThumbnail = true
         });
 
-        var m4aMapped = YoutubeApiDownloadOptionsMapper.Build(m4aJob);
-        Assert.Equal("m4a", m4aMapped.AudioFormat);
-        Assert.True(m4aMapped.EmbedSubtitles);
-        Assert.True(m4aMapped.EmbedThumbnail);
+        var m4AMapped = YoutubeApiDownloadOptionsMapper.Build(m4AJob);
+        Assert.Equal("m4a", m4AMapped.AudioFormat);
+        Assert.True(m4AMapped.EmbedSubtitles);
+        Assert.True(m4AMapped.EmbedThumbnail);
     }
 
     [Fact]

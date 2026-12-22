@@ -10,6 +10,7 @@ using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Player;
 
+/// <summary>
 /// Fetches dislike estimates from returnyoutubedislike.com. Unless
 /// <see cref="AppPreferences.RydEnabled" />
 /// is explicitly true, every call fails closed to null —
@@ -85,23 +86,22 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
             return cached;
         }
 
-        Lazy<Task<VideoEngagement?>>? created = null;
-        var lazy = _inFlight.GetOrAdd(videoId, _ =>
+        var lazy = _inFlight.GetOrAdd(videoId, key =>
         {
-            created = new Lazy<Task<VideoEngagement?>>(
-                () => ExecuteSingleflightAsync(videoId, created!),
+            var entry = new System.Runtime.CompilerServices.StrongBox<Lazy<Task<VideoEngagement?>>>();
+            var created = new Lazy<Task<VideoEngagement?>>(
+                () => ExecuteSingleflightAsync(key, entry.Value!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
+            entry.Value = created;
             return created;
         });
 
         var result = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (!IsEnabled())
-        {
-            _cache.Clear();
-            return null;
-        }
+        if (IsEnabled())
+            return result;
 
-        return result;
+        _cache.Clear();
+        return null;
     }
 
     private async Task<VideoEngagement?> ExecuteSingleflightAsync(
@@ -139,11 +139,9 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri)
-            {
-                Version = _httpClient.DefaultRequestVersion,
-                VersionPolicy = _httpClient.DefaultVersionPolicy
-            };
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            request.Version = _httpClient.DefaultRequestVersion;
+            request.VersionPolicy = _httpClient.DefaultVersionPolicy;
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)

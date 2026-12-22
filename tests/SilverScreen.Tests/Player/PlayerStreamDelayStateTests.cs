@@ -7,7 +7,7 @@ public sealed class PlayerStreamDelayStateTests
     [Fact]
     public void StartActivatesDelayWithProvidedDuration()
     {
-        var timestamp = 1000L;
+        const long timestamp = 1000L;
         var state = new PlayerStreamDelayState(() => timestamp);
 
         state.Start(TimeSpan.FromSeconds(4.0));
@@ -21,7 +21,7 @@ public sealed class PlayerStreamDelayStateTests
     [InlineData(-1)]
     public void StartWithZeroOrNegativeDurationResetsAndRemainsInactive(int seconds)
     {
-        var timestamp = 1000L;
+        const long timestamp = 1000L;
         var state = new PlayerStreamDelayState(() => timestamp);
 
         state.Start(TimeSpan.FromSeconds(seconds));

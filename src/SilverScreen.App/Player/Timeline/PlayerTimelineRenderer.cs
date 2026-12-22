@@ -70,10 +70,9 @@ internal static class PlayerTimelineRenderer
         if (interaction <= HeatmapRevealThreshold)
             return;
 
-        var reveal = interaction;
-        var opacityEnv = Math.Clamp(reveal * 1.15, 0.0, 1.0);
-        var maxH = Lerp(0.0, Lerp(HeatmapHoverMaxHeight, HeatmapDragMaxHeight, drag), reveal);
-        var airGap = Lerp(HeatmapIdleAirGap, Lerp(HeatmapHoverAirGap, HeatmapDragAirGap, drag), reveal);
+        var opacityEnv = Math.Clamp(interaction * 1.15, 0.0, 1.0);
+        var maxH = Lerp(0.0, Lerp(HeatmapHoverMaxHeight, HeatmapDragMaxHeight, drag), interaction);
+        var airGap = Lerp(HeatmapIdleAirGap, Lerp(HeatmapHoverAirGap, HeatmapDragAirGap, drag), interaction);
 
         var progressFraction = Math.Clamp(model.ProgressFraction, 0.0, 1.0);
         var progressX = HorizontalPadding + progressFraction * trackWidth;
@@ -314,7 +313,7 @@ internal static class PlayerTimelineRenderer
                     cr.Fill();
                 }
             }
-            else if (!model.IsLive && model.IsBuffering && !hasBufferedAhead && segRight > progressX)
+            else if (model is { IsLive: false, IsBuffering: true } && !hasBufferedAhead && segRight > progressX)
             {
                 var sheenStart = Math.Max(segLeft, progressX);
                 var sheenWidth = segRight - sheenStart;
@@ -357,8 +356,7 @@ internal static class PlayerTimelineRenderer
             }
 
             // 4. SponsorBlock segments (clipped cleanly inside each chapter segment)
-            if (model.ShowSponsorBlockSegments &&
-                !model.IsLive &&
+            if (model is { ShowSponsorBlockSegments: true, IsLive: false } &&
                 model.Duration > TimeSpan.Zero &&
                 model.SponsorBlockSegments.Count > 0)
             {
@@ -484,11 +482,11 @@ internal static class PlayerTimelineRenderer
             var p2 = pts[i + 1];
             var p3 = pts[Math.Min(pts.Length - 1, i + 2)];
 
-            var c1x = p1.X + (p2.X - p0.X) * factor;
-            var c1y = p1.Y + (p2.Y - p0.Y) * factor;
-            var c2x = p2.X - (p3.X - p1.X) * factor;
-            var c2y = p2.Y - (p3.Y - p1.Y) * factor;
-            cr.CurveTo(c1x, c1y, c2x, c2y, p2.X, p2.Y);
+            var c1X = p1.X + (p2.X - p0.X) * factor;
+            var c1Y = p1.Y + (p2.Y - p0.Y) * factor;
+            var c2X = p2.X - (p3.X - p1.X) * factor;
+            var c2Y = p2.Y - (p3.Y - p1.Y) * factor;
+            cr.CurveTo(c1X, c1Y, c2X, c2Y, p2.X, p2.Y);
         }
     }
 

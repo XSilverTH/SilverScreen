@@ -140,8 +140,8 @@ public sealed class DownloadCoordinatorServiceTests : IDisposable
             {
                 var partPath = Path.Combine(job.TargetDirectory, $"Test [{job.Video.Id}].mp4.0.part");
                 var metaPath = Path.Combine(job.TargetDirectory, $"Test [{job.Video.Id}].mp4.part.json");
-                File.WriteAllText(partPath, "partial");
-                File.WriteAllText(metaPath, "{}");
+                await File.WriteAllTextAsync(partPath, "partial", ct);
+                await File.WriteAllTextAsync(metaPath, "{}", ct);
                 var videoId = VideoId.Parse(job.Video.Id);
                 onProgress(new ApiDownloadProgress(videoId, DownloadState.Downloading, 7, 100, 100,
                     TimeSpan.FromSeconds(5)));

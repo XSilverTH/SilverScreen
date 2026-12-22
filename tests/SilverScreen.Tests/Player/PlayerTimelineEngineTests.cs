@@ -192,7 +192,7 @@ public class PlayerTimelineStateTests
             new("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), SponsorBlockCategories.Sponsor),
             new("seg2", TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(90), SponsorBlockCategories.Intro)
         };
-        HashSet<string> skippedIds = [with(StringComparer.Ordinal)];
+        HashSet<string> skippedIds = new(StringComparer.Ordinal);
 
         // Normal playback outside segment -> false
         Assert.False(PlayerSponsorBlockState.ShouldAutoSkip(TimeSpan.FromSeconds(5), segments, false, true, skippedIds,
@@ -203,7 +203,7 @@ public class PlayerTimelineStateTests
         Assert.True(PlayerSponsorBlockState.ShouldAutoSkip(TimeSpan.FromSeconds(15), segments, false, true, skippedIds,
             out var s2));
         Assert.NotNull(s2);
-        Assert.Equal("seg1", s2!.Id);
+        Assert.Equal("seg1", s2.Id);
         Assert.Contains("seg1", skippedIds);
 
         // Already skipped seg1 -> false
@@ -226,7 +226,7 @@ public class PlayerTimelineStateTests
         Assert.True(PlayerSponsorBlockState.ShouldAutoSkip(TimeSpan.FromSeconds(65), segments, false, true, skippedIds,
             out var s6));
         Assert.NotNull(s6);
-        Assert.Equal("seg2", s6!.Id);
+        Assert.Equal("seg2", s6.Id);
     }
 
     [Fact]

@@ -43,13 +43,15 @@ internal sealed class EquatableArrayVideoChannelJsonConverter : JsonConverter<Eq
         var list = new List<VideoChannel>();
         while (reader.Read())
         {
-            if (reader.TokenType == JsonTokenType.EndArray)
-                return list.Count == 0
-                    ? EquatableArray<VideoChannel>.Empty
-                    : new EquatableArray<VideoChannel>(list.ToArray());
-
-            if (reader.TokenType == JsonTokenType.Null)
-                continue;
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.EndArray:
+                    return list.Count == 0
+                        ? EquatableArray<VideoChannel>.Empty
+                        : new EquatableArray<VideoChannel>([.. list]);
+                case JsonTokenType.Null:
+                    continue;
+            }
 
             var item = JsonSerializer.Deserialize(ref reader, LibraryJsonContext.Default.VideoChannel);
             if (item is not null)

@@ -122,7 +122,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         }
 
         var delayUs = viewModel.Engine.GetNextFrameDelayMicroseconds();
-        if (!delayUs.HasValue || delayUs.Value <= 0)
+        if (delayUs is not > 0)
         {
             PlayerSurface.QueueRender();
             return;
@@ -177,23 +177,23 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
         var schedule = ComputeFrameSchedule(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs);
 
-        if (schedule.Kind == FrameScheduleKind.RenderNow)
+        switch (schedule.Kind)
         {
-            _scheduledTargetUs = 0;
-            PlayerSurface.QueueRender();
-            return false;
+            case FrameScheduleKind.RenderNow:
+                _scheduledTargetUs = 0;
+                PlayerSurface.QueueRender();
+                break;
+            case FrameScheduleKind.WaitTimeout when schedule.DelayMs > 1:
+                _renderTimeoutId = Functions.TimeoutAdd(
+                    Constants.PRIORITY_DEFAULT,
+                    schedule.DelayMs,
+                    OnScheduledRenderTimeout);
+                break;
+            default:
+                _renderTickId = PlayerSurface.AddTickCallback(OnScheduledRenderTick);
+                break;
         }
 
-        if (schedule.Kind == FrameScheduleKind.WaitTimeout && schedule.DelayMs > 1)
-        {
-            _renderTimeoutId = Functions.TimeoutAdd(
-                Constants.PRIORITY_DEFAULT,
-                schedule.DelayMs,
-                OnScheduledRenderTimeout);
-            return false;
-        }
-
-        _renderTickId = PlayerSurface.AddTickCallback(OnScheduledRenderTick);
         return false;
     }
 
@@ -212,15 +212,13 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         if (predictedPresentationUs > nowUs)
             nextPresentationUs = predictedPresentationUs;
 
-        if (ShouldRenderOnTick(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs))
-        {
-            _renderTickId = 0;
-            _scheduledTargetUs = 0;
-            PlayerSurface.QueueRender();
-            return false;
-        }
+        if (!ShouldRenderOnTick(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs))
+            return true;
 
-        return true;
+        _renderTickId = 0;
+        _scheduledTargetUs = 0;
+        PlayerSurface.QueueRender();
+        return false;
     }
 
     private void CancelScheduledRender()

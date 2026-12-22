@@ -84,7 +84,7 @@ internal sealed class PlayerChromeController
         RegisterActivity();
     }
 
-    public bool ControlsVisible { get; private set; } = true;
+    private bool ControlsVisible { get; set; } = true;
 
     public void RegisterActivity()
     {
@@ -106,12 +106,11 @@ internal sealed class PlayerChromeController
             return;
         }
 
-        if (ControlsVisible)
-        {
-            SetControlVisibleImmediate(_centerControls, true);
-            SetControlVisibleImmediate(_playerControls, true);
-            ScheduleIdleHideTimeout();
-        }
+        if (!ControlsVisible) return;
+
+        SetControlVisibleImmediate(_centerControls, true);
+        SetControlVisibleImmediate(_playerControls, true);
+        ScheduleIdleHideTimeout();
     }
 
     private void ScheduleIdleHideTimeout()

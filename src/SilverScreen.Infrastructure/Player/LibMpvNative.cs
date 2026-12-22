@@ -176,15 +176,6 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     private static bool? _cachedAvailabilityResult;
     private static LibMpvNative? _currentForOpenGl;
 
-    private static readonly string[] StandardSearchDirs =
-    [
-        "/usr/lib",
-        "/usr/lib64",
-        "/usr/lib/x86_64-linux-gnu",
-        "/usr/local/lib",
-        "/app/lib"
-    ];
-
     private readonly delegate* unmanaged[Cdecl]<nint, byte**, int> _command;
     private readonly delegate* unmanaged[Cdecl]<nint> _create;
     private readonly delegate* unmanaged[Cdecl]<nint*, nint, LibMpvRenderParam*, int> _createRenderContext;
@@ -584,7 +575,7 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         _mpvLibrary = 0;
     }
 
-    internal static (int ParamType, nint DisplayHandle) ResolveNativeDisplayParam()
+    private static (int ParamType, nint DisplayHandle) ResolveNativeDisplayParam()
     {
         if (!OperatingSystem.IsLinux() || !NativeLibrary.TryLoad("libgtk-4.so.1", out var gtkLibrary)) return (0, 0);
 
@@ -678,23 +669,6 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         if (!NativeLibrary.TryGetExport(library, "mpv_client_api_version", out var export)) return false;
         var getVersion = (delegate* unmanaged[Cdecl]<nuint>)export;
         return getVersion() >= MinimumClientApiVersion;
-    }
-
-    private static bool ProbeLibraryFileExists(string[] names, string ldPath)
-    {
-        if (!OperatingSystem.IsLinux()) return false;
-        foreach (var dir in StandardSearchDirs)
-        foreach (var name in names)
-            if (File.Exists(Path.Combine(dir, name)))
-                return true;
-
-        if (string.IsNullOrWhiteSpace(ldPath)) return false;
-        foreach (var dir in ldPath.Split(':', StringSplitOptions.RemoveEmptyEntries))
-        foreach (var name in names)
-            if (File.Exists(Path.Combine(dir, name)))
-                return true;
-
-        return false;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

@@ -147,7 +147,7 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         _engine.Dispose();
     }
 
-    public bool HasMore => !State.OfflineOnly && State.HasMore;
+    public bool HasMore => State is { OfflineOnly: false, HasMore: true };
 
     VideoListPresentationState IVideoListSource.State => BuildPresentationState(_engine.State);
 

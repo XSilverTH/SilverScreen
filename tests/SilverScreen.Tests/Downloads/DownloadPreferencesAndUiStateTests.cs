@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
@@ -38,7 +37,7 @@ public sealed class DownloadPreferencesAndUiStateTests
             LibraryDirectory = "/tmp/my-library",
             MaxConcurrentDownloads = 4,
             ShowCustomDownloadOption = false,
-            DownloadPresets = new EquatableArray<DownloadPreset>([preset])
+            DownloadPresets = [preset]
         };
 
         var json = JsonSerializer.Serialize(prefs, PreferencesJsonContext.Default.AppPreferences);
@@ -74,7 +73,7 @@ public sealed class DownloadPreferencesAndUiStateTests
         var prefs = new AppPreferences
         {
             ShowCustomDownloadOption = showCustom,
-            DownloadPresets = new EquatableArray<DownloadPreset>(presets)
+            DownloadPresets = [.. presets]
         };
 
         Assert.Equal(expected, DownloadActionHelper.GetBehavior(prefs));

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
@@ -45,7 +46,6 @@ public sealed class YoutubeApiChannelService(
     private readonly BoundedLruCache<string, CachedChannelMetadata> _metadataCache =
         new(MaxCachedChannels, StringComparer.Ordinal, timeProvider);
 
-    private readonly ISessionService? _sessionService = sessionService;
     private readonly SemaphoreSlim _subscribedChannelsGate = new(1, 1);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -165,7 +165,7 @@ public sealed class YoutubeApiChannelService(
         if (string.IsNullOrWhiteSpace(channelIdOrUrl))
             return new ChannelSubscriptionResult(false, !subscribe, "Invalid channel.");
 
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
+        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
             return new ChannelSubscriptionResult(false, !subscribe, "Sign in to subscribe to channels.");
 
         try
@@ -237,22 +237,21 @@ public sealed class YoutubeApiChannelService(
         CancellationToken cancellationToken)
     {
         var flightKey = (channelKey, sort);
-        Lazy<Task<ChannelPage>>? created = null;
         var lazy = _inFlightFirstPages.GetOrAdd(flightKey, _ =>
         {
-            created = new Lazy<Task<ChannelPage>>(
+            var box = new StrongBox<Lazy<Task<ChannelPage>>>();
+            box.Value = new Lazy<Task<ChannelPage>>(
                 () => ExecuteFirstPageAsync(
                     client,
                     channelReference,
                     channelKey,
                     channelUrl,
                     fallbackName,
-                    sort,
                     apiSort,
                     flightKey,
-                    created!),
+                    box.Value!),
                 LazyThreadSafetyMode.ExecutionAndPublication);
-            return created;
+            return box.Value;
         });
 
         return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -264,7 +263,6 @@ public sealed class YoutubeApiChannelService(
         string channelKey,
         string channelUrl,
         string fallbackName,
-        ChannelVideoSort sort,
         ApiChannelVideoSort apiSort,
         (string ChannelKey, ChannelVideoSort Sort) flightKey,
         Lazy<Task<ChannelPage>> self)
@@ -275,8 +273,7 @@ public sealed class YoutubeApiChannelService(
                 ReferenceEquals(cachedPage.Client, client))
                 return cachedPage.Page;
 
-            CachedChannelMetadata? metadata;
-            if (!_metadataCache.TryGetValue(channelKey, out metadata) ||
+            if (!_metadataCache.TryGetValue(channelKey, out var metadata) ||
                 !ReferenceEquals(metadata.Client, client))
             {
                 // Fetch the videos tab first: YoutubeAPI populates its internal channel metadata cache
@@ -362,7 +359,7 @@ public sealed class YoutubeApiChannelService(
 
     private async Task<HashSet<string>?> GetSubscribedChannelIdsAsync(YouTubeClient client)
     {
-        if (_sessionService is null || !SessionGate.RequireSignedIn(_sessionService))
+        if (sessionService is null || !SessionGate.RequireSignedIn(sessionService))
             return null;
 
         var now = _timeProvider.GetUtcNow();

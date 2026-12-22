@@ -46,9 +46,7 @@ internal static class ChannelFormatter
 
         var lines = description.Split(['\r', '\n'],
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length == 0) return null;
-
-        return string.Join(" — ", lines);
+        return lines.Length == 0 ? null : string.Join(" — ", lines);
     }
 
     public static string? GetRssFeedUrl(string? channelId)

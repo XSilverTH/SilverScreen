@@ -35,16 +35,14 @@ public sealed record VideoSummary(
     {
         get
         {
-            if (Channels.Count > 0)
-            {
-                foreach (var channel in Channels.AsSpan())
-                    if (channel.IsNavigable)
-                        return true;
+            if (Channels.Count <= 0)
+                return VideoChannel.IsNavigableUrl(ChannelUrl);
 
-                return false;
-            }
+            foreach (var channel in Channels.AsSpan())
+                if (channel.IsNavigable)
+                    return true;
 
-            return VideoChannel.IsNavigableUrl(ChannelUrl);
+            return false;
         }
     }
 
@@ -78,7 +76,7 @@ public sealed record VideoSummary(
         var channels = details.Channels is { Count: > 0 } detailChannels &&
                        (Channels.IsEmpty || detailChannels.Count > Channels.Count ||
                         (Channels.Count == detailChannels.Count && HasMissingChannelMetadata(Channels, detailChannels)))
-            ? new EquatableArray<VideoChannel>(detailChannels)
+            ? [.. detailChannels]
             : Channels;
         var channelName = (HasPlaceholderChannel || (channels.Count > 1 && Channels.Count <= 1)) &&
                           !string.IsNullOrWhiteSpace(details.ChannelName)
@@ -87,7 +85,7 @@ public sealed record VideoSummary(
         var channelUrl = !VideoChannel.IsNavigableUrl(ChannelUrl) && !string.IsNullOrWhiteSpace(details.ChannelUrl)
             ? details.ChannelUrl
             : ChannelUrl;
-        var duration = Duration <= TimeSpan.Zero && !details.IsLive && details.Duration is { } d && d > TimeSpan.Zero
+        var duration = Duration <= TimeSpan.Zero && details is { IsLive: false, Duration: { Ticks: > 0 } d }
             ? d
             : Duration;
         var thumbnailUrl = string.IsNullOrWhiteSpace(ThumbnailUrl) && !string.IsNullOrWhiteSpace(details.ThumbnailUrl)

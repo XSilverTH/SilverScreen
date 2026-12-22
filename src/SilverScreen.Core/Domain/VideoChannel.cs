@@ -26,12 +26,11 @@ public sealed record VideoChannel(
         if (channels is null || channels.Count == 0)
             return fallbackName;
 
-        if (channels.Count == 1)
-            return string.IsNullOrWhiteSpace(fallbackName) ? channels[0].Name : fallbackName;
-
-        if (channels.Count == 2)
-            return $"{channels[0].Name} and {channels[1].Name}";
-
-        return $"{channels[0].Name} and {channels.Count - 1} more";
+        return channels.Count switch
+        {
+            1 => string.IsNullOrWhiteSpace(fallbackName) ? channels[0].Name : fallbackName,
+            2 => $"{channels[0].Name} and {channels[1].Name}",
+            _ => $"{channels[0].Name} and {channels.Count - 1} more"
+        };
     }
 }

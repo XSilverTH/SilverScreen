@@ -47,11 +47,11 @@ public sealed partial class VideoCardThumbnailView(
             .PendingValue(null)
             .OnStateChanged(state =>
             {
-                if (!IsRetired)
-                {
-                    _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbnailPicture.Paintable));
-                    MediaStackState.Apply(ThumbnailStack, state, ThumbnailPicture.Paintable is not null);
-                }
+                if (IsRetired)
+                    return;
+
+                _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbnailPicture.Paintable));
+                MediaStackState.Apply(ThumbnailStack, state, ThumbnailPicture.Paintable is not null);
             });
 
         BindingLifetime.OnRetire(() =>
