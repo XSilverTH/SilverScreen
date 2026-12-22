@@ -8,10 +8,14 @@ using Gtk;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using Serilog.Events;
+using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
+using SilverScreen.Infrastructure.Domain;
 using SilverScreen.Infrastructure.Preferences;
+using SilverScreen.Infrastructure.YouTube;
 using ApplicationMetadata = SilverScreen.Shell.ApplicationMetadata;
 
 if (args.Length > 0 && args.Contains("--auth"))
@@ -110,10 +114,29 @@ try
                 Settings.GetForDisplay(display).GtkPrimaryButtonWarpsSlider = true;
 
             var initialPreferences = preferencesService.GetPreferences();
+            var thumbnailService = context.Services.GetService<IThumbnailService>() as ThumbnailCacheService;
+            var clientProvider = context.Services.GetService<YouTubeClientProvider>();
+            var sessionService = context.Services.GetService<ISessionService>();
+
+            thumbnailService?.Warmup();
+
+            if (sessionService is not null && clientProvider is not null)
+            {
+                EventHandler onSessionChanged = (_, _) =>
+                {
+                    if (!context.Lifetime.IsActive)
+                        return;
+                    clientProvider.WarmupAsync(CancellationToken.None).FireAndForget(Log.Logger);
+                };
+                sessionService.SessionChanged += onSessionChanged;
+                context.Lifetime.OnRetire(() => sessionService.SessionChanged -= onSessionChanged);
+            }
+
             _ = Task.Run(() =>
             {
                 ApplicationComposition.SweepStaleTemporaryFiles();
                 LogExternalDependencyVersions(initialPreferences);
+                clientProvider?.WarmupAsync(ct).FireAndForget(Log.Logger);
             }, ct);
 
             return Task.CompletedTask;

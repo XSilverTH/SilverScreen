@@ -105,6 +105,30 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
         return GetClient(true);
     }
 
+    /// <summary>
+    ///     Pre-warms the current session's YoutubeAPI client (bootstrap, HTTP/2 connection, player JS,
+    ///     and JS cipher worker) in the background.
+    /// </summary>
+    public Task WarmupAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed)
+            return Task.CompletedTask;
+
+        try
+        {
+            return GetClient().WarmupAsync(cancellationToken);
+        }
+        catch (ObjectDisposedException)
+        {
+            return Task.CompletedTask;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.Debug(ex, "YoutubeAPI warmup skipped");
+            return Task.CompletedTask;
+        }
+    }
+
     private YouTubeClient GetClient(bool requireAuthentication)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
