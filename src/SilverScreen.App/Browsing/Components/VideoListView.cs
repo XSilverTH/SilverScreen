@@ -14,10 +14,11 @@ namespace SilverScreen.Browsing.Components;
 ///     and <c>BindItems(...).Template&lt;VideoCardView&gt;()</c>.
 /// </summary>
 [View(Composable = true)]
-public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
+public sealed partial class VideoListView(IVideoListSource source, IThumbnailService? thumbnails = null) : View<Bin>
 {
     private const int RowsPerBatch = VideoFeedConstants.RowsPerBatch;
     private const int CardWidthWithMargin = 330;
+    private const int ThumbnailPrefetchCount = 12;
     private const int RefreshScrollStabilizationPasses = 3;
     private static readonly TimeSpan RefreshScrollStabilizationDelay = TimeSpan.FromMilliseconds(16);
     private static readonly ILogger Logger = Log.ForContext<VideoListView>();
@@ -170,8 +171,12 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
     private void OnScrollValueChanged()
     {
         if (IsRetired || _refreshScrollPending || source.State.IsLoading || source.State.IsLoadingMore ||
-            !source.HasMore || Vadjustment is not { } vadj ||
-            vadj.Value + vadj.PageSize < vadj.Upper - 240)
+            !source.HasMore || Vadjustment is not { } vadj)
+            return;
+
+        // Start fetching the next page roughly a full viewport ahead of the bottom so scrolling stays seamless.
+        var prefetchDistance = Math.Max(900.0, vadj.PageSize * 1.25);
+        if (vadj.Value + vadj.PageSize < vadj.Upper - prefetchDistance)
             return;
 
         source.LoadMoreAsync(GetBatchSize()).FireAndForget(Logger);
@@ -192,10 +197,22 @@ public sealed partial class VideoListView(IVideoListSource source) : View<Bin>
             return;
 
         var videos = state.Videos;
+        var previousCount = _displayedCount;
         var nextFirstId = videos.Count > 0 ? videos[0].Id : null;
         var isNewFeed = videos.Count > 0 &&
-                        _displayedCount > 0 &&
+                        previousCount > 0 &&
                         !string.Equals(_firstDisplayedId, nextFirstId, StringComparison.Ordinal);
+
+        if (thumbnails is not null && videos.Count > 0 && (previousCount == 0 || isNewFeed))
+        {
+            var prefetchCount = Math.Min(videos.Count, ThumbnailPrefetchCount);
+            var urls = new List<string>(prefetchCount);
+            for (var i = 0; i < prefetchCount; i++)
+                if (!videos[i].IsShort && !string.IsNullOrWhiteSpace(videos[i].ThumbnailUrl))
+                    urls.Add(videos[i].ThumbnailUrl);
+            if (urls.Count > 0)
+                thumbnails.Prefetch(urls);
+        }
 
         _videoModel.SetItems(videos);
         _displayedCount = videos.Count;
