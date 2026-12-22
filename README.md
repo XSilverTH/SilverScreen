@@ -11,17 +11,27 @@ It also supports a watch queue, offline downloads, SponsorBlock, comments, likes
 ## Screenshots
 
 <table>
-  <thead>
-    <tr>
-      <th width="33.3%" align="center">Subscriptions</th>
-      <th width="33.3%" align="center">Player</th>
-      <th width="33.3%" align="center">Comments</th>
-    </tr>
-  </thead>
   <tbody>
     <tr>
+      <th colspan="2" align="center">Player</th>
+    </tr>
+    <tr>
+      <td colspan="2"><a href="screenshots/Player.webp"><img src="screenshots/Player.webp" alt="Player" /></a></td>
+    </tr>
+    <tr>
+      <th width="50%" align="center">Subscriptions</th>
+      <th width="50%" align="center">Channel</th>
+    </tr>
+    <tr>
       <td><a href="screenshots/Subscriptions.webp"><img src="screenshots/Subscriptions.webp" alt="Subscriptions" /></a></td>
-      <td><a href="screenshots/Player.webp"><img src="screenshots/Player.webp" alt="Player" /></a></td>
+      <td><a href="screenshots/Channel.webp"><img src="screenshots/Channel.webp" alt="Channel" /></a></td>
+    </tr>
+    <tr>
+      <th width="50%" align="center">Description</th>
+      <th width="50%" align="center">Comments</th>
+    </tr>
+    <tr>
+      <td><a href="screenshots/Description.webp"><img src="screenshots/Description.webp" alt="Description" /></a></td>
       <td><a href="screenshots/Comments.webp"><img src="screenshots/Comments.webp" alt="Comments" /></a></td>
     </tr>
   </tbody>

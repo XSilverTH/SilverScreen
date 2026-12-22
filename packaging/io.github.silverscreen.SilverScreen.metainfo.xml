@@ -22,21 +22,23 @@
     <screenshots>
         <screenshot type="default">
             <caption>Player view</caption>
-            <image>
-                https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Player.webp
-            </image>
+            <image type="source" width="1192" height="772">https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Player.webp</image>
         </screenshot>
         <screenshot>
             <caption>Subscriptions feed</caption>
-            <image>
-                https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Subscriptions.webp
-            </image>
+            <image type="source" width="1192" height="772">https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Subscriptions.webp</image>
+        </screenshot>
+        <screenshot>
+            <caption>Channel page</caption>
+            <image type="source" width="1192" height="772">https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Channel.webp</image>
+        </screenshot>
+        <screenshot>
+            <caption>Video description and details</caption>
+            <image type="source" width="1192" height="772">https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Description.webp</image>
         </screenshot>
         <screenshot>
             <caption>Comments section</caption>
-            <image>
-                https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Comments.webp
-            </image>
+            <image type="source" width="1192" height="772">https://raw.githubusercontent.com/XSilverTH/SilverScreen/master/screenshots/Comments.webp</image>
         </screenshot>
     </screenshots>
     <url type="homepage">https://github.com/XSilverTH/SilverScreen</url>
