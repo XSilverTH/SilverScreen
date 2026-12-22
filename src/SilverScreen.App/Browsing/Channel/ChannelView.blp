@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 using SilverScreen 1.0;
 
 Gtk.Box ChannelView {
@@ -13,8 +14,59 @@ Gtk.Box ChannelView {
   SilverScreen.ChannelHeaderView channel_header_host {
   }
 
-  SilverScreen.VideoListView channel_video_list_host {
+  Gtk.Stack channel_section_stack {
     hexpand: true;
     vexpand: true;
+    transition-type: crossfade;
+    transition-duration: 150;
+
+    Gtk.StackPage {
+      name: "videos";
+
+      child: SilverScreen.VideoListView channel_video_list_host {
+        hexpand: true;
+        vexpand: true;
+      };
+    }
+
+    Gtk.StackPage {
+      name: "playlists";
+
+      child: Adw.StatusPage {
+        icon-name: "view-list-symbolic";
+        title: "Playlists";
+        description: "Channel playlists are not yet supported.";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "live";
+
+      child: Adw.StatusPage {
+        icon-name: "network-wireless-symbolic";
+        title: "Live";
+        description: "Live streams and past broadcasts are not yet supported.";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "posts";
+
+      child: Adw.StatusPage {
+        icon-name: "chat-message-new-symbolic";
+        title: "Posts";
+        description: "Community posts and polls are not yet supported.";
+      };
+    }
+
+    Gtk.StackPage {
+      name: "channels";
+
+      child: Adw.StatusPage {
+        icon-name: "system-users-symbolic";
+        title: "Channels";
+        description: "Featured and related channels are not yet supported.";
+      };
+    }
   }
 }

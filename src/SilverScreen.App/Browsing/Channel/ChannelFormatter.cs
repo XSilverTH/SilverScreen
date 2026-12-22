@@ -39,4 +39,22 @@ internal static class ChannelFormatter
 
         return contactLines.Count > 0 ? string.Join("\n", contactLines) : null;
     }
+
+    public static string? FormatOneLineBio(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return null;
+
+        var lines = description.Split(['\r', '\n'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length == 0) return null;
+
+        return string.Join(" — ", lines);
+    }
+
+    public static string? GetRssFeedUrl(string? channelId)
+    {
+        return string.IsNullOrWhiteSpace(channelId)
+            ? null
+            : $"https://www.youtube.com/feeds/videos.xml?channel_id={Uri.EscapeDataString(channelId.Trim())}";
+    }
 }

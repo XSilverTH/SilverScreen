@@ -49,4 +49,21 @@ public class ChannelFormatterTests
         var result = ChannelFormatter.ExtractContactInfo(description);
         Assert.Null(result);
     }
+
+    [Fact]
+    public void FormatOneLineBio_CollapsesLinesWithEmDash()
+    {
+        var result = ChannelFormatter.FormatOneLineBio("Guidelines for Cover My Songs\n\nAllowed:\nCovering the song");
+        Assert.Equal("Guidelines for Cover My Songs — Allowed: — Covering the song", result);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("UCzJChEiqDKWtmWZJycgojkQ", "https://www.youtube.com/feeds/videos.xml?channel_id=UCzJChEiqDKWtmWZJycgojkQ")]
+    public void GetRssFeedUrl_FormatsChannelFeedUrl(string? channelId, string? expected)
+    {
+        Assert.Equal(expected, ChannelFormatter.GetRssFeedUrl(channelId));
+    }
 }

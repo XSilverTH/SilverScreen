@@ -6,8 +6,19 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Domain;
+using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Queue;
 
 namespace SilverScreen.Browsing.Channel;
+
+public enum ChannelSection
+{
+    Videos,
+    Playlists,
+    Live,
+    Posts,
+    Channels
+}
 
 public sealed record ChannelViewState(
     string? Url,
@@ -24,7 +35,11 @@ public sealed record ChannelViewState(
     bool HasMore = false,
     string? ChannelId = null,
     bool IsSubscribed = false,
-    bool IsSubscriptionBusy = false)
+    bool IsSubscriptionBusy = false,
+    string? BannerUrl = null,
+    string? Handle = null,
+    ChannelSection ActiveSection = ChannelSection.Videos,
+    bool OfflineOnly = false)
 {
     public static ChannelViewState Empty { get; } = new(null, string.Empty, null, null, null, [],
         ChannelVideoSort.Newest, string.Empty, false, true);
@@ -41,36 +56,51 @@ public sealed record ChannelNavigationState(
     ChannelVideoSort Sort,
     FeedEngineSnapshot Feed,
     string? ChannelId = null,
-    bool IsSubscribed = false);
+    bool IsSubscribed = false,
+    string? BannerUrl = null,
+    string? Handle = null,
+    ChannelSection ActiveSection = ChannelSection.Videos,
+    bool OfflineOnly = false);
 
 public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelViewModel>();
     private readonly IChannelService _channelService;
     private readonly PagedFeedEngine _engine;
+    private readonly ILibraryService? _libraryService;
     private readonly Lock _lock = new();
     private readonly INotificationService? _notificationService;
+    private readonly IQueueService? _queueService;
     private readonly ISessionService? _sessionService;
+    private ChannelSection _activeSection = ChannelSection.Videos;
     private string? _avatarUrl;
+    private string? _bannerUrl;
     private long _channelGeneration;
     private string? _channelId;
     private string? _description;
     private bool _disposed;
+    private string? _handle;
     private bool _isSubscribed;
     private bool _isSubscriptionBusy;
     private string _name = string.Empty;
+    private bool _offlineOnly;
     private ChannelVideoSort _sort = ChannelVideoSort.Newest;
     private long? _subscriberCount;
     private string? _url;
+    private EventHandler<VideoListPresentationState>? _videoListStateChanged;
 
     public ChannelViewModel(
         IChannelService channelService,
         ISessionService? sessionService = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        ILibraryService? libraryService = null,
+        IQueueService? queueService = null)
     {
         _channelService = channelService ?? throw new ArgumentNullException(nameof(channelService));
         _sessionService = sessionService;
         _notificationService = notificationService;
+        _libraryService = libraryService;
+        _queueService = queueService;
 
         _engine = new PagedFeedEngine(
             FetchChannelPageAsync,
@@ -80,6 +110,9 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             clearOnRefresh: true);
 
         _engine.EngineStateChanged += OnEngineStateChanged;
+        _engine.StateChanged += OnEnginePresentationStateChanged;
+        if (_libraryService is not null)
+            _libraryService.LibraryChanged += OnLibraryChanged;
     }
 
     public ChannelViewState State
@@ -87,11 +120,19 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         get;
         private set
         {
+            var previous = field;
             field = value;
             OnPropertyChanged();
+            if (!string.Equals(previous.AvatarUrl, value.AvatarUrl, StringComparison.Ordinal))
+                OnPropertyChanged(nameof(AvatarUrl));
+            if (!string.Equals(previous.BannerUrl, value.BannerUrl, StringComparison.Ordinal))
+                OnPropertyChanged(nameof(BannerUrl));
             StateChanged?.Invoke(this, value);
         }
     } = ChannelViewState.Empty;
+
+    public string? AvatarUrl => State.AvatarUrl;
+    public string? BannerUrl => State.BannerUrl;
 
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -100,17 +141,21 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
     {
         if (_disposed) return;
         _disposed = true;
+        if (_libraryService is not null)
+            _libraryService.LibraryChanged -= OnLibraryChanged;
+        _engine.StateChanged -= OnEnginePresentationStateChanged;
+        _engine.EngineStateChanged -= OnEngineStateChanged;
         _engine.Dispose();
     }
 
-    public bool HasMore => State.HasMore;
+    public bool HasMore => !State.OfflineOnly && State.HasMore;
 
-    VideoListPresentationState IVideoListSource.State => _engine.State;
+    VideoListPresentationState IVideoListSource.State => BuildPresentationState(_engine.State);
 
     event EventHandler<VideoListPresentationState>? IVideoListSource.StateChanged
     {
-        add => _engine.StateChanged += value;
-        remove => _engine.StateChanged -= value;
+        add => _videoListStateChanged += value;
+        remove => _videoListStateChanged -= value;
     }
 
     public Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize)
@@ -158,6 +203,53 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         return State.Url is null ? Task.CompletedTask : LoadAsync(State.Url, State.Name, sort, count);
     }
 
+    public void SetActiveSection(ChannelSection section)
+    {
+        ThrowIfDisposed();
+        lock (_lock)
+        {
+            if (_activeSection == section)
+                return;
+            _activeSection = section;
+        }
+
+        State = State with { ActiveSection = section };
+    }
+
+    public void SetOfflineOnly(bool offlineOnly)
+    {
+        ThrowIfDisposed();
+        lock (_lock)
+        {
+            if (_offlineOnly == offlineOnly)
+                return;
+            _offlineOnly = offlineOnly;
+        }
+
+        State = State with { OfflineOnly = offlineOnly };
+        _videoListStateChanged?.Invoke(this, BuildPresentationState(_engine.State));
+    }
+
+    public void QueueLatestUploads()
+    {
+        ThrowIfDisposed();
+        if (_queueService is null)
+            return;
+
+        var videos = State.Videos;
+        if (videos.Count == 0)
+        {
+            _notificationService?.ShowToast("No videos loaded to queue.");
+            return;
+        }
+
+        foreach (var video in videos)
+            _queueService.Add(video);
+
+        _notificationService?.ShowToast(
+            $"Added {videos.Count} video{(videos.Count == 1 ? string.Empty : "s")} to Watch Queue");
+    }
+
     public ChannelNavigationState CaptureNavigationState()
     {
         ThrowIfDisposed();
@@ -172,7 +264,11 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
                 _sort,
                 _engine.CaptureSnapshot(),
                 _channelId,
-                _isSubscribed);
+                _isSubscribed,
+                _bannerUrl,
+                _handle,
+                _activeSection,
+                _offlineOnly);
         }
     }
 
@@ -187,9 +283,13 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             _name = navigationState.Name;
             _description = navigationState.Description;
             _avatarUrl = navigationState.AvatarUrl;
+            _bannerUrl = navigationState.BannerUrl;
+            _handle = navigationState.Handle;
             _subscriberCount = navigationState.SubscriberCount;
             _sort = navigationState.Sort;
             _isSubscribed = navigationState.IsSubscribed;
+            _activeSection = navigationState.ActiveSection;
+            _offlineOnly = navigationState.OfflineOnly;
             _isSubscriptionBusy = false;
             _channelGeneration++;
         }
@@ -304,8 +404,12 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             if (urlChanged)
             {
                 _channelId = null;
+                _bannerUrl = null;
+                _handle = null;
                 _isSubscribed = false;
                 _isSubscriptionBusy = false;
+                _activeSection = ChannelSection.Videos;
+                _offlineOnly = false;
                 _channelGeneration++;
             }
 
@@ -363,6 +467,8 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
                 _name = page.Name;
                 _description = page.Description;
                 _avatarUrl = page.AvatarUrl;
+                _bannerUrl = page.BannerUrl;
+                _handle = page.Handle;
                 _subscriberCount = page.SubscriberCount;
             }
             else
@@ -373,6 +479,10 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
                     _description = page.Description;
                 if (!string.IsNullOrWhiteSpace(page.AvatarUrl))
                     _avatarUrl = page.AvatarUrl;
+                if (!string.IsNullOrWhiteSpace(page.BannerUrl))
+                    _bannerUrl = page.BannerUrl;
+                if (!string.IsNullOrWhiteSpace(page.Handle))
+                    _handle = page.Handle;
                 if (page.SubscriberCount.HasValue)
                     _subscriberCount = page.SubscriberCount;
             }
@@ -392,10 +502,14 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         string name;
         string? description;
         string? avatarUrl;
+        string? bannerUrl;
+        string? handle;
         long? subscriberCount;
         ChannelVideoSort sort;
         bool isSubscribed;
         bool isSubscriptionBusy;
+        ChannelSection activeSection;
+        bool offlineOnly;
 
         lock (_lock)
         {
@@ -404,10 +518,14 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             name = _name;
             description = _description;
             avatarUrl = _avatarUrl;
+            bannerUrl = _bannerUrl;
+            handle = _handle;
             subscriberCount = _subscriberCount;
             sort = _sort;
             isSubscribed = _isSubscribed;
             isSubscriptionBusy = _isSubscriptionBusy;
+            activeSection = _activeSection;
+            offlineOnly = _offlineOnly;
         }
 
         var summary = state.IsLoading
@@ -434,7 +552,60 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             state.HasMore,
             channelId,
             isSubscribed,
-            isSubscriptionBusy);
+            isSubscriptionBusy,
+            bannerUrl,
+            handle,
+            activeSection,
+            offlineOnly);
+    }
+
+    private void OnEnginePresentationStateChanged(object? sender, VideoListPresentationState state)
+    {
+        _videoListStateChanged?.Invoke(this, BuildPresentationState(state));
+    }
+
+    private void OnLibraryChanged(object? sender, EventArgs e)
+    {
+        bool offlineOnly;
+        lock (_lock)
+        {
+            offlineOnly = _offlineOnly;
+        }
+
+        if (offlineOnly && !_disposed)
+            _videoListStateChanged?.Invoke(this, BuildPresentationState(_engine.State));
+    }
+
+    private VideoListPresentationState BuildPresentationState(VideoListPresentationState source)
+    {
+        bool offlineOnly;
+        lock (_lock)
+        {
+            offlineOnly = _offlineOnly;
+        }
+
+        if (!offlineOnly || source.IsLoading)
+            return source;
+
+        var filtered = _libraryService is null
+            ? Array.Empty<VideoSummary>()
+            : source.Videos.Where(v => _libraryService.ContainsPlayable(v.Id)).ToArray();
+
+        var status = filtered.Length == 0
+            ? new VideoListStatus(
+                "No offline videos",
+                "None of the loaded videos from this channel are saved for offline playback.",
+                "folder-download-symbolic",
+                ActionLabel: "Show all videos",
+                Action: () => SetOfflineOnly(false))
+            : source.Status;
+
+        return source with
+        {
+            Videos = filtered,
+            IsLoadingMore = false,
+            Status = status
+        };
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)

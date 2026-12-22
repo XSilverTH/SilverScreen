@@ -21,7 +21,9 @@ public sealed record ChannelPage(
     bool IsSuccess = true,
     string? NextContinuationToken = null,
     string? ChannelId = null,
-    bool? IsSubscribed = null)
+    bool? IsSubscribed = null,
+    string? BannerUrl = null,
+    string? Handle = null)
 {
     public static ChannelPage Failed(string url, string name, ChannelVideoSort sort, string message)
     {

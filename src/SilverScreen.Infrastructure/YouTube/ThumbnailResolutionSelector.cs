@@ -90,4 +90,33 @@ public static class ThumbnailResolutionSelector
             ? thumbnails[0].Url.ToString()
             : null;
     }
+
+    /// <summary>
+    ///     Selects a wide channel banner image suitable for crisp desktop rendering (~1060px-1707px).
+    /// </summary>
+    public static string? SelectBannerThumbnail(IReadOnlyList<Thumbnail>? banners)
+    {
+        if (banners == null || banners.Count == 0) return null;
+
+        Thumbnail? best = null;
+        foreach (var b in banners)
+        {
+            if (b.Width is < 1060 or > 1800) continue;
+            if (best is null || b.Width < best.Width)
+                best = b;
+        }
+
+        if (best is not null) return best.Url.ToString();
+
+        foreach (var b in banners)
+        {
+            if (b.Width < 1060) continue;
+            if (best is null || b.Width < best.Width)
+                best = b;
+        }
+
+        if (best is not null) return best.Url.ToString();
+
+        return banners.OrderBy(b => (long)b.Width * b.Height).LastOrDefault()?.Url.ToString();
+    }
 }

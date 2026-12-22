@@ -1,0 +1,140 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog ChannelAboutDialog {
+  title: "About Channel";
+  content-width: 560;
+  content-height: 580;
+  follows-content-size: false;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: true;
+    }
+
+    content: Gtk.ScrolledWindow {
+      hscrollbar-policy: never;
+      hexpand: true;
+      vexpand: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 20;
+        margin-start: 16;
+        margin-end: 16;
+        margin-top: 12;
+        margin-bottom: 20;
+
+        Adw.PreferencesGroup about_description_group {
+          title: "Description";
+          visible: false;
+
+          Gtk.Box {
+            orientation: vertical;
+            margin-top: 2;
+
+            styles [
+              "card",
+              "channel-about-description-card",
+            ]
+
+            Gtk.Label about_description_label {
+              xalign: 0;
+              wrap: true;
+              wrap-mode: word_char;
+              selectable: true;
+
+              styles [
+                "body",
+              ]
+            }
+          }
+        }
+
+        Adw.PreferencesGroup about_links_group {
+          title: "Links";
+          visible: false;
+
+          Adw.ActionRow about_channel_link_row {
+            title: "YouTube Channel";
+            subtitle-lines: 1;
+            activatable: true;
+            visible: false;
+            activated => $OnChannelLinkActivated();
+
+            [suffix]
+            Gtk.Image {
+              icon-name: "adw-external-link-symbolic";
+              valign: center;
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+
+          Adw.ActionRow about_rss_row {
+            title: "RSS Feed";
+            subtitle-lines: 1;
+            activatable: true;
+            visible: false;
+            activated => $OnRssFeedActivated();
+
+            [suffix]
+            Gtk.Image {
+              icon-name: "edit-copy-symbolic";
+              valign: center;
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+
+          Adw.ActionRow about_contact_row {
+            title: "Contact";
+            subtitle-lines: 2;
+            activatable: true;
+            visible: false;
+            activated => $OnContactActivated();
+
+            [suffix]
+            Gtk.Image {
+              icon-name: "edit-copy-symbolic";
+              valign: center;
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+
+        Adw.PreferencesGroup about_details_group {
+          title: "Details";
+          visible: false;
+
+          Adw.ActionRow about_handle_row {
+            title: "Handle";
+            visible: false;
+
+            styles [
+              "property",
+            ]
+          }
+
+          Adw.ActionRow about_subscribers_row {
+            title: "Subscribers";
+            visible: false;
+
+            styles [
+              "property",
+            ]
+          }
+        }
+      };
+    };
+  };
+}

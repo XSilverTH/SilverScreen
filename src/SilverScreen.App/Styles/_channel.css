@@ -6,15 +6,24 @@
 
 .channel-header-card {
     background-color: @card_bg_color;
-    border: 1px solid alpha(@borders, 0.6);
+    border: 1px solid alpha(@borders, 0.65);
     border-radius: 16px;
-    padding: 20px;
+    padding: 0;
+}
+
+.channel-banner-strip {
+    background-color: alpha(@window_fg_color, 0.05);
+    border-bottom: 1px solid alpha(@borders, 0.5);
+}
+
+.channel-identity-row {
+    padding: 16px 20px 14px 20px;
 }
 
 .channel-avatar {
     background-color: alpha(@window_fg_color, 0.06);
     border-radius: 50%;
-    border: 2px solid alpha(@borders, 0.4);
+    border: 1px solid alpha(@borders, 0.5);
 }
 
 .channel-avatar > picture,
@@ -24,17 +33,73 @@
 
 .channel-title {
     font-weight: 800;
-    font-size: 1.4rem;
+    font-size: 1.35rem;
 }
 
-.channel-description-scroller {
-    background-color: transparent;
+.channel-bio-button {
+    padding: 2px 0;
+    min-height: 0;
+    border-radius: 6px;
 }
 
-.channel-description,
-.channel-description text {
-    background-color: transparent;
-    color: alpha(@window_fg_color, 0.8);
-    font-size: 0.9rem;
+.channel-bio-button:hover .channel-bio-more {
+    text-decoration: underline;
 }
 
+.channel-bio-more {
+    font-weight: 600;
+    color: @window_fg_color;
+    opacity: 0.78;
+}
+
+.channel-controls-bar {
+    padding: 10px 20px 12px 20px;
+    border-top: 1px solid alpha(@borders, 0.5);
+}
+
+.channel-section-switcher {
+    background-color: alpha(@window_fg_color, 0.05);
+    border: 1px solid alpha(@borders, 0.45);
+    border-radius: 10px;
+    padding: 3px;
+}
+
+.channel-section-button {
+    border-radius: 7px;
+    padding: 4px 12px;
+    min-height: 28px;
+    font-weight: 500;
+    color: alpha(@window_fg_color, 0.72);
+}
+
+.channel-section-button:hover {
+    color: @window_fg_color;
+}
+
+.channel-section-button:checked {
+    background-color: @card_bg_color;
+    color: @window_fg_color;
+    font-weight: 600;
+    box-shadow: 0 1px 2px alpha(@shade_color, 0.16);
+}
+
+.channel-filter-chip {
+    padding: 4px 10px;
+    min-height: 28px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+}
+
+.channel-menu-list {
+    padding: 4px;
+}
+
+.channel-menu-item {
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-weight: 400;
+}
+
+.channel-about-description-card {
+    padding: 14px 16px;
+}

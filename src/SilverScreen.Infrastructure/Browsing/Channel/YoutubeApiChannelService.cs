@@ -303,7 +303,9 @@ public sealed class YoutubeApiChannelService(
                     string.IsNullOrWhiteSpace(apiMetadata.Description) ? null : apiMetadata.Description,
                     ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Thumbnails),
                     apiMetadata.SubscriberCount,
-                    isSubscribed);
+                    isSubscribed,
+                    ThumbnailResolutionSelector.SelectBannerThumbnail(apiMetadata.Banners),
+                    string.IsNullOrWhiteSpace(apiMetadata.Handle) ? null : apiMetadata.Handle);
                 _metadataCache.Set(channelKey, metadata, MetadataCacheTtl);
                 if (!string.Equals(channelKey, metadata.ChannelId, StringComparison.Ordinal))
                     _metadataCache.Set(metadata.ChannelId, metadata, MetadataCacheTtl);
@@ -317,7 +319,9 @@ public sealed class YoutubeApiChannelService(
                     apiSort,
                     videosPage,
                     metadata.ChannelId,
-                    isSubscribed);
+                    isSubscribed,
+                    metadata.BannerUrl,
+                    metadata.Handle);
                 _firstPageCache.Set(flightKey, new CachedFirstPage(client, page), FirstPageCacheTtl);
                 return page;
             }
@@ -342,7 +346,9 @@ public sealed class YoutubeApiChannelService(
                     apiSort,
                     videosPage,
                     metadata.ChannelId,
-                    isSubscribed);
+                    isSubscribed,
+                    metadata.BannerUrl,
+                    metadata.Handle);
                 _firstPageCache.Set(flightKey, new CachedFirstPage(client, page), FirstPageCacheTtl);
                 return page;
             }
@@ -436,7 +442,9 @@ public sealed class YoutubeApiChannelService(
         ApiChannelVideoSort apiSort,
         Page<ApiVideoSummary, ChannelVideosContinuation> videosPage,
         string? channelId = null,
-        bool? isSubscribed = null)
+        bool? isSubscribed = null,
+        string? bannerUrl = null,
+        string? handle = null)
     {
         var videos = videosPage.Items
             .Where(video => !video.IsShort)
@@ -459,7 +467,9 @@ public sealed class YoutubeApiChannelService(
             true,
             nextContinuationToken,
             channelId,
-            isSubscribed);
+            isSubscribed,
+            bannerUrl,
+            handle);
     }
 
     private static ApiChannelVideoSort ToApiSort(ChannelVideoSort sort)
@@ -519,7 +529,9 @@ public sealed class YoutubeApiChannelService(
         string? Description,
         string? AvatarUrl,
         long? SubscriberCount,
-        bool? IsSubscribed = null);
+        bool? IsSubscribed = null,
+        string? BannerUrl = null,
+        string? Handle = null);
 
     private sealed record CachedFirstPage(YouTubeClient Client, ChannelPage Page);
 

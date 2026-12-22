@@ -1,60 +1,151 @@
 using Gtk 4.0;
-using SilverScreen 1.0;
 
 Gtk.Box ChannelControlsBarView {
   orientation: horizontal;
   spacing: 12;
-  margin-top: 8;
+  valign: center;
 
-  Gtk.Label sort_label {
-    label: "Sort by:";
+  styles [
+    "channel-controls-bar",
+  ]
+
+  Gtk.Box channel_section_switcher {
+    orientation: horizontal;
+    spacing: 2;
+    halign: start;
 
     styles [
-      "dim-label",
+      "channel-section-switcher",
     ]
-  }
 
-  Gtk.DropDown channel_sort_dropdown {
-    notify::selected => $OnSortDropdownSelected();
+    Gtk.ToggleButton section_videos_button {
+      label: "Videos";
+      active: true;
+      toggled => $OnSectionVideosToggled();
 
-    model: Gtk.StringList {
-      strings: [
-        "Newest",
-        "Oldest",
-        "Popular",
-      ];
-    };
+      styles [
+        "flat",
+        "channel-section-button",
+      ]
+    }
 
-    selected: 0;
+    Gtk.ToggleButton section_playlists_button {
+      label: "Playlists";
+      group: section_videos_button;
+      toggled => $OnSectionPlaylistsToggled();
+
+      styles [
+        "flat",
+        "channel-section-button",
+      ]
+    }
+
+    Gtk.ToggleButton section_live_button {
+      label: "Live";
+      group: section_videos_button;
+      toggled => $OnSectionLiveToggled();
+
+      styles [
+        "flat",
+        "channel-section-button",
+      ]
+    }
+
+    Gtk.ToggleButton section_posts_button {
+      label: "Posts";
+      group: section_videos_button;
+      toggled => $OnSectionPostsToggled();
+
+      styles [
+        "flat",
+        "channel-section-button",
+      ]
+    }
+
+    Gtk.ToggleButton section_channels_button {
+      label: "Channels";
+      group: section_videos_button;
+      toggled => $OnSectionChannelsToggled();
+
+      styles [
+        "flat",
+        "channel-section-button",
+      ]
+    }
   }
 
   Gtk.Box channel_controls_spacer {
     hexpand: true;
   }
 
-  Gtk.Button channel_subscribe_button {
-    label: "Subscribe";
-    tooltip-text: "Subscribe to channel";
-    clicked => $OnSubscribeClicked();
-    visible: false;
+  Gtk.Box video_controls_box {
+    orientation: horizontal;
+    spacing: 8;
+    halign: end;
+    valign: center;
 
-    styles [
-      "suggested-action",
-    ]
-  }
+    Gtk.Button offline_chip_button {
+      visible: false;
+      tooltip-text: "Clear offline filter";
+      clicked => $OnClearOfflineFilterClicked();
 
-  Gtk.MenuButton channel_about_button {
-    label: "About";
-    icon-name: "dialog-information-symbolic";
-    tooltip-text: "About channel";
+      styles [
+        "channel-filter-chip",
+      ]
 
-    styles [
-      "flat",
-    ]
+      child: Gtk.Box {
+        orientation: horizontal;
+        spacing: 6;
 
-    popover: Gtk.Popover {
-      child: SilverScreen.ChannelAboutPopoverView about_popover_host {
+        Gtk.Label {
+          label: "Offline";
+        }
+
+        Gtk.Image {
+          icon-name: "window-close-symbolic";
+          pixel-size: 12;
+
+          styles [
+            "dim-label",
+          ]
+        }
       };
-    };
+    }
+
+    Gtk.DropDown channel_sort_dropdown {
+      tooltip-text: "Sort videos";
+      notify::selected => $OnSortDropdownSelected();
+
+      model: Gtk.StringList {
+        strings: [
+          "Newest",
+          "Oldest",
+          "Popular",
+        ];
+      };
+
+      selected: 0;
+    }
+
+    Gtk.MenuButton channel_filter_button {
+      label: "Filter";
+      tooltip-text: "Filter videos";
+
+      popover: Gtk.Popover channel_filter_popover {
+        child: Gtk.Box {
+          orientation: vertical;
+          spacing: 6;
+          margin-start: 10;
+          margin-end: 10;
+          margin-top: 8;
+          margin-bottom: 8;
+
+          Gtk.CheckButton filter_offline_check {
+            label: "Offline only";
+            toggled => $OnFilterOfflineToggled();
+          }
+        };
+      };
+    }
   }
 }

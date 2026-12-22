@@ -51,12 +51,18 @@ public sealed partial class ChannelView(
 
     protected override void OnInitialized()
     {
-        if (ChannelVideoListHost.MountedView is not VideoListView videoList) return;
-        if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
-            header.AttachVideoList(videoList);
+        if (ChannelVideoListHost.MountedView is VideoListView videoList)
+        {
+            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
+                header.AttachVideoList(videoList);
 
-        videoList.RefreshLoadingChanged += OnLoadingChanged;
-        Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
+            videoList.RefreshLoadingChanged += OnLoadingChanged;
+            Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
+        }
+
+        UpdateActiveSection(viewModel.State.ActiveSection);
+        viewModel.StateChanged += OnViewModelStateChanged;
+        Lifetime.OnRetire(() => viewModel.StateChanged -= OnViewModelStateChanged);
     }
 
     protected override void OnActivated()
@@ -91,6 +97,30 @@ public sealed partial class ChannelView(
                     header.SetHeaderCollapsed(false);
             });
         }
+    }
+
+    private void OnViewModelStateChanged(object? sender, ChannelViewState state)
+    {
+        ViewAsync.Post(() =>
+        {
+            if (!IsRetired)
+                UpdateActiveSection(state.ActiveSection);
+        });
+    }
+
+    private void UpdateActiveSection(ChannelSection section)
+    {
+        var pageName = section switch
+        {
+            ChannelSection.Playlists => "playlists",
+            ChannelSection.Live => "live",
+            ChannelSection.Posts => "posts",
+            ChannelSection.Channels => "channels",
+            _ => "videos"
+        };
+
+        if (!string.Equals(ChannelSectionStack.VisibleChildName, pageName, StringComparison.Ordinal))
+            ChannelSectionStack.VisibleChildName = pageName;
     }
 
     private void OnLoadingChanged(object? sender, bool _)
