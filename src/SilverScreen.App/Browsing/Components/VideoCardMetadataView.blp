@@ -67,15 +67,42 @@ Gtk.Overlay VideoCardMetadataView {
         }
       }
 
-      Gtk.Label upload_date {
-        xalign: 1;
+      Gtk.Box stats {
+        orientation: horizontal;
+        spacing: 4;
         halign: end;
-        wrap: false;
         visible: false;
 
-        styles [
-          "dim-label",
-        ]
+        Gtk.Label view_count {
+          xalign: 1;
+          wrap: false;
+          visible: false;
+
+          styles [
+            "dim-label",
+          ]
+        }
+
+        Gtk.Label stats_separator {
+          label: "·";
+          wrap: false;
+          visible: false;
+          accessible-role: presentation;
+
+          styles [
+            "dim-label",
+          ]
+        }
+
+        Gtk.Label upload_date {
+          xalign: 1;
+          wrap: false;
+          visible: false;
+
+          styles [
+            "dim-label",
+          ]
+        }
       }
     }
   };

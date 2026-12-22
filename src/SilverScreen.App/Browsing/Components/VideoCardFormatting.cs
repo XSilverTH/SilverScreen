@@ -40,15 +40,56 @@ internal static class VideoCardFormatting
         return count == 1 ? $"1 {unit} ago" : $"{count} {unit}s ago";
     }
 
+    public static string FormatViewCount(long viewCount)
+    {
+        if (viewCount < 0)
+            return string.Empty;
+
+        return viewCount switch
+        {
+            >= 1_000_000_000 => $"{FormatCompactDecimal(viewCount, 1_000_000_000)}B views",
+            >= 1_000_000 => $"{FormatCompactDecimal(viewCount, 1_000_000)}M views",
+            >= 1_000 => $"{FormatCompactDecimal(viewCount, 1_000)}K views",
+            1 => "1 view",
+            _ => $"{viewCount.ToString("N0", CultureInfo.CurrentCulture)} views"
+        };
+    }
+
+    public static string FormatExactViewCount(long viewCount)
+    {
+        if (viewCount < 0)
+            return string.Empty;
+
+        return viewCount == 1
+            ? "1 view"
+            : $"{viewCount.ToString("N0", CultureInfo.CurrentCulture)} views";
+    }
+
+    private static string FormatCompactDecimal(long value, long divisor)
+    {
+        var scaled = Math.Floor(value * 10.0 / divisor) / 10.0;
+        return scaled.ToString("0.#", CultureInfo.CurrentCulture);
+    }
+
     public static string FormatCardTooltip(VideoSummary video)
     {
+        var lines = new List<string>(4)
+        {
+            video.Title,
+            video.DisplayChannelName
+        };
+
+        if (video.ViewCount is { } views and >= 0)
+            lines.Add(FormatExactViewCount(views));
+
         var publishedText = video.PublishedAt is { } pub
             ? pub.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.CurrentCulture)
             : video.ApproximateUploadDate is { } upload
                 ? upload.ToString("MMM d, yyyy", CultureInfo.CurrentCulture)
                 : null;
-        return string.IsNullOrWhiteSpace(publishedText)
-            ? $"{video.Title}\n{video.DisplayChannelName}"
-            : $"{video.Title}\n{video.DisplayChannelName}\nPublished: {publishedText}";
+        if (!string.IsNullOrWhiteSpace(publishedText))
+            lines.Add($"Published: {publishedText}");
+
+        return string.Join("\n", lines);
     }
 }

@@ -493,7 +493,8 @@ public sealed class YoutubeApiChannelService(
             publishedAt,
             video.Channel.Url.ToString(),
             YouTubePlaybackProgressMapper.Map(playbackProgress),
-            Channels: channels);
+            Channels: channels,
+            ViewCount: video.Statistics.ViewCount);
     }
 
     private sealed record CachedChannelMetadata(

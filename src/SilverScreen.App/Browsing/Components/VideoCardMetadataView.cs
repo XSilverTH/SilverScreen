@@ -57,18 +57,36 @@ public sealed partial class VideoCardMetadataView(
         ChannelChevron.Visible = video.IsMultiChannel;
         ChannelTrigger.TooltipText = video.IsMultiChannel ? "Show channels" : null;
 
+        var hasViewCount = false;
+        if (video.ViewCount is { } views and >= 0)
+        {
+            ViewCount.SetText(VideoCardFormatting.FormatViewCount(views));
+            ViewCount.TooltipText = VideoCardFormatting.FormatExactViewCount(views);
+            ViewCount.Visible = true;
+            hasViewCount = true;
+        }
+        else
+        {
+            ViewCount.SetText(string.Empty);
+            ViewCount.TooltipText = string.Empty;
+            ViewCount.Visible = false;
+        }
+
+        var hasUploadDate = false;
         if (video.PublishedAt is { } publishedAt)
         {
             UploadDate.SetText(VideoCardFormatting.FormatUploadAge(publishedAt, DateTimeOffset.Now));
             UploadDate.TooltipText =
                 $"Published: {publishedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.CurrentCulture)}";
             UploadDate.Visible = true;
+            hasUploadDate = true;
         }
         else if (video.ApproximateUploadDate is { } uploadDate)
         {
             UploadDate.SetText(VideoCardFormatting.FormatUploadAge(uploadDate, DateOnly.FromDateTime(DateTime.Now)));
             UploadDate.TooltipText = $"Published: {uploadDate.ToString("MMM d, yyyy", CultureInfo.CurrentCulture)}";
             UploadDate.Visible = true;
+            hasUploadDate = true;
         }
         else
         {
@@ -76,6 +94,9 @@ public sealed partial class VideoCardMetadataView(
             UploadDate.TooltipText = string.Empty;
             UploadDate.Visible = false;
         }
+
+        StatsSeparator.Visible = hasViewCount && hasUploadDate;
+        Stats.Visible = hasViewCount || hasUploadDate;
 
         BindingLifetime.OnRetire(() =>
         {
@@ -85,9 +106,14 @@ public sealed partial class VideoCardMetadataView(
             Channel.SetText(string.Empty);
             ChannelChevron.Visible = false;
             ChannelTrigger.TooltipText = null;
+            ViewCount.SetText(string.Empty);
+            ViewCount.TooltipText = string.Empty;
+            ViewCount.Visible = false;
+            StatsSeparator.Visible = false;
             UploadDate.SetText(string.Empty);
             UploadDate.TooltipText = string.Empty;
             UploadDate.Visible = false;
+            Stats.Visible = false;
         });
     }
 

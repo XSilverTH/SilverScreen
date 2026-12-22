@@ -113,6 +113,7 @@ public sealed class YoutubeApiSearchService(IYouTubeClientProvider clientProvide
             publishedAt,
             video.Channel.Url.ToString(),
             YouTubePlaybackProgressMapper.Map(playbackProgress),
-            Channels: channels);
+            Channels: channels,
+            ViewCount: video.Statistics.ViewCount);
     }
 }

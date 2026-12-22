@@ -15,7 +15,8 @@ public sealed record VideoSummary(
     string? ChannelUrl = null,
     YouTubePlaybackProgress? PlaybackProgress = null,
     string? LocalFilePath = null,
-    EquatableArray<VideoChannel> Channels = default)
+    EquatableArray<VideoChannel> Channels = default,
+    long? ViewCount = null)
 {
     public const string PlaceholderChannelName = "YouTube";
 
@@ -97,6 +98,9 @@ public sealed record VideoSummary(
         var publishedAt = PublishedAt ?? details.PublishedAt;
         var approximateUploadDate = ApproximateUploadDate ??
                                     (details.PublishedAt is { } pub ? DateOnly.FromDateTime(pub.UtcDateTime) : null);
+        var viewCount = details.ViewCount is { } detailViews and >= 0
+            ? detailViews
+            : ViewCount;
 
         if (string.Equals(title, Title, StringComparison.Ordinal) &&
             string.Equals(channelName, ChannelName, StringComparison.Ordinal) &&
@@ -105,7 +109,8 @@ public sealed record VideoSummary(
             duration == Duration &&
             string.Equals(thumbnailUrl, ThumbnailUrl, StringComparison.Ordinal) &&
             publishedAt == PublishedAt &&
-            approximateUploadDate == ApproximateUploadDate)
+            approximateUploadDate == ApproximateUploadDate &&
+            viewCount == ViewCount)
             return this;
 
         return this with
@@ -117,7 +122,8 @@ public sealed record VideoSummary(
             Duration = duration,
             ThumbnailUrl = thumbnailUrl,
             PublishedAt = publishedAt,
-            ApproximateUploadDate = approximateUploadDate
+            ApproximateUploadDate = approximateUploadDate,
+            ViewCount = viewCount
         };
     }
 

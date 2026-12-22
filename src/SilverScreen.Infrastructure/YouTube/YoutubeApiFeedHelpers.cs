@@ -73,6 +73,7 @@ internal static class YoutubeApiFeedHelpers
             video.PublishedAt,
             channel.Url.ToString(),
             YouTubePlaybackProgressMapper.Map(video.PlaybackProgress),
-            Channels: channels);
+            Channels: channels,
+            ViewCount: video.Statistics.ViewCount);
     }
 }

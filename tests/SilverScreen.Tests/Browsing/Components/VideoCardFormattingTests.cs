@@ -38,6 +38,40 @@ public class VideoCardFormattingTests
         Assert.Equal("3 hours ago", VideoCardFormatting.FormatUploadAge(now.AddHours(-3), now));
     }
 
+    [Theory]
+    [InlineData(0, "0 views")]
+    [InlineData(1, "1 view")]
+    [InlineData(542, "542 views")]
+    [InlineData(1_000, "1K views")]
+    [InlineData(1_250, "1.2K views")]
+    [InlineData(999_999, "999.9K views")]
+    [InlineData(1_000_000, "1M views")]
+    [InlineData(2_450_000, "2.4M views")]
+    [InlineData(1_000_000_000, "1B views")]
+    [InlineData(3_600_000_000, "3.6B views")]
+    public void FormatViewCount_FormatsCompactly(long views, string expected)
+    {
+        Assert.Equal(expected, VideoCardFormatting.FormatViewCount(views));
+    }
+
+    [Fact]
+    public void FormatViewCount_NegativeReturnsEmpty()
+    {
+        Assert.Equal(string.Empty, VideoCardFormatting.FormatViewCount(-1));
+        Assert.Equal(string.Empty, VideoCardFormatting.FormatExactViewCount(-1));
+    }
+
+    [Fact]
+    public void FormatCardTooltip_IncludesTitleChannelAndViews()
+    {
+        var video = new VideoSummary(
+            "v1", "Test Title", "Test Channel", TimeSpan.FromMinutes(5), "http://thumb", false, ViewCount: 12345);
+        var tooltip = VideoCardFormatting.FormatCardTooltip(video);
+        Assert.Contains("Test Title", tooltip);
+        Assert.Contains("Test Channel", tooltip);
+        Assert.Contains("12,345 views", tooltip);
+    }
+
     [Fact]
     public void FormatCardTooltip_IncludesTitleAndChannel()
     {
