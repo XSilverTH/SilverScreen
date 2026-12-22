@@ -138,7 +138,11 @@ public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, I
                     .Where(video => knownVideoIds.Add(video.Id)));
 
                 nextToken = page.Next?.Export();
-                if (!isFirstPage || videos.Count >= pageSize || string.IsNullOrWhiteSpace(nextToken))
+                // Return the first screen promptly after a single round-trip instead of blocking
+                // on a second sequential browse request; only fetch an additional page if Shorts
+                // filtering left fewer than a screenful of videos.
+                var minFirstPageCount = Math.Min(pageSize, 12);
+                if (!isFirstPage || videos.Count >= minFirstPageCount || string.IsNullOrWhiteSpace(nextToken))
                 {
                     if (string.IsNullOrWhiteSpace(nextToken))
                         nextToken = null;
