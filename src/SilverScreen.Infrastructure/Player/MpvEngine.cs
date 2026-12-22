@@ -18,6 +18,8 @@ public sealed partial class MpvEngine : IMpvEngine
 {
     private const double TimePosEmitDeltaSeconds = 0.20;
     private const double TimePosEmitIntervalMs = 150.0;
+    private const double CacheTimeEmitDeltaSeconds = 0.50;
+    private const double CacheTimeEmitIntervalMs = 250.0;
     private static readonly ILogger Logger = Log.ForContext<MpvEngine>();
 
     private readonly Channel<Action> _commands = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
@@ -42,10 +44,12 @@ public sealed partial class MpvEngine : IMpvEngine
     private bool _initialized;
     private bool _isAvailable = true;
     private TimeSpan _lastEmittedPosition;
+    private TimeSpan _lastEmittedBufferedUntil;
     private string? _lastErrorMessage;
     private int? _lastHttpErrorStatus;
     private string? _lastReportedHwdec;
     private long _lastTimePosEmitTimestamp;
+    private long _lastCacheTimeEmitTimestamp;
     private long _loadGeneration;
     private string? _mpvVersion;
     private MpvMediaSource? _pendingRendererResume;
@@ -339,7 +343,9 @@ public sealed partial class MpvEngine : IMpvEngine
             _lastErrorMessage = null;
             _lastHttpErrorStatus = null;
             _lastEmittedPosition = TimeSpan.Zero;
+            _lastEmittedBufferedUntil = TimeSpan.Zero;
             _lastTimePosEmitTimestamp = 0;
+            _lastCacheTimeEmitTimestamp = 0;
             _state = _state with
             {
                 Position = TimeSpan.Zero,
@@ -352,7 +358,9 @@ public sealed partial class MpvEngine : IMpvEngine
                 IsLive = source.IsLive,
                 SubtitleTracks = [],
                 Chapters = [],
-                IsEofReached = false
+                IsEofReached = false,
+                BufferedUntil = TimeSpan.Zero,
+                IsNetworkStream = IsNetworkMediaSource(source)
             };
         }
 
@@ -378,7 +386,9 @@ public sealed partial class MpvEngine : IMpvEngine
             _lastErrorMessage = null;
             _lastHttpErrorStatus = null;
             _lastEmittedPosition = TimeSpan.Zero;
+            _lastEmittedBufferedUntil = TimeSpan.Zero;
             _lastTimePosEmitTimestamp = 0;
+            _lastCacheTimeEmitTimestamp = 0;
             _state = _state with
             {
                 Position = TimeSpan.Zero,
@@ -392,7 +402,9 @@ public sealed partial class MpvEngine : IMpvEngine
                 IsLive = false,
                 SubtitleTracks = [],
                 Chapters = [],
-                IsEofReached = false
+                IsEofReached = false,
+                BufferedUntil = TimeSpan.Zero,
+                IsNetworkStream = false
             };
         }
 
@@ -591,6 +603,7 @@ public sealed partial class MpvEngine : IMpvEngine
                 Observe("track-list/count", LibMpvFormat.Int64);
                 Observe("paused-for-cache", LibMpvFormat.Flag);
                 Observe("cache-buffering-state", LibMpvFormat.Int64);
+                Observe("demuxer-cache-time", LibMpvFormat.Double);
                 Observe("hwdec-current", LibMpvFormat.String);
                 _commandPump = Task.Run(PumpCommandsAsync);
                 _eventPump = Task.Run(PumpEvents);
@@ -875,7 +888,14 @@ public sealed partial class MpvEngine : IMpvEngine
                         ? Native.ErrorString(endFile.Error)
                         : _lastErrorMessage;
                     var httpStatus = _lastHttpErrorStatus ?? ParseHttpStreamErrorStatus(detail);
-                    _state = _state with { HasMedia = false, IsLoading = false, IsEofReached = false };
+                    _state = _state with
+                    {
+                        HasMedia = false,
+                        IsLoading = false,
+                        IsEofReached = false,
+                        BufferedUntil = TimeSpan.Zero,
+                        IsNetworkStream = false
+                    };
                     endedArgs = new MpvMediaEndedEventArgs(MpvEndReason.Error,
                         DiagnosticSanitizer.Sanitize(detail), httpStatus);
                     break;
@@ -921,16 +941,36 @@ public sealed partial class MpvEngine : IMpvEngine
 
         if (property.Format == LibMpvFormat.None || property.Data == 0)
         {
-            if (name != "sid") return;
-            lock (_gate)
+            if (name == "sid")
             {
-                _state = _state with
+                lock (_gate)
                 {
-                    SubtitleTracks = MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, 0)
-                };
+                    _state = _state with
+                    {
+                        SubtitleTracks = MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, 0)
+                    };
+                }
+
+                PublishState();
+                return;
             }
 
-            PublishState();
+            if (name == "demuxer-cache-time")
+            {
+                bool changed;
+                lock (_gate)
+                {
+                    changed = _state.BufferedUntil != TimeSpan.Zero;
+                    _lastEmittedBufferedUntil = TimeSpan.Zero;
+                    _lastCacheTimeEmitTimestamp = 0;
+                    if (changed)
+                        _state = _state with { BufferedUntil = TimeSpan.Zero };
+                }
+
+                if (changed)
+                    PublishState();
+            }
+
             return;
         }
 
@@ -994,6 +1034,24 @@ public sealed partial class MpvEngine : IMpvEngine
                         BufferingPercent = (int)Math.Clamp(*(long*)property.Data, 0, 100)
                     };
                     break;
+                case "demuxer-cache-time" when property.Format == LibMpvFormat.Double:
+                {
+                    var newBufferedUntil = ToTimeSpan(*(double*)property.Data);
+                    _state = _state with { BufferedUntil = newBufferedUntil };
+                    var nowTimestamp = Stopwatch.GetTimestamp();
+                    shouldEmit = _lastCacheTimeEmitTimestamp == 0 ||
+                                 Math.Abs((newBufferedUntil - _lastEmittedBufferedUntil).TotalSeconds) >=
+                                 CacheTimeEmitDeltaSeconds ||
+                                 Stopwatch.GetElapsedTime(_lastCacheTimeEmitTimestamp, nowTimestamp).TotalMilliseconds >=
+                                 CacheTimeEmitIntervalMs;
+                    if (shouldEmit)
+                    {
+                        _lastEmittedBufferedUntil = newBufferedUntil;
+                        _lastCacheTimeEmitTimestamp = nowTimestamp;
+                    }
+
+                    break;
+                }
                 default:
                     return;
             }
@@ -1257,6 +1315,12 @@ public sealed partial class MpvEngine : IMpvEngine
         catch
         {
         }
+    }
+
+    private static bool IsNetworkMediaSource(MpvMediaSource source)
+    {
+        return Uri.TryCreate(source.VideoUri, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 
     private sealed class MpvEngineException(string message) : Exception(message);

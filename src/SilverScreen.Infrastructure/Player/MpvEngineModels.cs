@@ -36,11 +36,13 @@ public sealed record MpvState(
     bool IsLive,
     IReadOnlyList<MpvSubtitleTrack> SubtitleTracks,
     IReadOnlyList<MpvChapter> Chapters,
-    bool IsEofReached = false)
+    bool IsEofReached = false,
+    TimeSpan BufferedUntil = default,
+    bool IsNetworkStream = false)
 {
     public static MpvState Idle { get; } = new(
         TimeSpan.Zero, TimeSpan.Zero, true, false, 100, 1,
-        false, false, false, false, 0, false, [], [], false);
+        false, false, false, false, 0, false, [], [], false, TimeSpan.Zero, false);
 }
 
 public enum MpvEndReason

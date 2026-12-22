@@ -16,7 +16,11 @@ internal readonly record struct PlayerTimelineRenderModel(
     TimeSpan Duration,
     IReadOnlyList<TimelineChapterSegment> Chapters,
     IReadOnlyList<SponsorBlockSegment> SponsorBlockSegments,
-    bool ShowSponsorBlockSegments);
+    bool ShowSponsorBlockSegments,
+    IReadOnlyList<TimelineBufferRange> BufferedRanges,
+    bool IsBuffering = false,
+    double BufferingPulse = 0.0,
+    double BufferOpacity = 1.0);
 
 /// <summary>
 ///     Pure Cairo renderer for the custom segmented timeline bar:
@@ -68,8 +72,26 @@ internal static class PlayerTimelineRenderer
 
         var halfGap = hasMultipleChapters ? ChapterGapWidth / 2.0 : 0.0;
         var troughAlpha = model.CanSeek || model.IsLive
-            ? Lerp(0.24, Lerp(0.32, 0.40, drag), interaction)
+            ? Lerp(0.22, Lerp(0.28, 0.32, drag), interaction)
             : 0.16;
+
+        var pulseWave = model.IsBuffering ? Math.Sin(model.BufferingPulse * Math.PI * 2.0) : 0.0;
+        var bufferOpacity = Math.Clamp(model.BufferOpacity, 0.0, 1.0);
+        var rawTargetBufferAlpha = Lerp(0.44, Lerp(0.50, 0.54, drag), interaction) + (model.IsBuffering ? 0.08 * pulseWave : 0.0);
+        var targetBufferAlpha = Lerp(troughAlpha, rawTargetBufferAlpha, bufferOpacity);
+        var bufferOverlayAlpha = ComputeOverlayAlpha(troughAlpha, targetBufferAlpha);
+        var hasBufferedAhead = false;
+        if (!model.IsLive && model.BufferedRanges.Count > 0)
+        {
+            for (var b = 0; b < model.BufferedRanges.Count; b++)
+            {
+                if (model.BufferedRanges[b].EndFraction > progressFraction + 1e-4)
+                {
+                    hasBufferedAhead = true;
+                    break;
+                }
+            }
+        }
 
         for (var i = 0; i < chapters.Count; i++)
         {
@@ -103,14 +125,64 @@ internal static class PlayerTimelineRenderer
             cr.Rectangle(segLeft, segY, segWidth, segHeight);
             cr.Fill();
 
-            // 2. Hover preview fill (between playhead and pointer when hovering ahead)
+            // 2. Buffered range(s)
+            if (!model.IsLive && model.BufferedRanges.Count > 0 && bufferOverlayAlpha > 0.001)
+            {
+                cr.SetSourceRgba(1.0, 1.0, 1.0, bufferOverlayAlpha);
+                for (var b = 0; b < model.BufferedRanges.Count; b++)
+                {
+                    var range = model.BufferedRanges[b];
+                    var startFrac = Math.Clamp(range.StartFraction, 0.0, 1.0);
+                    var endFrac = Math.Clamp(range.EndFraction, 0.0, 1.0);
+                    if (endFrac <= startFrac) continue;
+
+                    var rangeStartX = HorizontalPadding + startFrac * trackWidth;
+                    var rangeEndX = HorizontalPadding + endFrac * trackWidth;
+                    if (rangeEndX - rangeStartX < 2.0 &&
+                        model.Duration > TimeSpan.Zero &&
+                        (endFrac - startFrac) * model.Duration.TotalSeconds > 0.5)
+                    {
+                        rangeEndX = Math.Min(HorizontalPadding + trackWidth, rangeStartX + 2.0);
+                    }
+
+                    var bufLeft = Math.Max(segLeft, rangeStartX);
+                    var bufRight = Math.Min(segRight, rangeEndX);
+                    if (bufRight <= bufLeft) continue;
+
+                    if (bufRight < segRight - 0.5)
+                    {
+                        var capRadius = Math.Min(InnerCornerRadius, segHeight / 2.0);
+                        AppendRoundedRect(cr, bufLeft, segY, bufRight - bufLeft, segHeight, 0.0, capRadius);
+                    }
+                    else
+                    {
+                        cr.Rectangle(bufLeft, segY, bufRight - bufLeft, segHeight);
+                    }
+
+                    cr.Fill();
+                }
+            }
+            else if (!model.IsLive && model.IsBuffering && !hasBufferedAhead && segRight > progressX)
+            {
+                var sheenStart = Math.Max(segLeft, progressX);
+                var sheenWidth = segRight - sheenStart;
+                if (sheenWidth > 0.0)
+                {
+                    var sheenAlpha = 0.08 * (0.5 + 0.5 * pulseWave);
+                    cr.SetSourceRgba(1.0, 1.0, 1.0, sheenAlpha);
+                    cr.Rectangle(sheenStart, segY, sheenWidth, segHeight);
+                    cr.Fill();
+                }
+            }
+
+            // 3. Hover preview fill (between playhead and pointer when hovering ahead)
             if (model.CanSeek && hover > 0.01 && drag < 0.01 && hoverX is { } hx && hx > progressX)
             {
                 var previewStart = Math.Max(segLeft, progressX);
                 var previewEnd = Math.Min(segRight, hx);
                 if (previewEnd > previewStart)
                 {
-                    cr.SetSourceRgba(1.0, 1.0, 1.0, 0.28 * hover);
+                    cr.SetSourceRgba(1.0, 1.0, 1.0, 0.20 * hover);
                     cr.Rectangle(previewStart, segY, previewEnd - previewStart, segHeight);
                     cr.Fill();
                 }
@@ -228,6 +300,16 @@ internal static class PlayerTimelineRenderer
         cr.Arc(x + rl, y + h - rl, rl, Math.PI / 2.0, Math.PI);
         cr.Arc(x + rl, y + rl, rl, Math.PI, 3.0 * Math.PI / 2.0);
         cr.ClosePath();
+    }
+
+    private static double ComputeOverlayAlpha(double baseAlpha, double targetEffectiveAlpha)
+    {
+        var clampedTarget = Math.Clamp(targetEffectiveAlpha, 0.0, 1.0);
+        if (clampedTarget <= baseAlpha)
+            return 0.0;
+
+        var denominator = Math.Max(0.001, 1.0 - baseAlpha);
+        return Math.Clamp((clampedTarget - baseAlpha) / denominator, 0.0, 1.0);
     }
 
     private static double Lerp(double a, double b, double t)

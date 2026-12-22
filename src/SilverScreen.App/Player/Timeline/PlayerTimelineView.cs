@@ -22,9 +22,21 @@ public sealed partial class PlayerTimelineView(
 {
     private const uint HoverAnimationDurationMs = 150;
     private const uint DragAnimationDurationMs = 140;
+    private const uint BufferAnimationDurationMs = 180;
+    private const uint BufferFadeOutDurationMs = 220;
+    private const uint BufferingPulseDurationMs = 1400;
 
     private readonly PlayerTimelineState _state = new();
+    private readonly TimelineBufferRange[] _singleBufferRange = new TimelineBufferRange[1];
 
+    private TimedAnimation? _bufferAnimation;
+    private TimedAnimation? _bufferFadeAnimation;
+    private double _bufferOpacity;
+    private double _displayedBufferEndFraction;
+    private double _lastBufferStartFraction;
+    private double _targetBufferEndFraction;
+    private TimedAnimation? _bufferingPulseAnimation;
+    private double _bufferingPulse;
     private TimedAnimation? _dragAnimation;
     private double _dragProgress;
     private double _dragStartX;
@@ -75,7 +87,13 @@ public sealed partial class PlayerTimelineView(
         bindings.Observe(static vm => vm.IsChromeVisible, visible =>
         {
             if (visible)
+            {
                 UpdatePosition(viewModel.PlaybackState, true);
+            }
+            else
+            {
+                StopBufferAnimations();
+            }
         });
         bindings.Observe(static vm => vm.EffectiveChapters, chapters =>
         {
@@ -164,7 +182,12 @@ public sealed partial class PlayerTimelineView(
             state.IsLive,
             state.IsPaused,
             state.IsSeekable,
-            state.IsLoading) && positionAccepted;
+            state.IsLoading,
+            state.BufferedUntil,
+            state.IsBuffering,
+            state.IsNetworkStream) && positionAccepted;
+
+        SyncBufferIndicator(updateWidgets);
 
         if (!updateWidgets)
             return;
@@ -231,6 +254,11 @@ public sealed partial class PlayerTimelineView(
         _hoverTarget = 0;
         _dragProgress = 0;
         _dragTarget = 0;
+        _displayedBufferEndFraction = 0;
+        _lastBufferStartFraction = 0;
+        _targetBufferEndFraction = 0;
+        _bufferOpacity = 0;
+        _bufferingPulse = 0;
         SyncCursor();
         PlayerScrubCue.SetVisible(false);
         SetPositionText("--:--");
@@ -276,6 +304,24 @@ public sealed partial class PlayerTimelineView(
             : null;
 
         var showSponsorBlock = preferences.GetPreferences().SponsorBlockSegmentDisplayEnabled;
+        IReadOnlyList<TimelineBufferRange> bufferedRanges = [];
+        if (_state.GetBufferedRange() is { } range)
+        {
+            var endFraction = _displayedBufferEndFraction > 0.0
+                ? Math.Clamp(_displayedBufferEndFraction, 0.0, 1.0)
+                : range.EndFraction;
+            if (endFraction > range.StartFraction)
+            {
+                _singleBufferRange[0] = new TimelineBufferRange(range.StartFraction, endFraction);
+                bufferedRanges = _singleBufferRange;
+            }
+        }
+        else if (_bufferOpacity > 0.001 && _displayedBufferEndFraction > _lastBufferStartFraction)
+        {
+            _singleBufferRange[0] = new TimelineBufferRange(_lastBufferStartFraction, _displayedBufferEndFraction);
+            bufferedRanges = _singleBufferRange;
+        }
+
         var model = new PlayerTimelineRenderModel(
             progressFraction,
             hoverFraction,
@@ -286,7 +332,11 @@ public sealed partial class PlayerTimelineView(
             duration,
             _state.ChapterSegments,
             viewModel.SponsorBlockSegments,
-            showSponsorBlock);
+            showSponsorBlock,
+            bufferedRanges,
+            _state.IsBuffering,
+            _bufferingPulse,
+            _bufferOpacity);
 
         PlayerTimelineRenderer.Render(cr, width, height, in model);
     }
@@ -559,12 +609,219 @@ public sealed partial class PlayerTimelineView(
         anim.Play();
     }
 
+    private void SyncBufferIndicator(bool animate)
+    {
+        var targetRange = _state.GetBufferedRange();
+        if (targetRange is null)
+        {
+            _bufferAnimation?.Pause();
+            _bufferAnimation = null;
+
+            var shouldFadeOut = animate &&
+                                AreAnimationsEnabled() &&
+                                _bufferOpacity > 0.001 &&
+                                _state.HasMedia &&
+                                _state.IsNetworkStream &&
+                                !_state.IsLive &&
+                                _state.IsFullyBuffered &&
+                                _displayedBufferEndFraction > _lastBufferStartFraction;
+
+            if (shouldFadeOut)
+            {
+                _displayedBufferEndFraction = 1.0;
+                _targetBufferEndFraction = 1.0;
+                FadeOutBufferIndicator();
+            }
+            else
+            {
+                _bufferFadeAnimation?.Pause();
+                _bufferFadeAnimation = null;
+                _bufferOpacity = 0;
+                _displayedBufferEndFraction = 0;
+                _lastBufferStartFraction = 0;
+                _targetBufferEndFraction = 0;
+            }
+        }
+        else
+        {
+            _bufferFadeAnimation?.Pause();
+            _bufferFadeAnimation = null;
+            _bufferOpacity = 1.0;
+            _lastBufferStartFraction = targetRange.Value.StartFraction;
+
+            var targetEnd = targetRange.Value.EndFraction;
+            var shouldSnap = !animate ||
+                             !AreAnimationsEnabled() ||
+                             _displayedBufferEndFraction <= 0.0001 ||
+                             targetEnd < _displayedBufferEndFraction - 0.001 ||
+                             Math.Abs(_displayedBufferEndFraction - targetEnd) < 0.002;
+
+            if (shouldSnap)
+            {
+                _bufferAnimation?.Pause();
+                _bufferAnimation = null;
+                _displayedBufferEndFraction = targetEnd;
+                _targetBufferEndFraction = targetEnd;
+            }
+            else if (Math.Abs(_targetBufferEndFraction - targetEnd) >= 0.001)
+            {
+                AnimateBufferEnd(targetEnd);
+            }
+        }
+
+        var shouldPulse = animate &&
+                          _state.IsBuffering &&
+                          _state.HasMedia &&
+                          !_state.IsLive &&
+                          AreAnimationsEnabled();
+        if (shouldPulse)
+            StartBufferingPulseIfNeeded();
+        else
+            StopBufferingPulse();
+    }
+
+    private void AnimateBufferEnd(double target)
+    {
+        _targetBufferEndFraction = target;
+        _bufferAnimation?.Pause();
+
+        var animTarget = CallbackAnimationTarget.New(value =>
+        {
+            if (!Lifetime.IsActive) return;
+            _displayedBufferEndFraction = value;
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        var anim = TimedAnimation.New(
+            PlayerTimelineCanvas,
+            _displayedBufferEndFraction,
+            target,
+            BufferAnimationDurationMs,
+            animTarget);
+        anim.SetEasing(Easing.EaseOutCubic);
+        anim.OnDone += (_, _) =>
+        {
+            if (!Lifetime.IsActive) return;
+            _displayedBufferEndFraction = target;
+            _bufferAnimation = null;
+            PlayerTimelineCanvas.QueueDraw();
+        };
+        _bufferAnimation = anim;
+        anim.Play();
+    }
+
+    private void FadeOutBufferIndicator()
+    {
+        if (_bufferFadeAnimation is not null)
+            return;
+
+        var animTarget = CallbackAnimationTarget.New(value =>
+        {
+            if (!Lifetime.IsActive) return;
+            _bufferOpacity = value;
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        var anim = TimedAnimation.New(
+            PlayerTimelineCanvas,
+            _bufferOpacity,
+            0.0,
+            BufferFadeOutDurationMs,
+            animTarget);
+        anim.SetEasing(Easing.EaseOutCubic);
+        anim.OnDone += (_, _) =>
+        {
+            if (!Lifetime.IsActive) return;
+            _bufferFadeAnimation = null;
+            _bufferOpacity = 0.0;
+            _displayedBufferEndFraction = 0.0;
+            _lastBufferStartFraction = 0.0;
+            _targetBufferEndFraction = 0.0;
+            PlayerTimelineCanvas.QueueDraw();
+        };
+        _bufferFadeAnimation = anim;
+        anim.Play();
+    }
+
+    private void StartBufferingPulseIfNeeded()
+    {
+        if (_bufferingPulseAnimation is not null)
+            return;
+
+        var animTarget = CallbackAnimationTarget.New(value =>
+        {
+            if (!Lifetime.IsActive) return;
+            _bufferingPulse = value;
+            PlayerTimelineCanvas.QueueDraw();
+        });
+        var anim = TimedAnimation.New(
+            PlayerTimelineCanvas,
+            0.0,
+            1.0,
+            BufferingPulseDurationMs,
+            animTarget);
+        anim.SetEasing(Easing.Linear);
+        anim.OnDone += (_, _) =>
+        {
+            if (!Lifetime.IsActive) return;
+            _bufferingPulseAnimation = null;
+            _bufferingPulse = 0.0;
+            if (_state.IsBuffering && _state.HasMedia && !_state.IsLive && viewModel.IsChromeVisible && AreAnimationsEnabled())
+                StartBufferingPulseIfNeeded();
+            else
+                PlayerTimelineCanvas.QueueDraw();
+        };
+        _bufferingPulseAnimation = anim;
+        anim.Play();
+    }
+
+    private void StopBufferingPulse()
+    {
+        if (_bufferingPulseAnimation is null && _bufferingPulse == 0.0)
+            return;
+
+        _bufferingPulseAnimation?.Pause();
+        _bufferingPulseAnimation = null;
+        _bufferingPulse = 0.0;
+    }
+
+    private void StopBufferAnimations()
+    {
+        _bufferAnimation?.Pause();
+        _bufferAnimation = null;
+        _bufferFadeAnimation?.Pause();
+        _bufferFadeAnimation = null;
+        if (_state.GetBufferedRange() is { } range)
+        {
+            _bufferOpacity = 1.0;
+            _lastBufferStartFraction = range.StartFraction;
+            _displayedBufferEndFraction = range.EndFraction;
+            _targetBufferEndFraction = range.EndFraction;
+        }
+        else
+        {
+            _bufferOpacity = 0.0;
+            _displayedBufferEndFraction = 0.0;
+            _lastBufferStartFraction = 0.0;
+            _targetBufferEndFraction = 0.0;
+        }
+        StopBufferingPulse();
+    }
+
+    private static bool AreAnimationsEnabled()
+    {
+        return Settings.GetDefault()?.GtkEnableAnimations ?? true;
+    }
+
     private void StopAnimations()
     {
         _hoverAnimation?.Pause();
         _hoverAnimation = null;
         _dragAnimation?.Pause();
         _dragAnimation = null;
+        _bufferAnimation?.Pause();
+        _bufferAnimation = null;
+        _bufferFadeAnimation?.Pause();
+        _bufferFadeAnimation = null;
+        StopBufferingPulse();
     }
 
     private void SyncCursor()

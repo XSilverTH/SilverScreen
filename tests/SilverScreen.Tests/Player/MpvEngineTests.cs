@@ -320,6 +320,45 @@ public sealed class MpvEngineTests
         Assert.Equal(expectedDelayUs, MpvEngine.ComputeTargetDelayMicroseconds(targetTime, nowUs, nowNs));
     }
 
+    [Fact]
+    public void DemuxerCacheTime_UpdatesBufferedUntilAndTracksNetworkStreamFlag()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+
+        engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
+        Assert.True(engine.State.IsNetworkStream);
+        Assert.Equal(TimeSpan.Zero, engine.State.BufferedUntil);
+
+        SendDoubleProperty(engine, "demuxer-cache-time", 42.5);
+        Assert.Equal(TimeSpan.FromSeconds(42.5), engine.State.BufferedUntil);
+
+        SendNoneProperty(engine, "demuxer-cache-time");
+        Assert.Equal(TimeSpan.Zero, engine.State.BufferedUntil);
+
+        engine.Load(new MpvMediaSource("/tmp/local-video.mkv"));
+        Assert.False(engine.State.IsNetworkStream);
+        Assert.Equal(TimeSpan.Zero, engine.State.BufferedUntil);
+    }
+
+    private static void SendNoneProperty(MpvEngine engine, string name)
+    {
+        var nameBytes = Encoding.UTF8.GetBytes(name + '\0');
+        var namePtr = Marshal.AllocCoTaskMem(nameBytes.Length);
+        var propPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        try
+        {
+            Marshal.Copy(nameBytes, 0, namePtr, nameBytes.Length);
+            Marshal.StructureToPtr(new LibMpvEventProperty(namePtr, LibMpvFormat.None, 0), propPtr, false);
+            engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, propPtr));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(propPtr);
+            Marshal.FreeCoTaskMem(namePtr);
+        }
+    }
+
     private static void SendEvent<T>(MpvEngine engine, LibMpvEventId eventId, T data) where T : struct
     {
         var pointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<T>());

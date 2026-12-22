@@ -141,4 +141,98 @@ public class PlayerTimelineGeometryTests
         Assert.Empty(SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription("0:00 Only one timestamp"));
         Assert.Empty(SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription(null));
     }
+
+    [Fact]
+    public void CalculateBufferedRange_ReturnsNormalizedRangeForNetworkVod()
+    {
+        var range = PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(25),
+            TimeSpan.FromSeconds(60),
+            TimeSpan.FromSeconds(100),
+            hasMedia: true,
+            isNetworkStream: true,
+            isLive: false);
+
+        Assert.NotNull(range);
+        Assert.Equal(0.25, range!.Value.StartFraction, 6);
+        Assert.Equal(0.60, range.Value.EndFraction, 6);
+    }
+
+    [Fact]
+    public void CalculateBufferedRange_SuppressesLocalLiveAndNonPositiveRanges()
+    {
+        var duration = TimeSpan.FromSeconds(100);
+
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), duration,
+            hasMedia: true, isNetworkStream: false, isLive: false));
+
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), duration,
+            hasMedia: true, isNetworkStream: true, isLive: true));
+
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(40), duration,
+            hasMedia: true, isNetworkStream: true, isLive: false));
+
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), TimeSpan.Zero,
+            hasMedia: true, isNetworkStream: true, isLive: false));
+
+        // Fully buffered (exact duration and within EOF tolerance) -> hidden
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(100), duration,
+            hasMedia: true, isNetworkStream: true, isLive: false));
+
+        Assert.Null(PlayerTimelineState.CalculateBufferedRange(
+            TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(99.7), duration,
+            hasMedia: true, isNetworkStream: true, isLive: false));
+    }
+
+    [Fact]
+    public void GetBufferedRange_StaysAnchoredToPlaybackPositionWhileScrubbing()
+    {
+        var state = new PlayerTimelineState();
+        state.UpdatePlaybackState(
+            hasMedia: true,
+            position: TimeSpan.FromSeconds(30),
+            duration: TimeSpan.FromSeconds(100),
+            chapters: [],
+            out _,
+            isLive: false,
+            isPaused: false,
+            isSeekable: true,
+            isLoading: false,
+            bufferedUntil: TimeSpan.FromSeconds(65),
+            isBuffering: false,
+            isNetworkStream: true);
+
+        state.BeginScrub(30);
+        state.UpdateScrub(10);
+
+        // Display position moved to 10s, but buffered range remains anchored at [0.30, 0.65]
+        Assert.Equal(TimeSpan.FromSeconds(10), state.DisplayPosition);
+        var range = state.GetBufferedRange();
+        Assert.NotNull(range);
+        Assert.Equal(0.30, range!.Value.StartFraction, 6);
+        Assert.Equal(0.65, range.Value.EndFraction, 6);
+
+        // Incoming buffer updates while scrubbing still update BufferedUntil
+        state.UpdatePlaybackState(
+            hasMedia: true,
+            position: TimeSpan.FromSeconds(31),
+            duration: TimeSpan.FromSeconds(100),
+            chapters: [],
+            out var accepted,
+            bufferedUntil: TimeSpan.FromSeconds(75));
+
+        Assert.False(accepted);
+        var updatedRange = state.GetBufferedRange();
+        Assert.NotNull(updatedRange);
+        Assert.Equal(0.30, updatedRange!.Value.StartFraction, 6);
+        Assert.Equal(0.75, updatedRange.Value.EndFraction, 6);
+
+        state.Reset();
+        Assert.Null(state.GetBufferedRange());
+    }
 }

@@ -9,6 +9,11 @@ namespace SilverScreen.Player.Timeline;
 public readonly record struct TimelineChapterSegment(double StartFraction, double EndFraction, string Title);
 
 /// <summary>
+///     Normalized buffered media range on the timeline in [0, 1] fraction space.
+/// </summary>
+public readonly record struct TimelineBufferRange(double StartFraction, double EndFraction);
+
+/// <summary>
 ///     Pure timeline state: playback position, scrubbing lifecycle, seek throttling,
 ///     post-seek reconciliation latch, chapter segmentation, and time/delta formatting.
 /// </summary>
@@ -21,6 +26,7 @@ public sealed class PlayerTimelineState(
     public const uint DefaultSeekThrottleIntervalMilliseconds = 120;
     public const long DefaultReconciliationLatchMilliseconds = 400;
     public const double DefaultSeekReconciliationToleranceSeconds = 1.5;
+    public const double FullyBufferedToleranceSeconds = 0.5;
 
     private readonly Func<long> _getTickCount = tickCountProvider ?? (() => Environment.TickCount64);
     private IReadOnlyList<TimelineChapterSegment> _cachedSegments = [new(0.0, 1.0, string.Empty)];
@@ -42,6 +48,9 @@ public sealed class PlayerTimelineState(
     public long LastThrottledSeekTime { get; private set; }
     public bool IsLive { get; private set; }
     public TimeSpan? ExpectedDuration { get; private set; }
+    public TimeSpan BufferedUntil { get; private set; }
+    public bool IsBuffering { get; private set; }
+    public bool IsNetworkStream { get; private set; }
 
     public TimeSpan EffectiveDuration =>
         Duration > TimeSpan.Zero
@@ -116,11 +125,17 @@ public sealed class PlayerTimelineState(
         bool? isLive = null,
         bool? isPaused = null,
         bool? isSeekable = null,
-        bool? isLoading = null)
+        bool? isLoading = null,
+        TimeSpan? bufferedUntil = null,
+        bool? isBuffering = null,
+        bool? isNetworkStream = null)
     {
         HasMedia = hasMedia;
         if (isSeekable is { } seekable) IsSeekable = seekable;
         if (isLoading is { } loading) IsLoading = loading;
+        if (bufferedUntil is { } buffered) BufferedUntil = buffered > TimeSpan.Zero ? buffered : TimeSpan.Zero;
+        if (isBuffering is { } buffering) IsBuffering = buffering;
+        if (isNetworkStream is { } networkStream) IsNetworkStream = networkStream;
 
         if (Duration != duration)
         {
@@ -198,6 +213,9 @@ public sealed class PlayerTimelineState(
         LastThrottledSeekTime = 0;
         IsLive = false;
         ExpectedDuration = null;
+        BufferedUntil = TimeSpan.Zero;
+        IsBuffering = false;
+        IsNetworkStream = false;
         _segmentsDirty = true;
     }
 
@@ -348,6 +366,51 @@ public sealed class PlayerTimelineState(
     {
         if (isLive) return "Live";
         return duration <= TimeSpan.Zero ? "--:--" : FormatTime(duration);
+    }
+
+    public bool IsFullyBuffered => IsFullyBufferedAt(BufferedUntil, EffectiveDuration);
+
+    public TimelineBufferRange? GetBufferedRange()
+    {
+        return CalculateBufferedRange(
+            PlaybackPosition,
+            BufferedUntil,
+            EffectiveDuration,
+            HasMedia,
+            IsNetworkStream,
+            IsLive);
+    }
+
+    public static TimelineBufferRange? CalculateBufferedRange(
+        TimeSpan playbackPosition,
+        TimeSpan bufferedUntil,
+        TimeSpan duration,
+        bool hasMedia,
+        bool isNetworkStream,
+        bool isLive)
+    {
+        if (!hasMedia || !isNetworkStream || isLive || duration <= TimeSpan.Zero || bufferedUntil <= TimeSpan.Zero)
+            return null;
+
+        if (IsFullyBufferedAt(bufferedUntil, duration))
+            return null;
+
+        var startFraction = CalculateProgressFraction(playbackPosition, duration);
+        var endFraction = CalculateProgressFraction(bufferedUntil, duration);
+        if (endFraction <= startFraction)
+            return null;
+
+        return new TimelineBufferRange(startFraction, endFraction);
+    }
+
+    public static bool IsFullyBufferedAt(TimeSpan bufferedUntil, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero || bufferedUntil <= TimeSpan.Zero)
+            return false;
+
+        var remainingSeconds = (duration - bufferedUntil).TotalSeconds;
+        return remainingSeconds <= 0.0 ||
+               (duration.TotalSeconds > 2.0 && remainingSeconds <= FullyBufferedToleranceSeconds);
     }
 
     public static double CalculateProgressFraction(TimeSpan position, TimeSpan duration)
