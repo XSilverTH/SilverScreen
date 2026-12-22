@@ -167,7 +167,12 @@ public sealed partial class EmbeddedPlayerView(
                 InfoPanel.UpdatePointer(x, y, w, h, viewModel.HasMedia);
                 CommentsCue.UpdatePointer(x, y, w, h, Root.ShowSidebar, viewModel.HasMedia);
             },
-            viewModel.SetChromeVisible);
+            viewModel.SetChromeVisible,
+            () =>
+            {
+                InfoPanel.ClearPointer();
+                CommentsCue.ClearPointer();
+            });
 
         // Digit keys: 1-4 page through Stats when open; 1-9 seek to 10%-90% when playing
         var digitKeyController = EventControllerKey.New();

@@ -10,8 +10,6 @@
 menubutton.downloads-header-button > button {
     padding-left: 6px;
     padding-right: 6px;
-    min-width: 34px;
-    min-height: 34px;
 }
 
 .downloads-header-count {

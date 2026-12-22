@@ -17,6 +17,7 @@ internal sealed class PlayerChromeController
     private readonly LifetimeScope _lifetime;
     private readonly Action<bool>? _onControlsVisibilityChanged;
     private readonly Action<double, double>? _onPointerMoved;
+    private readonly Action? _onPointerLeft;
     private readonly Widget _playerControls;
     private readonly Func<bool> _shouldHideCursor;
     private readonly Widget _viewWidget;
@@ -36,7 +37,8 @@ internal sealed class PlayerChromeController
         Func<bool> hasOpenPopover,
         Func<bool> shouldHideCursor,
         Action<double, double>? onPointerMoved = null,
-        Action<bool>? onControlsVisibilityChanged = null)
+        Action<bool>? onControlsVisibilityChanged = null,
+        Action? onPointerLeft = null)
     {
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
@@ -48,6 +50,7 @@ internal sealed class PlayerChromeController
         _shouldHideCursor = shouldHideCursor;
         _onPointerMoved = onPointerMoved;
         _onControlsVisibilityChanged = onControlsVisibilityChanged;
+        _onPointerLeft = onPointerLeft;
         _hiddenCursor = Cursor.NewFromName("none", null);
 
         var motionController = EventControllerMotion.New();
@@ -202,6 +205,9 @@ internal sealed class PlayerChromeController
     private void OnLeave(EventControllerMotion sender, EventArgs args)
     {
         SetCursorHidden(false);
+        _lastPointerX = double.NaN;
+        _lastPointerY = double.NaN;
+        _onPointerLeft?.Invoke();
     }
 
     private void OnPressed(GestureClick sender, GestureClick.PressedSignalArgs args)

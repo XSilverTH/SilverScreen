@@ -189,6 +189,13 @@ public sealed partial class PlayerInfoPanelView(
             StartCueHideTransition();
     }
 
+    public void ClearPointer()
+    {
+        if (!_bottomEdgeActive) return;
+        _bottomEdgeActive = false;
+        StartCueHideTransition();
+    }
+
     private void StartCueShowTransition()
     {
         CancelCueTransition();
