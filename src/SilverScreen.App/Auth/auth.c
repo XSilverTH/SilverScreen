@@ -1,9 +1,116 @@
+#include <dlfcn.h>
 #include <gtk/gtk.h>
-#include <webkit/webkit.h>
-#include <libsoup/soup.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct _WebKitNetworkSession WebKitNetworkSession;
+typedef struct _WebKitCookieManager WebKitCookieManager;
+typedef struct _WebKitWebView WebKitWebView;
+typedef struct _WebKitSettings WebKitSettings;
+typedef struct _SoupCookie SoupCookie;
+
+typedef enum {
+    AUTH_WEBKIT_LOAD_STARTED = 0,
+    AUTH_WEBKIT_LOAD_REDIRECTED = 1,
+    AUTH_WEBKIT_LOAD_COMMITTED = 2,
+    AUTH_WEBKIT_LOAD_FINISHED = 3
+} AuthWebKitLoadEvent;
+
+typedef WebKitNetworkSession *(*FnWebKitNetworkSessionNewEphemeral)(void);
+typedef WebKitCookieManager *(*FnWebKitNetworkSessionGetCookieManager)(WebKitNetworkSession *);
+typedef GType (*FnWebKitWebViewGetType)(void);
+typedef WebKitSettings *(*FnWebKitWebViewGetSettings)(WebKitWebView *);
+typedef void (*FnWebKitSettingsSetUserAgent)(WebKitSettings *, const gchar *);
+typedef void (*FnWebKitWebViewLoadUri)(WebKitWebView *, const gchar *);
+typedef void (*FnWebKitCookieManagerGetCookies)(
+    WebKitCookieManager *, const gchar *, GCancellable *, GAsyncReadyCallback, gpointer);
+typedef GList *(*FnWebKitCookieManagerGetCookiesFinish)(WebKitCookieManager *, GAsyncResult *, GError **);
+
+typedef const char *(*FnSoupCookieGetString)(SoupCookie *);
+typedef gboolean (*FnSoupCookieGetBool)(SoupCookie *);
+typedef GDateTime *(*FnSoupCookieGetExpires)(SoupCookie *);
+typedef void (*FnSoupCookieFree)(SoupCookie *);
+
+typedef struct {
+    FnWebKitNetworkSessionNewEphemeral network_session_new_ephemeral;
+    FnWebKitNetworkSessionGetCookieManager network_session_get_cookie_manager;
+    FnWebKitWebViewGetType web_view_get_type;
+    FnWebKitWebViewGetSettings web_view_get_settings;
+    FnWebKitSettingsSetUserAgent settings_set_user_agent;
+    FnWebKitWebViewLoadUri web_view_load_uri;
+    FnWebKitCookieManagerGetCookies cookie_manager_get_cookies;
+    FnWebKitCookieManagerGetCookiesFinish cookie_manager_get_cookies_finish;
+
+    FnSoupCookieGetString cookie_get_domain;
+    FnSoupCookieGetString cookie_get_name;
+    FnSoupCookieGetString cookie_get_value;
+    FnSoupCookieGetString cookie_get_path;
+    FnSoupCookieGetBool cookie_get_http_only;
+    FnSoupCookieGetBool cookie_get_secure;
+    FnSoupCookieGetExpires cookie_get_expires;
+    FnSoupCookieFree cookie_free;
+} AuthWebKitApi;
+
+static AuthWebKitApi g_api;
+
+static void *dlopen_any(const char *const *names) {
+    for (size_t i = 0; names[i] != NULL; i++) {
+        void *handle = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
+        if (handle != NULL) {
+            return handle;
+        }
+    }
+    return NULL;
+}
+
+static gboolean load_symbol(void *handle, const char *name, void **target) {
+    void *sym = dlsym(handle, name);
+    if (sym == NULL) {
+        fprintf(stderr, "SilverScreen: failed to resolve auth symbol %s: %s\n", name, dlerror());
+        return FALSE;
+    }
+    *target = sym;
+    return TRUE;
+}
+
+static gboolean load_webkit_and_soup(void) {
+    static const char *const webkit_names[] = { "libwebkitgtk-6.0.so.4", "libwebkitgtk-6.0.so", NULL };
+    static const char *const soup_names[] = { "libsoup-3.0.so.0", "libsoup-3.0.so", NULL };
+
+    void *webkit = dlopen_any(webkit_names);
+    if (webkit == NULL) {
+        fprintf(stderr, "SilverScreen: failed to load WebKitGTK 6.0 for authentication worker: %s\n", dlerror());
+        return FALSE;
+    }
+
+    void *soup = dlopen_any(soup_names);
+    if (soup == NULL) {
+        fprintf(stderr, "SilverScreen: failed to load libsoup 3.0 for authentication worker: %s\n", dlerror());
+        return FALSE;
+    }
+
+    if (!load_symbol(webkit, "webkit_network_session_new_ephemeral", (void **)&g_api.network_session_new_ephemeral) ||
+        !load_symbol(webkit, "webkit_network_session_get_cookie_manager", (void **)&g_api.network_session_get_cookie_manager) ||
+        !load_symbol(webkit, "webkit_web_view_get_type", (void **)&g_api.web_view_get_type) ||
+        !load_symbol(webkit, "webkit_web_view_get_settings", (void **)&g_api.web_view_get_settings) ||
+        !load_symbol(webkit, "webkit_settings_set_user_agent", (void **)&g_api.settings_set_user_agent) ||
+        !load_symbol(webkit, "webkit_web_view_load_uri", (void **)&g_api.web_view_load_uri) ||
+        !load_symbol(webkit, "webkit_cookie_manager_get_cookies", (void **)&g_api.cookie_manager_get_cookies) ||
+        !load_symbol(webkit, "webkit_cookie_manager_get_cookies_finish", (void **)&g_api.cookie_manager_get_cookies_finish) ||
+        !load_symbol(soup, "soup_cookie_get_domain", (void **)&g_api.cookie_get_domain) ||
+        !load_symbol(soup, "soup_cookie_get_name", (void **)&g_api.cookie_get_name) ||
+        !load_symbol(soup, "soup_cookie_get_value", (void **)&g_api.cookie_get_value) ||
+        !load_symbol(soup, "soup_cookie_get_path", (void **)&g_api.cookie_get_path) ||
+        !load_symbol(soup, "soup_cookie_get_http_only", (void **)&g_api.cookie_get_http_only) ||
+        !load_symbol(soup, "soup_cookie_get_secure", (void **)&g_api.cookie_get_secure) ||
+        !load_symbol(soup, "soup_cookie_get_expires", (void **)&g_api.cookie_get_expires) ||
+        !load_symbol(soup, "soup_cookie_free", (void **)&g_api.cookie_free)) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
 
 static const char *LOGIN_URI =
     "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F";
@@ -60,7 +167,7 @@ static gboolean on_debounce_timeout(gpointer user_data) {
         return G_SOURCE_REMOVE;
     }
     state->checking = TRUE;
-    webkit_cookie_manager_get_cookies(
+    g_api.cookie_manager_get_cookies(
         state->cookie_manager,
         "https://www.youtube.com/",
         NULL,
@@ -81,8 +188,8 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
     state->checking = FALSE;
 
     GError *error = NULL;
-    GList *cookies = webkit_cookie_manager_get_cookies_finish(
-        WEBKIT_COOKIE_MANAGER(source), result, &error);
+    GList *cookies = g_api.cookie_manager_get_cookies_finish(
+        (WebKitCookieManager *)source, result, &error);
 
     if (error) {
         g_error_free(error);
@@ -98,11 +205,11 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
 
     for (GList *l = cookies; l != NULL; l = l->next) {
         SoupCookie *c = (SoupCookie *)l->data;
-        const char *domain = soup_cookie_get_domain(c);
+        const char *domain = g_api.cookie_get_domain(c);
         if (!is_youtube_domain(domain)) continue;
 
-        const char *name = soup_cookie_get_name(c);
-        const char *value = soup_cookie_get_value(c);
+        const char *name = g_api.cookie_get_name(c);
+        const char *value = g_api.cookie_get_value(c);
         if (!name || !value || value[0] == '\0') continue;
 
         if (is_auth_cookie(name)) has_auth = TRUE;
@@ -114,12 +221,12 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
 
         for (GList *l = cookies; l != NULL; l = l->next) {
             SoupCookie *c = (SoupCookie *)l->data;
-            const char *domain = soup_cookie_get_domain(c);
+            const char *domain = g_api.cookie_get_domain(c);
             if (!is_youtube_domain(domain)) continue;
 
-            const char *name = soup_cookie_get_name(c);
-            const char *value = soup_cookie_get_value(c);
-            const char *path = soup_cookie_get_path(c);
+            const char *name = g_api.cookie_get_name(c);
+            const char *value = g_api.cookie_get_value(c);
+            const char *path = g_api.cookie_get_path(c);
             if (!name || !value || !domain) continue;
 
             if (strpbrk(name, "\t\r\n") || strpbrk(value, "\t\r\n") ||
@@ -129,7 +236,7 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
 
             if (!path || path[0] == '\0') path = "/";
 
-            if (soup_cookie_get_http_only(c)) {
+            if (g_api.cookie_get_http_only(c)) {
                 g_string_append(out, "#HttpOnly_");
             }
             g_string_append(out, domain);
@@ -138,10 +245,10 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
             g_string_append_c(out, '\t');
             g_string_append(out, path);
             g_string_append_c(out, '\t');
-            g_string_append(out, soup_cookie_get_secure(c) ? "TRUE" : "FALSE");
+            g_string_append(out, g_api.cookie_get_secure(c) ? "TRUE" : "FALSE");
             g_string_append_c(out, '\t');
 
-            GDateTime *expires = soup_cookie_get_expires(c);
+            GDateTime *expires = g_api.cookie_get_expires(c);
             gint64 exp_unix = expires ? g_date_time_to_unix(expires) : 0;
             if (exp_unix < 0) exp_unix = 0;
             g_string_append_printf(out, "%" G_GINT64_FORMAT "\t", exp_unix);
@@ -155,11 +262,11 @@ static void on_get_cookies_finish(GObject *source, GAsyncResult *result, gpointe
         fputs(out->str, stdout);
         fflush(stdout);
         g_string_free(out, TRUE);
-        g_list_free_full(cookies, (GDestroyNotify)soup_cookie_free);
+        g_list_free_full(cookies, (GDestroyNotify)g_api.cookie_free);
         exit(0);
     }
 
-    g_list_free_full(cookies, (GDestroyNotify)soup_cookie_free);
+    g_list_free_full(cookies, (GDestroyNotify)g_api.cookie_free);
 
     if (has_auth && !has_companion && !state->load_finished) {
         schedule_cookie_check(state, 500);
@@ -175,13 +282,13 @@ static void on_cookie_changed(WebKitCookieManager *cm, gpointer user_data) {
     schedule_cookie_check(state, 150);
 }
 
-static void on_load_changed(WebKitWebView *wv, WebKitLoadEvent event, gpointer user_data) {
+static void on_load_changed(WebKitWebView *wv, AuthWebKitLoadEvent event, gpointer user_data) {
     (void)wv;
     AuthState *state = (AuthState *)user_data;
-    if (event == WEBKIT_LOAD_FINISHED) {
+    if (event == AUTH_WEBKIT_LOAD_FINISHED) {
         state->load_finished = TRUE;
         schedule_cookie_check(state, 100);
-    } else if (event == WEBKIT_LOAD_STARTED) {
+    } else if (event == AUTH_WEBKIT_LOAD_STARTED) {
         state->load_finished = FALSE;
     }
 }
@@ -211,6 +318,10 @@ static gboolean on_key_pressed(
 }
 
 int run_auth_helper(void) {
+    if (!load_webkit_and_soup()) {
+        return 1;
+    }
+
     if (!gtk_init_check()) {
         fprintf(stderr, "SilverScreen: failed to initialize GTK for authentication worker\n");
         return 1;
@@ -220,16 +331,16 @@ int run_auth_helper(void) {
     gtk_window_set_title(GTK_WINDOW(window), "Sign in to YouTube");
     gtk_window_set_default_size(GTK_WINDOW(window), 960, 720);
 
-    WebKitNetworkSession *session = webkit_network_session_new_ephemeral();
-    WebKitCookieManager *cookie_manager = webkit_network_session_get_cookie_manager(session);
-    WebKitWebView *web_view = WEBKIT_WEB_VIEW(
-        g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", session, NULL));
+    WebKitNetworkSession *session = g_api.network_session_new_ephemeral();
+    WebKitCookieManager *cookie_manager = g_api.network_session_get_cookie_manager(session);
+    WebKitWebView *web_view = (WebKitWebView *)
+        g_object_new(g_api.web_view_get_type(), "network-session", session, NULL);
 
     gtk_widget_set_hexpand(GTK_WIDGET(web_view), TRUE);
     gtk_widget_set_vexpand(GTK_WIDGET(web_view), TRUE);
 
-    WebKitSettings *settings = webkit_web_view_get_settings(web_view);
-    webkit_settings_set_user_agent(settings, USER_AGENT);
+    WebKitSettings *settings = g_api.web_view_get_settings(web_view);
+    g_api.settings_set_user_agent(settings, USER_AGENT);
 
     gtk_window_set_child(GTK_WINDOW(window), GTK_WIDGET(web_view));
 
@@ -246,7 +357,7 @@ int run_auth_helper(void) {
     g_signal_connect(cookie_manager, "changed", G_CALLBACK(on_cookie_changed), state);
     g_signal_connect(web_view, "load-changed", G_CALLBACK(on_load_changed), state);
 
-    webkit_web_view_load_uri(web_view, LOGIN_URI);
+    g_api.web_view_load_uri(web_view, LOGIN_URI);
     gtk_window_present(GTK_WINDOW(window));
 
     GMainLoop *loop = g_main_loop_new(NULL, FALSE);

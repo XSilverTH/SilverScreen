@@ -123,6 +123,7 @@ public sealed class CommentsViewModel(
         _expandedCommentIds.Clear();
         _expandedTextCommentIds.Clear();
         _cachedRowStates.Clear();
+        _comments.Clear();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -144,6 +145,7 @@ public sealed class CommentsViewModel(
         ClearComments();
         if (_videoId is null)
         {
+            _comments.Clear();
             Publish(CommentsViewStatus.Unavailable, string.Empty);
             return;
         }

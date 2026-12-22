@@ -129,6 +129,7 @@ public sealed partial class SubscriptionsChannelPillView(
         BindingLifetime.OnRetire(() =>
         {
             DetachContextMenu();
+            AvatarPicture.SetPaintable(null);
             AvatarStack.VisibleChildName = MediaStackState.Loading;
             SetSelected(false);
             NameLabel.SetText(string.Empty);

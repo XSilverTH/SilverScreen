@@ -185,6 +185,21 @@ public sealed class CommentsViewModelTests
     }
 
     [Fact]
+    public void SetVideo_TransitioningToNull_ClearsUnderlyingCommentService()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+
+        viewModel.SetVideo("aaaaaaaaaaa");
+        Assert.Single(service.Requests);
+        Assert.Equal(0, service.ClearCallCount);
+
+        viewModel.SetVideo(null);
+        Assert.Equal(CommentsViewStatus.Unavailable, viewModel.State.Status);
+        Assert.Equal(1, service.ClearCallCount);
+    }
+
+    [Fact]
     public void SetVideo_WithSameVideoId_DoesNotDuplicateRequest()
     {
         var service = new ControlledCommentService();
@@ -853,6 +868,10 @@ public sealed class CommentsViewModelTests
             ReplyRequests.Add(pending);
             return pending.Completion.Task;
         }
+
+        public int ClearCallCount { get; private set; }
+
+        public void Clear() => ClearCallCount++;
 
         public Task<YouTubeCommentTranslationResult> TranslateCommentAsync(
             string commentId,

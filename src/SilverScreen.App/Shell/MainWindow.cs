@@ -28,9 +28,12 @@ public sealed partial class MainWindow(
     : Window<ApplicationWindow>
 {
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
+    private readonly SemaphoreSlim _playerLifecycleGate = new(1, 1);
     private EmbeddedPlayerView? _embeddedPlayer;
+    private bool _playerSessionWasActive;
     private NavigationController? _navigationController;
     private bool _queueSidebarOpen;
+    private bool _shellQueueWired;
     private Toasts? _toasts;
 
     protected override void OnInitialized()
@@ -44,17 +47,9 @@ public sealed partial class MainWindow(
 
         TrackWindowState(windowStateStore, "main", WindowStateOptions.WithoutFullscreen);
 
-        // 2. Composed Queue sidebar & HeaderBar wiring
+        // 2. Composed Queue sidebar (lazily mounted on first open) & HeaderBar wiring
         if (QueueViewHost.MountedView is QueueView queueView)
-        {
-            queueView.CloseRequested += OnQueueCloseRequested;
-            queueView.PlayFailed += OnQueuePlayFailed;
-            Lifetime.OnRetire(() =>
-            {
-                queueView.CloseRequested -= OnQueueCloseRequested;
-                queueView.PlayFailed -= OnQueuePlayFailed;
-            });
-        }
+            WireShellQueueView(queueView);
 
         if (HeaderBarHost.MountedView is ShellHeaderBarView headerBar)
         {
@@ -74,6 +69,8 @@ public sealed partial class MainWindow(
         SignalHandler<Object, Object.NotifySignalArgs> onSplitNotify = (_, _) =>
         {
             _queueSidebarOpen = QueueSplitView.ShowSidebar;
+            if (_queueSidebarOpen)
+                EnsureShellQueueViewLoadedAsync().FireAndForget(Logger);
             if (!Actions.TryGetAction("toggle-queue", out var action) || action is null) return;
             using var state = Variant.NewBoolean(_queueSidebarOpen);
             action.SetState(state);
@@ -82,9 +79,16 @@ public sealed partial class MainWindow(
         Lifetime.OnRetire(() => Object.NotifySignal.Disconnect(QueueSplitView, onSplitNotify));
 
         // 3. Navigation: Adw.NavigationView (NavigationController) + ShellPrimaryView (DestinationSelector)
-        _navigationController = ShellNavigationView.CreateNavigation(Context, new NavigationOptions());
+        _navigationController = ShellNavigationView.CreateNavigation(
+            Context,
+            new NavigationOptions { DestinationCacheLimit = 2 });
         playerPresenter.Bind(EnsureEmbeddedPlayerAsync, Context.Dispatcher);
-        Lifetime.OnRetire(playerPresenter.Detach);
+        playerPresenter.PlaybackStateChanged += OnPlayerPlaybackStateChanged;
+        Lifetime.OnRetire(() =>
+        {
+            playerPresenter.PlaybackStateChanged -= OnPlayerPlaybackStateChanged;
+            playerPresenter.Detach();
+        });
 
         ViewAsync.Run(async ct =>
         {
@@ -262,18 +266,98 @@ public sealed partial class MainWindow(
             header.OpenSearch();
     }
 
+    private async Task EnsureShellQueueViewLoadedAsync()
+    {
+        if (IsRetired || _shellQueueWired)
+            return;
+
+        var queueView = QueueViewHost.MountedView as QueueView ?? await QueueViewHost.LoadAsync();
+        if (IsRetired || _shellQueueWired)
+            return;
+
+        WireShellQueueView(queueView);
+    }
+
+    private void WireShellQueueView(QueueView queueView)
+    {
+        if (_shellQueueWired)
+            return;
+
+        _shellQueueWired = true;
+        queueView.CloseRequested += OnQueueCloseRequested;
+        queueView.PlayFailed += OnQueuePlayFailed;
+        Lifetime.OnRetire(() =>
+        {
+            queueView.CloseRequested -= OnQueueCloseRequested;
+            queueView.PlayFailed -= OnQueuePlayFailed;
+        });
+    }
+
     private async Task<EmbeddedPlayerView?> EnsureEmbeddedPlayerAsync()
     {
         if (IsRetired)
             return null;
 
-        if (_embeddedPlayer is not null)
-            return _embeddedPlayer;
+        await _playerLifecycleGate.WaitAsync();
+        try
+        {
+            if (IsRetired)
+                return null;
 
-        var mounted = await EmbeddedPlayerHost.LoadAsync();
-        _embeddedPlayer = mounted;
-        playerPresenter.Attach(mounted);
-        return mounted;
+            if (_embeddedPlayer is not null)
+                return _embeddedPlayer;
+
+            var mounted = await EmbeddedPlayerHost.LoadAsync();
+            _embeddedPlayer = mounted;
+            playerPresenter.Attach(mounted);
+            return mounted;
+        }
+        finally
+        {
+            _playerLifecycleGate.Release();
+        }
+    }
+
+    private async Task UnloadIdleEmbeddedPlayerAsync()
+    {
+        if (IsRetired || !_playerSessionWasActive || navigator.IsInPlayer ||
+            _embeddedPlayer is null or { HasActiveSession: true })
+            return;
+
+        await _playerLifecycleGate.WaitAsync();
+        try
+        {
+            if (IsRetired || !_playerSessionWasActive || navigator.IsInPlayer ||
+                _embeddedPlayer is null or { HasActiveSession: true })
+                return;
+
+            _embeddedPlayer = null;
+            _playerSessionWasActive = false;
+            playerPresenter.DetachView();
+            await EmbeddedPlayerHost.ClearAsync();
+            NativeMemoryTrimmer.RequestTrim(collectManaged: true, force: true);
+        }
+        finally
+        {
+            _playerLifecycleGate.Release();
+        }
+    }
+
+    private void OnPlayerPlaybackStateChanged(object? sender, EventArgs e)
+    {
+        if (IsRetired || _embeddedPlayer is null)
+            return;
+
+        if (_embeddedPlayer.HasActiveSession)
+        {
+            _playerSessionWasActive = true;
+            return;
+        }
+
+        if (!_playerSessionWasActive || navigator.IsInPlayer)
+            return;
+
+        ViewAsync.Post(() => UnloadIdleEmbeddedPlayerAsync().FireAndForget(Logger));
     }
 
     private async Task SetPlayerVisibleAsync(bool visible)
@@ -283,6 +367,7 @@ public sealed partial class MainWindow(
 
         if (visible)
         {
+            _playerSessionWasActive = true;
             ViewShortcuts.Remove("shell-escape-back");
             var player = await EnsureEmbeddedPlayerAsync();
             MainStack.VisibleChildName = "player";
@@ -296,6 +381,8 @@ public sealed partial class MainWindow(
             MainStack.VisibleChildName = "shell";
             Root.Unfullscreen();
             EnableShellEscapeShortcut();
+            if (_embeddedPlayer is { HasActiveSession: false })
+                await UnloadIdleEmbeddedPlayerAsync();
         }
     }
 

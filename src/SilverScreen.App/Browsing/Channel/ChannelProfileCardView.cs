@@ -30,6 +30,8 @@ public sealed partial class ChannelProfileCardView(
                 if (!IsRetired)
                     MediaStackState.Apply(ChannelAvatarStack, state, ChannelAvatarPicture.Paintable is not null);
             });
+
+        BindingLifetime.OnRetire(() => ChannelAvatarPicture.SetPaintable(null));
     }
 
     private void Render(ChannelViewState state)

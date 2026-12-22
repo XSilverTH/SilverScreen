@@ -3,6 +3,7 @@ using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 
@@ -16,11 +17,11 @@ public sealed partial class VideoCardThumbnailView(
 {
     private const int CardWidth = 336, ThumbnailHeight = 189;
     private static readonly ILogger Logger = Log.ForContext<VideoCardThumbnailView>();
-    private static readonly int MaxConcurrentDecodes = Math.Clamp(Environment.ProcessorCount, 4, 8);
-    private static readonly SemaphoreSlim DecodeSemaphore = new(MaxConcurrentDecodes, MaxConcurrentDecodes);
+    private readonly NativeMemoryPressure _texturePressure = new();
 
     protected override void OnInitialized()
     {
+        Lifetime.OnRetire(_texturePressure.Dispose);
         if (library is null) return;
         library.LibraryChanged += OnLibraryChanged;
         Lifetime.OnRetire(() => library.LibraryChanged -= OnLibraryChanged);
@@ -47,11 +48,16 @@ public sealed partial class VideoCardThumbnailView(
             .OnStateChanged(state =>
             {
                 if (!IsRetired)
+                {
+                    _texturePressure.Track(ImagePixbufLoader.EstimateTextureBytes(ThumbnailPicture.Paintable));
                     MediaStackState.Apply(ThumbnailStack, state, ThumbnailPicture.Paintable is not null);
+                }
             });
 
         BindingLifetime.OnRetire(() =>
         {
+            ThumbnailPicture.SetPaintable(null);
+            _texturePressure.Release();
             ThumbnailStack.VisibleChildName = MediaStackState.Loading;
             Duration.SetText(string.Empty);
             WatchedProgress.SetVisible(false);
@@ -73,7 +79,7 @@ public sealed partial class VideoCardThumbnailView(
             }
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                localThumbPath, CardWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
+                localThumbPath, CardWidth, ThumbnailHeight, ct).ConfigureAwait(false);
             return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)

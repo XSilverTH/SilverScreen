@@ -37,7 +37,21 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
         if (_disposed)
             return;
         _disposed = true;
+        Clear();
         _requestGate.Dispose();
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _videoId = null;
+            _threadContinuation = null;
+            _replyContinuationsByParentId.Clear();
+            _loadedComments.Clear();
+            _loadedCommentIds.Clear();
+            _apiComments.Clear();
+        }
     }
 
     public async Task<YouTubeCommentsResult> LoadFirstPageAsync(

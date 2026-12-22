@@ -27,6 +27,7 @@ namespace SilverScreen.Player;
 internal interface IEmbeddedPlayerPresenter
 {
     bool HasMedia { get; }
+    bool HasActiveSession { get; }
     bool IsPaused { get; }
     bool IsEnded { get; }
     Task<string> PresentAsync(PlaybackRequest request);
@@ -50,6 +51,7 @@ public sealed partial class EmbeddedPlayerView(
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
     private PlayerChromeController? _chrome;
     private Func<Window?>? _hostWindowProvider;
+    private bool _playerQueueWired;
 
     private PlayerSurfaceView Surface => (PlayerSurfaceView)SurfaceHost.MountedView!;
     private PlayerHeaderBarView HeaderBar => (PlayerHeaderBarView)HeaderBarHost.MountedView!;
@@ -58,9 +60,12 @@ public sealed partial class EmbeddedPlayerView(
     private PlayerStatsView Stats => (PlayerStatsView)StatsHost.MountedView!;
     private PlayerInfoPanelView InfoPanel => (PlayerInfoPanelView)InfoPanelHost.MountedView!;
     private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
-    private QueueView PlayerQueue => (QueueView)PlayerQueueSidebarHost.MountedView!;
 
     public bool HasMedia => viewModel.HasMedia;
+    public bool HasActiveSession => viewModel.HasMedia ||
+                                    viewModel.CurrentVideo is not null ||
+                                    viewModel.Loading.IsLoading ||
+                                    viewModel.Error is not null;
     public bool IsPaused => viewModel.IsPaused;
     public bool IsEnded => viewModel.IsEnded;
 
@@ -138,8 +143,8 @@ public sealed partial class EmbeddedPlayerView(
         hostAccessor.GetWindow = _hostWindowProvider;
 
         var surface = Surface;
-        PlayerQueue.TrackJumpRequested = viewModel.PlayPlaylistIndex;
-        PlayerQueue.CloseRequested += (_, _) => viewModel.SetQueueOpen(false);
+        if (PlayerQueueSidebarHost.MountedView is QueueView existingQueue)
+            WirePlayerQueueView(existingQueue);
         surface.DoubleClicked += OnSurfaceDoubleClicked;
 
         // Mount the bottom-edge info cue separately from the full-screen InfoPanel backdrop
@@ -193,6 +198,8 @@ public sealed partial class EmbeddedPlayerView(
         });
         bindings.Observe(static vm => vm.IsQueueOpen, open =>
         {
+            if (open)
+                EnsurePlayerQueueLoadedAsync().FireAndForget(Logger);
             if (PlayerQueueSplitView.ShowSidebar != open)
                 PlayerQueueSplitView.ShowSidebar = open;
         });
@@ -589,7 +596,34 @@ public sealed partial class EmbeddedPlayerView(
 
     private void OnQueueSidebarToggled()
     {
+        if (PlayerQueueSplitView.ShowSidebar)
+            EnsurePlayerQueueLoadedAsync().FireAndForget(Logger);
         viewModel.SetQueueOpen(PlayerQueueSplitView.ShowSidebar);
+    }
+
+    private async Task EnsurePlayerQueueLoadedAsync()
+    {
+        if (IsRetired || _playerQueueWired)
+            return;
+
+        var queueView = PlayerQueueSidebarHost.MountedView as QueueView
+                        ?? await PlayerQueueSidebarHost.LoadAsync();
+        if (IsRetired || _playerQueueWired)
+            return;
+
+        WirePlayerQueueView(queueView);
+    }
+
+    private void WirePlayerQueueView(QueueView queueView)
+    {
+        if (_playerQueueWired)
+            return;
+
+        _playerQueueWired = true;
+        queueView.TrackJumpRequested = viewModel.PlayPlaylistIndex;
+        EventHandler onClose = (_, _) => viewModel.SetQueueOpen(false);
+        queueView.CloseRequested += onClose;
+        Lifetime.OnRetire(() => queueView.CloseRequested -= onClose);
     }
 
     private void OpenExternalLink(string url)

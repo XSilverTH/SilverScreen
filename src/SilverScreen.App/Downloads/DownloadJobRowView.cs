@@ -72,6 +72,12 @@ public sealed partial class DownloadJobRowView(
                 if (!IsRetired)
                     MediaStackState.Apply(ThumbStack, state, ThumbPicture.Paintable is not null);
             });
+
+        BindingLifetime.OnRetire(() =>
+        {
+            ThumbPicture.SetPaintable(null);
+            ThumbStack.VisibleChildName = MediaStackState.Loading;
+        });
     }
 
     private void ApplyStatusStyling(DownloadJobStatus status)

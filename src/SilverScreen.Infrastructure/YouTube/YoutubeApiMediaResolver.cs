@@ -20,7 +20,7 @@ namespace SilverScreen.Infrastructure.YouTube;
 /// </summary>
 public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 {
-    private const int MaxCachedEntries = 50;
+    private const int MaxCachedEntries = 20;
     private const int MaxPreloadCount = 5;
     private const int MaxConcurrentPreloads = 2;
     private static readonly TimeSpan ExpirySafetyMargin = TimeSpan.FromSeconds(30);

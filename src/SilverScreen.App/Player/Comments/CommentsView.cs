@@ -79,6 +79,7 @@ public sealed partial class CommentsView(
     private static readonly ILogger Logger = Log.ForContext<CommentsView>();
 
     private CollectionModel<CommentRowState, string>? _commentsModel;
+    private bool _isSidebarVisible;
     private IReadOnlyList<CommentRowState>? _lastVisibleComments;
     private bool _pendingStickyCollapseUpdate;
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
@@ -150,6 +151,7 @@ public sealed partial class CommentsView(
 
         if (playerViewModel is not null)
         {
+            _isSidebarVisible = playerViewModel.IsCommentsOpen;
             var playerBindings = ViewBindings.For(playerViewModel);
             playerBindings.Observe(static vm => vm.CurrentVideo, video =>
             {
@@ -159,8 +161,21 @@ public sealed partial class CommentsView(
             });
             playerBindings.Observe(static vm => vm.IsCommentsOpen, open =>
             {
-                if (open) viewModel.EnsureLoaded();
+                _isSidebarVisible = open;
+                if (open)
+                {
+                    viewModel.EnsureLoaded();
+                    SyncVisibleRows();
+                }
+                else
+                {
+                    ClearMountedRows();
+                }
             });
+        }
+        else
+        {
+            _isSidebarVisible = true;
         }
     }
 
@@ -181,7 +196,7 @@ public sealed partial class CommentsView(
 
     private void OnScrollValueChanged(Adjustment sender, EventArgs args)
     {
-        if (IsRetired)
+        if (IsRetired || !_isSidebarVisible)
             return;
 
         ScheduleStickyCollapseUpdate();
@@ -356,12 +371,10 @@ public sealed partial class CommentsView(
         if (state.Status is CommentsViewStatus.Unavailable or CommentsViewStatus.Loading)
             rowContext.ClearMarkupCache();
 
-        if (!ReferenceEquals(_lastVisibleComments, state.VisibleComments))
-        {
-            _lastVisibleComments = state.VisibleComments;
-            _commentsModel?.SetItems(state.VisibleComments);
-            ScheduleStickyCollapseUpdate();
-        }
+        if (_isSidebarVisible)
+            SyncVisibleRows();
+        else if (_lastVisibleComments is { Count: > 0 })
+            ClearMountedRows();
 
         CommentsComposerText.Sensitive = !state.IsPostingComment;
         CommentsComposerSubmitStack.VisibleChildName = state.IsPostingComment ? "loading" : "idle";
@@ -398,5 +411,22 @@ public sealed partial class CommentsView(
                 CommentsStack.VisibleChildName = "list";
                 break;
         }
+    }
+
+    private void SyncVisibleRows()
+    {
+        if (ReferenceEquals(_lastVisibleComments, _state.VisibleComments))
+            return;
+
+        _lastVisibleComments = _state.VisibleComments;
+        _commentsModel?.SetItems(_state.VisibleComments);
+        ScheduleStickyCollapseUpdate();
+    }
+
+    private void ClearMountedRows()
+    {
+        _lastVisibleComments = null;
+        _commentsModel?.SetItems([]);
+        rowContext.ClearMarkupCache();
     }
 }

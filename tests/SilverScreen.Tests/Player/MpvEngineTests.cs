@@ -135,15 +135,20 @@ public sealed class MpvEngineTests
                   native.FlagProperties.Contains(("pause", true)),
             TimeSpan.FromSeconds(2)));
         // Selected subtitle is loaded immediately; unselected subtitles are deferred until chosen.
-        Assert.Contains("async|sub-add|https://cdn.example.com/en.vtt|select|English|en", native.Commands);
         Assert.DoesNotContain("async|sub-add|https://cdn.example.com/fr.vtt|auto|French|fr", native.Commands);
+        Assert.Contains("async|sub-add|https://cdn.example.com/en.vtt|select|English|en", native.Commands);
+        Assert.Contains(("volume", 65.0), native.DoubleProperties);
+        Assert.Contains(("speed", 1.5), native.DoubleProperties);
+
+        // Deferred unselected subtitles remain visible in track state and load lazily on selection
         var deferredFrench = Assert.Single(engine.State.SubtitleTracks, t => t.Language == "fr");
+        Assert.True(deferredFrench.Id < 0);
+        Assert.False(deferredFrench.IsSelected);
+
         engine.SelectSubtitleTrack(deferredFrench.Id);
         Assert.True(SpinWait.SpinUntil(
             () => native.Commands.Contains("async|sub-add|https://cdn.example.com/fr.vtt|select|French|fr"),
             TimeSpan.FromSeconds(2)));
-        Assert.Contains(("volume", 65.0), native.DoubleProperties);
-        Assert.Contains(("speed", 1.5), native.DoubleProperties);
     }
 
     [Fact]

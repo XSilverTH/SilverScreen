@@ -21,6 +21,8 @@ using ApplicationMetadata = SilverScreen.Shell.ApplicationMetadata;
 if (args.Length > 0 && args.Contains("--auth"))
     return RunAuthHelper();
 
+NativeMemoryTrimmer.ConfigureNativeAllocator();
+
 var applicationConfiguration = ApplicationConfiguration.FromEnvironment();
 ConfigureLogging(applicationConfiguration);
 

@@ -631,7 +631,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
         var selected = SubtitleTracks.FirstOrDefault(t => t.Id == trackId);
         var prefs = _dependencies.Preferences.GetPreferences();
-        var updated = trackId <= 0 || selected is null
+        var updated = trackId == 0 || selected is null
             ? prefs with { SubtitlesEnabled = false }
             : prefs with { SubtitlesEnabled = true, PreferredSubtitleLanguage = selected.Language };
 

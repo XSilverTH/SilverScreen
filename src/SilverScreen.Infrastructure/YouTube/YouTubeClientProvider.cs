@@ -20,13 +20,13 @@ public interface IYouTubeClientProvider
 /// <summary>
 ///     Creates and caches YoutubeAPI clients by session-cookie hash. A new session gets a new client, while
 ///     requests sharing the same session reuse the client's bootstrapped InnerTube connection.
-///     At most two clients are cached (least-recently-used eviction); evicted clients are disposed.
+///     Only the active session's client is retained; switching sessions immediately evicts and disposes the previous client.
 ///     Cache keys are SHA256 hashes of the cookie content: raw cookies never appear as keys or in logs,
 ///     and only a truncated hash prefix is logged for diagnostics.
 /// </summary>
 public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
 {
-    private const int MaxCachedClients = 2;
+    private const int MaxCachedClients = 1;
     private const int LoggedHashPrefixLength = 12;
 
     private static readonly HashSet<string> DiagnosticCookieNames =

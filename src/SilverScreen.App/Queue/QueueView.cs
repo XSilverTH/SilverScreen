@@ -17,7 +17,7 @@ public sealed class QueueRowCoordinator
     public Action<Guid>? RemoveRequested { get; set; }
 }
 
-[View(Composable = true)]
+[View(Composable = true, Lazy = true)]
 public sealed partial class QueueView(
     QueueViewModel viewModel,
     QueueRowCoordinator rowCoordinator)
