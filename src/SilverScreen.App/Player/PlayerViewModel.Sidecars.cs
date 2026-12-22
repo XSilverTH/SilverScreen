@@ -592,17 +592,17 @@ public sealed partial class PlayerViewModel
             var offlineQuality = localEntry.MediaMode == DownloadMediaMode.AudioOnly
                 ? "Audio"
                 : localEntry.QualityLabel;
-            options.Add(new QualityOption(offlineQuality, $"{offlineQuality} (Offline)", true));
+            options.Add(new QualityOption(offlineQuality, offlineQuality, true));
 
             if (tracks.Count > 0)
             {
-                options.Add(new QualityOption("Best", "Best (Online)", false));
+                options.Add(new QualityOption("Best", "Best", false));
                 foreach (var q in tracks)
                 {
                     if (options.Any(o =>
                             !o.IsOffline && string.Equals(o.Quality, q, StringComparison.OrdinalIgnoreCase)))
                         continue;
-                    options.Add(new QualityOption(q, $"{q} (Online)", false));
+                    options.Add(new QualityOption(q, q, false));
                 }
             }
         }

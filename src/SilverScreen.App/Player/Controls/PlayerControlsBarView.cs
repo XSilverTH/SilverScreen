@@ -44,6 +44,8 @@ public sealed partial class PlayerControlsBarView(
 
     protected override void OnInitialized()
     {
+        ConfigureQualityDropdownFactory();
+
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.CurrentVideo, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.VideoDetails, _ => ApplyMetadata());
@@ -195,6 +197,54 @@ public sealed partial class PlayerControlsBarView(
         {
             _suppressSpeedNotification = false;
         }
+    }
+
+    private void ConfigureQualityDropdownFactory()
+    {
+        var factory = SignalListItemFactory.New();
+        factory.OnSetup += OnQualityItemSetup;
+        factory.OnBind += OnQualityItemBind;
+        PlayerQualityDropdown.SetFactory(factory);
+    }
+
+    private static void OnQualityItemSetup(object? sender, SignalListItemFactory.SetupSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem)
+            return;
+
+        var row = Box.New(Orientation.Horizontal, 6);
+        row.SetValign(Align.Center);
+
+        var downloadedIcon = Image.NewFromIconName("folder-download-symbolic");
+        downloadedIcon.SetPixelSize(16);
+        downloadedIcon.SetValign(Align.Center);
+        downloadedIcon.AccessibleRole = AccessibleRole.Presentation;
+        downloadedIcon.SetVisible(false);
+
+        var label = Label.New(string.Empty);
+        label.SetXalign(0);
+
+        row.Append(downloadedIcon);
+        row.Append(label);
+        listItem.SetChild(row);
+    }
+
+    private void OnQualityItemBind(object? sender, SignalListItemFactory.BindSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem ||
+            listItem.GetChild() is not Box row ||
+            row.GetFirstChild() is not Image downloadedIcon ||
+            row.GetLastChild() is not Label label)
+            return;
+
+        var text = (listItem.GetItem() as StringObject)?.GetString() ?? string.Empty;
+        var position = listItem.GetPosition();
+        var options = viewModel.QualityOptions;
+        var isDownloaded = position < (uint)options.Count && options[(int)position].IsOffline;
+
+        label.SetLabel(text);
+        downloadedIcon.SetVisible(isDownloaded);
+        listItem.SetAccessibleLabel(isDownloaded ? $"{text} (Downloaded)" : text);
     }
 
     private void ApplyQualityOptions()
