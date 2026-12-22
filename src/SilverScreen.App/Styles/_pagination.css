@@ -1,7 +1,7 @@
 /* Infinite pagination feedback */
 
 .pagination-loading-pill {
-    background-color: #25262b;
+    background-color: @card_bg_color;
     border: 1px solid alpha(@borders, 0.6);
     border-radius: 20px;
     box-shadow: 0 2px 6px 0 alpha(@shade_color, 0.12);
@@ -11,10 +11,10 @@
 
 .pagination-loading-pill,
 .pagination-loading-pill label {
-    color: #ffffff;
+    color: @window_fg_color;
 }
 
 .pagination-loading-pill:hover {
-    background-color: #25262b;
+    background-color: mix(@card_bg_color, @window_fg_color, 0.05);
     border-color: alpha(@borders, 0.9);
 }
