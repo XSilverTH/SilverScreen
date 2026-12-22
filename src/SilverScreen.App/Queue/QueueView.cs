@@ -28,14 +28,20 @@ public sealed partial class QueueView(
 
     private CollectionModel<QueueItem, Guid>? _queueModel;
     private Action<int>? _trackJumpRequested;
+    private bool _isQueuePlaybackActive;
 
     public Action<int>? TrackJumpRequested
     {
+        set => _trackJumpRequested = value;
+    }
+
+    public bool IsQueuePlaybackActive
+    {
         set
         {
-            _trackJumpRequested = value;
+            _isQueuePlaybackActive = value;
             if (IsInitialized)
-                QueueFooter.Visible = viewModel.State.IsVisible && value is null;
+                QueueFooter.Visible = viewModel.State.IsVisible && !value;
         }
     }
 
@@ -158,7 +164,7 @@ public sealed partial class QueueView(
 
         QueueEmptyPage.Visible = !state.IsVisible;
         QueueScrolledWindow.Visible = state.IsVisible;
-        QueueFooter.Visible = state.IsVisible && _trackJumpRequested is null;
+        QueueFooter.Visible = state.IsVisible && !_isQueuePlaybackActive;
         QueueDownloadButton.Visible =
             state.IsVisible && viewModel.Downloads is not null && viewModel.Preferences is not null;
         QueuePlayButton.Sensitive = state.CanPlay;

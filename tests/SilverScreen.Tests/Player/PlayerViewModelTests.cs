@@ -50,7 +50,7 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task PresentAsync_StartsPlaybackSyncsQueueAndLeasesCookieFile()
+    public async Task PresentAsync_StartsPlaybackWithoutModifyingQueueAndLeasesCookieFile()
     {
         const string cookiePath = "/tmp/test-cookies.txt";
         var cookieDisposed = false;
@@ -65,9 +65,11 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Equal("Opening embedded player.", status);
         Assert.Equal(v2, _vm.CurrentVideo);
         Assert.Equal(1, _vm.CurrentPlaylistIndex);
-        Assert.Equal(2, _queue.Items.Count);
+        Assert.Empty(_queue.Items);
         Assert.Equal(cookiePath, _vm.CookieFilePath);
         Assert.True(_vm.Queue.HasMultiple);
+        Assert.False(_vm.Queue.IsQueuePlayback);
+        Assert.Equal(-1, _vm.Queue.CurrentIndex);
         Assert.True(_vm.Queue.CanGoPrevious);
         Assert.False(_vm.Queue.CanGoNext);
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
@@ -76,6 +78,103 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Null(_vm.CookieFilePath);
         Assert.True(cookieDisposed);
         Assert.Null(_vm.CurrentVideo);
+    }
+
+    [Fact]
+    public async Task PresentAsync_StandaloneVideo_PreservesExistingWatchQueue()
+    {
+        var q1 = CreateVideo("dQw4w9WgXcQ", "Queued 1");
+        var q2 = CreateVideo("abc123_X-yZ", "Queued 2");
+        var q3 = CreateVideo("M7lc1UVf-VE", "Queued 3");
+        var standalone = CreateVideo("9bZkp7q19f0", "Standalone");
+        _queue.Add(q1);
+        _queue.Add(q2);
+        _queue.Add(q3);
+
+        var status = await _vm.PresentAsync(new PlaybackRequest([standalone]));
+
+        Assert.Equal("Opening embedded player.", status);
+        Assert.Equal(standalone, _vm.CurrentVideo);
+        Assert.Equal([q1.Id, q2.Id, q3.Id], _queue.Items.Select(static i => i.Video.Id));
+        Assert.False(_vm.Queue.IsQueuePlayback);
+        Assert.Equal(-1, _vm.Queue.CurrentIndex);
+        Assert.Equal(3, _vm.Queue.QueueItemCount);
+        Assert.True(_vm.Queue.HasQueueItems);
+        Assert.False(_vm.Queue.HasMultiple);
+        Assert.False(_vm.Queue.CanGoPrevious);
+        Assert.False(_vm.Queue.CanGoNext);
+    }
+
+    [Fact]
+    public async Task ExternalQueueMutation_DuringStandalonePlayback_DoesNotInterruptPlayback()
+    {
+        var q1 = CreateVideo("dQw4w9WgXcQ", "Queued 1");
+        var q2 = CreateVideo("abc123_X-yZ", "Queued 2");
+        var q3 = CreateVideo("M7lc1UVf-VE", "Queued 3");
+        var standalone = CreateVideo("9bZkp7q19f0", "Standalone");
+        _queue.Add(q1);
+        _queue.Add(q2);
+
+        await _vm.PresentAsync(new PlaybackRequest([standalone]));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        _queue.Add(q3);
+        Assert.Equal(standalone, _vm.CurrentVideo);
+        Assert.Equal(3, _vm.Queue.QueueItemCount);
+
+        _queue.Replace([q3, q1]);
+        Assert.Equal(standalone, _vm.CurrentVideo);
+        Assert.Equal(2, _vm.Queue.QueueItemCount);
+
+        _queue.Clear();
+        Assert.Equal(standalone, _vm.CurrentVideo);
+        Assert.Equal(0, _vm.Queue.QueueItemCount);
+        Assert.False(_vm.Queue.HasQueueItems);
+        Assert.Equal(0, _engine.StopCalls);
+        Assert.Single(_engine.LoadedSources);
+    }
+
+    [Fact]
+    public async Task PlayQueueIndex_DuringStandalonePlayback_StartsQueuePlaybackAtRequestedIndex()
+    {
+        var q1 = CreateVideo("dQw4w9WgXcQ", "Queued 1");
+        var q2 = CreateVideo("abc123_X-yZ", "Queued 2");
+        var q3 = CreateVideo("M7lc1UVf-VE", "Queued 3");
+        var standalone = CreateVideo("9bZkp7q19f0", "Standalone");
+        _queue.Add(q1);
+        _queue.Add(q2);
+        _queue.Add(q3);
+
+        await _vm.PresentAsync(new PlaybackRequest([standalone]));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        _vm.PlayQueueIndex(1);
+        Assert.Equal(q2, _vm.CurrentVideo);
+        Assert.Equal(1, _vm.CurrentPlaylistIndex);
+        Assert.True(_vm.Queue.IsQueuePlayback);
+        Assert.Equal(1, _vm.Queue.CurrentIndex);
+        Assert.True(_vm.Queue.CanGoPrevious);
+        Assert.True(_vm.Queue.CanGoNext);
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 2, TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task PresentAsync_QueuePlayAllWhenSameVideoIsPlayingStandalone_SwitchesToQueuePlayback()
+    {
+        var v1 = CreateVideo("dQw4w9WgXcQ", "First");
+        var v2 = CreateVideo("abc123_X-yZ", "Second");
+        _queue.Add(v1);
+        _queue.Add(v2);
+
+        await _vm.PresentAsync(new PlaybackRequest([v1]));
+        Assert.False(_vm.Queue.IsQueuePlayback);
+        Assert.False(_vm.Queue.CanGoNext);
+
+        await _vm.PresentAsync(new PlaybackRequest([v1, v2], IsQueuePlayback: true));
+        Assert.True(_vm.Queue.IsQueuePlayback);
+        Assert.Equal(0, _vm.Queue.CurrentIndex);
+        Assert.Equal(2, _vm.Queue.Count);
+        Assert.True(_vm.Queue.CanGoNext);
     }
 
     [Fact]
@@ -119,8 +218,9 @@ public sealed class PlayerViewModelTests : IDisposable
         var v1 = CreateVideo("dQw4w9WgXcQ", "First");
         var v2 = CreateVideo("abc123_X-yZ", "Second");
         var v3 = CreateVideo("M7lc1UVf-VE", "Third");
+        _queue.Replace([v1, v2]);
 
-        await _vm.PresentAsync(new PlaybackRequest([v1, v2]));
+        await _vm.PresentAsync(new PlaybackRequest([v1, v2], IsQueuePlayback: true));
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
 
         // Reorder so v1 moves to index 1

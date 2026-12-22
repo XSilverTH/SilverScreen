@@ -10,10 +10,13 @@ public sealed record PlayerQueueState(
     int CurrentIndex,
     bool CanGoPrevious,
     bool CanGoNext,
-    bool IsSidebarOpen)
+    bool IsSidebarOpen,
+    bool IsQueuePlayback = false,
+    int QueueItemCount = 0)
 {
     public static PlayerQueueState Empty { get; } = new(0, -1, false, false, false);
     public bool HasMultiple => Count > 1;
+    public bool HasQueueItems => QueueItemCount > 0;
 }
 
 public sealed record PlayerLoadingState(bool IsLoading, bool IsBuffering, int BufferingPercent)

@@ -59,7 +59,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private CancellationTokenSource? _sourceCts;
     private long _sourceVersion;
     private string _sponsorBlockConfigKey;
-    private bool _syncingQueue;
     private bool _wasPaused;
     private YouTubePlaybackProgress? _youtubePlaybackProgress;
 
@@ -87,6 +86,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _engine.StreamDelayDetected += OnEngineStreamDelayDetected;
         _dependencies.Queue.Changed += OnExternalQueueChanged;
         _dependencies.Preferences.PreferencesChanged += OnPreferencesChanged;
+        RefreshQueueState();
     }
 
     public IMpvEngine Engine => _engine;
@@ -405,7 +405,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         var target = PlaybackCoordinator.GetVideoAt(request, request.EffectiveStartIndex);
         return target is not null &&
                !string.IsNullOrWhiteSpace(target.Id) &&
-               string.Equals(CurrentVideo.Id, target.Id, StringComparison.Ordinal);
+               string.Equals(CurrentVideo.Id, target.Id, StringComparison.Ordinal) &&
+               (Request?.IsQueuePlayback ?? false) == request.IsQueuePlayback;
     }
 
     public void NotifyRendererReady()
@@ -576,6 +577,23 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         SetSpeed(Speed + delta, true);
     }
 
+    public void PlayQueueIndex(int index)
+    {
+        if (_disposed) return;
+
+        if (Request is { IsQueuePlayback: true })
+        {
+            PlayPlaylistIndex(index);
+            return;
+        }
+
+        var videos = _dependencies.Queue.Items.Select(static i => i.Video).ToImmutableArray();
+        if (index < 0 || index >= videos.Length)
+            return;
+
+        PresentAsync(new PlaybackRequest(videos, index, IsQueuePlayback: true)).FireAndForget(Logger);
+    }
+
     public void PlayPlaylistIndex(int index)
     {
         if (_disposed || Request is null || index < 0 || index >= Request.Videos.Length)
@@ -673,11 +691,10 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         {
             var updatedVideo = current with { LocalFilePath = nextLocalPath };
             var videos = Request.Videos.SetItem(index, updatedVideo);
-            var updatedRequest = new PlaybackRequest(videos, index);
+            var updatedRequest = Request with { Videos = videos, StartIndex = index };
             Request = updatedRequest;
             _lastRequest = updatedRequest;
             CurrentVideo = updatedVideo;
-            ReplaceQueueSilently(videos);
             if (_playbackId != 0)
                 _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, updatedRequest, index);
         }
@@ -807,7 +824,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _playbackId = _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
         _cookieFile = _dependencies.PlaybackCoordinator.AcquireCookieFileLease();
 
-        ReplaceQueueSilently(request.Videos);
         RefreshQueueState();
         LoadSidecarsForVideo(first);
         Loading = new PlayerLoadingState(true, false, 0);
@@ -1065,12 +1081,21 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     {
         Dispatch(() =>
         {
-            if (_disposed || _syncingQueue || Request is null)
+            if (_disposed)
                 return;
+
+            if (Request is not { IsQueuePlayback: true })
+            {
+                RefreshQueueState();
+                return;
+            }
 
             var newVideos = _dependencies.Queue.Items.Select(static i => i.Video).ToImmutableArray();
             if (newVideos.SequenceEqual(Request.Videos))
+            {
+                RefreshQueueState();
                 return;
+            }
 
             if (newVideos.IsDefaultOrEmpty)
             {
@@ -1091,7 +1116,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             if (matchedIndex < 0)
             {
                 var nextIndex = Math.Clamp(CurrentPlaylistIndex, 0, newVideos.Length - 1);
-                Request = new PlaybackRequest(newVideos, nextIndex);
+                Request = new PlaybackRequest(newVideos, nextIndex, IsQueuePlayback: true);
                 _lastRequest = Request;
                 if (_playbackId != 0)
                     _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, Request, nextIndex);
@@ -1099,7 +1124,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
                 return;
             }
 
-            Request = new PlaybackRequest(newVideos, matchedIndex);
+            Request = new PlaybackRequest(newVideos, matchedIndex, IsQueuePlayback: true);
             _lastRequest = Request;
             CurrentPlaylistIndex = matchedIndex;
             CurrentVideo = newVideos[matchedIndex];
@@ -1180,14 +1205,18 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     private void RefreshQueueState()
     {
+        var isQueuePlayback = Request?.IsQueuePlayback ?? false;
         var count = Request?.Videos.Length ?? 0;
         var idx = CurrentPlaylistIndex;
+        var queueItemCount = _dependencies.Queue.Items.Count;
         Queue = new PlayerQueueState(
             count,
-            idx,
+            isQueuePlayback ? idx : -1,
             count > 1 && idx > 0,
             count > 1 && idx >= 0 && idx < count - 1,
-            IsQueueOpen);
+            IsQueueOpen,
+            isQueuePlayback,
+            queueItemCount);
     }
 
     private bool ShouldAutoAdvance()
@@ -1196,22 +1225,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
                _dependencies.Preferences.GetPreferences().AutoAdvanceNextVideo &&
                CurrentPlaylistIndex >= 0 &&
                CurrentPlaylistIndex + 1 < Request.Videos.Length;
-    }
-
-    private void ReplaceQueueSilently(ImmutableArray<VideoSummary> videos)
-    {
-        if (_dependencies.Queue.Items.Select(static i => i.Video).SequenceEqual(videos))
-            return;
-
-        _syncingQueue = true;
-        try
-        {
-            _dependencies.Queue.Replace(videos);
-        }
-        finally
-        {
-            _syncingQueue = false;
-        }
     }
 
     private PlaybackRequest ResolveUnsetLocalPaths(PlaybackRequest request)

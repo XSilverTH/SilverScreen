@@ -13,10 +13,21 @@ namespace SilverScreen.Shell.Header;
 public sealed partial class QueueHeaderButtonView(QueueViewModel viewModel)
     : View<ToggleButton, QueueViewModel>(viewModel)
 {
+    protected override void OnInitialized()
+    {
+        SetButtonVisible(false);
+    }
+
     protected override void OnViewModelBound()
     {
         Bind(QueueButtonLabel, l => l.Label_)
             .From(vm => vm.State.Items.Count.ToString());
+        Bindings.Observe(ViewModel, static vm => vm.IsVisible, SetButtonVisible);
+        ViewAsync.Idle(() =>
+        {
+            if (!IsRetired)
+                SetButtonVisible(ViewModel.IsVisible);
+        });
     }
 
     public void BindToSplitView(OverlaySplitView splitView)
@@ -24,5 +35,12 @@ public sealed partial class QueueHeaderButtonView(QueueViewModel viewModel)
         ArgumentNullException.ThrowIfNull(splitView);
         Root.BindProperty("active", splitView, "show-sidebar",
             BindingFlags.Bidirectional | BindingFlags.SyncCreate);
+    }
+
+    private void SetButtonVisible(bool visible)
+    {
+        Root.Visible = visible;
+        if (Root.GetParent() is ViewHost host)
+            host.Visible = visible;
     }
 }

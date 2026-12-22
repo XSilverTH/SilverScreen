@@ -178,6 +178,7 @@ public sealed class ViewModelTests
         Assert.True(viewModel.State.IsLaunching);
         Assert.False(viewModel.State.CanPlay);
         Assert.Single(playback.Requests);
+        Assert.True(playback.Requests[0].IsQueuePlayback);
         Assert.Equal(new[] { first.Video, second.Video }, playback.Requests[0].Videos.ToArray());
         await duplicateLaunch;
 

@@ -116,7 +116,8 @@ public sealed class QueueViewModel : INotifyPropertyChanged, IDisposable
 
         try
         {
-            var result = await _playback.PlayAsync(new PlaybackRequest(videos)).ConfigureAwait(false);
+            var result = await _playback.PlayAsync(new PlaybackRequest(videos, IsQueuePlayback: true))
+                .ConfigureAwait(false);
             if (PlaybackResult.IsSuccessStatus(result)) return null;
             Logger.Warning("Playback failed for queue items: {Result}", result);
             return result;

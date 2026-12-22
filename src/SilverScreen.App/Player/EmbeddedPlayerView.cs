@@ -187,7 +187,12 @@ public sealed partial class EmbeddedPlayerView(
         // Reactive bindings between PlayerViewModel and shell/sidebar widgets
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.Error, error => _chrome.SetPlaybackControlsSuppressed(error is not null));
-        bindings.Observe(static vm => vm.CurrentPlaylistIndex, queueViewModel.SetCurrentPlayingIndex);
+        bindings.Observe(static vm => vm.Queue, queue =>
+        {
+            queueViewModel.SetCurrentPlayingIndex(queue.CurrentIndex);
+            if (PlayerQueueSidebarHost.MountedView is QueueView mountedQueue)
+                mountedQueue.IsQueuePlaybackActive = queue.IsQueuePlayback;
+        });
         bindings.Observe(static vm => vm.IsCommentsOpen, open =>
         {
             if (Root.ShowSidebar != open)
@@ -674,7 +679,8 @@ public sealed partial class EmbeddedPlayerView(
             return;
 
         _playerQueueWired = true;
-        queueView.TrackJumpRequested = viewModel.PlayPlaylistIndex;
+        queueView.IsQueuePlaybackActive = viewModel.Queue.IsQueuePlayback;
+        queueView.TrackJumpRequested = viewModel.PlayQueueIndex;
         EventHandler onClose = (_, _) => viewModel.SetQueueOpen(false);
         queueView.CloseRequested += onClose;
         Lifetime.OnRetire(() => queueView.CloseRequested -= onClose);

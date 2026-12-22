@@ -471,7 +471,6 @@ public sealed partial class PlayerViewModel
                     };
                     Request = updatedRequest;
                     _lastRequest = updatedRequest;
-                    ReplaceQueueSilently(updatedRequest.Videos);
                     if (_playbackId != 0)
                         _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(
                             _playbackId, updatedRequest, CurrentPlaylistIndex);

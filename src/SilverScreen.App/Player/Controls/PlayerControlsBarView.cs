@@ -131,7 +131,11 @@ public sealed partial class PlayerControlsBarView(
 
     private void ApplyQueueControls(PlayerQueueState queue)
     {
-        PlayerQueueControls.SetVisible(queue.HasMultiple);
+        var showNavigation = queue.HasMultiple;
+        var showControls = showNavigation || queue.HasQueueItems;
+        PlayerQueueControls.SetVisible(showControls);
+        PlayerPreviousQueueButton.SetVisible(showNavigation);
+        PlayerNextQueueButton.SetVisible(showNavigation);
         PlayerPreviousQueueButton.Sensitive = queue.CanGoPrevious;
         PlayerNextQueueButton.Sensitive = queue.CanGoNext;
 

@@ -13,7 +13,10 @@ namespace SilverScreen.Core.Player;
 ///     and an empty snapshot is a guidance status (<see cref="EmptyQueueMessage" />,
 ///     coordinator entry guard), never a throw.
 /// </summary>
-public sealed record PlaybackRequest(ImmutableArray<VideoSummary> Videos, int StartIndex = 0)
+public sealed record PlaybackRequest(
+    ImmutableArray<VideoSummary> Videos,
+    int StartIndex = 0,
+    bool IsQueuePlayback = false)
 {
     /// <summary>User-facing guidance returned when there is nothing to play. Never thrown.</summary>
     public const string EmptyQueueMessage = "Add a video to the queue to start playback.";
