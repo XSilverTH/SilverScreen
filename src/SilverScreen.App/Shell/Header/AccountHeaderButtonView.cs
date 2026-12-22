@@ -72,6 +72,8 @@ public sealed partial class AccountHeaderButtonView(
             .From(vm => vm.IsWatchHistoryPauseIndicatorVisible);
 
         Observe(static vm => vm.IsWatchHistoryPauseIndicatorVisible, UpdatePausedIndicator);
+
+        BindingLifetime.OnRetire(() => AccountAvatarPicture.CustomImage = null!);
     }
 
     private void UpdatePausedIndicator(bool isPaused)

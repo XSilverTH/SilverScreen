@@ -20,7 +20,6 @@ public sealed partial class QueueItemRowView(
     private const int ThumbnailWidth = 96;
     private const int ThumbnailHeight = 54;
     private static readonly ILogger Logger = Log.ForContext<QueueItemRowView>();
-    private static readonly SemaphoreSlim DecodeSemaphore = new(4, 4);
 
     private ItemContext? _itemContext;
     private SimpleAction? _moveDownAction;
@@ -96,6 +95,7 @@ public sealed partial class QueueItemRowView(
             _playNowAction = null;
             _moveUpAction = null;
             _moveDownAction = null;
+            ThumbnailPicture.SetPaintable(null);
             ThumbnailStack.VisibleChildName = MediaStackState.Loading;
             Position.SetText(string.Empty);
             Title.SetText(string.Empty);
@@ -171,7 +171,7 @@ public sealed partial class QueueItemRowView(
                 return null;
 
             using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                result.LocalPath, ThumbnailWidth, ThumbnailHeight, ct, DecodeSemaphore).ConfigureAwait(false);
+                result.LocalPath, ThumbnailWidth, ThumbnailHeight, ct).ConfigureAwait(false);
             return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
         }
         catch (OperationCanceledException)

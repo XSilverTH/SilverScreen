@@ -25,8 +25,8 @@ public sealed class YoutubeApiChannelService(
     ISessionService? sessionService = null,
     TimeProvider? timeProvider = null) : IChannelService
 {
-    private const int MaxCachedChannels = 32;
-    private const int MaxCachedFirstPages = 20;
+    private const int MaxCachedChannels = 16;
+    private const int MaxCachedFirstPages = 8;
     private const int MaxSubscribedChannelPages = 20;
     private static readonly TimeSpan MetadataCacheTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan FirstPageCacheTtl = TimeSpan.FromMinutes(2);

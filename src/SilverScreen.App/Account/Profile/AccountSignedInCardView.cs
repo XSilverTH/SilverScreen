@@ -38,6 +38,8 @@ public sealed partial class AccountSignedInCardView(
         Bind(PauseWatchHistorySwitch, s => s.Active)
             .From(vm => vm.IsWatchHistoryPaused)
             .TwoWay();
+
+        BindingLifetime.OnRetire(() => SignedInAvatarPicture.CustomImage = null!);
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
