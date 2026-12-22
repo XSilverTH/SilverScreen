@@ -79,17 +79,21 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task PresentAsync_BeforeRendererReady_DefersLoadUntilNotified()
+    public async Task PresentAsync_BeforeRendererReady_ResolvesEarlyAndDefersEngineLoadUntilNotified()
     {
         _vm.NotifyRendererUnrealized();
         var v1 = CreateVideo("dQw4w9WgXcQ", "Deferred");
 
         await _vm.PresentAsync(new PlaybackRequest([v1]));
+        // Resolution begins immediately in parallel with renderer startup, while engine.Load stays deferred.
+        Assert.True(SpinWait.SpinUntil(() => _mediaResolver.ResolveCalls.Count == 1, TimeSpan.FromSeconds(2)));
         Assert.Empty(_engine.LoadedSources);
         Assert.True(_vm.Loading.IsLoading);
 
         _vm.NotifyRendererReady();
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+        // NotifyRendererReady must reuse the already-resolved source instead of re-fetching.
+        Assert.Single(_mediaResolver.ResolveCalls);
     }
 
     [Fact]
