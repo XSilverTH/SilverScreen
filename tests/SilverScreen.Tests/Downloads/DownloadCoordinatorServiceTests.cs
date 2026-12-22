@@ -5,10 +5,8 @@ using SilverScreen.Infrastructure.Downloads;
 using SilverScreen.Infrastructure.Preferences;
 using YoutubeAPI.Downloads;
 using YoutubeAPI.Models.ValueTypes;
-using ApiDownloadOptions = YoutubeAPI.Downloads.DownloadOptions;
 using ApiDownloadProgress = YoutubeAPI.Downloads.DownloadProgress;
 using ApiDownloadResult = YoutubeAPI.Downloads.DownloadResult;
-using CoreDownloadJob = SilverScreen.Core.Downloads.DownloadJob;
 using CoreDownloadOptions = SilverScreen.Core.Downloads.DownloadOptions;
 
 namespace SilverScreen.Tests.Downloads;

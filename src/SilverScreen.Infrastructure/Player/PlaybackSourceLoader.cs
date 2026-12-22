@@ -46,9 +46,9 @@ public sealed class PlaybackSourceLoader(
     private static readonly TimeSpan DefaultFreshStreamRetryDelay = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan MaxStreamAvailabilityDelay = TimeSpan.FromSeconds(30);
     private static readonly ILogger Logger = Log.ForContext<PlaybackSourceLoader>();
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync = delayAsync ?? Task.Delay;
 
     private readonly TimeSpan _freshStreamRetryDelay = freshStreamRetryDelay ?? DefaultFreshStreamRetryDelay;
-    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync = delayAsync ?? Task.Delay;
 
     public async Task<PlaybackSourceLoadResult> LoadAsync(
         VideoSummary video,
@@ -138,14 +138,14 @@ public sealed class PlaybackSourceLoader(
             resolved.VideoUrl,
             resolved.AudioUrl,
             resolved.UserAgent,
-            AutoSelectEmbeddedSubtitles: false,
-            KeepOpen: options.KeepOpen,
-            IsLive: resolved.IsLive,
-            StartPosition: options.StartPosition,
-            StartPaused: options.StartPaused,
-            RestoreVolume: options.RestoreVolume,
-            RestoreSpeed: options.RestoreSpeed,
-            ExternalSubtitles: externalSubtitles);
+            false,
+            options.KeepOpen,
+            resolved.IsLive,
+            options.StartPosition,
+            options.StartPaused,
+            options.RestoreVolume,
+            options.RestoreSpeed,
+            externalSubtitles);
 
         return new PlaybackSourceLoadResult.Success(source, resolved);
     }
@@ -171,7 +171,8 @@ public sealed class PlaybackSourceLoader(
             ? MediaResolutionMode.Stock
             : MediaResolutionMode.Refresh;
 
-        if (mode == MediaResolutionMode.Refresh && !IsRecoverableStreamError(ended.ErrorDetail, httpStatus, resolvedMedia))
+        if (mode == MediaResolutionMode.Refresh &&
+            !IsRecoverableStreamError(ended.ErrorDetail, httpStatus, resolvedMedia))
             return null;
 
         TimeSpan? retryDelay = null;

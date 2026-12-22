@@ -61,7 +61,8 @@ public class ChannelFormatterTests
     [InlineData(null, null)]
     [InlineData("", null)]
     [InlineData("   ", null)]
-    [InlineData("UCzJChEiqDKWtmWZJycgojkQ", "https://www.youtube.com/feeds/videos.xml?channel_id=UCzJChEiqDKWtmWZJycgojkQ")]
+    [InlineData("UCzJChEiqDKWtmWZJycgojkQ",
+        "https://www.youtube.com/feeds/videos.xml?channel_id=UCzJChEiqDKWtmWZJycgojkQ")]
     public void GetRssFeedUrl_FormatsChannelFeedUrl(string? channelId, string? expected)
     {
         Assert.Equal(expected, ChannelFormatter.GetRssFeedUrl(channelId));

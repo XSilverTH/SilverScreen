@@ -1,4 +1,5 @@
 using Adw;
+using Gdk;
 using Giral;
 using GObject;
 using Gtk;
@@ -12,14 +13,8 @@ using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Player.Comments;
-using SilverScreen.Player.Controls;
-using SilverScreen.Player.Info;
 using SilverScreen.Player.RichText;
-using SilverScreen.Player.Status;
-using SilverScreen.Player.Surface;
-using SilverScreen.Player.Timeline;
 using SilverScreen.Queue;
-using SilverScreen.Shell;
 using Window = Gtk.Window;
 
 namespace SilverScreen.Player;
@@ -62,10 +57,12 @@ public sealed partial class EmbeddedPlayerView(
     private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
 
     public bool HasMedia => viewModel.HasMedia;
+
     public bool HasActiveSession => viewModel.HasMedia ||
                                     viewModel.CurrentVideo is not null ||
                                     viewModel.Loading.IsLoading ||
                                     viewModel.Error is not null;
+
     public bool IsPaused => viewModel.IsPaused;
     public bool IsEnded => viewModel.IsEnded;
 
@@ -240,7 +237,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteTogglePause() => viewModel.TogglePause();
+    private void ExecuteTogglePause()
+    {
+        viewModel.TogglePause();
+    }
 
     [Action("view.seek-backward",
         ShortcutId = SilverScreenCommands.SeekBackward,
@@ -253,7 +253,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteSeekBackward() => viewModel.SeekRelative(-10);
+    private void ExecuteSeekBackward()
+    {
+        viewModel.SeekRelative(-10);
+    }
 
     [Action("view.seek-forward",
         ShortcutId = SilverScreenCommands.SeekForward,
@@ -266,7 +269,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteSeekForward() => viewModel.SeekRelative(10);
+    private void ExecuteSeekForward()
+    {
+        viewModel.SeekRelative(10);
+    }
 
     [Action("view.step-frame-backward",
         ShortcutId = SilverScreenCommands.StepFrameBackward,
@@ -279,7 +285,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteStepFrameBackward() => viewModel.StepFrame(false);
+    private void ExecuteStepFrameBackward()
+    {
+        viewModel.StepFrame(false);
+    }
 
     [Action("view.step-frame-forward",
         ShortcutId = SilverScreenCommands.StepFrameForward,
@@ -292,7 +301,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteStepFrameForward() => viewModel.StepFrame(true);
+    private void ExecuteStepFrameForward()
+    {
+        viewModel.StepFrame(true);
+    }
 
     [Action("view.seek-beginning",
         ShortcutId = SilverScreenCommands.SeekToBeginning,
@@ -305,7 +317,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteSeekToBeginning() => viewModel.SeekToBeginning();
+    private void ExecuteSeekToBeginning()
+    {
+        viewModel.SeekToBeginning();
+    }
 
     [Action("view.toggle-mute",
         ShortcutId = SilverScreenCommands.ToggleMute,
@@ -318,7 +333,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteToggleMute() => viewModel.ToggleMute();
+    private void ExecuteToggleMute()
+    {
+        viewModel.ToggleMute();
+    }
 
     [Action("view.volume-up",
         ShortcutId = SilverScreenCommands.VolumeUp,
@@ -331,7 +349,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteVolumeUp() => viewModel.AdjustVolume(5);
+    private void ExecuteVolumeUp()
+    {
+        viewModel.AdjustVolume(5);
+    }
 
     [Action("view.volume-down",
         ShortcutId = SilverScreenCommands.VolumeDown,
@@ -344,7 +365,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteVolumeDown() => viewModel.AdjustVolume(-5);
+    private void ExecuteVolumeDown()
+    {
+        viewModel.AdjustVolume(-5);
+    }
 
     [Action("view.speed-decrease",
         ShortcutId = SilverScreenCommands.SpeedDecrease,
@@ -357,7 +381,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteSpeedDecrease() => viewModel.AdjustSpeed(-0.25);
+    private void ExecuteSpeedDecrease()
+    {
+        viewModel.AdjustSpeed(-0.25);
+    }
 
     [Action("view.speed-increase",
         ShortcutId = SilverScreenCommands.SpeedIncrease,
@@ -370,7 +397,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteSpeedIncrease() => viewModel.AdjustSpeed(0.25);
+    private void ExecuteSpeedIncrease()
+    {
+        viewModel.AdjustSpeed(0.25);
+    }
 
     [Action("view.next-video",
         ShortcutId = SilverScreenCommands.NextVideo,
@@ -383,7 +413,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteNextVideo() => viewModel.NextVideo();
+    private void ExecuteNextVideo()
+    {
+        viewModel.NextVideo();
+    }
 
     [Action("view.previous-video",
         ShortcutId = SilverScreenCommands.PreviousVideo,
@@ -396,7 +429,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecutePreviousVideo() => viewModel.PreviousVideo();
+    private void ExecutePreviousVideo()
+    {
+        viewModel.PreviousVideo();
+    }
 
     [Action("view.preferred-subtitle",
         ShortcutId = SilverScreenCommands.PreferredSubtitle,
@@ -409,7 +445,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecutePreferredSubtitle() => viewModel.TogglePreferredSubtitle();
+    private void ExecutePreferredSubtitle()
+    {
+        viewModel.TogglePreferredSubtitle();
+    }
 
     [Action("view.resume-or-skip",
         ShortcutId = SilverScreenCommands.ResumeOrSkip,
@@ -422,7 +461,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteResumeOrSkip() => viewModel.ExecuteResumeOrSkip();
+    private void ExecuteResumeOrSkip()
+    {
+        viewModel.ExecuteResumeOrSkip();
+    }
 
     [Action("view.toggle-fullscreen",
         ShortcutId = SilverScreenCommands.ToggleFullscreen,
@@ -435,7 +477,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteToggleFullscreen() => ToggleFullscreen();
+    private void ExecuteToggleFullscreen()
+    {
+        ToggleFullscreen();
+    }
 
     [Action("view.toggle-video-info",
         ShortcutId = SilverScreenCommands.ToggleVideoInfo,
@@ -448,7 +493,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteToggleVideoInfo() => viewModel.ToggleInfoPanel();
+    private void ExecuteToggleVideoInfo()
+    {
+        viewModel.ToggleInfoPanel();
+    }
 
     [Action("view.toggle-stats",
         ShortcutId = SilverScreenCommands.ToggleStats,
@@ -461,7 +509,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteToggleStats() => Stats.CycleOrOpen();
+    private void ExecuteToggleStats()
+    {
+        Stats.CycleOrOpen();
+    }
 
     [Action("view.return-to-shell",
         ShortcutId = SilverScreenCommands.ReturnToShell,
@@ -495,7 +546,10 @@ public sealed partial class EmbeddedPlayerView(
         AllowBareKeys = true,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
-    private void ExecuteTogglePlayerQueue() => viewModel.ToggleQueue();
+    private void ExecuteTogglePlayerQueue()
+    {
+        viewModel.ToggleQueue();
+    }
 
     // --- View Callbacks ---
 
@@ -508,7 +562,7 @@ public sealed partial class EmbeddedPlayerView(
             return false;
 
         // Ignore modified shortcuts (Ctrl+1, Alt+1, etc.)
-        if ((args.State & (Gdk.ModifierType.ControlMask | Gdk.ModifierType.AltMask | Gdk.ModifierType.SuperMask)) != 0)
+        if ((args.State & (ModifierType.ControlMask | ModifierType.AltMask | ModifierType.SuperMask)) != 0)
             return false;
 
         var digit = args.Keyval switch
@@ -658,6 +712,9 @@ public sealed partial class EmbeddedPlayerView(
 
     private sealed class PlayerViewModelPlaybackService(PlayerViewModel vm) : IPlaybackService
     {
-        public Task<string> PlayAsync(PlaybackRequest request) => vm.PresentAsync(request);
+        public Task<string> PlayAsync(PlaybackRequest request)
+        {
+            return vm.PresentAsync(request);
+        }
     }
 }

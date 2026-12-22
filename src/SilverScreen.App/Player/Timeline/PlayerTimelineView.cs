@@ -3,7 +3,7 @@ using Cairo;
 using Giral;
 using GObject;
 using Gtk;
-using SilverScreen.Core.Player;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 
@@ -29,18 +29,16 @@ public sealed partial class PlayerTimelineView(
     private const int HeatmapScrubCueMarginBottom = 58;
     private const double DefaultTimelineCenterOffsetFromBottom = 14.0;
     private const double HeatmapVisibilityThreshold = 0.005;
+    private readonly TimelineBufferRange[] _singleBufferRange = new TimelineBufferRange[1];
 
     private readonly PlayerTimelineState _state = new();
-    private readonly TimelineBufferRange[] _singleBufferRange = new TimelineBufferRange[1];
 
     private TimedAnimation? _bufferAnimation;
     private TimedAnimation? _bufferFadeAnimation;
     private double _bufferOpacity;
-    private double _displayedBufferEndFraction;
-    private double _lastBufferStartFraction;
-    private double _targetBufferEndFraction;
-    private TimedAnimation? _bufferingPulseAnimation;
     private double _bufferingPulse;
+    private TimedAnimation? _bufferingPulseAnimation;
+    private double _displayedBufferEndFraction;
     private TimedAnimation? _dragAnimation;
     private double _dragProgress;
     private double _dragStartX;
@@ -50,10 +48,12 @@ public sealed partial class PlayerTimelineView(
     private double _hoverTarget;
     private double? _hoverX;
     private bool _isHovered;
+    private double _lastBufferStartFraction;
     private bool _lastCanSeek;
     private string? _lastDurationText = "--:--";
     private string? _lastPositionText = "--:--";
     private string? _lastVideoId;
+    private double _targetBufferEndFraction;
     private ScopedDelay? _throttledSeekDelay;
 
     public bool IsScrubbing => _state.IsScrubbing;
@@ -92,13 +92,9 @@ public sealed partial class PlayerTimelineView(
         bindings.Observe(static vm => vm.IsChromeVisible, visible =>
         {
             if (visible)
-            {
-                UpdatePosition(viewModel.PlaybackState, true);
-            }
+                UpdatePosition(viewModel.PlaybackState);
             else
-            {
                 StopBufferAnimations();
-            }
         });
         bindings.Observe(static vm => vm.EffectiveChapters, chapters =>
         {
@@ -143,7 +139,7 @@ public sealed partial class PlayerTimelineView(
         });
     }
 
-    private void OnVideoChanged(SilverScreen.Core.Domain.VideoSummary? video)
+    private void OnVideoChanged(VideoSummary? video)
     {
         if (video is null)
         {
@@ -510,9 +506,11 @@ public sealed partial class PlayerTimelineView(
             return;
         }
 
-        var fraction = PlayerTimelineState.GetFractionAtX(pointerX, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
+        var fraction =
+            PlayerTimelineState.GetFractionAtX(pointerX, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
         var targetTime = TimeSpan.FromSeconds(fraction * duration.TotalSeconds);
-        var clampedX = PlayerTimelineState.GetXAtFraction(fraction, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
+        var clampedX =
+            PlayerTimelineState.GetXAtFraction(fraction, canvasWidth, PlayerTimelineRenderer.HorizontalPadding);
 
         var cueWidth = PlayerScrubCue.GetAllocatedWidth();
         var badgeX = PlayerTimelineState.CalculateScrubCueBadgePosition(clampedX, cueWidth, hostWidth);
@@ -549,11 +547,8 @@ public sealed partial class PlayerTimelineView(
     private void DispatchThrottledSeek(double targetSeconds)
     {
         if (_state.ShouldDispatchThrottledSeek(out var delay) && _throttledSeekDelay is null)
-        {
             SeekAbsolute(targetSeconds, false);
-        }
         else if (_throttledSeekDelay is null)
-        {
             _throttledSeekDelay = ViewAsync.Delay(TimeSpan.FromMilliseconds(delay), () =>
             {
                 _throttledSeekDelay = null;
@@ -561,7 +556,6 @@ public sealed partial class PlayerTimelineView(
                 _state.RecordThrottledSeekDispatched();
                 SeekAbsolute(_state.LatestScrubPositionSeconds, false);
             });
-        }
     }
 
     private void CancelThrottledSeek()
@@ -590,7 +584,8 @@ public sealed partial class PlayerTimelineView(
             _hoverProgress = value;
             QueueTimelineAndHeatmapDraw();
         });
-        var anim = TimedAnimation.New(PlayerTimelineCanvas, _hoverProgress, target, HoverAnimationDurationMs, animTarget);
+        var anim = TimedAnimation.New(PlayerTimelineCanvas, _hoverProgress, target, HoverAnimationDurationMs,
+            animTarget);
         anim.SetEasing(Easing.EaseOutCubic);
         anim.OnDone += (_, _) =>
         {
@@ -791,7 +786,8 @@ public sealed partial class PlayerTimelineView(
             if (!Lifetime.IsActive) return;
             _bufferingPulseAnimation = null;
             _bufferingPulse = 0.0;
-            if (_state.IsBuffering && _state.HasMedia && !_state.IsLive && viewModel.IsChromeVisible && AreAnimationsEnabled())
+            if (_state.IsBuffering && _state.HasMedia && !_state.IsLive && viewModel.IsChromeVisible &&
+                AreAnimationsEnabled())
                 StartBufferingPulseIfNeeded();
             else
                 PlayerTimelineCanvas.QueueDraw();
@@ -830,6 +826,7 @@ public sealed partial class PlayerTimelineView(
             _lastBufferStartFraction = 0.0;
             _targetBufferEndFraction = 0.0;
         }
+
         StopBufferingPulse();
     }
 

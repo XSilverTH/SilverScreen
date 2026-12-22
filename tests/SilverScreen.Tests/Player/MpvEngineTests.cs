@@ -19,7 +19,8 @@ public sealed class MpvEngineTests
         engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
 
         Assert.True(SpinWait.SpinUntil(
-            () => native.Commands.Contains("loadfile|https://cdn.example.com/video.webm|replace") && native.EntryId == 1,
+            () => native.Commands.Contains("loadfile|https://cdn.example.com/video.webm|replace") &&
+                  native.EntryId == 1,
             TimeSpan.FromSeconds(2)));
 
         SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
@@ -99,8 +100,8 @@ public sealed class MpvEngineTests
 
         engine.Load(new MpvMediaSource(
             "https://cdn.example.com/video.webm",
-            AudioUri: "https://cdn.example.com/audio.webm",
-            UserAgent: "TestUA/1.0",
+            "https://cdn.example.com/audio.webm",
+            "TestUA/1.0",
             KeepOpen: false,
             StartPosition: TimeSpan.FromSeconds(42),
             StartPaused: true,
@@ -216,11 +217,11 @@ public sealed class MpvEngineTests
         native.ReadableProperties["audio-codec-name"] = "opus";
         native.ReadableProperties["mpv-version"] = "mpv 0.39.0";
         native.ReadableProperties["track-list"] = """
-            [
-              {"id": 1, "type": "video", "codec": "vp9", "demux-w": 1920, "demux-h": 1080, "selected": true},
-              {"id": 2, "type": "sub", "lang": "en", "title": "English", "selected": true}
-            ]
-            """;
+                                                  [
+                                                    {"id": 1, "type": "video", "codec": "vp9", "demux-w": 1920, "demux-h": 1080, "selected": true},
+                                                    {"id": 2, "type": "sub", "lang": "en", "title": "English", "selected": true}
+                                                  ]
+                                                  """;
 
         using var engine = new MpvEngine(native, static action => action());
         engine.Load(new MpvMediaSource("https://cdn.example.com/video.webm"));
@@ -228,7 +229,7 @@ public sealed class MpvEngineTests
         SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
         engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
 
-        var stats = engine.GetPlaybackStats(includeTracks: true);
+        var stats = engine.GetPlaybackStats(true);
         Assert.NotNull(stats);
         Assert.Equal("Sample Video", stats.Title);
         Assert.Equal("vp9", stats.VideoCodec);
@@ -305,12 +306,12 @@ public sealed class MpvEngineTests
 
     [Theory]
     [InlineData(10_033_000_000L, 10_000_000L, 10_000_000_000L, 33_000L)] // libmpv 2.x nanoseconds
-    [InlineData(10_033_000L, 10_000_000L, null, 33_000L)]               // libmpv 1.x microseconds (no get_time_ns)
-    [InlineData(10_033_000L, 10_000_000L, 10_000_000_000L, 33_000L)]    // target_time in us while get_time_ns exists
-    [InlineData(9_995_000_000L, 10_000_000L, 10_000_000_000L, null)]    // overdue frame -> immediate
-    [InlineData(0L, 10_000_000L, 10_000_000_000L, null)]                // zero target -> immediate
+    [InlineData(10_033_000L, 10_000_000L, null, 33_000L)] // libmpv 1.x microseconds (no get_time_ns)
+    [InlineData(10_033_000L, 10_000_000L, 10_000_000_000L, 33_000L)] // target_time in us while get_time_ns exists
+    [InlineData(9_995_000_000L, 10_000_000L, 10_000_000_000L, null)] // overdue frame -> immediate
+    [InlineData(0L, 10_000_000L, 10_000_000_000L, null)] // zero target -> immediate
     [InlineData(10_400_000_000L, 10_000_000L, 10_000_000_000L, 250_000L)] // clamped to 250ms max
-    [InlineData(99_000_000_000L, 10_000_000L, 10_000_000_000L, null)]   // out-of-range -> immediate
+    [InlineData(99_000_000_000L, 10_000_000L, 10_000_000_000L, null)] // out-of-range -> immediate
     public void ComputeTargetDelayMicroseconds_HandlesClockUnitsAndBounds(
         long targetTime,
         long nowUs,
@@ -431,12 +432,26 @@ public sealed class MpvEngineTests
         public ConcurrentQueue<LibMpvEvent> EventsToYield { get; } = new();
         public Dictionary<string, string> ReadableProperties { get; } = new(StringComparer.Ordinal);
 
+        public LibMpvRenderFrameInfo? NextFrameInfo { get; set; }
+        public long TimeUs { get; set; }
+        public long? TimeNs { get; set; }
+
         public bool IsAvailable => true;
         public string? AvailabilityError => null;
 
-        public nint Create() => 1;
-        public int Initialize(nint handle) => 0;
-        public void Destroy(nint handle) { }
+        public nint Create()
+        {
+            return 1;
+        }
+
+        public int Initialize(nint handle)
+        {
+            return 0;
+        }
+
+        public void Destroy(nint handle)
+        {
+        }
 
         public int SetOptionString(nint handle, string name, string value)
         {
@@ -462,7 +477,10 @@ public sealed class MpvEngineTests
             return 0;
         }
 
-        public int SetPropertyInt64(nint handle, string name, long value) => 0;
+        public int SetPropertyInt64(nint handle, string name, long value)
+        {
+            return 0;
+        }
 
         public string? GetPropertyString(nint handle, string name)
         {
@@ -471,8 +489,15 @@ public sealed class MpvEngineTests
             return ReadableProperties.TryGetValue(name, out var val) ? val : null;
         }
 
-        public int ObserveProperty(nint handle, ulong replyUserdata, string name, LibMpvFormat format) => 0;
-        public int RequestLogMessages(nint handle, string minLevel) => 0;
+        public int ObserveProperty(nint handle, ulong replyUserdata, string name, LibMpvFormat format)
+        {
+            return 0;
+        }
+
+        public int RequestLogMessages(nint handle, string minLevel)
+        {
+            return 0;
+        }
 
         public int Command(nint handle, params string[] args)
         {
@@ -506,12 +531,21 @@ public sealed class MpvEngineTests
             _eventSignal.Set();
         }
 
-        public string ErrorString(int error) => $"error {error}";
-        public LibMpvRenderFrameInfo? NextFrameInfo { get; set; }
-        public long TimeUs { get; set; }
-        public long? TimeNs { get; set; }
-        public int CreateRenderContext(out nint renderContext, nint mpvHandle) { renderContext = 99; return 0; }
-        public void SetRenderUpdateCallback(nint renderContext, nint callback, nint context) { }
+        public string ErrorString(int error)
+        {
+            return $"error {error}";
+        }
+
+        public int CreateRenderContext(out nint renderContext, nint mpvHandle)
+        {
+            renderContext = 99;
+            return 0;
+        }
+
+        public void SetRenderUpdateCallback(nint renderContext, nint callback, nint context)
+        {
+        }
+
         public bool TryGetNextFrameInfo(nint context, out LibMpvRenderFrameInfo info)
         {
             if (NextFrameInfo.HasValue)
@@ -524,7 +558,10 @@ public sealed class MpvEngineTests
             return false;
         }
 
-        public long GetTimeUs(nint handle) => TimeUs;
+        public long GetTimeUs(nint handle)
+        {
+            return TimeUs;
+        }
 
         public bool TryGetTimeNs(nint handle, out long timeNs)
         {
@@ -538,10 +575,27 @@ public sealed class MpvEngineTests
             return false;
         }
 
-        public int Render(nint renderContext, int framebuffer, int width, int height) => 0;
-        public void FreeRenderContext(nint renderContext) { }
-        public int GetFramebufferBinding() => 0;
-        public void ClearFramebuffer() { }
-        public void Dispose() => _eventSignal.Dispose();
+        public int Render(nint renderContext, int framebuffer, int width, int height)
+        {
+            return 0;
+        }
+
+        public void FreeRenderContext(nint renderContext)
+        {
+        }
+
+        public int GetFramebufferBinding()
+        {
+            return 0;
+        }
+
+        public void ClearFramebuffer()
+        {
+        }
+
+        public void Dispose()
+        {
+            _eventSignal.Dispose();
+        }
     }
 }

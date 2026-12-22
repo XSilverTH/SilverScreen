@@ -138,9 +138,7 @@ public sealed class VideoCardContextMenu : IDisposable
         if (_actions is not null && !_disposed && _context.Lifetime.IsActive &&
             (isMulti || _hasMultiChannelMenu ||
              (previous is { IsMultiChannel: true } && !previous.Channels.Equals(video.Channels))))
-        {
             RebuildMenuModel();
-        }
     }
 
     public void Dismiss()
@@ -265,7 +263,6 @@ public sealed class VideoCardContextMenu : IDisposable
             }
 
             if (_hasMultiChannelMenu)
-            {
                 menu.Submenu("Open channel", sub =>
                 {
                     for (var i = 0; i < multiChannels.Count; i++)
@@ -279,11 +276,8 @@ public sealed class VideoCardContextMenu : IDisposable
                         sub.Item(channel.Name, $"video.{actionName}");
                     }
                 });
-            }
             else
-            {
                 menu.Item("Open channel", "video.open-channel");
-            }
 
             menu.Item("Copy link", "video.copy-link");
         });

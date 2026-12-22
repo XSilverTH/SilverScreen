@@ -1,5 +1,6 @@
 using Adw;
 using Gdk;
+using Gio;
 using Giral;
 using Giral.Adwaita;
 using GObject;
@@ -33,7 +34,7 @@ public sealed partial class LibraryItemCardView(
     private readonly NativeMemoryPressure _texturePressure = new();
 
     private ChannelPickerPopover? _channelPicker;
-    private Gio.Menu? _menuModel;
+    private Menu? _menuModel;
     private PopoverMenu? _popoverMenu;
 
     protected override void OnInitialized()

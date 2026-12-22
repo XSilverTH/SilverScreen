@@ -1,5 +1,4 @@
 using System.Globalization;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Player.Osd;
 
@@ -131,19 +130,19 @@ public class PlayerOsdState(
     public OsdDisplayModel ProcessQueue(bool isOpen)
     {
         RecordAction(OsdActionKind.Queue);
-        return new OsdDisplayModel("view-list-symbolic", isOpen ? "Open" : "Closed", SecondaryText: "Queue");
+        return new OsdDisplayModel("view-list-symbolic", isOpen ? "Open" : "Closed", "Queue");
     }
 
     public OsdDisplayModel ProcessVideoInfo(bool isOpen)
     {
         RecordAction(OsdActionKind.VideoInfo);
-        return new OsdDisplayModel("info-symbolic", isOpen ? "Open" : "Closed", SecondaryText: "Info");
+        return new OsdDisplayModel("info-symbolic", isOpen ? "Open" : "Closed", "Info");
     }
 
     public OsdDisplayModel ProcessStats(bool isOpen)
     {
         RecordAction(OsdActionKind.Stats);
-        return new OsdDisplayModel("utilities-system-monitor-symbolic", isOpen ? "On" : "Off", SecondaryText: "Stats");
+        return new OsdDisplayModel("utilities-system-monitor-symbolic", isOpen ? "On" : "Off", "Stats");
     }
 
     public OsdDisplayModel ProcessFullscreen(bool isFullscreen)
@@ -182,7 +181,7 @@ public class PlayerOsdState(
         return new OsdDisplayModel(
             "media-seek-forward-symbolic",
             label,
-            SecondaryText: "Skipped",
+            "Skipped",
             Nudge: OsdNudgeDirection.Right);
     }
 

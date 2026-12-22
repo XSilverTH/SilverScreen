@@ -1,6 +1,3 @@
-using SilverScreen.Player.Surface;
-using Xunit;
-
 namespace SilverScreen.Tests.Player;
 
 public sealed class PlayerFrameTimingTests
@@ -11,7 +8,7 @@ public sealed class PlayerFrameTimingTests
         const long nowUs = 100_000;
         const long refreshUs = 16_667;
         const long nextPresUs = 110_000; // Vsyncs at 110.0ms, 126.667ms, 143.334ms
-        const long targetUs = 132_000;   // Nearest is 126.667ms (k = 1)
+        const long targetUs = 132_000; // Nearest is 126.667ms (k = 1)
 
         var decision = PlayerSurfaceView.ComputeFrameSchedule(nowUs, targetUs, refreshUs, nextPresUs);
 
@@ -26,7 +23,7 @@ public sealed class PlayerFrameTimingTests
         const long nowUs = 100_000;
         const long refreshUs = 8_333;
         const long nextPresUs = 108_333; // Vsyncs at 108.33, 116.67, 125.00, 133.33ms
-        const long targetUs = 132_000;   // Nearest is 133.33ms (k = 3)
+        const long targetUs = 132_000; // Nearest is 133.33ms (k = 3)
 
         var decision = PlayerSurfaceView.ComputeFrameSchedule(nowUs, targetUs, refreshUs, nextPresUs);
 

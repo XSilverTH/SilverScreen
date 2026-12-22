@@ -1,3 +1,4 @@
+using Gdk;
 using GdkPixbuf;
 
 namespace SilverScreen.Common;
@@ -5,7 +6,9 @@ namespace SilverScreen.Common;
 internal static class ImagePixbufLoader
 {
     private static readonly int DefaultMaxConcurrentDecodes = Math.Clamp(Environment.ProcessorCount / 2, 4, 6);
-    private static readonly SemaphoreSlim DefaultDecodeSemaphore = new(DefaultMaxConcurrentDecodes, DefaultMaxConcurrentDecodes);
+
+    private static readonly SemaphoreSlim DefaultDecodeSemaphore =
+        new(DefaultMaxConcurrentDecodes, DefaultMaxConcurrentDecodes);
 
     public static async Task<Pixbuf?> DecodeAsync(
         string path,
@@ -33,9 +36,9 @@ internal static class ImagePixbufLoader
         }
     }
 
-    public static long EstimateTextureBytes(Gdk.Paintable? paintable)
+    public static long EstimateTextureBytes(Paintable? paintable)
     {
-        if (paintable is not Gdk.Texture texture)
+        if (paintable is not Texture texture)
             return 0;
 
         var width = texture.GetWidth();

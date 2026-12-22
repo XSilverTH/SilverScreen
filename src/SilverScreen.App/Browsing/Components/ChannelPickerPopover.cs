@@ -8,6 +8,7 @@ using SilverScreen.Browsing.Channel;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
+using Spinner = Adw.Spinner;
 using Task = System.Threading.Tasks.Task;
 
 namespace SilverScreen.Browsing.Components;
@@ -26,23 +27,32 @@ public sealed class ChannelPickerPopover(
     private const int AvatarPixelSize = 32;
     private const int AvatarDecodeSize = 64;
     private static readonly ILogger Logger = Log.ForContext<ChannelPickerPopover>();
-
-    private readonly List<(ActionRow Row, SignalHandler<ActionRow> Handler)> _rowHandlers = [];
     private readonly List<Texture> _ownedTextures = [];
 
-    private CancellationTokenSource? _loadCts;
+    private readonly List<(ActionRow Row, SignalHandler<ActionRow> Handler)> _rowHandlers = [];
+    private SignalHandler<Popover>? _closedHandler;
     private bool _disposed;
-    private bool _isOpen;
     private ListBox? _listBox;
+
+    private CancellationTokenSource? _loadCts;
+    private Box? _loadingBox;
     private Widget? _parentWidget;
     private Popover? _popover;
-    private SignalHandler<Popover>? _closedHandler;
     private ScrolledWindow? _scroller;
-    private Box? _loadingBox;
+
+    public bool IsOpen { get; private set; }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        CancelAndClearRows();
+        DestroyPopover();
+        OpenChanged = null;
+    }
 
     public event Action<bool>? OpenChanged;
-
-    public bool IsOpen => _isOpen;
 
     public void Show(
         Widget parentWidget,
@@ -85,18 +95,8 @@ public sealed class ChannelPickerPopover(
 
     public void Dismiss()
     {
-        if (_popover is not null && _isOpen)
+        if (_popover is not null && IsOpen)
             _popover.Popdown();
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-        CancelAndClearRows();
-        DestroyPopover();
-        OpenChanged = null;
     }
 
     private void EnsurePopover(Widget parentWidget)
@@ -131,7 +131,7 @@ public sealed class ChannelPickerPopover(
         _loadingBox.MarginBottom = 14;
         _loadingBox.Visible = false;
 
-        var spinner = Adw.Spinner.New();
+        var spinner = Spinner.New();
         spinner.WidthRequest = 20;
         spinner.HeightRequest = 20;
         _loadingBox.Append(spinner);
@@ -161,9 +161,9 @@ public sealed class ChannelPickerPopover(
         if (_popover is null || _disposed)
             return;
 
-        if (!_isOpen)
+        if (!IsOpen)
         {
-            _isOpen = true;
+            IsOpen = true;
             OpenChanged?.Invoke(true);
         }
 
@@ -172,8 +172,8 @@ public sealed class ChannelPickerPopover(
 
     private void OnPopoverClosed(Popover sender, EventArgs args)
     {
-        var wasOpen = _isOpen;
-        _isOpen = false;
+        var wasOpen = IsOpen;
+        IsOpen = false;
         CancelAndClearRows();
         if (wasOpen)
             OpenChanged?.Invoke(false);
@@ -190,7 +190,7 @@ public sealed class ChannelPickerPopover(
 
             context.Async.Post(() =>
             {
-                if (_disposed || ct.IsCancellationRequested || !_isOpen ||
+                if (_disposed || ct.IsCancellationRequested || !IsOpen ||
                     _loadingBox is null || _scroller is null)
                     return;
 
@@ -308,7 +308,7 @@ public sealed class ChannelPickerPopover(
             {
                 context.Async.Post(() =>
                 {
-                    if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                    if (!_disposed && !ct.IsCancellationRequested && IsOpen)
                         avatarStack.VisibleChildName = MediaStackState.Fallback;
                 });
                 return;
@@ -320,7 +320,7 @@ public sealed class ChannelPickerPopover(
             {
                 context.Async.Post(() =>
                 {
-                    if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                    if (!_disposed && !ct.IsCancellationRequested && IsOpen)
                         avatarStack.VisibleChildName = MediaStackState.Fallback;
                 });
                 return;
@@ -329,7 +329,7 @@ public sealed class ChannelPickerPopover(
             var texture = Texture.NewForPixbuf(pixbuf);
             context.Async.Post(() =>
             {
-                if (_disposed || ct.IsCancellationRequested || !_isOpen)
+                if (_disposed || ct.IsCancellationRequested || !IsOpen)
                 {
                     texture.Dispose();
                     return;
@@ -348,7 +348,7 @@ public sealed class ChannelPickerPopover(
             Logger.Debug(ex, "Failed to load collaborator avatar");
             context.Async.Post(() =>
             {
-                if (!_disposed && !ct.IsCancellationRequested && _isOpen)
+                if (!_disposed && !ct.IsCancellationRequested && IsOpen)
                     avatarStack.VisibleChildName = MediaStackState.Fallback;
             });
         }
@@ -375,10 +375,8 @@ public sealed class ChannelPickerPopover(
         _rowHandlers.Clear();
 
         if (_listBox is not null)
-        {
             while (_listBox.GetFirstChild() is { } child)
                 _listBox.Remove(child);
-        }
 
         foreach (var texture in _ownedTextures)
             texture.Dispose();
@@ -396,9 +394,9 @@ public sealed class ChannelPickerPopover(
             _closedHandler = null;
         }
 
-        if (_isOpen)
+        if (IsOpen)
         {
-            _isOpen = false;
+            IsOpen = false;
             _popover.Popdown();
         }
 
@@ -429,10 +427,8 @@ public sealed class ChannelPickerPopover(
     {
         var result = new List<VideoChannel>(channels.Count);
         foreach (var ch in channels)
-        {
             if (ch.IsNavigable)
                 result.Add(ch);
-        }
 
         return result;
     }

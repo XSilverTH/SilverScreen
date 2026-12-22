@@ -32,7 +32,7 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
         _refreshOp = ViewAsync.LatestWins<(int Page, string Accent), (int Page, string Markup)>(
             (input, ct) => Task.Run(() =>
             {
-                var stats = viewModel.GetPlaybackStats(includeTracks: input.Page == 3);
+                var stats = viewModel.GetPlaybackStats(input.Page == 3);
                 var markup = stats is null
                     ? "<span foreground=\"#9a9996\">No media loaded or playback inactive.</span>"
                     : input.Page switch

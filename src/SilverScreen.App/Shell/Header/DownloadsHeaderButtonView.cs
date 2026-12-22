@@ -16,14 +16,6 @@ namespace SilverScreen.Shell.Header;
 public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads)
     : View<MenuButton>
 {
-    private enum RingState
-    {
-        Active,
-        Paused,
-        Completed,
-        Failed
-    }
-
     private double _progressFraction;
     private RingState _ringState = RingState.Active;
     private StyleManager? _styleManager;
@@ -94,7 +86,6 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
         var totalSpeed = 0.0;
 
         foreach (var job in jobs)
-        {
             if (job.IsActive)
             {
                 activeCount++;
@@ -117,7 +108,6 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
             {
                 completedCount++;
             }
-        }
 
         StatusIcon.RemoveCssClass("success");
         StatusIcon.RemoveCssClass("error");
@@ -281,5 +271,13 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
         Root.Visible = visible;
         if (Root.GetParent() is ViewHost host)
             host.Visible = visible;
+    }
+
+    private enum RingState
+    {
+        Active,
+        Paused,
+        Completed,
+        Failed
     }
 }

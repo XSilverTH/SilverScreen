@@ -162,9 +162,7 @@ public sealed partial class VideoCardMetadataView(
         }
 
         if (!string.IsNullOrWhiteSpace(video.Id))
-        {
             ShowChannelPicker([], ct => ResolveChannelsFallbackAsync(video.Id, ct));
-        }
     }
 
     private void ShowChannelPicker(
@@ -188,7 +186,11 @@ public sealed partial class VideoCardMetadataView(
             return resolved;
 
         if (VideoChannel.IsNavigableUrl(details.ChannelUrl))
-            return [new VideoChannel(details.ChannelName, details.ChannelUrl!, details.ChannelHandle, null, details.SubscriberCount, details.IsChannelVerified)];
+            return
+            [
+                new VideoChannel(details.ChannelName, details.ChannelUrl!, details.ChannelHandle, null,
+                    details.SubscriberCount, details.IsChannelVerified)
+            ];
 
         return [];
     }

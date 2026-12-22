@@ -21,9 +21,9 @@ public sealed partial class PlayerOsdView(
         TimeSpan.FromMilliseconds(PlayerOsdState.DefaultHoldDurationMilliseconds);
 
     private bool _enabled;
+    private ScopedDelay? _hideDelay;
     private bool _isChromeVisible;
     private bool _nudgeParity;
-    private ScopedDelay? _hideDelay;
 
     protected override void OnInitialized()
     {

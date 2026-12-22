@@ -1,7 +1,6 @@
 using SilverScreen.Browsing.Components;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using Xunit;
 
 namespace SilverScreen.Tests.Browsing.Components;
 
@@ -37,8 +36,10 @@ public sealed class MultiChannelTests
 
         var collaborators = new[]
         {
-            new VideoChannel("Hart", "https://www.youtube.com/channel/UCHmgfTBO-XJ6bFKpAOBpXPQ", "@HartYT_", null, 482_000),
-            new VideoChannel("Plan3", "https://www.youtube.com/channel/UC1234567890123456789012", "@Plan3Makes", null, 195_000)
+            new VideoChannel("Hart", "https://www.youtube.com/channel/UCHmgfTBO-XJ6bFKpAOBpXPQ", "@HartYT_", null,
+                482_000),
+            new VideoChannel("Plan3", "https://www.youtube.com/channel/UC1234567890123456789012", "@Plan3Makes", null,
+                195_000)
         };
 
         var details = new YouTubeVideoDetails(

@@ -11,7 +11,6 @@ using SilverScreen.Browsing.Components;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Player;
 using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Player.Info;
@@ -296,7 +295,8 @@ public sealed partial class PlayerInfoPanelView(
         }
 
         var channelUrl = viewModel.VideoDetails.Details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
-        var channelName = viewModel.VideoDetails.Details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
+        var channelName = viewModel.VideoDetails.Details?.ChannelName ??
+                          viewModel.CurrentVideo?.ChannelName ?? string.Empty;
         if (!VideoChannel.IsNavigableUrl(channelUrl)) return;
         viewModel.SetInfoPanelOpen(false);
         navigation.NavigateToChannel(channelUrl!, channelName);

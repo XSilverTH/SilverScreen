@@ -1,5 +1,4 @@
 using SilverScreen.Core.Domain;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Tests.Player;
 
@@ -49,7 +48,7 @@ public class PlayerTimelineHeatmapTests
             .Select(i => new YouTubeReplayHeatmapSegment(
                 TimeSpan.FromSeconds(i * 5),
                 TimeSpan.FromSeconds(5),
-                0.95 + (i % 2) * 0.05))
+                0.95 + i % 2 * 0.05))
             .ToArray();
         Assert.Null(TimelineHeatmapCurve.TryCreate(tinyNoise, duration));
 
@@ -127,47 +126,47 @@ public class PlayerTimelineHeatmapTests
 
         // Seekable VOD -> true
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(10),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(100),
+            [],
             out _,
-            isLive: false,
-            isPaused: false,
-            isSeekable: true,
-            isLoading: false);
+            false,
+            false,
+            true,
+            false);
         Assert.True(state.HasHeatmap);
         Assert.NotNull(state.HeatmapCurve);
 
         // Non-seekable -> false
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(10),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(100),
+            [],
             out _,
             isSeekable: false);
         Assert.False(state.HasHeatmap);
 
         // Live stream -> false
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(10),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(100),
+            [],
             out _,
-            isLive: true,
+            true,
             isSeekable: true);
         Assert.False(state.HasHeatmap);
 
         // Back to seekable VOD -> true, then Reset() clears it
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(10),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(100),
+            [],
             out _,
-            isLive: false,
+            false,
             isSeekable: true);
         Assert.True(state.HasHeatmap);
 

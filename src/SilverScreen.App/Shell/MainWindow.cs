@@ -8,6 +8,7 @@ using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Infrastructure.Downloads;
+using SilverScreen.Preferences;
 using SilverScreen.Queue;
 using ApplicationWindow = Adw.ApplicationWindow;
 using Object = GObject.Object;
@@ -30,8 +31,8 @@ public sealed partial class MainWindow(
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
     private readonly SemaphoreSlim _playerLifecycleGate = new(1, 1);
     private EmbeddedPlayerView? _embeddedPlayer;
-    private bool _playerSessionWasActive;
     private NavigationController? _navigationController;
+    private bool _playerSessionWasActive;
     private bool _queueSidebarOpen;
     private bool _shellQueueWired;
     private Toasts? _toasts;
@@ -210,7 +211,7 @@ public sealed partial class MainWindow(
     private void OpenShortcutsDialog()
     {
         Root.PresentDialog<PreferencesDialog>(Context,
-            dialog => dialog.SelectPage(SilverScreen.Preferences.PreferencesPageId.Shortcuts));
+            dialog => dialog.SelectPage(PreferencesPageId.Shortcuts));
     }
 
     [Action("win.about",
@@ -335,7 +336,7 @@ public sealed partial class MainWindow(
             _playerSessionWasActive = false;
             playerPresenter.DetachView();
             await EmbeddedPlayerHost.ClearAsync();
-            NativeMemoryTrimmer.RequestTrim(collectManaged: true, force: true);
+            NativeMemoryTrimmer.RequestTrim(true, true);
         }
         finally
         {

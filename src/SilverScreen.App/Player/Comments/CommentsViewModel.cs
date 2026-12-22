@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Common;
@@ -80,7 +79,6 @@ public sealed class CommentsViewModel(
     private readonly HashSet<string> _expandedTextCommentIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _likingIds = new(StringComparer.Ordinal);
     private readonly Lock _loadGate = new();
-    private Dictionary<string, CommentRowState> _cachedRowStates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loadingRepliesIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _postingReplyIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<YouTubeComment>> _repliesByParentId = [];
@@ -93,6 +91,7 @@ public sealed class CommentsViewModel(
     private readonly Dictionary<string, string> _translatedTexts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _translatingIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _translationErrors = new(StringComparer.Ordinal);
+    private Dictionary<string, CommentRowState> _cachedRowStates = new(StringComparer.Ordinal);
     private bool _disposed;
     private bool _hasLoadedCurrentVideo;
     private bool _hasMore;

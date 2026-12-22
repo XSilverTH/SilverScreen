@@ -111,14 +111,6 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         if (_disposeHttpClient) _httpClient.Dispose();
     }
 
-    /// <summary>Initializes the disk cache index on a background thread so the first thumbnail hit never stalls.</summary>
-    public void Warmup()
-    {
-        if (_disposed || _initialized)
-            return;
-        Task.Run(EnsureInitialized).FireAndForget(Logger);
-    }
-
     public void Prefetch(IReadOnlyList<string> thumbnailUrls)
     {
         if (_disposed || thumbnailUrls is null || thumbnailUrls.Count == 0)
@@ -135,6 +127,43 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         }
 
         PrefetchCoreAsync(thumbnailUrls, token).FireAndForget(Logger);
+    }
+
+    public async Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
+        CancellationToken cancellationToken = default)
+    {
+        if (video.IsShort)
+            return null;
+
+        return await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!TryCreateHttpUri(thumbnailUrl, out var uri))
+            return null;
+
+        EnsureInitialized();
+
+        var cachePath = GetCachePath(uri);
+        if (File.Exists(cachePath))
+        {
+            RecordHitAndMaybeTouch(cachePath);
+            Logger.Debug("Thumbnail cache hit");
+            return new ThumbnailResult(cachePath, true);
+        }
+
+        return await RunSingleflightDownloadAsync(uri, cachePath, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Initializes the disk cache index on a background thread so the first thumbnail hit never stalls.</summary>
+    public void Warmup()
+    {
+        if (_disposed || _initialized)
+            return;
+        Task.Run(EnsureInitialized).FireAndForget(Logger);
     }
 
     private async Task PrefetchCoreAsync(IReadOnlyList<string> thumbnailUrls, CancellationToken cancellationToken)
@@ -185,35 +214,6 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
                 {
                 }
         }
-    }
-
-    public async Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
-        CancellationToken cancellationToken = default)
-    {
-        if (video.IsShort)
-            return null;
-
-        return await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!TryCreateHttpUri(thumbnailUrl, out var uri))
-            return null;
-
-        EnsureInitialized();
-
-        var cachePath = GetCachePath(uri);
-        if (File.Exists(cachePath))
-        {
-            RecordHitAndMaybeTouch(cachePath);
-            Logger.Debug("Thumbnail cache hit");
-            return new ThumbnailResult(cachePath, true);
-        }
-
-        return await RunSingleflightDownloadAsync(uri, cachePath, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ThumbnailResult?> RunSingleflightDownloadAsync(

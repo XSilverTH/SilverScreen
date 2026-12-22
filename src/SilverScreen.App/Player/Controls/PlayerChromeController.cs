@@ -16,8 +16,8 @@ internal sealed class PlayerChromeController
     private readonly Cursor? _hiddenCursor;
     private readonly LifetimeScope _lifetime;
     private readonly Action<bool>? _onControlsVisibilityChanged;
-    private readonly Action<double, double>? _onPointerMoved;
     private readonly Action? _onPointerLeft;
+    private readonly Action<double, double>? _onPointerMoved;
     private readonly Widget _playerControls;
     private readonly Func<bool> _shouldHideCursor;
     private readonly Widget _viewWidget;
@@ -182,6 +182,7 @@ internal sealed class PlayerChromeController
                 SetControlFadingOut(_centerControls);
                 SetControlFadingOut(_playerControls);
             }
+
             SetCursorHidden(_shouldHideCursor());
 
             _hideControlsDelay = _async.Delay(HideFadeDelay, () =>

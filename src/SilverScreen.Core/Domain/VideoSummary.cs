@@ -20,23 +20,6 @@ public sealed record VideoSummary(
 {
     public const string PlaceholderChannelName = "YouTube";
 
-    public static string FormatPlaceholderTitle(string videoId)
-    {
-        return $"YouTube video {videoId}";
-    }
-
-    public static VideoSummary CreatePlaceholder(string videoId, bool isShort = false, string? watchUrl = null)
-    {
-        return new VideoSummary(
-            videoId,
-            FormatPlaceholderTitle(videoId),
-            PlaceholderChannelName,
-            TimeSpan.Zero,
-            string.Empty,
-            isShort,
-            watchUrl);
-    }
-
     public bool HasPlaceholderTitle =>
         string.IsNullOrWhiteSpace(Title) ||
         string.Equals(Title, FormatPlaceholderTitle(Id), StringComparison.Ordinal);
@@ -55,10 +38,8 @@ public sealed record VideoSummary(
             if (Channels.Count > 0)
             {
                 foreach (var channel in Channels.AsSpan())
-                {
                     if (channel.IsNavigable)
                         return true;
-                }
 
                 return false;
             }
@@ -69,6 +50,23 @@ public sealed record VideoSummary(
 
     public string DisplayChannelName =>
         VideoChannel.FormatDisplayName(Channels.Count > 0 ? Channels : (IReadOnlyList<VideoChannel>?)null, ChannelName);
+
+    public static string FormatPlaceholderTitle(string videoId)
+    {
+        return $"YouTube video {videoId}";
+    }
+
+    public static VideoSummary CreatePlaceholder(string videoId, bool isShort = false, string? watchUrl = null)
+    {
+        return new VideoSummary(
+            videoId,
+            FormatPlaceholderTitle(videoId),
+            PlaceholderChannelName,
+            TimeSpan.Zero,
+            string.Empty,
+            isShort,
+            watchUrl);
+    }
 
     public VideoSummary WithDetails(YouTubeVideoDetails details)
     {
@@ -86,7 +84,7 @@ public sealed record VideoSummary(
                           !string.IsNullOrWhiteSpace(details.ChannelName)
             ? details.ChannelName
             : ChannelName;
-        var channelUrl = (!VideoChannel.IsNavigableUrl(ChannelUrl)) && !string.IsNullOrWhiteSpace(details.ChannelUrl)
+        var channelUrl = !VideoChannel.IsNavigableUrl(ChannelUrl) && !string.IsNullOrWhiteSpace(details.ChannelUrl)
             ? details.ChannelUrl
             : ChannelUrl;
         var duration = Duration <= TimeSpan.Zero && !details.IsLive && details.Duration is { } d && d > TimeSpan.Zero

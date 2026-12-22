@@ -4,7 +4,6 @@ using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player.Prompts;
 
 namespace SilverScreen.Player;
 
@@ -47,7 +46,7 @@ public sealed partial class PlayerViewModel
 
         var pos = Prompt.ResumePosition.TotalSeconds;
         DismissResumePrompt();
-        SeekAbsolute(pos, exact: true, showOsd: false);
+        SeekAbsolute(pos, true, false);
         return true;
     }
 
@@ -57,7 +56,7 @@ public sealed partial class PlayerViewModel
             return false;
 
         DismissResumePrompt();
-        SeekAbsolute(0, exact: true, showOsd: false);
+        SeekAbsolute(0, true, false);
         return true;
     }
 
@@ -90,7 +89,7 @@ public sealed partial class PlayerViewModel
 
         skipped = segment;
         DismissSponsorBlockPrompt();
-        SeekAbsolute(segment.End.TotalSeconds, exact: true, showOsd: false);
+        SeekAbsolute(segment.End.TotalSeconds, true, false);
         return true;
     }
 
@@ -195,7 +194,7 @@ public sealed partial class PlayerViewModel
                 return;
             }
 
-            FetchVideoDetailsAsync(video.Id, version, forceRefresh: true, CancellationToken.None)
+            FetchVideoDetailsAsync(video.Id, version, true, CancellationToken.None)
                 .FireAndForget(Logger);
             if (Engagement.RydEnabled)
                 FetchDislikesAsync(video.Id, version, CancellationToken.None).FireAndForget(Logger);
@@ -240,7 +239,7 @@ public sealed partial class PlayerViewModel
             return;
         }
 
-        VideoDetails = new PlayerVideoDetailsState(null, IsLoading: true, Error: null);
+        VideoDetails = new PlayerVideoDetailsState(null, true, null);
 
         if (!_playbackProgressLoaded)
             FetchPlaybackProgressAsync(video.Id, version, cts.Token).FireAndForget(Logger);
@@ -265,7 +264,7 @@ public sealed partial class PlayerViewModel
             }
         }
 
-        FetchVideoDetailsAsync(video.Id, version, forceRefresh: false, cts.Token).FireAndForget(Logger);
+        FetchVideoDetailsAsync(video.Id, version, false, cts.Token).FireAndForget(Logger);
         FetchQualityTracksAsync(video.Id, _activeQuality, localEntry, isPlayingLocal, version, cts.Token)
             .FireAndForget(Logger);
         if (prefs.RydEnabled)
@@ -324,7 +323,7 @@ public sealed partial class PlayerViewModel
         switch (promptState)
         {
             case ResumePromptState.AutoResume:
-                SeekAbsolute(resumePos.TotalSeconds, exact: true, showOsd: false);
+                SeekAbsolute(resumePos.TotalSeconds, true, false);
                 Prompt = Prompt with { ResumeMode = ResumePromptMode.Restart, ResumePosition = TimeSpan.Zero };
                 break;
             case ResumePromptState.ManualResume:
@@ -360,7 +359,7 @@ public sealed partial class PlayerViewModel
                 _autoSkippedSegmentIds,
                 out var skipSegment))
         {
-            SeekAbsolute(skipSegment.End.TotalSeconds, exact: true, showOsd: false);
+            SeekAbsolute(skipSegment.End.TotalSeconds, true, false);
             EmitOsd(_osdState.ProcessSkippedSegment(
                 PlayerSponsorBlockState.GetSponsorBlockCategoryLabel(skipSegment.Category)));
         }
@@ -449,14 +448,14 @@ public sealed partial class PlayerViewModel
                 if (!forceRefresh)
                     VideoDetails = new PlayerVideoDetailsState(
                         null,
-                        IsLoading: false,
-                        Error: string.IsNullOrWhiteSpace(result.StatusMessage)
+                        false,
+                        string.IsNullOrWhiteSpace(result.StatusMessage)
                             ? "Video details could not be loaded."
                             : result.StatusMessage);
                 return;
             }
 
-            VideoDetails = new PlayerVideoDetailsState(details, IsLoading: false, Error: null);
+            VideoDetails = new PlayerVideoDetailsState(details, false, null);
             ReplayHeatmap = details.ReplayHeatmap ?? [];
 
             var enriched = current.WithDetails(details);
@@ -468,7 +467,10 @@ public sealed partial class PlayerViewModel
                     CurrentPlaylistIndex < request.Videos.Length &&
                     string.Equals(request.Videos[CurrentPlaylistIndex].Id, videoId, StringComparison.Ordinal))
                 {
-                    var updatedRequest = request with { Videos = request.Videos.SetItem(CurrentPlaylistIndex, enriched) };
+                    var updatedRequest = request with
+                    {
+                        Videos = request.Videos.SetItem(CurrentPlaylistIndex, enriched)
+                    };
                     Request = updatedRequest;
                     _lastRequest = updatedRequest;
                     ReplaceQueueSilently(updatedRequest.Videos);
@@ -480,7 +482,7 @@ public sealed partial class PlayerViewModel
                 }
             }
 
-            MergeEngagement(details.LikeCount, hasLikes: true, dislikes: null, hasDislikes: false);
+            MergeEngagement(details.LikeCount, true, null, false);
 
             var chapters = details.Chapters is { Count: > 0 } apiChapters
                 ? apiChapters.Select(static c => new MpvChapter(c.Start, c.Title)).ToArray()
@@ -552,7 +554,7 @@ public sealed partial class PlayerViewModel
                 !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
                 return;
 
-            MergeEngagement(null, hasLikes: false, engagement?.Dislikes, hasDislikes: true);
+            MergeEngagement(null, false, engagement?.Dislikes, true);
         });
     }
 
@@ -602,7 +604,8 @@ public sealed partial class PlayerViewModel
                 options.Add(new QualityOption("Best", "Best (Online)", false));
                 foreach (var q in tracks)
                 {
-                    if (options.Any(o => !o.IsOffline && string.Equals(o.Quality, q, StringComparison.OrdinalIgnoreCase)))
+                    if (options.Any(o =>
+                            !o.IsOffline && string.Equals(o.Quality, q, StringComparison.OrdinalIgnoreCase)))
                         continue;
                     options.Add(new QualityOption(q, $"{q} (Online)", false));
                 }
@@ -622,7 +625,7 @@ public sealed partial class PlayerViewModel
 
         var selectedIdx = isPlayingLocal && localEntry is not null
             ? 0
-            : FindQualityOptionIndex(options, targetQuality, isOffline: false);
+            : FindQualityOptionIndex(options, targetQuality, false);
         QualityOptions = options;
         SelectedQualityIndex = Math.Max(0, selectedIdx);
     }

@@ -32,7 +32,7 @@ public sealed class PlaybackSourceLoaderTests
             LocalFilePath: "/tmp/test-video.mkv");
 
         var result = await loader.LoadAsync(video, new PlaybackSourceOptions(
-            "Best", new AppPreferences { SubtitlesEnabled = subtitlesEnabled }, KeepOpen: true));
+            "Best", new AppPreferences { SubtitlesEnabled = subtitlesEnabled }, true));
 
         var success = Assert.IsType<PlaybackSourceLoadResult.Success>(result);
         Assert.Equal("/tmp/test-video.mkv", success.Source.VideoUri);
@@ -79,7 +79,7 @@ public sealed class PlaybackSourceLoaderTests
             new PlaybackSourceOptions(
                 "1080p",
                 new AppPreferences { SubtitlesEnabled = subtitlesEnabled, PreferredSubtitleLanguage = "en" },
-                KeepOpen: false));
+                false));
 
         var success = Assert.IsType<PlaybackSourceLoadResult.Success>(result);
         Assert.Equal("https://cdn.example.com/video-1080p.webm", success.Source.VideoUri);
@@ -134,7 +134,7 @@ public sealed class PlaybackSourceLoaderTests
         var result = await loader.LoadAsync(
             Video("abc123_X-yZ"),
             new PlaybackSourceOptions("Best", new AppPreferences(), true),
-            onDelayDetected: d => notified = d);
+            d => notified = d);
 
         Assert.IsType<PlaybackSourceLoadResult.Success>(result);
         Assert.Equal(TimeSpan.FromSeconds(30), waited);
@@ -153,9 +153,9 @@ public sealed class PlaybackSourceLoaderTests
             Video("abc123_X-yZ"),
             new MpvMediaEndedEventArgs(MpvEndReason.Error, "Failed to open", 403),
             resolved,
-            hadMedia: false,
-            hasRetriedCurrentItem: false,
-            lastRecoveryAt: null);
+            false,
+            false,
+            null);
 
         Assert.NotNull(plan);
         Assert.Equal(MediaResolutionMode.Stock, plan.Mode);
@@ -167,7 +167,7 @@ public sealed class PlaybackSourceLoaderTests
     public void TryPlanRecovery_Fresh403WithoutFastStartup_SelectsRefreshWithDelay()
     {
         var resolver = new FakeMediaResolver();
-        var loader = new PlaybackSourceLoader(resolver, freshStreamRetryDelay: TimeSpan.FromSeconds(2));
+        var loader = new PlaybackSourceLoader(resolver, TimeSpan.FromSeconds(2));
         var resolved = new ResolvedMedia("https://cdn.example.com/std.webm", null, "Best",
             DateTimeOffset.UtcNow.AddHours(6), null);
 
@@ -175,9 +175,9 @@ public sealed class PlaybackSourceLoaderTests
             Video("abc123_X-yZ"),
             new MpvMediaEndedEventArgs(MpvEndReason.Error, "HTTP error 403 Forbidden", 403),
             resolved,
-            hadMedia: false,
-            hasRetriedCurrentItem: false,
-            lastRecoveryAt: null);
+            false,
+            false,
+            null);
 
         Assert.NotNull(plan);
         Assert.Equal(MediaResolutionMode.Refresh, plan.Mode);
@@ -192,13 +192,16 @@ public sealed class PlaybackSourceLoaderTests
             Video("abc123_X-yZ"),
             new MpvMediaEndedEventArgs(MpvEndReason.Error, "HTTP error 403 Forbidden", 403),
             null,
-            hadMedia: false,
-            hasRetriedCurrentItem: true,
-            lastRecoveryAt: DateTimeOffset.UtcNow);
+            false,
+            true,
+            DateTimeOffset.UtcNow);
 
         Assert.Null(plan);
     }
 
-    private static VideoSummary Video(string id) =>
-        new(id, $"Video {id}", "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg", false);
+    private static VideoSummary Video(string id)
+    {
+        return new VideoSummary(id, $"Video {id}", "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg",
+            false);
+    }
 }

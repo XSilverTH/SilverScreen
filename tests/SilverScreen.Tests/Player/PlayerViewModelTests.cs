@@ -1,3 +1,4 @@
+using System.Net;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
@@ -5,13 +6,13 @@ using SilverScreen.Core.Player.Comments;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Infrastructure.Queue;
-using SilverScreen.Player.Osd;
 
 namespace SilverScreen.Tests.Player;
 
 public sealed class PlayerViewModelTests : IDisposable
 {
     private readonly TrackingCoordinator _coordinator = new();
+    private readonly FakeEngagement _engagement = new();
     private readonly FakeMpvEngine _engine = new();
     private readonly FakeMediaResolver _mediaResolver = new();
     private readonly FakePlaybackProgress _playbackProgress = new();
@@ -20,7 +21,6 @@ public sealed class PlayerViewModelTests : IDisposable
     private readonly FakeRating _rating = new();
     private readonly FakeSession _session = new(new AccountSession(true, "Test User", "https://avatar", true));
     private readonly FakeSponsorBlock _sponsorBlock = new();
-    private readonly FakeEngagement _engagement = new();
     private readonly PlayerViewModel _vm;
 
     public PlayerViewModelTests()
@@ -38,7 +38,7 @@ public sealed class PlayerViewModelTests : IDisposable
             _queue,
             new StubThumbnailService());
 
-        var loader = new PlaybackSourceLoader(_mediaResolver, freshStreamRetryDelay: TimeSpan.Zero);
+        var loader = new PlaybackSourceLoader(_mediaResolver, TimeSpan.Zero);
         _vm = new PlayerViewModel(_engine, loader, deps, static a => a());
         _vm.NotifyRendererReady();
     }
@@ -309,7 +309,8 @@ public sealed class PlayerViewModelTests : IDisposable
 
         Assert.True(_vm.Audio.IsMuted);
         Assert.Equal(1, _engine.ToggleMuteCalls);
-        Assert.Contains(osd, m => m.Text == "0%" && m.IsDimmed && m.LevelFraction == 0.0 && m.IconName == "audio-volume-muted-symbolic");
+        Assert.Contains(osd,
+            m => m.Text == "0%" && m.IsDimmed && m.LevelFraction == 0.0 && m.IconName == "audio-volume-muted-symbolic");
     }
 
     [Fact]
@@ -334,7 +335,7 @@ public sealed class PlayerViewModelTests : IDisposable
         var v1 = CreateVideo("dQw4w9WgXcQ", "");
         _mediaResolver.VideoDetails[v1.Id] = new YouTubeVideoDetails(
             "0:00 Intro\n1:00 Main Part", 10_000, DateTimeOffset.UtcNow,
-            "Enriched Title", "Channel", LikeCount: 1234, ChannelUrl: "https://youtube.com/@chan");
+            "Enriched Title", "Channel", 1234, ChannelUrl: "https://youtube.com/@chan");
 
         await _vm.PresentAsync(new PlaybackRequest([v1]));
         Assert.True(SpinWait.SpinUntil(() => _vm.VideoDetails.Details is not null, TimeSpan.FromSeconds(2)));
@@ -355,11 +356,11 @@ public sealed class PlayerViewModelTests : IDisposable
 
         _engine.EmitState(new MpvState(
             TimeSpan.FromSeconds(85), TimeSpan.FromMinutes(3),
-            IsPaused: true, IsMuted: false, Volume: 72, Speed: 1.5,
-            IsSeekable: true, HasMedia: true, IsLoading: false,
-            IsBuffering: false, BufferingPercent: 0, IsLive: false,
-            SubtitleTracks: [new MpvSubtitleTrack(1, "en", "English", true)],
-            Chapters: []));
+            true, false, 72, 1.5,
+            true, true, false,
+            false, 0, false,
+            [new MpvSubtitleTrack(1, "en", "English", true)],
+            []));
 
         _vm.SelectQuality(new QualityOption("720p", "720p", false));
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 2, TimeSpan.FromSeconds(2)));
@@ -448,12 +449,16 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Empty(_vm.ReplayHeatmap);
     }
 
-    private static VideoSummary CreateVideo(string id, string title) =>
-        new(id, title, "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg", false);
+    private static VideoSummary CreateVideo(string id, string title)
+    {
+        return new VideoSummary(id, title, "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg", false);
+    }
 
-    private static MpvState PlayingState(double positionSeconds, double durationSeconds) =>
-        new(TimeSpan.FromSeconds(positionSeconds), TimeSpan.FromSeconds(durationSeconds),
+    private static MpvState PlayingState(double positionSeconds, double durationSeconds)
+    {
+        return new MpvState(TimeSpan.FromSeconds(positionSeconds), TimeSpan.FromSeconds(durationSeconds),
             false, false, 100, 1, true, true, false, false, 0, false, [], []);
+    }
 
     private sealed class FakeMpvEngine : IMpvEngine
     {
@@ -473,41 +478,121 @@ public sealed class PlayerViewModelTests : IDisposable
         public event EventHandler<string>? EngineError;
         public event EventHandler<TimeSpan>? StreamDelayDetected;
 
+        public void InitializeRenderer()
+        {
+        }
+
+        public long? GetNextFrameDelayMicroseconds()
+        {
+            return null;
+        }
+
+        public void Render(int width, int height)
+        {
+        }
+
+        public void ShutdownRenderer()
+        {
+        }
+
+        public void Load(MpvMediaSource source)
+        {
+            LoadedSources.Add(source);
+        }
+
+        public void Stop()
+        {
+            StopCalls++;
+        }
+
+        public void SetPaused(bool paused)
+        {
+            LastSetPaused = paused;
+        }
+
+        public void TogglePause()
+        {
+            TogglePauseCalls++;
+        }
+
+        public void SeekRelative(double seconds)
+        {
+        }
+
+        public void SeekAbsolute(double seconds, bool exact = true)
+        {
+            AbsoluteSeeks.Add(seconds);
+        }
+
+        public void StepFrame(bool forward)
+        {
+        }
+
+        public void SetVolume(double volume)
+        {
+        }
+
+        public void AdjustVolume(double delta)
+        {
+        }
+
+        public void ToggleMute()
+        {
+            ToggleMuteCalls++;
+        }
+
+        public void SetSpeed(double speed)
+        {
+        }
+
+        public void SelectSubtitleTrack(long trackId)
+        {
+        }
+
+        public void SetKeepOpen(bool keepOpen)
+        {
+        }
+
+        public PlaybackStats? GetPlaybackStats(bool includeTracks = false, string? fallbackTitle = null)
+        {
+            return null;
+        }
+
+        public void Dispose()
+        {
+        }
+
         public void EmitState(MpvState state)
         {
             State = state;
             StateChanged?.Invoke(this, state);
         }
 
-        public void RaiseMediaEnded(MpvMediaEndedEventArgs args) => MediaEnded?.Invoke(this, args);
-        public void RaiseEngineError(string detail) => EngineError?.Invoke(this, detail);
-        public void RaiseDelay(TimeSpan delay) => StreamDelayDetected?.Invoke(this, delay);
-        public void RaiseRender() => RenderRequested?.Invoke(this, EventArgs.Empty);
+        public void RaiseMediaEnded(MpvMediaEndedEventArgs args)
+        {
+            MediaEnded?.Invoke(this, args);
+        }
 
-        public void InitializeRenderer() { }
-        public long? GetNextFrameDelayMicroseconds() => null;
-        public void Render(int width, int height) { }
-        public void ShutdownRenderer() { }
-        public void Load(MpvMediaSource source) => LoadedSources.Add(source);
-        public void Stop() => StopCalls++;
-        public void SetPaused(bool paused) => LastSetPaused = paused;
-        public void TogglePause() => TogglePauseCalls++;
-        public void SeekRelative(double seconds) { }
-        public void SeekAbsolute(double seconds, bool exact = true) => AbsoluteSeeks.Add(seconds);
-        public void StepFrame(bool forward) { }
-        public void SetVolume(double volume) { }
-        public void AdjustVolume(double delta) { }
-        public void ToggleMute() => ToggleMuteCalls++;
-        public void SetSpeed(double speed) { }
-        public void SelectSubtitleTrack(long trackId) { }
-        public void SetKeepOpen(bool keepOpen) { }
-        public PlaybackStats? GetPlaybackStats(bool includeTracks = false, string? fallbackTitle = null) => null;
-        public void Dispose() { }
+        public void RaiseEngineError(string detail)
+        {
+            EngineError?.Invoke(this, detail);
+        }
+
+        public void RaiseDelay(TimeSpan delay)
+        {
+            StreamDelayDetected?.Invoke(this, delay);
+        }
+
+        public void RaiseRender()
+        {
+            RenderRequested?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private sealed class FakePreferences : IPreferencesService
     {
         private AppPreferences _current = new();
+
         public AppPreferences Current
         {
             get => _current;
@@ -519,85 +604,158 @@ public sealed class PlayerViewModelTests : IDisposable
         }
 
         public event EventHandler<AppPreferences>? PreferencesChanged;
-        public AppPreferences GetPreferences() => _current;
-        public void SavePreferences(AppPreferences preferences) => Current = preferences;
+
+        public AppPreferences GetPreferences()
+        {
+            return _current;
+        }
+
+        public void SavePreferences(AppPreferences preferences)
+        {
+            Current = preferences;
+        }
     }
 
     private sealed class FakePlaybackProgress : IYouTubePlaybackProgressService
     {
         public Dictionary<string, YouTubePlaybackProgress> Progress { get; } = new(StringComparer.Ordinal);
-        public Task<YouTubePlaybackProgress?> GetAsync(string videoId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Progress.TryGetValue(videoId, out var p) ? p : null);
+
+        public Task<YouTubePlaybackProgress?> GetAsync(string videoId, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(Progress.TryGetValue(videoId, out var p) ? p : null);
+        }
     }
 
     private sealed class FakeSponsorBlock : ISponsorBlockService
     {
         public Dictionary<string, IReadOnlyList<SponsorBlockSegment>> Segments { get; } = new(StringComparer.Ordinal);
+
         public Task<IReadOnlyList<SponsorBlockSegment>> GetSegmentsAsync(
-            string videoId, IReadOnlyCollection<string> categories, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<SponsorBlockSegment>>(
+            string videoId, IReadOnlyCollection<string> categories, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<IReadOnlyList<SponsorBlockSegment>>(
                 Segments.TryGetValue(videoId, out var segs) ? segs : []);
+        }
     }
 
     private sealed class FakeEngagement : IVideoEngagementService
     {
-        public Task<VideoEngagement?> GetEngagementAsync(string videoId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<VideoEngagement?>(null);
+        public Task<VideoEngagement?> GetEngagementAsync(string videoId, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<VideoEngagement?>(null);
+        }
     }
 
     private sealed class FakeRating : IYouTubeRatingService
     {
-        public Task<YouTubeRatingState> GetRatingStateAsync(string videoId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(YouTubeRatingState.None);
-        public Task<bool> SubmitVoteAsync(string videoId, VideoVote vote, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
-        public Task<bool> RemoveVoteAsync(string videoId, VideoVote vote, CancellationToken cancellationToken = default) =>
-            Task.FromResult(true);
+        public Task<YouTubeRatingState> GetRatingStateAsync(string videoId,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(YouTubeRatingState.None);
+        }
+
+        public Task<bool> SubmitVoteAsync(string videoId, VideoVote vote, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> RemoveVoteAsync(string videoId, VideoVote vote, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeSession(AccountSession session) : ISessionService
     {
         public event EventHandler? SessionChanged;
-        public AccountSession GetCurrentSession() => session;
-        public ManualSessionCookies? GetManualSessionCookies() => null;
-        public void SetManualSession(string cookieContent, SessionCookieFormat format) { }
-        public void ClearSession() { }
-        public CookieFileLease? AcquireCookieFileLease() => null;
-        public System.Net.CookieContainer? CreateCookieContainer() => null;
-        public void RaiseChanged() => SessionChanged?.Invoke(this, EventArgs.Empty);
+
+        public AccountSession GetCurrentSession()
+        {
+            return session;
+        }
+
+        public ManualSessionCookies? GetManualSessionCookies()
+        {
+            return null;
+        }
+
+        public void SetManualSession(string cookieContent, SessionCookieFormat format)
+        {
+        }
+
+        public void ClearSession()
+        {
+        }
+
+        public CookieFileLease? AcquireCookieFileLease()
+        {
+            return null;
+        }
+
+        public CookieContainer? CreateCookieContainer()
+        {
+            return null;
+        }
+
+        public void RaiseChanged()
+        {
+            SessionChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private sealed class StubCommentService : IYouTubeCommentService
     {
         public Task<YouTubeCommentsResult> LoadFirstPageAsync(
-            string videoId, YouTubeCommentSort sort, int count = 20, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new YouTubeCommentsResult([], false, string.Empty));
+            string videoId, YouTubeCommentSort sort, int count = 20, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new YouTubeCommentsResult([], false, string.Empty));
+        }
 
         public Task<YouTubeCommentsResult> LoadNextPageAsync(
-            int count = 20, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new YouTubeCommentsResult([], false, string.Empty));
+            int count = 20, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new YouTubeCommentsResult([], false, string.Empty));
+        }
     }
 
     private sealed class StubThumbnailService : IThumbnailService
     {
-        public Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video, CancellationToken cancellationToken = default) =>
-            Task.FromResult<ThumbnailResult?>(null);
+        public Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ThumbnailResult?>(null);
+        }
 
-        public Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl, CancellationToken cancellationToken = default) =>
-            Task.FromResult<ThumbnailResult?>(null);
+        public Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<ThumbnailResult?>(null);
+        }
     }
 
     private sealed class FakeCookieProvider : ICookieFileProvider
     {
         public Func<CookieFileLease?>? CookieFileFactory { get; set; }
-        public CookieFileLease? CreateCookieFile() => CookieFileFactory?.Invoke();
+
+        public CookieFileLease? CreateCookieFile()
+        {
+            return CookieFileFactory?.Invoke();
+        }
     }
 
     private sealed class TrackingCoordinator : IDisposable
     {
+        public TrackingCoordinator()
+        {
+            Coordinator = new PlaybackCoordinator(CookieProvider);
+        }
+
         public FakeCookieProvider CookieProvider { get; } = new();
         public PlaybackCoordinator Coordinator { get; }
-        public TrackingCoordinator() => Coordinator = new PlaybackCoordinator(CookieProvider);
-        public void Dispose() => Coordinator.Dispose();
+
+        public void Dispose()
+        {
+            Coordinator.Dispose();
+        }
     }
 }

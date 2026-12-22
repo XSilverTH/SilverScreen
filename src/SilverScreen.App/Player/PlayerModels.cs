@@ -1,6 +1,5 @@
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
-using SilverScreen.Player.Status;
 
 namespace SilverScreen.Player;
 
@@ -33,8 +32,10 @@ public sealed record PlayerEngagementState(
     bool CanVote,
     bool RydEnabled)
 {
-    public static PlayerEngagementState Empty(bool rydEnabled) =>
-        new(null, YouTubeRatingState.None, false, rydEnabled);
+    public static PlayerEngagementState Empty(bool rydEnabled)
+    {
+        return new PlayerEngagementState(null, YouTubeRatingState.None, false, rydEnabled);
+    }
 }
 
 public sealed record PlayerPromptState(

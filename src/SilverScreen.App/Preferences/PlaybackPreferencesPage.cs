@@ -14,8 +14,8 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
     private static readonly ILogger Logger = Log.ForContext<PlaybackPreferencesPage>();
 
     private ScopedCoalescer<string>? _mpvPathCommit;
-    private ScopedCoalescer<string>? _subtitleLanguageCommit;
     private ScopedOperation<string, ExecutablePathStatus>? _pathValidation;
+    private ScopedCoalescer<string>? _subtitleLanguageCommit;
 
     protected override void OnViewModelBound()
     {
@@ -59,7 +59,7 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
         {
             _pathValidation?.Trigger(value);
             _mpvPathCommit?.Publish(value);
-        }, invokeImmediately: false);
+        }, false);
 
         Observe(ViewModel, vm => vm.IsExternalMpvSelected, isExternal =>
         {
@@ -81,7 +81,7 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
 
         Observe(ViewModel, vm => vm.PreferredSubtitleLanguage,
             value => _subtitleLanguageCommit?.Publish(value),
-            invokeImmediately: false);
+            false);
 
         Bind(FastStartupRow, r => r.Active)
             .From(vm => vm.ExperimentalFastStartupEnabled)
@@ -125,10 +125,13 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
         }
     }
 
-    private static string FormatResumeMode(ResumePlaybackMode mode) => mode switch
+    private static string FormatResumeMode(ResumePlaybackMode mode)
     {
-        ResumePlaybackMode.Ask => "Ask before resuming",
-        ResumePlaybackMode.Automatic => "Resume automatically",
-        _ => "Off"
-    };
+        return mode switch
+        {
+            ResumePlaybackMode.Ask => "Ask before resuming",
+            ResumePlaybackMode.Automatic => "Resume automatically",
+            _ => "Off"
+        };
+    }
 }

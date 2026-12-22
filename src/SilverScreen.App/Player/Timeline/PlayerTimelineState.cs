@@ -100,6 +100,8 @@ public sealed class PlayerTimelineState(
 
     public bool HasHeatmap => CanSeek && !IsLive && HeatmapCurve is not null;
 
+    public bool IsFullyBuffered => IsFullyBufferedAt(BufferedUntil, EffectiveDuration);
+
     public void SetExpectedMedia(TimeSpan? expectedDuration, bool isLive)
     {
         ExpectedDuration = expectedDuration;
@@ -340,7 +342,7 @@ public sealed class PlayerTimelineState(
         TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero || chapters.Count == 0)
-            return [new(0.0, 1.0, string.Empty)];
+            return [new TimelineChapterSegment(0.0, 1.0, string.Empty)];
 
         var totalSeconds = duration.TotalSeconds;
         var starts = new List<(double Fraction, string Title)>(chapters.Count);
@@ -353,7 +355,7 @@ public sealed class PlayerTimelineState(
         }
 
         if (starts.Count == 0)
-            return [new(0.0, 1.0, string.Empty)];
+            return [new TimelineChapterSegment(0.0, 1.0, string.Empty)];
 
         var segments = new List<TimelineChapterSegment>(starts.Count + 1);
         if (starts[0].Fraction > 1e-4)
@@ -366,7 +368,7 @@ public sealed class PlayerTimelineState(
                 segments.Add(new TimelineChapterSegment(starts[i].Fraction, end, starts[i].Title));
         }
 
-        return segments.Count > 0 ? segments : [new(0.0, 1.0, string.Empty)];
+        return segments.Count > 0 ? segments : [new TimelineChapterSegment(0.0, 1.0, string.Empty)];
     }
 
     public static double GetFractionAtX(double x, double width, double horizontalPadding)
@@ -411,8 +413,6 @@ public sealed class PlayerTimelineState(
         if (isLive) return "Live";
         return duration <= TimeSpan.Zero ? "--:--" : FormatTime(duration);
     }
-
-    public bool IsFullyBuffered => IsFullyBufferedAt(BufferedUntil, EffectiveDuration);
 
     public TimelineBufferRange? GetBufferedRange()
     {

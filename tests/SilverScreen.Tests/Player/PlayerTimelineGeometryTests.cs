@@ -1,5 +1,5 @@
+using SilverScreen.Core.Player;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Tests.Player;
 
@@ -93,38 +93,38 @@ public class PlayerTimelineGeometryTests
     public void YouTubeChapterParser_ParsesCommonDescriptionFormats()
     {
         const string description = """
-            Check out my links below!
+                                   Check out my links below!
 
-            Chapters:
-            0:00 Intro
-            01:25 - Getting Started
-            [05:10] Deep Dive
-            10:00 - 12:30 Demo Section
-            1:02:03 Outro
+                                   Chapters:
+                                   0:00 Intro
+                                   01:25 - Getting Started
+                                   [05:10] Deep Dive
+                                   10:00 - 12:30 Demo Section
+                                   1:02:03 Outro
 
-            Thanks for watching!
-            """;
+                                   Thanks for watching!
+                                   """;
 
-        var chapters = SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription(description);
+        var chapters = YouTubeChapterParser.ParseFromDescription(description);
 
         Assert.Equal(5, chapters.Count);
-        Assert.Equal(new SilverScreen.Core.Player.VideoChapter(TimeSpan.Zero, "Intro"), chapters[0]);
-        Assert.Equal(new SilverScreen.Core.Player.VideoChapter(TimeSpan.FromSeconds(85), "Getting Started"), chapters[1]);
-        Assert.Equal(new SilverScreen.Core.Player.VideoChapter(TimeSpan.FromSeconds(310), "Deep Dive"), chapters[2]);
-        Assert.Equal(new SilverScreen.Core.Player.VideoChapter(TimeSpan.FromMinutes(10), "Demo Section"), chapters[3]);
-        Assert.Equal(new SilverScreen.Core.Player.VideoChapter(new TimeSpan(1, 2, 3), "Outro"), chapters[4]);
+        Assert.Equal(new VideoChapter(TimeSpan.Zero, "Intro"), chapters[0]);
+        Assert.Equal(new VideoChapter(TimeSpan.FromSeconds(85), "Getting Started"), chapters[1]);
+        Assert.Equal(new VideoChapter(TimeSpan.FromSeconds(310), "Deep Dive"), chapters[2]);
+        Assert.Equal(new VideoChapter(TimeSpan.FromMinutes(10), "Demo Section"), chapters[3]);
+        Assert.Equal(new VideoChapter(new TimeSpan(1, 2, 3), "Outro"), chapters[4]);
     }
 
     [Fact]
     public void YouTubeChapterParser_ParsesTrailingTimestamps()
     {
         const string description = """
-            Intro 0:00
-            Main Topic - 2:15
-            Summary (8:40)
-            """;
+                                   Intro 0:00
+                                   Main Topic - 2:15
+                                   Summary (8:40)
+                                   """;
 
-        var chapters = SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription(description);
+        var chapters = YouTubeChapterParser.ParseFromDescription(description);
 
         Assert.Equal(3, chapters.Count);
         Assert.Equal("Intro", chapters[0].Title);
@@ -137,9 +137,9 @@ public class PlayerTimelineGeometryTests
     [Fact]
     public void YouTubeChapterParser_IgnoresDescriptionsWithoutZeroStartOrMultipleTimestamps()
     {
-        Assert.Empty(SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription("Check out 2:30 for the best part!"));
-        Assert.Empty(SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription("0:00 Only one timestamp"));
-        Assert.Empty(SilverScreen.Core.Player.YouTubeChapterParser.ParseFromDescription(null));
+        Assert.Empty(YouTubeChapterParser.ParseFromDescription("Check out 2:30 for the best part!"));
+        Assert.Empty(YouTubeChapterParser.ParseFromDescription("0:00 Only one timestamp"));
+        Assert.Empty(YouTubeChapterParser.ParseFromDescription(null));
     }
 
     [Fact]
@@ -149,9 +149,9 @@ public class PlayerTimelineGeometryTests
             TimeSpan.FromSeconds(25),
             TimeSpan.FromSeconds(60),
             TimeSpan.FromSeconds(100),
-            hasMedia: true,
-            isNetworkStream: true,
-            isLive: false);
+            true,
+            true,
+            false);
 
         Assert.NotNull(range);
         Assert.Equal(0.25, range!.Value.StartFraction, 6);
@@ -165,28 +165,28 @@ public class PlayerTimelineGeometryTests
 
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), duration,
-            hasMedia: true, isNetworkStream: false, isLive: false));
+            true, false, false));
 
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), duration,
-            hasMedia: true, isNetworkStream: true, isLive: true));
+            true, true, true));
 
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(50), TimeSpan.FromSeconds(40), duration,
-            hasMedia: true, isNetworkStream: true, isLive: false));
+            true, true, false));
 
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(50), TimeSpan.Zero,
-            hasMedia: true, isNetworkStream: true, isLive: false));
+            true, true, false));
 
         // Fully buffered (exact duration and within EOF tolerance) -> hidden
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(100), duration,
-            hasMedia: true, isNetworkStream: true, isLive: false));
+            true, true, false));
 
         Assert.Null(PlayerTimelineState.CalculateBufferedRange(
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(99.7), duration,
-            hasMedia: true, isNetworkStream: true, isLive: false));
+            true, true, false));
     }
 
     [Fact]
@@ -194,18 +194,18 @@ public class PlayerTimelineGeometryTests
     {
         var state = new PlayerTimelineState();
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(30),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(100),
+            [],
             out _,
-            isLive: false,
-            isPaused: false,
-            isSeekable: true,
-            isLoading: false,
-            bufferedUntil: TimeSpan.FromSeconds(65),
-            isBuffering: false,
-            isNetworkStream: true);
+            false,
+            false,
+            true,
+            false,
+            TimeSpan.FromSeconds(65),
+            false,
+            true);
 
         state.BeginScrub(30);
         state.UpdateScrub(10);
@@ -219,10 +219,10 @@ public class PlayerTimelineGeometryTests
 
         // Incoming buffer updates while scrubbing still update BufferedUntil
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromSeconds(31),
-            duration: TimeSpan.FromSeconds(100),
-            chapters: [],
+            true,
+            TimeSpan.FromSeconds(31),
+            TimeSpan.FromSeconds(100),
+            [],
             out var accepted,
             bufferedUntil: TimeSpan.FromSeconds(75));
 

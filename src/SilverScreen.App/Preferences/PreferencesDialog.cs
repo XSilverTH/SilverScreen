@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Adw;
 using Giral;
-using Giral.Adwaita;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace SilverScreen.Preferences;

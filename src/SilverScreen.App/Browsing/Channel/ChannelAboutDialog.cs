@@ -1,8 +1,5 @@
-using Adw;
 using Giral;
-using Gtk;
 using Serilog;
-using SilverScreen.Core.Browsing;
 using Dialog = Adw.Dialog;
 
 namespace SilverScreen.Browsing.Channel;

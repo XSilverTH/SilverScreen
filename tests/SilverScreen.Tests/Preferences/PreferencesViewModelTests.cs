@@ -133,7 +133,7 @@ public sealed class PreferencesViewModelTests
         Assert.Null(service.Saved);
 
         // On final commit (e.g. closing preferences), empty normalizes back to default "mpv"
-        viewModel.CommitMpvExecutablePath(normalizeEmptyToDefault: true);
+        viewModel.CommitMpvExecutablePath(true);
 
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, viewModel.MpvExecutablePath);
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, service.Saved!.MpvExecutablePath);
@@ -167,7 +167,8 @@ public sealed class PreferencesViewModelTests
     {
         var service = new FakePreferencesService(new AppPreferences());
         using var viewModel = new PreferencesViewModel(service);
-        var preset = new DownloadPreset("p1", "Audio MP3", new DownloadOptions { MediaMode = DownloadMediaMode.AudioOnly });
+        var preset = new DownloadPreset("p1", "Audio MP3",
+            new DownloadOptions { MediaMode = DownloadMediaMode.AudioOnly });
 
         viewModel.SaveDownloadPreset(preset);
         Assert.Single(viewModel.DownloadPresets);

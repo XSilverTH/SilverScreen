@@ -788,6 +788,8 @@ public sealed class CommentsViewModelTests
         public int TranslateCallCount { get; private set; }
         public Func<string, string, string?, Task<YouTubeCommentTranslationResult>>? TranslateHandler { get; init; }
 
+        public int ClearCallCount { get; private set; }
+
         public Task<bool> SetCommentLikeAsync(
             string commentId,
             bool like,
@@ -869,9 +871,10 @@ public sealed class CommentsViewModelTests
             return pending.Completion.Task;
         }
 
-        public int ClearCallCount { get; private set; }
-
-        public void Clear() => ClearCallCount++;
+        public void Clear()
+        {
+            ClearCallCount++;
+        }
 
         public Task<YouTubeCommentTranslationResult> TranslateCommentAsync(
             string commentId,

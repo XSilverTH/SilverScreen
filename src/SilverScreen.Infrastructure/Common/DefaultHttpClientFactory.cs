@@ -2,7 +2,10 @@ using System.Net;
 
 namespace SilverScreen.Infrastructure.Common;
 
-/// <summary>Creates HTTP/2-capable HTTP clients backed by a shared resilient connection pool to minimize idle socket/TLS overhead.</summary>
+/// <summary>
+///     Creates HTTP/2-capable HTTP clients backed by a shared resilient connection pool to minimize idle socket/TLS
+///     overhead.
+/// </summary>
 internal static class DefaultHttpClientFactory
 {
     private static readonly SocketsHttpHandler SharedHandler = new()
@@ -26,7 +29,7 @@ internal static class DefaultHttpClientFactory
     {
         _ = maxConnectionsPerServer;
         _ = responseDrainTimeout;
-        return new HttpClient(SharedHandler, disposeHandler: false)
+        return new HttpClient(SharedHandler, false)
         {
             Timeout = timeout,
             DefaultRequestVersion = HttpVersion.Version20,

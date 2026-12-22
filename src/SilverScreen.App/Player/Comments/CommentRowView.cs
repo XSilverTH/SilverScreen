@@ -36,8 +36,14 @@ public sealed partial class CommentRowView(
     private const uint ExpandAnimationDurationMs = 220;
     private static readonly ILogger Logger = Log.ForContext<CommentRowView>();
 
+    private CancellationTokenSource? _avatarCts;
+    private bool _avatarLoaded;
+    private Texture? _avatarTexture;
+
     private IReadOnlyList<bool> _boundAncestorHasMoreSiblings = [];
+    private string? _boundAvatarUrl;
     private int _boundDepth;
+    private string? _boundGifUrl;
     private bool _boundIsEditing;
     private bool _boundIsFirstSibling = true;
     private bool _boundIsLastSibling = true;
@@ -47,23 +53,17 @@ public sealed partial class CommentRowView(
     private string? _boundLoadMoreRepliesParentId;
     private string? _boundText;
     private string? _boundThreadRootCommentId;
-
-    private CancellationTokenSource? _avatarCts;
-    private bool _avatarLoaded;
-    private Texture? _avatarTexture;
-    private string? _boundAvatarUrl;
     private AnimatedImage? _commentGif;
-    private string? _boundGifUrl;
-    private bool _gifLoaded;
-    private string? _pendingResetCommentId;
-    private bool _resetScheduled;
     private TimedAnimation? _expandAnimation;
     private double _expandProgress;
     private int _fullTextHeight;
+    private bool _gifLoaded;
     private bool _isHovered;
     private bool _isLongComment;
     private string? _lastBoundCommentId;
     private bool _pendingOverlaySync;
+    private string? _pendingResetCommentId;
+    private bool _resetScheduled;
     private bool _suppressReplyBufferChanged;
 
     internal string? BoundCommentId => TryGetViewModel(out var state) ? state.Comment.Id : null;
@@ -124,13 +124,8 @@ public sealed partial class CommentRowView(
                                 string.Equals(_pendingResetCommentId, rowState.Comment.Id, StringComparison.Ordinal);
 
         if (sameCommentRebind)
-        {
             _pendingResetCommentId = null;
-        }
-        else if (_pendingResetCommentId is not null)
-        {
-            FlushUnbindReset();
-        }
+        else if (_pendingResetCommentId is not null) FlushUnbindReset();
 
         var gifUrl = rowState.Comment.GifUrl;
         var preserveGif = sameCommentRebind &&
@@ -863,7 +858,8 @@ public sealed partial class CommentRowView(
             return;
         }
 
-        var scale = Math.Min(1.0, Math.Min((double)MaxGifWidth / intrinsicWidth, (double)MaxGifHeight / intrinsicHeight));
+        var scale = Math.Min(1.0,
+            Math.Min((double)MaxGifWidth / intrinsicWidth, (double)MaxGifHeight / intrinsicHeight));
         var fittedWidth = Math.Max(1, (int)Math.Round(intrinsicWidth * scale));
         var fittedHeight = Math.Max(1, (int)Math.Round(intrinsicHeight * scale));
         CommentGifSizer.SetSizeRequest(fittedWidth, fittedHeight);

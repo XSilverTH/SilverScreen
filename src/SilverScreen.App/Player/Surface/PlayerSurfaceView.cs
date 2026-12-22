@@ -1,6 +1,9 @@
+using Gdk;
 using Giral;
 using GObject;
 using Gtk;
+using Constants = GLib.Constants;
+using Functions = GLib.Functions;
 
 namespace SilverScreen.Player.Surface;
 
@@ -41,7 +44,8 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         secondaryClick.OnPressed += onSecondaryPressed;
         PlayerSurface.AddController(secondaryClick);
 
-        var scroll = EventControllerScroll.New(EventControllerScrollFlags.Vertical | EventControllerScrollFlags.Discrete);
+        var scroll =
+            EventControllerScroll.New(EventControllerScrollFlags.Vertical | EventControllerScrollFlags.Discrete);
         ReturningSignalHandler<EventControllerScroll, EventControllerScroll.ScrollSignalArgs, bool> onScroll =
             OnSurfaceScroll;
         scroll.OnScroll += onScroll;
@@ -131,7 +135,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
             return;
         }
 
-        var nowUs = GLib.Functions.GetMonotonicTime();
+        var nowUs = Functions.GetMonotonicTime();
         var targetUs = nowUs + delayUs.Value;
         frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
 
@@ -143,8 +147,8 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
                 break;
             case FrameScheduleKind.WaitTimeout:
                 _scheduledTargetUs = targetUs;
-                _renderTimeoutId = GLib.Functions.TimeoutAdd(
-                    GLib.Constants.PRIORITY_DEFAULT,
+                _renderTimeoutId = Functions.TimeoutAdd(
+                    Constants.PRIORITY_DEFAULT,
                     schedule.DelayMs,
                     OnScheduledRenderTimeout);
                 break;
@@ -169,7 +173,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
             return false;
         }
 
-        var nowUs = GLib.Functions.GetMonotonicTime();
+        var nowUs = Functions.GetMonotonicTime();
         frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
         var schedule = ComputeFrameSchedule(nowUs, _scheduledTargetUs, refreshIntervalUs, nextPresentationUs);
 
@@ -182,8 +186,8 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
         if (schedule.Kind == FrameScheduleKind.WaitTimeout && schedule.DelayMs > 1)
         {
-            _renderTimeoutId = GLib.Functions.TimeoutAdd(
-                GLib.Constants.PRIORITY_DEFAULT,
+            _renderTimeoutId = Functions.TimeoutAdd(
+                Constants.PRIORITY_DEFAULT,
                 schedule.DelayMs,
                 OnScheduledRenderTimeout);
             return false;
@@ -193,7 +197,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         return false;
     }
 
-    private bool OnScheduledRenderTick(Widget widget, Gdk.FrameClock frameClock)
+    private bool OnScheduledRenderTick(Widget widget, FrameClock frameClock)
     {
         if (IsRetired || !IsRendererReady)
         {
@@ -202,7 +206,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
             return false;
         }
 
-        var nowUs = GLib.Functions.GetMonotonicTime();
+        var nowUs = Functions.GetMonotonicTime();
         frameClock.GetRefreshInfo(nowUs, out var refreshIntervalUs, out var nextPresentationUs);
         var predictedPresentationUs = frameClock.GetCurrentTimings()?.GetPredictedPresentationTime() ?? 0;
         if (predictedPresentationUs > nowUs)
@@ -223,7 +227,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
     {
         if (_renderTimeoutId != 0)
         {
-            GLib.Functions.SourceRemove(_renderTimeoutId);
+            Functions.SourceRemove(_renderTimeoutId);
             _renderTimeoutId = 0;
         }
 
@@ -235,15 +239,6 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 
         _scheduledTargetUs = 0;
     }
-
-    internal enum FrameScheduleKind
-    {
-        RenderNow,
-        WaitTimeout,
-        WaitNextTick
-    }
-
-    internal readonly record struct FrameScheduleDecision(FrameScheduleKind Kind, uint DelayMs = 0);
 
     internal static FrameScheduleDecision ComputeFrameSchedule(
         long nowUs,
@@ -291,7 +286,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         PlayerSurface.MakeCurrent();
         if (PlayerSurface.GetError() is not null)
         {
-            viewModel.EndSession(stopEngine: false);
+            viewModel.EndSession(false);
             return;
         }
 
@@ -327,4 +322,13 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
         viewModel.Engine.Render(width, height);
         return true;
     }
+
+    internal enum FrameScheduleKind
+    {
+        RenderNow,
+        WaitTimeout,
+        WaitNextTick
+    }
+
+    internal readonly record struct FrameScheduleDecision(FrameScheduleKind Kind, uint DelayMs = 0);
 }

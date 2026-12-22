@@ -247,7 +247,10 @@ public sealed class AccountViewModelTests
         private AppPreferences _current = new();
         public event EventHandler<AppPreferences>? PreferencesChanged;
 
-        public AppPreferences GetPreferences() => _current;
+        public AppPreferences GetPreferences()
+        {
+            return _current;
+        }
 
         public void SavePreferences(AppPreferences preferences)
         {

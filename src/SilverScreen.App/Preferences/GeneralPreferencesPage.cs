@@ -29,7 +29,7 @@ public sealed partial class GeneralPreferencesPage(PreferencesViewModel viewMode
 
         Observe(ViewModel, vm => vm.YouTubeLanguage,
             value => _languageCommit?.Publish(value),
-            invokeImmediately: false);
+            false);
 
         Bind(YoutubePlaybackTelemetryRow, r => r.Active)
             .From(vm => vm.YouTubePlaybackTelemetryEnabled)
@@ -52,10 +52,13 @@ public sealed partial class GeneralPreferencesPage(PreferencesViewModel viewMode
         SponsorBlockRequested?.Invoke();
     }
 
-    private static string FormatTheme(ThemeMode theme) => theme switch
+    private static string FormatTheme(ThemeMode theme)
     {
-        ThemeMode.Light => "Light",
-        ThemeMode.Dark => "Dark",
-        _ => "Follow System"
-    };
+        return theme switch
+        {
+            ThemeMode.Light => "Light",
+            ThemeMode.Dark => "Dark",
+            _ => "Follow System"
+        };
+    }
 }

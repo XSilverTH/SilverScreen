@@ -4,7 +4,6 @@ using Giral.Adwaita;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
-using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Browsing.Channel;

@@ -5,15 +5,9 @@ using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player.Osd;
-using SilverScreen.Player.Prompts;
-using SilverScreen.Player.Status;
-using SilverScreen.Player.Timeline;
-using SilverScreen.Shell;
 
 namespace SilverScreen.Player;
 
@@ -306,16 +300,72 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
                            PlaybackRequest.LooksLikeYouTubeVideoId(v.Id) &&
                            _dependencies.Session.GetCurrentSession().IsSignedIn;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public event Action<OsdDisplayModel>? OsdRequested;
-    public event Action<TimeSpan>? StreamDelayDetected;
-    public event Action<double, bool>? SeekPerformed;
-    public event Action? PlaybackStateChanged;
-    public event Action? PresentRequested;
-    public event Action? ReturnToShellRequested;
-    public event Action? ChromeActivityRequested;
-    public event Action<string>? OpenExternalLinkRequested;
-    public event Action? FocusSurfaceRequested;
+    // --- Playback Controls (also serves IDesktopPlaybackController for MPRIS) ---
+
+    public void TogglePause()
+    {
+        if (_disposed) return;
+        if (IsEnded)
+        {
+            Restart();
+            return;
+        }
+
+        var nextPaused = !IsPaused;
+        _engine.TogglePause();
+        IsPaused = nextPaused;
+        EmitOsd(_osdState.ProcessPlayPause(nextPaused));
+        PlaybackStateChanged?.Invoke();
+    }
+
+    public void SetPaused(bool paused)
+    {
+        if (_disposed) return;
+        _engine.SetPaused(paused);
+    }
+
+    public void Stop()
+    {
+        EndSession(true);
+    }
+
+    public void SeekRelative(double seconds)
+    {
+        SeekRelative(seconds, true);
+    }
+
+    public void SeekAbsolute(double seconds)
+    {
+        SeekAbsolute(seconds, true, false);
+    }
+
+    public void SetVolume(double volume)
+    {
+        SetVolume(volume, false);
+    }
+
+    public void SetSpeed(double speed)
+    {
+        SetSpeed(speed, false);
+    }
+
+    public void NextVideo()
+    {
+        if (_disposed || Request is null) return;
+        var target = CurrentPlaylistIndex + 1;
+        if (target >= Request.Videos.Length) return;
+        PlayPlaylistIndex(target);
+        EmitOsd(_osdState.ProcessNextVideo());
+    }
+
+    public void PreviousVideo()
+    {
+        if (_disposed || Request is null) return;
+        var target = CurrentPlaylistIndex - 1;
+        if (target < 0) return;
+        PlayPlaylistIndex(target);
+        EmitOsd(_osdState.ProcessPreviousVideo());
+    }
 
     public void Dispose()
     {
@@ -330,9 +380,20 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _dependencies.Preferences.PreferencesChanged -= OnPreferencesChanged;
         _desktopMedia?.AttachController(null);
 
-        ResetSession(stopEngine: false);
+        ResetSession(false);
         _osdState.Reset();
     }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event Action<OsdDisplayModel>? OsdRequested;
+    public event Action<TimeSpan>? StreamDelayDetected;
+    public event Action<double, bool>? SeekPerformed;
+    public event Action? PlaybackStateChanged;
+    public event Action? PresentRequested;
+    public event Action? ReturnToShellRequested;
+    public event Action? ChromeActivityRequested;
+    public event Action<string>? OpenExternalLinkRequested;
+    public event Action? FocusSurfaceRequested;
 
     // --- Presentation & Session Lifecycle ---
 
@@ -398,7 +459,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void ReturnToShell()
     {
-        EndSession(stopEngine: true);
+        EndSession(true);
         ReturnToShellRequested?.Invoke();
     }
 
@@ -426,24 +487,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             StartPresentation(_lastRequest);
     }
 
-    // --- Playback Controls (also serves IDesktopPlaybackController for MPRIS) ---
-
-    public void TogglePause()
-    {
-        if (_disposed) return;
-        if (IsEnded)
-        {
-            Restart();
-            return;
-        }
-
-        var nextPaused = !IsPaused;
-        _engine.TogglePause();
-        IsPaused = nextPaused;
-        EmitOsd(_osdState.ProcessPlayPause(nextPaused));
-        PlaybackStateChanged?.Invoke();
-    }
-
     public void Restart()
     {
         if (_disposed) return;
@@ -465,26 +508,10 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
         IsEnded = false;
         IsPaused = false;
-        SeekAbsolute(0, exact: true, showOsd: false);
+        SeekAbsolute(0, true, false);
         _engine.SetPaused(false);
         EmitOsd(_osdState.ProcessPlayPause(false));
         PlaybackStateChanged?.Invoke();
-    }
-
-    public void SetPaused(bool paused)
-    {
-        if (_disposed) return;
-        _engine.SetPaused(paused);
-    }
-
-    public void Stop()
-    {
-        EndSession(stopEngine: true);
-    }
-
-    public void SeekRelative(double seconds)
-    {
-        SeekRelative(seconds, showOsd: true);
     }
 
     public void SeekRelative(double seconds, bool showOsd)
@@ -493,11 +520,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _engine.SeekRelative(seconds);
         if (showOsd)
             EmitOsd(_osdState.ProcessSeek((int)Math.Round(seconds)));
-    }
-
-    public void SeekAbsolute(double seconds)
-    {
-        SeekAbsolute(seconds, exact: true, showOsd: false);
     }
 
     public void SeekAbsolute(double seconds, bool exact, bool showOsd = false)
@@ -513,7 +535,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     public void SeekToBeginning()
     {
         if (_disposed) return;
-        SeekAbsolute(0, exact: true, showOsd: false);
+        SeekAbsolute(0, true, false);
         EmitOsd(_osdState.ProcessSeekToBeginning());
     }
 
@@ -526,18 +548,13 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         if (duration <= TimeSpan.Zero) return;
 
         var target = Math.Clamp(fraction, 0, 1) * duration.TotalSeconds;
-        SeekAbsolute(target, exact: true, showOsd: true);
+        SeekAbsolute(target, true, true);
     }
 
     public void StepFrame(bool forward)
     {
         if (_disposed) return;
         _engine.StepFrame(forward);
-    }
-
-    public void SetVolume(double volume)
-    {
-        SetVolume(volume, showOsd: false);
     }
 
     public void SetVolume(double volume, bool showOsd)
@@ -568,11 +585,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         EmitOsd(_osdState.ProcessVolume(Audio.Volume, nextMuted));
     }
 
-    public void SetSpeed(double speed)
-    {
-        SetSpeed(speed, showOsd: false);
-    }
-
     public void SetSpeed(double speed, bool showOsd)
     {
         if (_disposed) return;
@@ -585,25 +597,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void AdjustSpeed(double delta)
     {
-        SetSpeed(Speed + delta, showOsd: true);
-    }
-
-    public void NextVideo()
-    {
-        if (_disposed || Request is null) return;
-        var target = CurrentPlaylistIndex + 1;
-        if (target >= Request.Videos.Length) return;
-        PlayPlaylistIndex(target);
-        EmitOsd(_osdState.ProcessNextVideo());
-    }
-
-    public void PreviousVideo()
-    {
-        if (_disposed || Request is null) return;
-        var target = CurrentPlaylistIndex - 1;
-        if (target < 0) return;
-        PlayPlaylistIndex(target);
-        EmitOsd(_osdState.ProcessPreviousVideo());
+        SetSpeed(Speed + delta, true);
     }
 
     public void PlayPlaylistIndex(int index)
@@ -665,14 +659,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         var current = SubtitleTracks.FirstOrDefault(static t => t.IsSelected);
         if (current is not null)
         {
-            SelectSubtitleTrack(0, savePreference: true);
+            SelectSubtitleTrack(0, true);
             EmitOsd(_osdState.ProcessSubtitles("Off"));
             return;
         }
 
         var preferredLang = _dependencies.Preferences.GetPreferences().PreferredSubtitleLanguage;
         var match = FindPreferredTrack(SubtitleTracks, preferredLang) ?? SubtitleTracks[0];
-        SelectSubtitleTrack(match.Id, savePreference: true);
+        SelectSubtitleTrack(match.Id, true);
         EmitOsd(_osdState.ProcessSubtitles(match.Label));
     }
 
@@ -733,7 +727,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void ToggleInfoPanel()
     {
-        SetInfoPanelOpen(!IsInfoPanelOpen, showOsd: true);
+        SetInfoPanelOpen(!IsInfoPanelOpen, true);
     }
 
     public void SetInfoPanelOpen(bool open, bool showOsd = false)
@@ -764,7 +758,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
     public void ToggleQueue()
     {
-        SetQueueOpen(!IsQueueOpen, showOsd: true);
+        SetQueueOpen(!IsQueueOpen, true);
     }
 
     public void SetQueueOpen(bool open, bool showOsd = false)
@@ -824,7 +818,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             return;
         }
 
-        ResetSession(stopEngine: Request is not null || HasMedia);
+        ResetSession(Request is not null || HasMedia);
 
         var startIndex = request.EffectiveStartIndex;
         var first = PlaybackCoordinator.GetVideoAt(request, startIndex);
@@ -882,14 +876,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         var options = new PlaybackSourceOptions(
             _activeQuality,
             prefs,
-            KeepOpen: !ShouldAutoAdvance(),
-            Mode: mode,
-            InitialDelay: initialDelay,
-            StartPosition: startPosition,
-            StartPaused: startPaused,
-            RestoreVolume: restoreVolume,
-            RestoreSpeed: restoreSpeed,
-            PreferredSubtitleLanguageOverride: preferredSubtitleOverride);
+            !ShouldAutoAdvance(),
+            mode,
+            initialDelay,
+            startPosition,
+            startPaused,
+            restoreVolume,
+            restoreSpeed,
+            preferredSubtitleOverride);
 
         _sourceLoader.PreloadUpcoming(Request.Videos, CurrentPlaylistIndex);
         ResolveAndLoadAsync(video, options, version, cts.Token).FireAndForget(Logger);
@@ -1042,13 +1036,13 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
                     var selectedSubLang = SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
                     StartLoadCurrentItem(
-                        mode: plan.Mode,
-                        initialDelay: plan.RetryDelay,
-                        startPosition: hadMedia ? PlaybackState.Position : null,
-                        startPaused: hadMedia && PlaybackState.IsPaused,
-                        restoreVolume: hadMedia ? Audio.Volume : null,
-                        restoreSpeed: hadMedia ? Speed : null,
-                        preferredSubtitleOverride: selectedSubLang);
+                        plan.Mode,
+                        plan.RetryDelay,
+                        hadMedia ? PlaybackState.Position : null,
+                        hadMedia && PlaybackState.IsPaused,
+                        hadMedia ? Audio.Volume : null,
+                        hadMedia ? Speed : null,
+                        selectedSubLang);
                 }
                 else
                 {
@@ -1109,7 +1103,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
 
             if (newVideos.IsDefaultOrEmpty)
             {
-                EndSession(stopEngine: true);
+                EndSession(true);
                 return;
             }
 
@@ -1220,9 +1214,9 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         Queue = new PlayerQueueState(
             count,
             idx,
-            CanGoPrevious: count > 1 && idx > 0,
-            CanGoNext: count > 1 && idx >= 0 && idx < count - 1,
-            IsSidebarOpen: IsQueueOpen);
+            count > 1 && idx > 0,
+            count > 1 && idx >= 0 && idx < count - 1,
+            IsQueueOpen);
     }
 
     private bool ShouldAutoAdvance()

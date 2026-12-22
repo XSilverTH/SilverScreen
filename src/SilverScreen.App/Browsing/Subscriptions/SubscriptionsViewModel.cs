@@ -498,18 +498,15 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         ArgumentNullException.ThrowIfNull(channel);
 
         if (video.Channels.Count > 0)
-        {
             foreach (var collaborator in video.Channels.AsSpan())
-            {
                 if (IsMatchingChannelIdentity(collaborator.Url, collaborator.Name, channel))
                     return true;
-            }
-        }
 
         return IsMatchingChannelIdentity(video.ChannelUrl, video.ChannelName, channel);
     }
 
-    private static bool IsMatchingChannelIdentity(string? videoChannelUrl, string? videoChannelName, SubscribedChannel channel)
+    private static bool IsMatchingChannelIdentity(string? videoChannelUrl, string? videoChannelName,
+        SubscribedChannel channel)
     {
         if (!string.IsNullOrWhiteSpace(videoChannelUrl) && !string.IsNullOrWhiteSpace(channel.Url))
         {

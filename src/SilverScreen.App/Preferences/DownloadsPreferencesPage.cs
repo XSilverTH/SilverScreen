@@ -27,7 +27,7 @@ public sealed partial class DownloadsPreferencesPage(PreferencesViewModel viewMo
         Bind(MaxConcurrentDownloadsRow, r => r.Value)
             .From(vm => vm.MaxConcurrentDownloads)
             .TwoWay()
-            .Convert(static count => (double)count, static val => (int)Math.Round(val));
+            .Convert(static count => count, static val => (int)Math.Round(val));
 
         Bind(ShowCustomDownloadRow, r => r.Active)
             .From(vm => vm.ShowCustomDownloadOption)

@@ -2,7 +2,6 @@ using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Core.Player;
-using SilverScreen.Player.Timeline;
 using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;

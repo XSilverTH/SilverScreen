@@ -42,7 +42,7 @@ public sealed record MpvState(
 {
     public static MpvState Idle { get; } = new(
         TimeSpan.Zero, TimeSpan.Zero, true, false, 100, 1,
-        false, false, false, false, 0, false, [], [], false, TimeSpan.Zero, false);
+        false, false, false, false, 0, false, [], [], false, TimeSpan.Zero);
 }
 
 public enum MpvEndReason

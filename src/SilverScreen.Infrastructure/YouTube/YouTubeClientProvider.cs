@@ -20,7 +20,8 @@ public interface IYouTubeClientProvider
 /// <summary>
 ///     Creates and caches YoutubeAPI clients by session-cookie hash. A new session gets a new client, while
 ///     requests sharing the same session reuse the client's bootstrapped InnerTube connection.
-///     Only the active session's client is retained; switching sessions immediately evicts and disposes the previous client.
+///     Only the active session's client is retained; switching sessions immediately evicts and disposes the previous
+///     client.
 ///     Cache keys are SHA256 hashes of the cookie content: raw cookies never appear as keys or in logs,
 ///     and only a truncated hash prefix is logged for diagnostics.
 /// </summary>

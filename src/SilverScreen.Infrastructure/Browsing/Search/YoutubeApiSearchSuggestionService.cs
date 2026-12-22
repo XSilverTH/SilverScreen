@@ -6,7 +6,10 @@ using SilverScreen.Infrastructure.YouTube;
 
 namespace SilverScreen.Infrastructure.Browsing.Search;
 
-/// <summary>Loads YouTube query completions through YoutubeAPI with short-lived LRU caching and singleflight deduplication.</summary>
+/// <summary>
+///     Loads YouTube query completions through YoutubeAPI with short-lived LRU caching and singleflight
+///     deduplication.
+/// </summary>
 public sealed class YoutubeApiSearchSuggestionService(
     IYouTubeClientProvider clientProvider,
     TimeProvider? timeProvider = null) : ISearchSuggestionService

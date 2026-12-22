@@ -8,7 +8,7 @@ public sealed class NativeMemoryTrimmerTests
     public void ConfigureAndTrim_DoNotThrow()
     {
         NativeMemoryTrimmer.ConfigureNativeAllocator();
-        NativeMemoryTrimmer.TrimNow(collectManaged: false);
-        NativeMemoryTrimmer.RequestTrim(collectManaged: false, force: false);
+        NativeMemoryTrimmer.TrimNow(false);
+        NativeMemoryTrimmer.RequestTrim(false, false);
     }
 }

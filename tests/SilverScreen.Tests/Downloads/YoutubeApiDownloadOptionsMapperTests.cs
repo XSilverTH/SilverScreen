@@ -128,7 +128,7 @@ public sealed class YoutubeApiDownloadOptionsMapperTests
             PreferredCodec = PreferredVideoCodec.Vp9
         });
 
-        var mapped = YoutubeApiDownloadOptionsMapper.Build(job, includeCodecFilter: false);
+        var mapped = YoutubeApiDownloadOptionsMapper.Build(job, false);
         Assert.Null(mapped.VideoFilter);
     }
 

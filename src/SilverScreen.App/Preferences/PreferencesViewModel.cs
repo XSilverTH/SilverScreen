@@ -31,11 +31,11 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     private static readonly ILogger Logger = Log.ForContext<PreferencesViewModel>();
 
     private readonly IPreferencesService _preferencesService;
-    private AppPreferences _preferences;
+    private bool _disposed;
     private string _mpvExecutablePathDraft;
+    private AppPreferences _preferences;
     private string _preferredSubtitleLanguageDraft;
     private string _youTubeLanguageDraft;
-    private bool _disposed;
 
     public PreferencesViewModel(IPreferencesService preferencesService)
     {
@@ -46,10 +46,6 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         _youTubeLanguageDraft = _preferences.YouTubeLanguage;
         _preferencesService.PreferencesChanged += OnExternalPreferencesChanged;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public event EventHandler<string>? PersistenceError;
 
     // --- General: Appearance ---
 
@@ -404,6 +400,18 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public event EventHandler<string>? PersistenceError;
+
     // --- Text field commit methods (called on debounce / apply / browse / close) ---
 
     public void CommitYouTubeLanguage()
@@ -447,7 +455,7 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     {
         CommitYouTubeLanguage();
         CommitPreferredSubtitleLanguage();
-        CommitMpvExecutablePath(normalizeEmptyToDefault: true);
+        CommitMpvExecutablePath(true);
     }
 
     public void ResetLibraryDirectory()
@@ -476,14 +484,6 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
             .ToArray();
 
         UpdateAndSave(p => p with { DownloadPresets = [.. next] }, nameof(DownloadPresets));
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
     }
 
     private bool HasSponsorBlockCategory(string category)

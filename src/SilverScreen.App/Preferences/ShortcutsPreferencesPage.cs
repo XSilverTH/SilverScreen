@@ -161,8 +161,8 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
 
         registry.ResetAllShortcuts();
         foreach (var section in _sections)
-            foreach (var entry in section.Entries)
-                UpdateRowVisual(entry);
+        foreach (var entry in section.Entries)
+            UpdateRowVisual(entry);
 
         UpdateResetAllSensitivity(registry);
         ToastRequested?.Invoke("All shortcuts restored to defaults.");

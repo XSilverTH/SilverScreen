@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Giral;
+using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
@@ -46,20 +47,12 @@ public sealed class DesktopMediaIntegration(
     private static readonly ILogger Logger = Log.ForContext<DesktopMediaIntegration>();
     private readonly Lock _gate = new();
     private readonly DesktopIdleInhibitor _idleInhibitor = new(windowProvider, dispatcher);
-    private IDesktopPlaybackController? _controller;
     private DBusConnection? _connection;
     private bool _connectionStarted;
+    private IDesktopPlaybackController? _controller;
     private bool _disposed;
     private MprisHandler? _mprisHandler;
     private DesktopPlaybackSnapshot _snapshot = DesktopPlaybackSnapshot.Stopped;
-
-    public void AttachController(IDesktopPlaybackController? controller)
-    {
-        lock (_gate)
-        {
-            _controller = controller;
-        }
-    }
 
     public void Dispose()
     {
@@ -84,6 +77,14 @@ public sealed class DesktopMediaIntegration(
         catch (Exception exception)
         {
             Logger.Warning(exception, "Failed to close the desktop D-Bus connection");
+        }
+    }
+
+    public void AttachController(IDesktopPlaybackController? controller)
+    {
+        lock (_gate)
+        {
+            _controller = controller;
         }
     }
 
@@ -263,7 +264,7 @@ public sealed class DesktopMediaIntegration(
         private bool _gtkInhibitAttempted;
         private uint _gtkInhibitCookie;
         private Window? _gtkInhibitWindow;
-        private GObject.SignalHandler<Gtk.Widget>? _gtkWindowDestroyHandler;
+        private SignalHandler<Widget>? _gtkWindowDestroyHandler;
         private Func<string, uint, string, Task<PortalInhibitAttemptResult>>? _inhibitPortalAsync;
         private Func<string, string, Task<uint>>? _inhibitScreenSaverAsync;
         private bool _isPlaying;
@@ -627,7 +628,7 @@ public sealed class DesktopMediaIntegration(
                             _gtkInhibitCookie = cookie;
                             _gtkInhibitApp = app;
                             _gtkInhibitWindow = window;
-                            GObject.SignalHandler<Gtk.Widget> onDestroy = (_, _) =>
+                            SignalHandler<Widget> onDestroy = (_, _) =>
                             {
                                 lock (_gate)
                                 {

@@ -82,7 +82,6 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
         var totalSpeed = 0.0;
 
         foreach (var job in jobs)
-        {
             if (job.IsActive)
             {
                 active++;
@@ -101,7 +100,6 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
             {
                 completed++;
             }
-        }
 
         var parts = new List<string>(3);
         if (active > 0)

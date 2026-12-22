@@ -5,7 +5,6 @@ using SilverScreen.Browsing.Components;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Player.Controls;
 
@@ -26,8 +25,8 @@ public sealed partial class PlayerControlsBarView(
     private const double MaxSpeed = 4.0;
 
     private ChannelPickerPopover? _channelPicker;
-    private IReadOnlyList<VideoChannel> _channels = [];
     private string? _channelUrl;
+    private IReadOnlyList<VideoChannel> _channels = [];
     private string? _lastVolumeIcon;
     private bool _suppressQualityNotification;
     private bool _suppressQueueNotification;
@@ -37,6 +36,7 @@ public sealed partial class PlayerControlsBarView(
     private IReadOnlyList<MpvSubtitleTrack> _tracks = [];
 
     public PlayerTimelineView? Timeline => PlayerTimelineHost.MountedView as PlayerTimelineView;
+
     public bool IsPopoverOpen =>
         PlayerVolumePopover.GetVisible() ||
         PlayerSettingsPopover.GetVisible() ||
@@ -104,7 +104,9 @@ public sealed partial class PlayerControlsBarView(
 
             var displayChannel = VideoChannel.FormatDisplayName(
                 channels,
-                string.IsNullOrWhiteSpace(video.ChannelName) ? details?.ChannelName ?? string.Empty : video.ChannelName);
+                string.IsNullOrWhiteSpace(video.ChannelName)
+                    ? details?.ChannelName ?? string.Empty
+                    : video.ChannelName);
 
             PlayerTitleLabel.SetText(string.IsNullOrWhiteSpace(video.Title) ? "Nothing playing" : video.Title);
             PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(displayChannel)
@@ -231,8 +233,9 @@ public sealed partial class PlayerControlsBarView(
     {
         var labelsChanged = _tracks.Count != tracks.Count ||
                             _tracks.Where((t, i) =>
-                                t.Id != tracks[i].Id || !string.Equals(t.Label, tracks[i].Label, StringComparison.Ordinal))
-                            .Any();
+                                    t.Id != tracks[i].Id || !string.Equals(t.Label, tracks[i].Label,
+                                        StringComparison.Ordinal))
+                                .Any();
         _tracks = tracks;
 
         uint selected = 0;
@@ -313,9 +316,9 @@ public sealed partial class PlayerControlsBarView(
         if (_suppressSubtitleNotification || _tracks.Count == 0) return;
         var selected = (int)PlayerSubtitleDropdown.GetSelected();
         if (selected == 0)
-            viewModel.SelectSubtitleTrack(0, savePreference: true);
+            viewModel.SelectSubtitleTrack(0, true);
         else if (selected > 0 && selected <= _tracks.Count)
-            viewModel.SelectSubtitleTrack(_tracks[selected - 1].Id, savePreference: true);
+            viewModel.SelectSubtitleTrack(_tracks[selected - 1].Id, true);
     }
 
     private void OnVolumeScaleValueChanged()

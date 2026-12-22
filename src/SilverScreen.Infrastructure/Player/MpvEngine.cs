@@ -43,13 +43,13 @@ public sealed partial class MpvEngine : IMpvEngine
     private nint _handle;
     private bool _initialized;
     private bool _isAvailable = true;
-    private TimeSpan _lastEmittedPosition;
+    private long _lastCacheTimeEmitTimestamp;
     private TimeSpan _lastEmittedBufferedUntil;
+    private TimeSpan _lastEmittedPosition;
     private string? _lastErrorMessage;
     private int? _lastHttpErrorStatus;
     private string? _lastReportedHwdec;
     private long _lastTimePosEmitTimestamp;
-    private long _lastCacheTimeEmitTimestamp;
     private long _loadGeneration;
     private string? _mpvVersion;
     private MpvMediaSource? _pendingRendererResume;
@@ -224,41 +224,6 @@ public sealed partial class MpvEngine : IMpvEngine
         var nowUs = Native.GetTimeUs(handle);
         long? nowNs = Native.TryGetTimeNs(handle, out var currentNs) ? currentNs : null;
         return ComputeTargetDelayMicroseconds(info.TargetTime, nowUs, nowNs);
-    }
-
-    internal static long? ComputeTargetDelayMicroseconds(long targetTime, long nowUs, long? nowNs)
-    {
-        const long maxReasonableDelayUs = 250_000;
-        const long unitMatchWindowUs = 500_000;
-
-        if (targetTime <= 0)
-            return null;
-
-        long delayUs;
-        if (nowNs.HasValue)
-        {
-            // libmpv 2.x returns target_time in nanoseconds (mpv_get_time_ns), whereas
-            // older libmpv 1.x returns microseconds (mpv_get_time_us). Compare against both
-            // clocks so either ABI produces the true delta without stalling.
-            var deltaFromNsUs = (targetTime - nowNs.Value) / 1000;
-            var deltaFromUs = targetTime - nowUs;
-
-            if (Math.Abs(deltaFromNsUs) <= unitMatchWindowUs &&
-                Math.Abs(deltaFromNsUs) <= Math.Abs(deltaFromUs))
-                delayUs = deltaFromNsUs;
-            else if (Math.Abs(deltaFromUs) <= unitMatchWindowUs)
-                delayUs = deltaFromUs;
-            else
-                return null;
-        }
-        else
-        {
-            delayUs = targetTime - nowUs;
-            if (Math.Abs(delayUs) > unitMatchWindowUs)
-                return null;
-        }
-
-        return delayUs <= 0 ? null : Math.Min(delayUs, maxReasonableDelayUs);
     }
 
     public void Render(int width, int height)
@@ -547,6 +512,41 @@ public sealed partial class MpvEngine : IMpvEngine
 
         return MpvStatsReader.Read(Native, _handle, snapshot, includeTracks, fallbackTitle,
             ref _mpvVersion, ref _ffmpegVersion);
+    }
+
+    internal static long? ComputeTargetDelayMicroseconds(long targetTime, long nowUs, long? nowNs)
+    {
+        const long maxReasonableDelayUs = 250_000;
+        const long unitMatchWindowUs = 500_000;
+
+        if (targetTime <= 0)
+            return null;
+
+        long delayUs;
+        if (nowNs.HasValue)
+        {
+            // libmpv 2.x returns target_time in nanoseconds (mpv_get_time_ns), whereas
+            // older libmpv 1.x returns microseconds (mpv_get_time_us). Compare against both
+            // clocks so either ABI produces the true delta without stalling.
+            var deltaFromNsUs = (targetTime - nowNs.Value) / 1000;
+            var deltaFromUs = targetTime - nowUs;
+
+            if (Math.Abs(deltaFromNsUs) <= unitMatchWindowUs &&
+                Math.Abs(deltaFromNsUs) <= Math.Abs(deltaFromUs))
+                delayUs = deltaFromNsUs;
+            else if (Math.Abs(deltaFromUs) <= unitMatchWindowUs)
+                delayUs = deltaFromUs;
+            else
+                return null;
+        }
+        else
+        {
+            delayUs = targetTime - nowUs;
+            if (Math.Abs(delayUs) > unitMatchWindowUs)
+                return null;
+        }
+
+        return delayUs <= 0 ? null : Math.Min(delayUs, maxReasonableDelayUs);
     }
 
     private void EnsureInitialized()
@@ -1022,7 +1022,7 @@ public sealed partial class MpvEngine : IMpvEngine
                     _state = _state with
                     {
                         SubtitleTracks =
-                            MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, *(long*)property.Data)
+                        MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, *(long*)property.Data)
                     };
                     break;
                 case "paused-for-cache" when property.Format == LibMpvFormat.Flag:
@@ -1042,7 +1042,8 @@ public sealed partial class MpvEngine : IMpvEngine
                     shouldEmit = _lastCacheTimeEmitTimestamp == 0 ||
                                  Math.Abs((newBufferedUntil - _lastEmittedBufferedUntil).TotalSeconds) >=
                                  CacheTimeEmitDeltaSeconds ||
-                                 Stopwatch.GetElapsedTime(_lastCacheTimeEmitTimestamp, nowTimestamp).TotalMilliseconds >=
+                                 Stopwatch.GetElapsedTime(_lastCacheTimeEmitTimestamp, nowTimestamp)
+                                     .TotalMilliseconds >=
                                  CacheTimeEmitIntervalMs;
                     if (shouldEmit)
                     {

@@ -57,7 +57,8 @@ internal static class PlayerTimelineRenderer
     private const double HeatmapHaloLineWidth = 3.4;
     private const double HeatmapContourLineWidth = 1.75;
 
-    public static void RenderHeatmap(Context cr, int width, int height, double barCenterY, in PlayerTimelineRenderModel model)
+    public static void RenderHeatmap(Context cr, int width, int height, double barCenterY,
+        in PlayerTimelineRenderModel model)
     {
         var trackWidth = width - HorizontalPadding * 2.0;
         if (trackWidth <= 0 || height <= 0 || !model.CanSeek || model.IsLive || model.Heatmap is not { } heatmap)
@@ -233,21 +234,18 @@ internal static class PlayerTimelineRenderer
 
         var pulseWave = model.IsBuffering ? Math.Sin(model.BufferingPulse * Math.PI * 2.0) : 0.0;
         var bufferOpacity = Math.Clamp(model.BufferOpacity, 0.0, 1.0);
-        var rawTargetBufferAlpha = Lerp(0.44, Lerp(0.50, 0.54, drag), interaction) + (model.IsBuffering ? 0.08 * pulseWave : 0.0);
+        var rawTargetBufferAlpha = Lerp(0.44, Lerp(0.50, 0.54, drag), interaction) +
+                                   (model.IsBuffering ? 0.08 * pulseWave : 0.0);
         var targetBufferAlpha = Lerp(troughAlpha, rawTargetBufferAlpha, bufferOpacity);
         var bufferOverlayAlpha = ComputeOverlayAlpha(troughAlpha, targetBufferAlpha);
         var hasBufferedAhead = false;
         if (!model.IsLive && model.BufferedRanges.Count > 0)
-        {
             for (var b = 0; b < model.BufferedRanges.Count; b++)
-            {
                 if (model.BufferedRanges[b].EndFraction > progressFraction + 1e-4)
                 {
                     hasBufferedAhead = true;
                     break;
                 }
-            }
-        }
 
         for (var i = 0; i < chapters.Count; i++)
         {
@@ -297,9 +295,7 @@ internal static class PlayerTimelineRenderer
                     if (rangeEndX - rangeStartX < 2.0 &&
                         model.Duration > TimeSpan.Zero &&
                         (endFrac - startFrac) * model.Duration.TotalSeconds > 0.5)
-                    {
                         rangeEndX = Math.Min(HorizontalPadding + trackWidth, rangeStartX + 2.0);
-                    }
 
                     var bufLeft = Math.Max(segLeft, rangeStartX);
                     var bufRight = Math.Min(segRight, rangeEndX);
@@ -496,10 +492,10 @@ internal static class PlayerTimelineRenderer
         }
     }
 
-    private readonly record struct HeatmapPoint(double X, double Y, double Value);
-
     private static double Lerp(double a, double b, double t)
     {
         return a + (b - a) * t;
     }
+
+    private readonly record struct HeatmapPoint(double X, double Y, double Value);
 }
