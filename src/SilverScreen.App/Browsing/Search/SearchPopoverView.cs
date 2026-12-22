@@ -50,7 +50,7 @@ public sealed partial class SearchPopoverView(
         _suggestOp = ViewAsync.LatestWins<string, (string Query, IReadOnlyList<string> Suggestions)>(
             async (query, ct) => (query, await viewModel.FetchSuggestionsAsync(query, ct).ConfigureAwait(false)),
             result => UpdateSuggestions(result.Query, result.Suggestions),
-            debounce: TimeSpan.FromMilliseconds(200));
+            debounce: TimeSpan.FromMilliseconds(120));
     }
 
     public void OnOpened()
