@@ -134,8 +134,14 @@ public sealed class MpvEngineTests
             () => native.Commands.Contains("seek|42|absolute+exact") &&
                   native.FlagProperties.Contains(("pause", true)),
             TimeSpan.FromSeconds(2)));
-        Assert.Contains("async|sub-add|https://cdn.example.com/fr.vtt|auto|French|fr", native.Commands);
+        // Selected subtitle is loaded immediately; unselected subtitles are deferred until chosen.
         Assert.Contains("async|sub-add|https://cdn.example.com/en.vtt|select|English|en", native.Commands);
+        Assert.DoesNotContain("async|sub-add|https://cdn.example.com/fr.vtt|auto|French|fr", native.Commands);
+        var deferredFrench = Assert.Single(engine.State.SubtitleTracks, t => t.Language == "fr");
+        engine.SelectSubtitleTrack(deferredFrench.Id);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("async|sub-add|https://cdn.example.com/fr.vtt|select|French|fr"),
+            TimeSpan.FromSeconds(2)));
         Assert.Contains(("volume", 65.0), native.DoubleProperties);
         Assert.Contains(("speed", 1.5), native.DoubleProperties);
     }

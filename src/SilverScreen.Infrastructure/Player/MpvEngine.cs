@@ -18,6 +18,7 @@ public sealed partial class MpvEngine : IMpvEngine
 {
     private const double TimePosEmitDeltaSeconds = 0.20;
     private const double TimePosEmitIntervalMs = 150.0;
+    private const long DeferredSubtitleIdBase = 100_000;
     private static readonly ILogger Logger = Log.ForContext<MpvEngine>();
 
     private readonly Channel<Action> _commands = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
@@ -27,6 +28,7 @@ public sealed partial class MpvEngine : IMpvEngine
     });
 
     private readonly Action<Action> _dispatch;
+    private readonly List<(long Id, MpvExternalSubtitle Track)> _deferredExternalSubtitles = [];
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
@@ -334,6 +336,7 @@ public sealed partial class MpvEngine : IMpvEngine
             generation = InvalidateLoadLocked();
             _currentSource = source;
             _pendingRendererResume = null;
+            _deferredExternalSubtitles.Clear();
             _lastErrorMessage = null;
             _lastHttpErrorStatus = null;
             _lastEmittedPosition = TimeSpan.Zero;
@@ -372,6 +375,7 @@ public sealed partial class MpvEngine : IMpvEngine
             InvalidateLoadLocked();
             _currentSource = null;
             _pendingRendererResume = null;
+            _deferredExternalSubtitles.Clear();
             _lastErrorMessage = null;
             _lastHttpErrorStatus = null;
             _lastEmittedPosition = TimeSpan.Zero;
@@ -443,6 +447,39 @@ public sealed partial class MpvEngine : IMpvEngine
 
     public void SelectSubtitleTrack(long trackId)
     {
+        if (trackId >= DeferredSubtitleIdBase)
+        {
+            MpvExternalSubtitle? deferredTrack = null;
+            long generation = 0;
+            lock (_gate)
+            {
+                for (var i = 0; i < _deferredExternalSubtitles.Count; i++)
+                {
+                    if (_deferredExternalSubtitles[i].Id != trackId) continue;
+                    deferredTrack = _deferredExternalSubtitles[i].Track;
+                    _deferredExternalSubtitles.RemoveAt(i);
+                    generation = _loadGeneration;
+                    break;
+                }
+            }
+
+            if (deferredTrack is not null)
+            {
+                Enqueue(() =>
+                {
+                    if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+                        return;
+
+                    var title = string.IsNullOrWhiteSpace(deferredTrack.DisplayName)
+                        ? deferredTrack.LanguageCode
+                        : deferredTrack.DisplayName;
+                    Check(Native.Command(_handle, "async", "sub-add", deferredTrack.Url, "select", title,
+                        deferredTrack.LanguageCode));
+                });
+                return;
+            }
+        }
+
         Enqueue(() => Check(Native.SetPropertyString(_handle, "sid",
             trackId <= 0 ? "no" : trackId.ToString(CultureInfo.InvariantCulture))));
     }
@@ -711,6 +748,7 @@ public sealed partial class MpvEngine : IMpvEngine
         var chapters = MpvTrackParser.ReadChapters(Native, _handle);
 
         MpvMediaSource? source;
+        List<MpvExternalSubtitle>? eagerSubtitles = null;
         long generation;
         lock (_gate)
         {
@@ -719,17 +757,37 @@ public sealed partial class MpvEngine : IMpvEngine
 
             source = _currentSource;
             generation = Volatile.Read(ref _loadGeneration);
+            _deferredExternalSubtitles.Clear();
+
+            if (source?.ExternalSubtitles is { Count: > 0 } externalSubs)
+            {
+                var deferredIndex = 0;
+                foreach (var sub in externalSubs)
+                {
+                    if (string.IsNullOrWhiteSpace(sub.Url)) continue;
+                    if (sub.IsSelected)
+                    {
+                        eagerSubtitles ??= [];
+                        eagerSubtitles.Add(sub);
+                    }
+                    else
+                    {
+                        _deferredExternalSubtitles.Add((DeferredSubtitleIdBase + deferredIndex++, sub));
+                    }
+                }
+            }
+
             _state = _state with
             {
                 HasMedia = true,
                 IsLive = source?.IsLive ?? _state.IsLive,
-                SubtitleTracks = subtitleTracks,
+                SubtitleTracks = BuildMergedSubtitleTracksLocked(subtitleTracks),
                 Chapters = chapters
             };
         }
 
         var hasPostLoadWork = source is not null &&
-                              (source.ExternalSubtitles is { Count: > 0 } ||
+                              (eagerSubtitles is { Count: > 0 } ||
                                source.StartPosition > TimeSpan.Zero ||
                                source.StartPaused ||
                                source.RestoreVolume.HasValue ||
@@ -741,15 +799,14 @@ public sealed partial class MpvEngine : IMpvEngine
                 if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
                     return;
 
-                if (source.ExternalSubtitles is { Count: > 0 } subtitles)
-                    foreach (var sub in subtitles)
+                if (eagerSubtitles is { Count: > 0 })
+                    foreach (var sub in eagerSubtitles)
                     {
-                        if (string.IsNullOrWhiteSpace(sub.Url)) continue;
-                        var flag = sub.IsSelected ? "select" : "auto";
                         var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
                         try
                         {
-                            Check(Native.Command(_handle, "async", "sub-add", sub.Url, flag, title, sub.LanguageCode));
+                            Check(Native.Command(_handle, "async", "sub-add", sub.Url, "select", title,
+                                sub.LanguageCode));
                         }
                         catch (Exception ex)
                         {
@@ -940,10 +997,31 @@ public sealed partial class MpvEngine : IMpvEngine
         lock (_gate)
         {
             if (!_state.HasMedia || generation != _loadGeneration) return;
-            _state = _state with { SubtitleTracks = tracks };
+            _state = _state with { SubtitleTracks = BuildMergedSubtitleTracksLocked(tracks) };
         }
 
         PublishState();
+    }
+
+    private List<MpvSubtitleTrack> BuildMergedSubtitleTracksLocked(List<MpvSubtitleTrack> nativeTracks)
+    {
+        if (_deferredExternalSubtitles.Count == 0)
+            return nativeTracks;
+
+        var merged = new List<MpvSubtitleTrack>(nativeTracks.Count + _deferredExternalSubtitles.Count);
+        merged.AddRange(nativeTracks);
+        foreach (var (id, sub) in _deferredExternalSubtitles)
+        {
+            var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
+            var label = string.IsNullOrWhiteSpace(sub.LanguageCode) ||
+                        string.Equals(title, sub.LanguageCode, StringComparison.OrdinalIgnoreCase)
+                ? title
+                : $"{title} ({sub.LanguageCode})";
+            merged.Add(new MpvSubtitleTrack(id, string.IsNullOrWhiteSpace(sub.LanguageCode) ? label : sub.LanguageCode,
+                label, false));
+        }
+
+        return merged;
     }
 
     private unsafe void HandleLogMessage(nint data)
