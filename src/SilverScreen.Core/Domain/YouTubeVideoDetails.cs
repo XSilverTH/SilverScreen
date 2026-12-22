@@ -12,6 +12,14 @@ public sealed record YouTubeVideoChapter(
     TimeSpan Start,
     string Title);
 
+public sealed record YouTubeReplayHeatmapSegment(
+    TimeSpan Start,
+    TimeSpan Duration,
+    double Intensity)
+{
+    public TimeSpan End => Start + Duration;
+}
+
 public sealed record YouTubeVideoDetails(
     string? Description,
     long? ViewCount,
@@ -33,4 +41,5 @@ public sealed record YouTubeVideoDetails(
     bool IsChannelVerified = false,
     IReadOnlyList<YouTubeVideoChapter>? Chapters = null,
     string? ThumbnailUrl = null,
-    IReadOnlyList<VideoChannel>? Channels = null);
+    IReadOnlyList<VideoChannel>? Channels = null,
+    IReadOnlyList<YouTubeReplayHeatmapSegment>? ReplayHeatmap = null);

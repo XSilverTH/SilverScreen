@@ -224,6 +224,7 @@ public sealed partial class PlayerViewModel
 
         Prompt = PlayerPromptState.None;
         SponsorBlockSegments = [];
+        ReplayHeatmap = [];
         _apiChapters = [];
         UpdateEffectiveChapters();
         Engagement = new PlayerEngagementState(null, YouTubeRatingState.None, CanVote, prefs.RydEnabled);
@@ -456,6 +457,7 @@ public sealed partial class PlayerViewModel
             }
 
             VideoDetails = new PlayerVideoDetailsState(details, IsLoading: false, Error: null);
+            ReplayHeatmap = details.ReplayHeatmap ?? [];
 
             var enriched = current.WithDetails(details);
             if (!ReferenceEquals(enriched, current))

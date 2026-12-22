@@ -25,6 +25,10 @@ public sealed partial class PlayerTimelineView(
     private const uint BufferAnimationDurationMs = 180;
     private const uint BufferFadeOutDurationMs = 220;
     private const uint BufferingPulseDurationMs = 1400;
+    private const int DefaultScrubCueMarginBottom = 30;
+    private const int HeatmapScrubCueMarginBottom = 58;
+    private const double DefaultTimelineCenterOffsetFromBottom = 14.0;
+    private const double HeatmapVisibilityThreshold = 0.005;
 
     private readonly PlayerTimelineState _state = new();
     private readonly TimelineBufferRange[] _singleBufferRange = new TimelineBufferRange[1];
@@ -57,6 +61,7 @@ public sealed partial class PlayerTimelineView(
     protected override void OnInitialized()
     {
         PlayerTimelineCanvas.SetDrawFunc(OnDrawTimeline);
+        PlayerHeatmapCanvas.SetDrawFunc(OnDrawHeatmap);
 
         var motion = EventControllerMotion.New();
         SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onEnter = OnPointerEnter;
@@ -98,14 +103,19 @@ public sealed partial class PlayerTimelineView(
         bindings.Observe(static vm => vm.EffectiveChapters, chapters =>
         {
             _state.SetChapters(chapters);
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         });
         bindings.Observe(static vm => vm.SponsorBlockSegments, _ => PlayerTimelineCanvas.QueueDraw());
+        bindings.Observe(static vm => vm.ReplayHeatmap, segments =>
+        {
+            _state.SetHeatmap(segments);
+            SyncHeatmapOverlay();
+        });
 
         Action<double, bool> onSeekPerformed = (pos, _) =>
         {
             _state.RegisterSeek(pos);
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         };
         viewModel.SeekPerformed += onSeekPerformed;
 
@@ -216,6 +226,7 @@ public sealed partial class PlayerTimelineView(
             SetPositionText(posText);
         }
 
+        SyncHeatmapOverlay();
         PlayerTimelineCanvas.QueueDraw();
     }
 
@@ -260,6 +271,7 @@ public sealed partial class PlayerTimelineView(
         _bufferOpacity = 0;
         _bufferingPulse = 0;
         SyncCursor();
+        SyncHeatmapOverlay();
         PlayerScrubCue.SetVisible(false);
         SetPositionText("--:--");
         SetDurationText("--:--");
@@ -288,7 +300,7 @@ public sealed partial class PlayerTimelineView(
             UpdateScrubCue(hx);
 
         SetPositionText(PlayerTimelineState.FormatTime(restoredPosition));
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
 
         if (!restorePlayback) return;
         viewModel.SeekAbsolute(restoredPosition.TotalSeconds, true);
@@ -296,6 +308,21 @@ public sealed partial class PlayerTimelineView(
     }
 
     private void OnDrawTimeline(DrawingArea area, Context cr, int width, int height)
+    {
+        var model = BuildRenderModel(width);
+        PlayerTimelineRenderer.Render(cr, width, height, in model);
+    }
+
+    private void OnDrawHeatmap(DrawingArea area, Context cr, int width, int height)
+    {
+        var model = BuildRenderModel(width);
+        var canvasHeight = PlayerTimelineCanvas.GetAllocatedHeight();
+        var centerOffset = canvasHeight > 0 ? canvasHeight / 2.0 : DefaultTimelineCenterOffsetFromBottom;
+        var barCenterY = height - centerOffset;
+        PlayerTimelineRenderer.RenderHeatmap(cr, width, height, barCenterY, in model);
+    }
+
+    private PlayerTimelineRenderModel BuildRenderModel(int width)
     {
         var duration = _state.EffectiveDuration;
         var progressFraction = PlayerTimelineState.CalculateProgressFraction(_state.DisplayPosition, duration);
@@ -322,7 +349,7 @@ public sealed partial class PlayerTimelineView(
             bufferedRanges = _singleBufferRange;
         }
 
-        var model = new PlayerTimelineRenderModel(
+        return new PlayerTimelineRenderModel(
             progressFraction,
             hoverFraction,
             _hoverProgress,
@@ -336,9 +363,8 @@ public sealed partial class PlayerTimelineView(
             bufferedRanges,
             _state.IsBuffering,
             _bufferingPulse,
-            _bufferOpacity);
-
-        PlayerTimelineRenderer.Render(cr, width, height, in model);
+            _bufferOpacity,
+            _state.HeatmapCurve);
     }
 
     private void OnPointerEnter(EventControllerMotion sender, EventControllerMotion.EnterSignalArgs args)
@@ -370,7 +396,7 @@ public sealed partial class PlayerTimelineView(
         if (!_state.IsScrubbing)
             UpdateScrubCue(x);
 
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
     }
 
     private void OnPointerLeave(EventControllerMotion sender, EventArgs args)
@@ -382,7 +408,7 @@ public sealed partial class PlayerTimelineView(
         if (!_state.IsScrubbing)
             PlayerScrubCue.SetVisible(false);
 
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
     }
 
     private void OnDragBegin(GestureDrag sender, GestureDrag.DragBeginSignalArgs args)
@@ -410,7 +436,7 @@ public sealed partial class PlayerTimelineView(
         DispatchThrottledSeek(targetSeconds);
 
         viewModel.RegisterChromeActivity();
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
     }
 
     private void OnDragUpdate(GestureDrag sender, GestureDrag.DragUpdateSignalArgs args)
@@ -426,7 +452,7 @@ public sealed partial class PlayerTimelineView(
         DispatchThrottledSeek(targetSeconds);
 
         viewModel.RegisterChromeActivity();
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
     }
 
     private void OnDragEnd(GestureDrag sender, GestureDrag.DragEndSignalArgs args)
@@ -455,7 +481,7 @@ public sealed partial class PlayerTimelineView(
             PlayerScrubCue.SetVisible(false);
 
         viewModel.RegisterChromeActivity();
-        PlayerTimelineCanvas.QueueDraw();
+        QueueTimelineAndHeatmapDraw();
     }
 
     private void OnDragCancel(Gesture sender, Gesture.CancelSignalArgs args)
@@ -491,6 +517,7 @@ public sealed partial class PlayerTimelineView(
         var cueWidth = PlayerScrubCue.GetAllocatedWidth();
         var badgeX = PlayerTimelineState.CalculateScrubCueBadgePosition(clampedX, cueWidth, hostWidth);
         PlayerScrubCue.MarginStart = (int)Math.Round(badgeX);
+        SyncScrubCueClearance();
 
         PlayerScrubTimeLabel.SetText(PlayerTimelineState.FormatTime(targetTime));
 
@@ -561,7 +588,7 @@ public sealed partial class PlayerTimelineView(
         {
             if (!Lifetime.IsActive) return;
             _hoverProgress = value;
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         });
         var anim = TimedAnimation.New(PlayerTimelineCanvas, _hoverProgress, target, HoverAnimationDurationMs, animTarget);
         anim.SetEasing(Easing.EaseOutCubic);
@@ -570,7 +597,7 @@ public sealed partial class PlayerTimelineView(
             if (!Lifetime.IsActive) return;
             _hoverProgress = target;
             _hoverAnimation = null;
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         };
         _hoverAnimation = anim;
         anim.Play();
@@ -594,7 +621,7 @@ public sealed partial class PlayerTimelineView(
         {
             if (!Lifetime.IsActive) return;
             _dragProgress = value;
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         });
         var anim = TimedAnimation.New(PlayerTimelineCanvas, _dragProgress, target, DragAnimationDurationMs, animTarget);
         anim.SetEasing(Easing.EaseOutCubic);
@@ -603,7 +630,7 @@ public sealed partial class PlayerTimelineView(
             if (!Lifetime.IsActive) return;
             _dragProgress = target;
             _dragAnimation = null;
-            PlayerTimelineCanvas.QueueDraw();
+            QueueTimelineAndHeatmapDraw();
         };
         _dragAnimation = anim;
         anim.Play();
@@ -844,6 +871,31 @@ public sealed partial class PlayerTimelineView(
         if (string.Equals(_lastDurationText, text, StringComparison.Ordinal)) return;
         _lastDurationText = text;
         PlayerDurationLabel.SetText(text);
+    }
+
+    private void SyncScrubCueClearance()
+    {
+        var targetMargin = _state.HasHeatmap ? HeatmapScrubCueMarginBottom : DefaultScrubCueMarginBottom;
+        if (PlayerScrubCue.MarginBottom != targetMargin)
+            PlayerScrubCue.MarginBottom = targetMargin;
+    }
+
+    private void SyncHeatmapOverlay()
+    {
+        SyncScrubCueClearance();
+
+        var shouldShow = _state.HasHeatmap && Math.Max(_hoverProgress, _dragProgress) > HeatmapVisibilityThreshold;
+        if (PlayerHeatmapCanvas.GetVisible() != shouldShow)
+            PlayerHeatmapCanvas.SetVisible(shouldShow);
+
+        if (shouldShow)
+            PlayerHeatmapCanvas.QueueDraw();
+    }
+
+    private void QueueTimelineAndHeatmapDraw()
+    {
+        PlayerTimelineCanvas.QueueDraw();
+        SyncHeatmapOverlay();
     }
 
     private void RequestCanvasRedraw()

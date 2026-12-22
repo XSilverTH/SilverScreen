@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.YouTube;
@@ -160,6 +161,37 @@ public sealed class YoutubeApiMediaResolverTests
         Assert.NotNull(refreshed.Details);
         Assert.Equal("Cached Title", refreshed.Details.Title);
         Assert.Equal(1, detailsCalls);
+    }
+
+    [Fact]
+    public async Task GetVideoDetailsAsync_MapsReplayHeatmapSegments()
+    {
+        var heatmapSegments = new[]
+        {
+            new VideoReplaySegment(TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(30), 0.2),
+            new VideoReplaySegment(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), 1.0),
+            new VideoReplaySegment(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(30), null)
+        };
+        using var resolver = CreateResolver(
+            (_, _) => Task.FromResult(CreateManifest(DateTimeOffset.UtcNow.AddHours(1))),
+            (id, _) =>
+            {
+                var video = CreateVideo(id, "Heatmap Title", "Channel", "Desc") with
+                {
+                    ReplayHeatmap = new VideoReplayHeatmap(id, heatmapSegments, [])
+                };
+                return Task.FromResult(video);
+            });
+
+        var result = await resolver.GetVideoDetailsAsync("dQw4w9WgXcQ");
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Details?.ReplayHeatmap);
+        Assert.Equal(2, result.Details!.ReplayHeatmap!.Count);
+        Assert.Equal(new YouTubeReplayHeatmapSegment(TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(30), 0.2),
+            result.Details.ReplayHeatmap[0]);
+        Assert.Equal(new YouTubeReplayHeatmapSegment(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), 1.0),
+            result.Details.ReplayHeatmap[1]);
     }
 
     [Theory]

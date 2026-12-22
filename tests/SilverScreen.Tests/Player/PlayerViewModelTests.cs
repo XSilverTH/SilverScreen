@@ -428,6 +428,26 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Equal(YouTubeRatingState.None, _vm.Engagement.RatingState);
     }
 
+    [Fact]
+    public async Task ReplayHeatmap_LoadsFromDetailsAndClearsOnVideoSwitch()
+    {
+        var v1 = CreateVideo("dQw4w9WgXcQ", "First");
+        var v2 = CreateVideo("abc123_X-yZ", "Second");
+        var heatmap = new[]
+        {
+            new YouTubeReplayHeatmapSegment(TimeSpan.FromSeconds(0), TimeSpan.FromSeconds(60), 0.2),
+            new YouTubeReplayHeatmapSegment(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), 1.0)
+        };
+        _mediaResolver.VideoDetails[v1.Id] = new YouTubeVideoDetails(
+            "Desc", 100, DateTimeOffset.UtcNow, v1.Title, v1.ChannelName, ReplayHeatmap: heatmap);
+
+        await _vm.PresentAsync(new PlaybackRequest([v1, v2]));
+        Assert.Equal(2, _vm.ReplayHeatmap.Count);
+
+        _vm.NextVideo();
+        Assert.Empty(_vm.ReplayHeatmap);
+    }
+
     private static VideoSummary CreateVideo(string id, string title) =>
         new(id, title, "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg", false);
 

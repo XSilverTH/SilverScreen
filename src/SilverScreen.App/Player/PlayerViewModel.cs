@@ -77,6 +77,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     private PlayerPromptState _prompt = PlayerPromptState.None;
     private IReadOnlyList<QualityOption> _qualityOptions = [new("Best", "Best", false)];
     private PlayerQueueState _queue = PlayerQueueState.Empty;
+    private IReadOnlyList<YouTubeReplayHeatmapSegment> _replayHeatmap = [];
     private int _selectedQualityIndex;
     private CancellationTokenSource? _sidecarCts;
     private long _sidecarVersion;
@@ -205,6 +206,12 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
     {
         get => _sponsorBlockSegments;
         private set => SetProperty(ref _sponsorBlockSegments, value);
+    }
+
+    public IReadOnlyList<YouTubeReplayHeatmapSegment> ReplayHeatmap
+    {
+        get => _replayHeatmap;
+        private set => SetProperty(ref _replayHeatmap, value);
     }
 
     public PlayerQueueState Queue
@@ -1301,6 +1308,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         Error = null;
         Prompt = PlayerPromptState.None;
         SponsorBlockSegments = [];
+        ReplayHeatmap = [];
         SubtitleTracks = [];
         EffectiveChapters = [];
         VideoDetails = PlayerVideoDetailsState.Empty;

@@ -6,15 +6,34 @@ Gtk.Box PlayerTimelineView {
   hexpand: true;
 
   Gtk.Overlay player_timeline_overlay {
-    child: Gtk.DrawingArea player_timeline_canvas {
+    child: Gtk.Box {
       hexpand: true;
+      height-request: 28;
+      can-target: false;
+    };
+
+    [overlay]
+    Gtk.DrawingArea player_heatmap_canvas {
+      hexpand: true;
+      halign: fill;
+      valign: end;
+      height-request: 64;
+      can-target: false;
+      visible: false;
+    }
+
+    [overlay]
+    Gtk.DrawingArea player_timeline_canvas {
+      hexpand: true;
+      halign: fill;
+      valign: fill;
       height-request: 28;
       focusable: true;
 
       styles [
         "player-timeline-canvas",
       ]
-    };
+    }
 
     [overlay]
     Gtk.Box player_scrub_cue {

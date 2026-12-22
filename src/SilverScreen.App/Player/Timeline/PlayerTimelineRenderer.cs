@@ -20,7 +20,8 @@ internal readonly record struct PlayerTimelineRenderModel(
     IReadOnlyList<TimelineBufferRange> BufferedRanges,
     bool IsBuffering = false,
     double BufferingPulse = 0.0,
-    double BufferOpacity = 1.0);
+    double BufferOpacity = 1.0,
+    TimelineHeatmapCurve? Heatmap = null);
 
 /// <summary>
 ///     Pure Cairo renderer for the custom segmented timeline bar:
@@ -41,6 +42,161 @@ internal static class PlayerTimelineRenderer
     private const double HoveredThumbRadius = 7.0;
     private const double DragThumbRadius = 8.5;
     private const double DragHaloExtraRadius = 4.5;
+
+    private const double HeatmapRevealThreshold = 0.005;
+    private const double HeatmapHoverMaxHeight = 24.0;
+    private const double HeatmapDragMaxHeight = 26.0;
+    private const double HeatmapIdleAirGap = 2.0;
+    private const double HeatmapHoverAirGap = 3.0;
+    private const double HeatmapDragAirGap = 4.5;
+    private const double HeatmapActiveHeightScale = 1.06;
+    private const double HeatmapInactiveHeightScale = 0.88;
+    private const double HeatmapIntensityExponent = 1.32;
+    private const double HeatmapStrokeExponent = 0.85;
+    private const double HeatmapCatmullRomTension = 0.45;
+    private const double HeatmapHaloLineWidth = 3.4;
+    private const double HeatmapContourLineWidth = 1.75;
+
+    public static void RenderHeatmap(Context cr, int width, int height, double barCenterY, in PlayerTimelineRenderModel model)
+    {
+        var trackWidth = width - HorizontalPadding * 2.0;
+        if (trackWidth <= 0 || height <= 0 || !model.CanSeek || model.IsLive || model.Heatmap is not { } heatmap)
+            return;
+
+        var hover = Math.Clamp(model.HoverProgress, 0.0, 1.0);
+        var drag = Math.Clamp(model.DragProgress, 0.0, 1.0);
+        var interaction = Math.Max(hover, drag);
+        if (interaction <= HeatmapRevealThreshold)
+            return;
+
+        var reveal = interaction;
+        var opacityEnv = Math.Clamp(reveal * 1.15, 0.0, 1.0);
+        var maxH = Lerp(0.0, Lerp(HeatmapHoverMaxHeight, HeatmapDragMaxHeight, drag), reveal);
+        var airGap = Lerp(HeatmapIdleAirGap, Lerp(HeatmapHoverAirGap, HeatmapDragAirGap, drag), reveal);
+
+        var progressFraction = Math.Clamp(model.ProgressFraction, 0.0, 1.0);
+        var progressX = HorizontalPadding + progressFraction * trackWidth;
+        var activeFraction = drag > 0.01 ? progressFraction : model.HoverFraction;
+
+        var chapters = model.Chapters;
+        var hasMultipleChapters = chapters.Count > 1;
+        var halfGap = hasMultipleChapters ? ChapterGapWidth / 2.0 : 0.0;
+
+        var baseBarHeight = Lerp(IdleBarHeight, HoveredBarHeight, interaction);
+        var emphasizedBarHeight = Lerp(
+            Lerp(IdleBarHeight, ActiveChapterHeight, hover),
+            DragActiveHeight,
+            drag);
+
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            var chapter = chapters[i];
+            var isFirst = i == 0;
+            var isLast = i == chapters.Count - 1;
+
+            var segLeft = HorizontalPadding + chapter.StartFraction * trackWidth + (isFirst ? 0.0 : halfGap);
+            var segRight = HorizontalPadding + chapter.EndFraction * trackWidth - (isLast ? 0.0 : halfGap);
+            var segWidth = segRight - segLeft;
+            if (segWidth <= 1.0)
+                continue;
+
+            var isEmphasized = !hasMultipleChapters ||
+                               (activeFraction is { } af &&
+                                interaction > 0.01 &&
+                                af >= chapter.StartFraction &&
+                                (af < chapter.EndFraction || (isLast && af <= chapter.EndFraction)));
+
+            var segHeight = isEmphasized ? emphasizedBarHeight : baseBarHeight;
+            var baselineY = barCenterY - segHeight / 2.0 - airGap;
+            var chMaxH = maxH * (isEmphasized ? HeatmapActiveHeightScale : HeatmapInactiveHeightScale);
+
+            var steps = Math.Max(10, (int)(segWidth / 2.6));
+            var pts = new HeatmapPoint[steps + 1];
+            for (var s = 0; s <= steps; s++)
+            {
+                var x = segLeft + s / (double)steps * segWidth;
+                var f = (x - HorizontalPadding) / trackWidth;
+                var val = heatmap.Sample(f);
+                var y = baselineY - Math.Pow(val, HeatmapIntensityExponent) * chMaxH;
+                pts[s] = new HeatmapPoint(x, y, val);
+            }
+
+            cr.Save();
+            cr.Rectangle(segLeft, baselineY - chMaxH - 8.0, segWidth, chMaxH + 9.0);
+            cr.Clip();
+
+            // 1. Soft vertical white gradient fill (D1 · Contour + Soft Fill)
+            TraceCatmullRom(cr, pts, HeatmapCatmullRomTension);
+            cr.LineTo(segRight, baselineY);
+            cr.LineTo(segLeft, baselineY);
+            cr.ClosePath();
+
+            using (var fillGrad = new LinearGradient(0.0, baselineY - chMaxH, 0.0, baselineY))
+            {
+                fillGrad.AddColorStopRgba(0.0, 1.0, 1.0, 1.0, (isEmphasized ? 0.34 : 0.20) * opacityEnv);
+                fillGrad.AddColorStopRgba(1.0, 1.0, 1.0, 1.0, 0.02 * opacityEnv);
+                cr.SetSource(fillGrad);
+                cr.FillPreserve();
+            }
+
+            if (progressX > segLeft)
+            {
+                cr.Save();
+                cr.Clip();
+                using (var playedGrad = new LinearGradient(0.0, baselineY - chMaxH, 0.0, baselineY))
+                {
+                    playedGrad.AddColorStopRgba(0.0, 1.0, 1.0, 1.0, 0.16 * opacityEnv);
+                    playedGrad.AddColorStopRgba(1.0, 1.0, 1.0, 1.0, 0.0);
+                    cr.SetSource(playedGrad);
+                    cr.Rectangle(
+                        segLeft,
+                        baselineY - chMaxH - 8.0,
+                        Math.Min(segWidth, progressX - segLeft),
+                        chMaxH + 9.0);
+                    cr.Fill();
+                }
+
+                cr.Restore();
+            }
+            else
+            {
+                cr.NewPath();
+            }
+
+            // 2. Protective dark halo behind the contour stroke
+            TraceCatmullRom(cr, pts, HeatmapCatmullRomTension);
+            cr.LineCap = LineCap.Round;
+            cr.LineJoin = LineJoin.Round;
+            cr.LineWidth = HeatmapHaloLineWidth;
+            cr.SetSourceRgba(0.0, 0.0, 0.0, 0.36 * opacityEnv);
+            cr.Stroke();
+
+            // 3. Intensity-weighted crisp monochrome white contour
+            using (var strokeGrad = new LinearGradient(segLeft, 0.0, segRight, 0.0))
+            {
+                var stopStride = Math.Max(1, pts.Length / 16);
+                var peakAlpha = isEmphasized ? 0.96 : 0.70;
+                for (var s = 0; s < pts.Length; s += stopStride)
+                {
+                    var stop = Math.Clamp((pts[s].X - segLeft) / segWidth, 0.0, 1.0);
+                    var baseA = Lerp(0.10, peakAlpha, Math.Pow(pts[s].Value, HeatmapStrokeExponent));
+                    strokeGrad.AddColorStopRgba(stop, 1.0, 1.0, 1.0, baseA * opacityEnv);
+                }
+
+                var lastBaseA = Lerp(0.10, peakAlpha, Math.Pow(pts[^1].Value, HeatmapStrokeExponent));
+                strokeGrad.AddColorStopRgba(1.0, 1.0, 1.0, 1.0, lastBaseA * opacityEnv);
+
+                TraceCatmullRom(cr, pts, HeatmapCatmullRomTension);
+                cr.LineCap = LineCap.Round;
+                cr.LineJoin = LineJoin.Round;
+                cr.LineWidth = HeatmapContourLineWidth;
+                cr.SetSource(strokeGrad);
+                cr.Stroke();
+            }
+
+            cr.Restore();
+        }
+    }
 
     public static void Render(Context cr, int width, int height, in PlayerTimelineRenderModel model)
     {
@@ -311,6 +467,36 @@ internal static class PlayerTimelineRenderer
         var denominator = Math.Max(0.001, 1.0 - baseAlpha);
         return Math.Clamp((clampedTarget - baseAlpha) / denominator, 0.0, 1.0);
     }
+
+    private static void TraceCatmullRom(Context cr, HeatmapPoint[] pts, double tension)
+    {
+        if (pts.Length < 2)
+            return;
+
+        cr.MoveTo(pts[0].X, pts[0].Y);
+        if (pts.Length == 2)
+        {
+            cr.LineTo(pts[1].X, pts[1].Y);
+            return;
+        }
+
+        var factor = tension / 3.0;
+        for (var i = 0; i < pts.Length - 1; i++)
+        {
+            var p0 = pts[Math.Max(0, i - 1)];
+            var p1 = pts[i];
+            var p2 = pts[i + 1];
+            var p3 = pts[Math.Min(pts.Length - 1, i + 2)];
+
+            var c1x = p1.X + (p2.X - p0.X) * factor;
+            var c1y = p1.Y + (p2.Y - p0.Y) * factor;
+            var c2x = p2.X - (p3.X - p1.X) * factor;
+            var c2y = p2.Y - (p3.Y - p1.Y) * factor;
+            cr.CurveTo(c1x, c1y, c2x, c2y, p2.X, p2.Y);
+        }
+    }
+
+    private readonly record struct HeatmapPoint(double X, double Y, double Value);
 
     private static double Lerp(double a, double b, double t)
     {

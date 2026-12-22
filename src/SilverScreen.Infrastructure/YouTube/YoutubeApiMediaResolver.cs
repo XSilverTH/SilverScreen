@@ -523,6 +523,11 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 .Select(c => new YouTubeVideoChapter(c.Start, c.Title))
                 .ToArray();
 
+            var replayHeatmap = video.ReplayHeatmap?.Segments
+                .Where(static s => s.NormalizedIntensity is >= 0.0 and <= 1.0 && s.Duration > TimeSpan.Zero)
+                .Select(static s => new YouTubeReplayHeatmapSegment(s.Start, s.Duration, s.NormalizedIntensity!.Value))
+                .ToArray();
+
             var thumbnailUrl = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
             var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
 
@@ -547,7 +552,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Channel.IsVerified,
                 chapters,
                 string.IsNullOrWhiteSpace(thumbnailUrl) ? null : thumbnailUrl,
-                channels.Count > 0 ? channels : (IReadOnlyList<VideoChannel>?)null), null);
+                channels.Count > 0 ? channels : (IReadOnlyList<VideoChannel>?)null,
+                replayHeatmap is { Length: > 0 } ? replayHeatmap : null), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -1,4 +1,5 @@
 using SilverScreen.Core.Common;
+using SilverScreen.Core.Domain;
 using SilverScreen.Infrastructure.Player;
 
 namespace SilverScreen.Player.Timeline;
@@ -29,7 +30,9 @@ public sealed class PlayerTimelineState(
     public const double FullyBufferedToleranceSeconds = 0.5;
 
     private readonly Func<long> _getTickCount = tickCountProvider ?? (() => Environment.TickCount64);
+    private TimelineHeatmapCurve? _cachedHeatmapCurve;
     private IReadOnlyList<TimelineChapterSegment> _cachedSegments = [new(0.0, 1.0, string.Empty)];
+    private bool _heatmapDirty = true;
     private bool _segmentsDirty = true;
 
     public bool IsScrubbing { get; private set; }
@@ -40,6 +43,7 @@ public sealed class PlayerTimelineState(
     public TimeSpan PlaybackPosition { get; private set; }
     public TimeSpan Duration { get; private set; }
     public IReadOnlyList<MpvChapter> Chapters { get; private set; } = [];
+    public IReadOnlyList<YouTubeReplayHeatmapSegment> HeatmapSegments { get; private set; } = [];
     public bool HasMedia { get; private set; }
     public TimeSpan ScrubStartPosition { get; private set; }
     public double LatestScrubPositionSeconds { get; private set; }
@@ -78,22 +82,47 @@ public sealed class PlayerTimelineState(
         }
     }
 
+    public TimelineHeatmapCurve? HeatmapCurve
+    {
+        get
+        {
+            if (_heatmapDirty)
+            {
+                _cachedHeatmapCurve = IsLive
+                    ? null
+                    : TimelineHeatmapCurve.TryCreate(HeatmapSegments, EffectiveDuration);
+                _heatmapDirty = false;
+            }
+
+            return _cachedHeatmapCurve;
+        }
+    }
+
+    public bool HasHeatmap => CanSeek && !IsLive && HeatmapCurve is not null;
+
     public void SetExpectedMedia(TimeSpan? expectedDuration, bool isLive)
     {
         ExpectedDuration = expectedDuration;
-        IsLive = isLive;
+        if (IsLive != isLive)
+        {
+            IsLive = isLive;
+            _heatmapDirty = true;
+        }
+
         if (expectedDuration is { } duration && duration > TimeSpan.Zero)
         {
             if (Duration != duration)
             {
                 Duration = duration;
                 _segmentsDirty = true;
+                _heatmapDirty = true;
             }
         }
         else if (isLive)
         {
             Duration = TimeSpan.Zero;
             _segmentsDirty = true;
+            _heatmapDirty = true;
         }
     }
 
@@ -102,6 +131,7 @@ public sealed class PlayerTimelineState(
         if (Duration == duration) return;
         Duration = duration;
         _segmentsDirty = true;
+        _heatmapDirty = true;
     }
 
     public void SetChapters(IReadOnlyList<MpvChapter> chapters)
@@ -109,6 +139,14 @@ public sealed class PlayerTimelineState(
         if (AreChaptersEqual(Chapters, chapters)) return;
         Chapters = chapters;
         _segmentsDirty = true;
+    }
+
+    public void SetHeatmap(IReadOnlyList<YouTubeReplayHeatmapSegment> segments)
+    {
+        if (ReferenceEquals(HeatmapSegments, segments)) return;
+        if (HeatmapSegments.Count == 0 && segments.Count == 0) return;
+        HeatmapSegments = segments;
+        _heatmapDirty = true;
     }
 
     public void SetPositionDirect(TimeSpan position)
@@ -141,6 +179,7 @@ public sealed class PlayerTimelineState(
         {
             Duration = duration;
             _segmentsDirty = true;
+            _heatmapDirty = true;
         }
 
         if (!AreChaptersEqual(Chapters, chapters))
@@ -151,6 +190,8 @@ public sealed class PlayerTimelineState(
 
         if (hasMedia && isLive is { } live)
         {
+            if (IsLive != live)
+                _heatmapDirty = true;
             IsLive = live;
             if (live)
                 ExpectedDuration = null;
@@ -205,6 +246,8 @@ public sealed class PlayerTimelineState(
         PlaybackPosition = TimeSpan.Zero;
         Duration = TimeSpan.Zero;
         Chapters = [];
+        HeatmapSegments = [];
+        _cachedHeatmapCurve = null;
         HasMedia = false;
         ScrubStartPosition = TimeSpan.Zero;
         LatestScrubPositionSeconds = 0;
@@ -217,6 +260,7 @@ public sealed class PlayerTimelineState(
         IsBuffering = false;
         IsNetworkStream = false;
         _segmentsDirty = true;
+        _heatmapDirty = true;
     }
 
     public void BeginScrub(double initialTimelineValue)
