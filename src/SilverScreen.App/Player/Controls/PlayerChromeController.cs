@@ -26,6 +26,7 @@ internal sealed class PlayerChromeController
     private ScopedDelay? _idleHideDelay;
     private double _lastPointerX = double.NaN;
     private double _lastPointerY = double.NaN;
+    private bool _playbackControlsSuppressed;
 
     public PlayerChromeController(
         LifetimeScope lifetime,
@@ -92,6 +93,27 @@ internal sealed class PlayerChromeController
         ScheduleIdleHideTimeout();
     }
 
+    public void SetPlaybackControlsSuppressed(bool suppressed)
+    {
+        if (!_lifetime.IsActive || _playbackControlsSuppressed == suppressed) return;
+        _playbackControlsSuppressed = suppressed;
+
+        if (suppressed)
+        {
+            SetControlVisibleImmediate(_centerControls, false);
+            SetControlVisibleImmediate(_playerControls, false);
+            SetCursorHidden(false);
+            return;
+        }
+
+        if (ControlsVisible)
+        {
+            SetControlVisibleImmediate(_centerControls, true);
+            SetControlVisibleImmediate(_playerControls, true);
+            ScheduleIdleHideTimeout();
+        }
+    }
+
     private void ScheduleIdleHideTimeout()
     {
         CancelIdleHideTimeout();
@@ -148,15 +170,18 @@ internal sealed class PlayerChromeController
         {
             SetCursorHidden(false);
             SetControlVisibleImmediate(_headerBar, true);
-            SetControlVisibleImmediate(_centerControls, true);
-            SetControlVisibleImmediate(_playerControls, true);
+            SetControlVisibleImmediate(_centerControls, !_playbackControlsSuppressed);
+            SetControlVisibleImmediate(_playerControls, !_playbackControlsSuppressed);
         }
         else
         {
             CancelIdleHideTimeout();
             SetControlFadingOut(_headerBar);
-            SetControlFadingOut(_centerControls);
-            SetControlFadingOut(_playerControls);
+            if (!_playbackControlsSuppressed)
+            {
+                SetControlFadingOut(_centerControls);
+                SetControlFadingOut(_playerControls);
+            }
             SetCursorHidden(_shouldHideCursor());
 
             _hideControlsDelay = _async.Delay(HideFadeDelay, () =>

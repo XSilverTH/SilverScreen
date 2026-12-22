@@ -184,6 +184,7 @@ public sealed partial class EmbeddedPlayerView(
 
         // Reactive bindings between PlayerViewModel and shell/sidebar widgets
         var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.Error, error => _chrome.SetPlaybackControlsSuppressed(error is not null));
         bindings.Observe(static vm => vm.CurrentPlaylistIndex, queueViewModel.SetCurrentPlayingIndex);
         bindings.Observe(static vm => vm.IsCommentsOpen, open =>
         {
