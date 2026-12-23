@@ -577,20 +577,16 @@ public sealed partial class MpvEngine : IMpvEngine
                 Check(native.SetOptionString(_handle, "vo", "libmpv"));
                 Check(native.SetOptionString(_handle, "hwdec", "auto-safe"));
                 Check(native.SetOptionString(_handle, "volume-max", "100"));
-                Check(native.SetOptionString(_handle, "demuxer-max-bytes", "16777216"));
-                Check(native.SetOptionString(_handle, "demuxer-max-back-bytes", "4194304"));
-                TrySetOptionalOption(native, "demuxer-donate-buffer", "no");
+                Check(native.SetOptionString(_handle, "demuxer-max-bytes", "33554432"));
+                Check(native.SetOptionString(_handle, "demuxer-max-back-bytes", "16777216"));
                 TrySetOptionalOption(native, "load-scripts", "no");
                 TrySetOptionalOption(native, "osc", "no");
                 TrySetOptionalOption(native, "osd-bar", "no");
                 TrySetOptionalOption(native, "sub-auto", "no");
                 TrySetOptionalOption(native, "audio-file-auto", "no");
-                TrySetOptionalOption(native, "curl-max-request-size", "4194304");
-                TrySetOptionalOption(native, "stream-lavf-o", "request_size=4194304");
-                TrySetOptionalOption(native, "vd-lavc-threads",
-                    Math.Clamp(Environment.ProcessorCount / 2, 2, 4).ToString(CultureInfo.InvariantCulture));
+                TrySetOptionalOption(native, "curl-max-request-size", "10485760");
+                TrySetOptionalOption(native, "stream-lavf-o", "request_size=10485760");
                 TrySetOptionalOption(native, "ad-lavc-threads", "1");
-                TrySetOptionalOption(native, "fbo-format", "rgba8");
                 Check(native.Initialize(_handle));
                 Check(native.RequestLogMessages(_handle, "info"));
                 Observe("time-pos", LibMpvFormat.Double);
