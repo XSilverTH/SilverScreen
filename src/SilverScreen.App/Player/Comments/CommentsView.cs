@@ -103,10 +103,6 @@ public sealed partial class CommentsView(
             viewModel.EnsureLoaded();
             SyncVisibleRows();
         }
-        else
-        {
-            ClearMountedRows();
-        }
     }
 
     protected override void OnInitialized()
@@ -185,10 +181,6 @@ public sealed partial class CommentsView(
                 {
                     viewModel.EnsureLoaded();
                     SyncVisibleRows();
-                }
-                else
-                {
-                    ClearMountedRows();
                 }
             });
         }
@@ -389,12 +381,17 @@ public sealed partial class CommentsView(
     {
         _state = state;
         if (state.Status is CommentsViewStatus.Unavailable or CommentsViewStatus.Loading)
-            rowContext.ClearMarkupCache();
-
-        if (_isSidebarVisible)
-            SyncVisibleRows();
-        else if (_lastVisibleComments is { Count: > 0 })
+        {
             ClearMountedRows();
+        }
+        else if (_isSidebarVisible)
+        {
+            SyncVisibleRows();
+        }
+        else if (state.VisibleComments.Count == 0 && _lastVisibleComments is { Count: > 0 })
+        {
+            ClearMountedRows();
+        }
 
         CommentsComposerText.Sensitive = !state.IsPostingComment;
         CommentsComposerSubmitStack.VisibleChildName = state.IsPostingComment ? "loading" : "idle";
@@ -445,8 +442,14 @@ public sealed partial class CommentsView(
 
     private void ClearMountedRows()
     {
-        _lastVisibleComments = null;
-        _commentsModel?.SetItems([]);
+        if (_lastVisibleComments is not null)
+        {
+            _lastVisibleComments = null;
+            _commentsModel?.SetItems([]);
+        }
+
         rowContext.ClearMarkupCache();
+        if (CommentsScrolledWindow.Vadjustment is { } vadj && vadj.Value != 0)
+            vadj.Value = 0;
     }
 }
