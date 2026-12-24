@@ -235,7 +235,8 @@ public sealed partial class MainWindow(
         Category = "Navigation",
         CategoryOrder = 10,
         Order = 1,
-        Shortcut = "<Alt>Left")]
+        Shortcut = "<Alt>Left",
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing)]
     private void GoBack()
     {
         if (navigator.IsInPlayer || !navigator.CanGoBack)
@@ -249,7 +250,8 @@ public sealed partial class MainWindow(
         Category = "Navigation",
         CategoryOrder = 10,
         Order = 2,
-        Shortcut = "<Control>r|F5")]
+        Shortcut = "<Control>r|F5",
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing)]
     private void RefreshActivePage()
     {
         refreshCoordinator.RefreshActivePageAsync().FireAndForget(Logger);
@@ -261,7 +263,8 @@ public sealed partial class MainWindow(
         Category = "Navigation",
         CategoryOrder = 10,
         Order = 3,
-        Shortcut = "<Control>l|<Control>f")]
+        Shortcut = "<Control>l|<Control>f",
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing)]
     private void FocusSearch()
     {
         if (navigator.IsInPlayer)

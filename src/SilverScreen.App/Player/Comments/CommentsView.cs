@@ -145,6 +145,17 @@ public sealed partial class CommentsView(
             Lifetime.OnRetire(() => composerBuffer.OnChanged -= onBufferChanged);
         }
 
+        var composerKeyController = EventControllerKey.New();
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onComposerKey =
+            static (_, args) => args.Keyval == Gdk.Constants.KEY_Escape;
+        composerKeyController.OnKeyPressed += onComposerKey;
+        CommentsComposerText.AddController(composerKeyController);
+        Lifetime.OnRetire(() =>
+        {
+            composerKeyController.OnKeyPressed -= onComposerKey;
+            CommentsComposerText.RemoveController(composerKeyController);
+        });
+
         if (account is not null)
         {
             var accountBindings = ViewBindings.For(account);

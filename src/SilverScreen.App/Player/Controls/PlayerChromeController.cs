@@ -162,6 +162,7 @@ internal sealed class PlayerChromeController
             return;
         }
 
+        var hadFocusInChrome = !visible && IsFocusInsideChrome();
         ControlsVisible = visible;
         CancelHideControlsTimeout();
 
@@ -196,7 +197,26 @@ internal sealed class PlayerChromeController
         }
 
         _onControlsVisibilityChanged?.Invoke(visible);
-        if (!visible) _viewWidget.GrabFocus();
+        if (hadFocusInChrome) _viewWidget.GrabFocus();
+    }
+
+    private bool IsFocusInsideChrome()
+    {
+        if (_viewWidget.GetRoot() is not Window window)
+            return false;
+
+        var focused = window.GetFocus();
+        if (focused is null)
+            return false;
+
+        return IsDescendantOrSelf(focused, _headerBar) ||
+               IsDescendantOrSelf(focused, _centerControls) ||
+               IsDescendantOrSelf(focused, _playerControls);
+    }
+
+    private static bool IsDescendantOrSelf(Widget widget, Widget ancestor)
+    {
+        return ReferenceEquals(widget, ancestor) || widget.IsAncestor(ancestor);
     }
 
     private void SetCursorHidden(bool hidden)

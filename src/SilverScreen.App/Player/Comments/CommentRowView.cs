@@ -1490,8 +1490,16 @@ public sealed partial class CommentRowView(
             Lifetime.OnRetire(() => editBuffer.OnChanged -= onEditChanged);
         }
 
+        var editKeyController = EventControllerKey.New();
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onEditKey =
+            static (_, args) => args.Keyval == Gdk.Constants.KEY_Escape;
+        editKeyController.OnKeyPressed += onEditKey;
+        textView.AddController(editKeyController);
+
         Lifetime.OnRetire(() =>
         {
+            editKeyController.OnKeyPressed -= onEditKey;
+            textView.RemoveController(editKeyController);
             cancelButton.OnClicked -= onCancel;
             saveButton.OnClicked -= onSave;
         });
@@ -1666,8 +1674,16 @@ public sealed partial class CommentRowView(
             Lifetime.OnRetire(() => replyBuffer.OnChanged -= onReplyChanged);
         }
 
+        var replyKeyController = EventControllerKey.New();
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onReplyKey =
+            static (_, args) => args.Keyval == Gdk.Constants.KEY_Escape;
+        replyKeyController.OnKeyPressed += onReplyKey;
+        textView.AddController(replyKeyController);
+
         Lifetime.OnRetire(() =>
         {
+            replyKeyController.OnKeyPressed -= onReplyKey;
+            textView.RemoveController(replyKeyController);
             cancelButton.OnClicked -= onCancel;
             submitButton.OnClicked -= onSubmit;
         });

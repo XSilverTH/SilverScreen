@@ -269,6 +269,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "space|k",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteTogglePause()
@@ -285,6 +286,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "j|Left",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekBackward()
@@ -301,6 +303,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "l|Right",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekForward()
@@ -317,6 +320,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "comma|less",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteStepFrameBackward()
@@ -333,6 +337,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "period|greater",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteStepFrameForward()
@@ -349,6 +354,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "0|KP_0",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSeekToBeginning()
@@ -365,6 +371,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "m",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleMute()
@@ -381,6 +388,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Up",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteVolumeUp()
@@ -397,6 +405,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Down",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteVolumeDown()
@@ -413,6 +422,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "bracketleft|braceleft",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSpeedDecrease()
@@ -429,6 +439,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "bracketright|braceright",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteSpeedIncrease()
@@ -445,6 +456,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "n",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteNextVideo()
@@ -461,6 +473,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "p",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecutePreviousVideo()
@@ -477,6 +490,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "c",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecutePreferredSubtitle()
@@ -493,6 +507,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Return|KP_Enter",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteResumeOrSkip()
@@ -509,6 +524,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "f",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleFullscreen()
@@ -525,6 +541,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "d",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleVideoInfo()
@@ -541,6 +558,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "i",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteToggleStats()
@@ -565,6 +583,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "Escape",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteReturnToShell()
@@ -586,6 +605,7 @@ public sealed partial class EmbeddedPlayerView(
         Shortcut = "q",
         ActiveOnly = true,
         AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
         PropagationPhase = PropagationPhase.Capture,
         ContextGroup = "player")]
     private void ExecuteTogglePlayerQueue()
@@ -597,10 +617,13 @@ public sealed partial class EmbeddedPlayerView(
 
     private bool OnDigitKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
     {
+        if (IsTextInputFocused())
+            return false;
+
         if (Stats is { IsOpen: true } stats)
             return stats.HandleKeyPress(args.Keyval);
 
-        if (!viewModel.HasMedia || IsTextInputFocused())
+        if (!viewModel.HasMedia)
             return false;
 
         // Ignore modified shortcuts (Ctrl+1, Alt+1, etc.)
@@ -621,8 +644,18 @@ public sealed partial class EmbeddedPlayerView(
 
     private bool IsTextInputFocused()
     {
-        var focused = (Root.GetRoot() as Window)?.GetFocus();
-        return focused is Editable or TextView;
+        if (Root.GetRoot() is not Window window)
+            return false;
+
+        for (var current = window.GetFocus(); current is not null; current = current.GetParent())
+        {
+            if (current is Editable or TextView)
+                return true;
+            if (ReferenceEquals(current, window))
+                break;
+        }
+
+        return false;
     }
 
     private void ToggleFullscreen()
@@ -673,7 +706,7 @@ public sealed partial class EmbeddedPlayerView(
 
     private void OnFocusSurfaceRequested()
     {
-        if (IsRetired) return;
+        if (IsRetired || IsTextInputFocused()) return;
         if (viewModel.HasMedia && SurfaceHost.MountedView is PlayerSurfaceView surface)
             surface.GrabFocus();
         else
