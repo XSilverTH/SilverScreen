@@ -7,6 +7,7 @@ using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Downloads;
 using SilverScreen.Preferences;
 using SilverScreen.Queue;
@@ -18,7 +19,7 @@ namespace SilverScreen.Shell;
 
 [View]
 public sealed partial class MainWindow(
-    AccountServices account,
+    IPreferencesService preferences,
     ShellNavigator navigator,
     NotificationService notifications,
     IShellRefreshCoordinator refreshCoordinator,
@@ -56,7 +57,7 @@ public sealed partial class MainWindow(
 
         if (HeaderBarHost.MountedView is ShellHeaderBarView headerBar)
         {
-            headerBar.QueueButton?.BindToSplitView(QueueSplitView);
+            headerBar.BindQueueSplitView(QueueSplitView);
             SignalHandler<Breakpoint> onApply = (_, _) => headerBar.SetTitleWidgetRevealed(false);
             SignalHandler<Breakpoint> onUnapply = (_, _) => headerBar.SetTitleWidgetRevealed(true);
             Breakpoint.OnApply += onApply;
@@ -402,7 +403,7 @@ public sealed partial class MainWindow(
             var player = await EnsureEmbeddedPlayerAsync();
             MainStack.VisibleChildName = "player";
             player?.Activate();
-            if (account.Preferences.GetPreferences().OpenInFullscreen)
+            if (preferences.GetPreferences().OpenInFullscreen)
                 Root.Fullscreen();
         }
         else

@@ -380,7 +380,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         if (request.Videos.IsDefaultOrEmpty)
             return Task.FromResult("No videos to play.");
 
-        request = ResolveUnsetLocalPaths(request);
+        request = PlaybackModeRoutingService.ResolveLibraryCopies(request, _dependencies.Library, out _);
 
         var validationError = ValidatePlaybackRequest(request);
         if (validationError is not null)
@@ -690,13 +690,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         if (!string.Equals(current.LocalFilePath, nextLocalPath, StringComparison.Ordinal))
         {
             var updatedVideo = current with { LocalFilePath = nextLocalPath };
-            var videos = Request.Videos.SetItem(index, updatedVideo);
-            var updatedRequest = Request with { Videos = videos, StartIndex = index };
-            Request = updatedRequest;
-            _lastRequest = updatedRequest;
             CurrentVideo = updatedVideo;
-            if (_playbackId != 0)
-                _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, updatedRequest, index);
+            UpdateActiveRequest(Request with { Videos = Request.Videos.SetItem(index, updatedVideo), StartIndex = index }, index);
         }
 
         _activeQuality = option.Quality;
@@ -1116,20 +1111,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             if (matchedIndex < 0)
             {
                 var nextIndex = Math.Clamp(CurrentPlaylistIndex, 0, newVideos.Length - 1);
-                Request = new PlaybackRequest(newVideos, nextIndex, IsQueuePlayback: true);
-                _lastRequest = Request;
-                if (_playbackId != 0)
-                    _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, Request, nextIndex);
+                UpdateActiveRequest(new PlaybackRequest(newVideos, nextIndex, IsQueuePlayback: true), nextIndex);
                 PlayPlaylistIndex(nextIndex);
                 return;
             }
 
-            Request = new PlaybackRequest(newVideos, matchedIndex, IsQueuePlayback: true);
-            _lastRequest = Request;
+            UpdateActiveRequest(new PlaybackRequest(newVideos, matchedIndex, IsQueuePlayback: true), matchedIndex);
             CurrentPlaylistIndex = matchedIndex;
             CurrentVideo = newVideos[matchedIndex];
-            if (_playbackId != 0)
-                _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, Request, matchedIndex);
             _engine.SetKeepOpen(!ShouldAutoAdvance());
             _sourceLoader.PreloadUpcoming(newVideos, matchedIndex);
             RefreshQueueState();
@@ -1227,30 +1216,14 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
                CurrentPlaylistIndex + 1 < Request.Videos.Length;
     }
 
-    private PlaybackRequest ResolveUnsetLocalPaths(PlaybackRequest request)
+    private void UpdateActiveRequest(PlaybackRequest updatedRequest, int playlistIndex, bool syncDesktopMedia = false)
     {
-        var library = _dependencies.Library;
-        if (library is null || request.Videos.IsDefaultOrEmpty)
-            return request;
-
-        var updated = new VideoSummary[request.Videos.Length];
-        var changed = false;
-        for (var i = 0; i < request.Videos.Length; i++)
-        {
-            var video = request.Videos[i];
-            if (string.IsNullOrWhiteSpace(video.LocalFilePath) &&
-                library.TryGetPlayableEntry(video.Id) is { } entry)
-            {
-                updated[i] = entry.ToPlayableVideoSummary(library.LibraryDirectory);
-                changed = true;
-            }
-            else
-            {
-                updated[i] = video;
-            }
-        }
-
-        return changed ? request with { Videos = [.. updated] } : request;
+        Request = updatedRequest;
+        _lastRequest = updatedRequest;
+        if (_playbackId != 0)
+            _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(_playbackId, updatedRequest, playlistIndex);
+        if (syncDesktopMedia && HasMedia)
+            _desktopMedia?.UpdatePlayback(updatedRequest, playlistIndex, PlaybackState);
     }
 
     private void ResetSession(bool stopEngine)

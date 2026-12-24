@@ -75,7 +75,7 @@ public sealed class PersistentCacheTests : IDisposable
         PersistentCacheFile.WriteAtomically(
             cachePath,
             new PersistedAccountProfile(sessionHash, "Alice", "https://example.com/a.jpg", DateTimeOffset.UtcNow),
-            PersistentCacheJsonContext.Default.PersistedAccountProfile);
+            AccountProfileCacheJsonContext.Default.PersistedAccountProfile);
 
         using var service = new YoutubeApiAccountProfileService(clientProvider, session, cachePath);
         var cached = service.TryGetCachedProfile();

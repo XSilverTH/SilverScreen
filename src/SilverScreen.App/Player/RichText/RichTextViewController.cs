@@ -1,6 +1,7 @@
 using Adw;
 using Gtk;
 using Pango;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using Object = GObject.Object;
 using WrapMode = Gtk.WrapMode;
@@ -81,7 +82,7 @@ internal sealed class RichTextViewController
                 continue;
             }
 
-            var href = ResolveHref(segment.Link);
+            var href = RichLabelMarkup.ResolveHref(segment.Link);
             if (segment.Link.Kind == YouTubeRichTextKind.Url &&
                 YouTubeSocialLinkParser.TryParse(href, out var chip))
             {
@@ -202,30 +203,8 @@ internal sealed class RichTextViewController
         return -(int)(metrics.GetDescent() * 0.82);
     }
 
-    private void UpdateLinkTagColor()
-    {
-        try
-        {
-            _linkTag.ForegroundRgba = StyleManager.GetDefault().AccentColorRgba;
-        }
-        catch
-        {
-            _linkTag.Foreground = StyleManager.GetDefault().Dark ? "#78aeed" : "#3584e4";
-        }
-    }
-
-    private static string ResolveHref(YouTubeRichTextToken token)
-    {
-        return token.Kind switch
-        {
-            YouTubeRichTextKind.Url => token.Value,
-            YouTubeRichTextKind.Timestamp =>
-                $"{RichLabelMarkup.SeekScheme}{(long)token.Timestamp.GetValueOrDefault().TotalSeconds}",
-            YouTubeRichTextKind.Hashtag => $"{RichLabelMarkup.HashtagScheme}{token.Value}",
-            YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + token.Value,
-            _ => token.Value
-        };
-    }
+    private void UpdateLinkTagColor() =>
+        _linkTag.ForegroundRgba = UiHelpers.GetAccentColorRgba();
 
     private static string GetIconName(SocialPlatform platform)
     {

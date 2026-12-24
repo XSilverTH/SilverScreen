@@ -34,7 +34,6 @@ public sealed class NotificationServiceTests
     {
         var service = new NotificationService();
         service.ShowToast("A notification message");
-        service.ShowActionToast("Action message", "Undo", () => { });
     }
 
     [Fact]

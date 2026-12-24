@@ -24,44 +24,29 @@ public sealed class HistoryViewModel : IVideoListSource
         _sessionService = sessionService;
         _openWebLogin = openWebLogin;
 
-
         _engine = PagedFeedEngine.Create(
             historyService.LoadFirstPageAsync,
             (_, count, ct) => historyService.LoadNextPageAsync(count, ct),
             res =>
             {
-                var statusMessage = SessionGate.IsAuthInvalid(res.Status)
-                    ? SessionGate.SessionNoLongerValidMessage
-                    : res.StatusMessage;
-                var isSuccess = res.Status is AuthenticatedHistoryStatus.Success or AuthenticatedHistoryStatus.Empty;
-                var hasContinuation =
-                    res.Status is AuthenticatedHistoryStatus.Success or AuthenticatedHistoryStatus.Empty &&
-                    !string.IsNullOrEmpty(res.FeedPage.ContinuationToken);
-
+                var isSuccess = res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty;
+                var hasContinuation = isSuccess && !string.IsNullOrEmpty(res.FeedPage.ContinuationToken);
                 return new FeedPageResult(
                     res.FeedPage.Videos,
                     hasContinuation ? res.FeedPage.ContinuationToken : null,
                     isSuccess,
-                    statusMessage,
+                    SessionGate.IsAuthInvalid(res.Status) ? SessionGate.SessionNoLongerValidMessage : res.StatusMessage,
                     AuthenticationStatus: res.Status switch
                     {
-                        AuthenticatedHistoryStatus.AuthenticationRequired => FeedAuthenticationStatus.Required,
-                        AuthenticatedHistoryStatus.AuthenticationRejected => FeedAuthenticationStatus.Rejected,
+                        AuthenticatedFeedStatus.AuthenticationRequired => FeedAuthenticationStatus.Required,
+                        AuthenticatedFeedStatus.AuthenticationRejected => FeedAuthenticationStatus.Rejected,
                         _ => FeedAuthenticationStatus.None
                     });
             },
-            (_, _, state) =>
-            {
-                var historyStatus = GetHistoryStatus(state);
-                return WithSignInAction(
-                    MapStatus(historyStatus, state),
-                    historyStatus);
-            },
-            defaultTitle: "History",
-            clearOnRefresh: true);
+            (_, _, state) => MapStatus(state),
+            defaultTitle: "History");
 
-
-        if (sessionService != null)
+        if (sessionService is not null)
             sessionService.SessionChanged += OnSessionChanged;
 
         if (!IsSessionActive())
@@ -69,17 +54,6 @@ public sealed class HistoryViewModel : IVideoListSource
     }
 
     public bool HasMore => _engine.HasMore;
-
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        if (_sessionService != null)
-            _sessionService.SessionChanged -= OnSessionChanged;
-        _engine.Dispose();
-    }
-
     public VideoListPresentationState State => _engine.State;
 
     public event EventHandler<VideoListPresentationState>? StateChanged
@@ -88,12 +62,21 @@ public sealed class HistoryViewModel : IVideoListSource
         remove => _engine.StateChanged -= value;
     }
 
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_sessionService is not null)
+            _sessionService.SessionChanged -= OnSessionChanged;
+        _engine.Dispose();
+    }
+
     public Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!IsSessionActive())
         {
-            GateSignedOut();
+            _engine.Reset();
             return Task.CompletedTask;
         }
 
@@ -103,35 +86,15 @@ public sealed class HistoryViewModel : IVideoListSource
 
     public Task LoadMoreAsync(int count = VideoFeedConstants.DefaultPageSize)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return !IsSessionActive() ? Task.CompletedTask : _engine.LoadMoreAsync(count);
     }
 
-
     public Task LoadAsync(int count = VideoFeedConstants.DefaultPageSize)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return State.Videos.Count == 0 && !State.IsLoading ? RefreshAsync(count) : Task.CompletedTask;
     }
-
-
-    private AuthenticatedHistoryStatus GetHistoryStatus(FeedEngineState state)
-    {
-        return state.AuthenticationStatus == FeedAuthenticationStatus.Required
-            ? AuthenticatedHistoryStatus.AuthenticationRequired
-            : state.AuthenticationStatus == FeedAuthenticationStatus.Rejected
-                ? AuthenticatedHistoryStatus.AuthenticationRejected
-                : !IsSessionActive()
-                    ? AuthenticatedHistoryStatus.AuthenticationRejected
-                    : state.LastError != null || !state.IsSuccess
-                        ? AuthenticatedHistoryStatus.TemporaryBackendFailure
-                        : state.IsLoading || state.IsLoadingMore
-                            ? AuthenticatedHistoryStatus.Success
-                            : state.Videos.Count == 0
-                                ? AuthenticatedHistoryStatus.Empty
-                                : AuthenticatedHistoryStatus.Success;
-    }
-
 
     private void OnSessionChanged(object? sender, EventArgs e)
     {
@@ -142,82 +105,38 @@ public sealed class HistoryViewModel : IVideoListSource
         }
         else
         {
-            GateSignedOut();
+            _engine.Reset();
         }
     }
 
-    private void GateSignedOut()
+    private bool IsSessionActive() => SessionGate.RequireSignedIn(_sessionService);
+
+    private VideoListStatus MapStatus(FeedEngineState state)
     {
-        _engine.Reset();
-    }
+        if (state.LastError is not null)
+            return new VideoListStatus(
+                SessionGate.HistoryErrorTitle, SessionGate.HistoryErrorMessage, "network-error-symbolic", true);
 
-
-    private VideoListStatus WithSignInAction(
-        VideoListStatus status,
-        AuthenticatedHistoryStatus historyStatus)
-    {
-        if (!SessionGate.IsAuthInvalid(historyStatus))
-            return status;
-
-        return status with
-        {
-            Description = historyStatus == AuthenticatedHistoryStatus.AuthenticationRejected
-                ? SessionGate.SessionNoLongerValidMessage
-                : SessionGate.HistorySignedOutMessage,
-            ShowRetry = false,
-            ActionLabel = _openWebLogin is null
-                ? null
-                : historyStatus == AuthenticatedHistoryStatus.AuthenticationRejected
-                    ? SessionGate.SignInAgainActionLabel
-                    : SessionGate.SignInActionLabel,
-            Action = _openWebLogin
-        };
-    }
-
-    private bool IsSessionActive()
-    {
-        return SessionGate.RequireSignedIn(_sessionService);
-    }
-
-    private void ThrowIfDisposed()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-    }
-
-    private static VideoListStatus MapStatus(AuthenticatedHistoryStatus historyStatus, FeedEngineState state)
-    {
-        var status = state.LastError != null ? AuthenticatedHistoryStatus.TemporaryBackendFailure : historyStatus;
-        var isSuccess = state is { IsSuccess: true, LastError: null };
-
-        return status switch
-        {
-            AuthenticatedHistoryStatus.AuthenticationRequired or AuthenticatedHistoryStatus.AuthenticationRejected =>
-                new VideoListStatus(
-                    SessionGate.HistorySignedOutTitle,
-                    status == AuthenticatedHistoryStatus.AuthenticationRejected
-                        ? SessionGate.SessionNoLongerValidMessage
-                        : SessionGate.HistorySignedOutMessage,
-                    "avatar-default-symbolic",
-                    false,
-                    status == AuthenticatedHistoryStatus.AuthenticationRejected
+        var isRequired = state.AuthenticationStatus == FeedAuthenticationStatus.Required;
+        var isRejected = state.AuthenticationStatus == FeedAuthenticationStatus.Rejected || !IsSessionActive();
+        if (isRequired || isRejected)
+            return new VideoListStatus(
+                SessionGate.HistorySignedOutTitle,
+                isRejected ? SessionGate.SessionNoLongerValidMessage : SessionGate.HistorySignedOutMessage,
+                "avatar-default-symbolic",
+                false,
+                _openWebLogin is null
+                    ? null
+                    : isRejected
                         ? SessionGate.SignInAgainActionLabel
-                        : null),
-            AuthenticatedHistoryStatus.TemporaryBackendFailure =>
-                new VideoListStatus(
-                    SessionGate.HistoryErrorTitle,
-                    SessionGate.HistoryErrorMessage,
-                    "network-error-symbolic",
-                    true),
-            _ when !isSuccess =>
-                new VideoListStatus(
-                    SessionGate.HistoryErrorTitle,
-                    SessionGate.HistoryErrorMessage,
-                    "network-error-symbolic",
-                    true),
-            _ => new VideoListStatus(
-                SessionGate.HistoryEmptyTitle,
-                SessionGate.HistoryEmptyMessage,
-                "document-open-recent-symbolic")
-        };
+                        : SessionGate.SignInActionLabel,
+                _openWebLogin);
+
+        if (!state.IsSuccess)
+            return new VideoListStatus(
+                SessionGate.HistoryErrorTitle, SessionGate.HistoryErrorMessage, "network-error-symbolic", true);
+
+        return new VideoListStatus(
+            SessionGate.HistoryEmptyTitle, SessionGate.HistoryEmptyMessage, "document-open-recent-symbolic");
     }
 }

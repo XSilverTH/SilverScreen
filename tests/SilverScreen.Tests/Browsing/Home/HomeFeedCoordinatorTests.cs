@@ -65,8 +65,8 @@ public sealed class HomeFeedCoordinatorTests
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
         var v1 = CreateTestVideo("1");
         var v2 = CreateTestVideo("2");
-        firstPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        firstPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { v1, v2 }, "token_next_1"),
             "Success"
         ));
@@ -83,8 +83,8 @@ public sealed class HomeFeedCoordinatorTests
         // Prepare page 2: video 2 (duplicate ID) and video 3 (unique)
         var nextPageTcs1 = fakeFeed.ExpectLoadNextPage();
         var v3 = CreateTestVideo("3");
-        nextPageTcs1.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        nextPageTcs1.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { v2, v3 }, "token_next_2"),
             "Success"
         ));
@@ -106,8 +106,8 @@ public sealed class HomeFeedCoordinatorTests
         // Prepare page 3: video 4 with no continuation token (end of continuation)
         var nextPageTcs2 = fakeFeed.ExpectLoadNextPage();
         var v4 = CreateTestVideo("4");
-        nextPageTcs2.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        nextPageTcs2.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { v4 }),
             "Success"
         ));
@@ -140,8 +140,8 @@ public sealed class HomeFeedCoordinatorTests
 
         // Step 1: Successful load to populate videos
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
-        firstPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        firstPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { CreateTestVideo("1") }),
             "Success"
         ));
@@ -156,8 +156,8 @@ public sealed class HomeFeedCoordinatorTests
         // Step 2: Refresh again, returning AuthenticationRequired
         fakeFeed.ResetCalledTasks();
         var refreshPageTcs = fakeFeed.ExpectLoadFirstPage();
-        refreshPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.AuthenticationRequired,
+        refreshPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.AuthenticationRequired,
             FeedPage.Empty,
             "Internal backend error message that should not be shown to user"
         ));
@@ -180,8 +180,8 @@ public sealed class HomeFeedCoordinatorTests
         sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
         var firstPage = fakeFeed.ExpectLoadFirstPage();
-        firstPage.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.AuthenticationRejected,
+        firstPage.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.AuthenticationRejected,
             FeedPage.Empty,
             "private-token " + "x".PadRight(4000, 'x')));
         var signInCalled = false;
@@ -254,8 +254,8 @@ public sealed class HomeFeedCoordinatorTests
         await fakeFeed.FirstPageCalledTask;
 
         // Complete Request 2 successfully.
-        request2Tcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        request2Tcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { CreateTestVideo("request2_video") }),
             "Success"
         ));
@@ -265,8 +265,8 @@ public sealed class HomeFeedCoordinatorTests
         Assert.Equal("request2_video", coordinator.State.Videos[0].Id);
 
         // Now complete Request 1 (which is stale/canceled).
-        request1Tcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        request1Tcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { CreateTestVideo("request1_video") }),
             "Success"
         ));
@@ -289,8 +289,8 @@ public sealed class HomeFeedCoordinatorTests
 
         // Step 1: Successful load to populate videos
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
-        firstPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        firstPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(new List<VideoSummary> { CreateTestVideo("1"), CreateTestVideo("2") }),
             "Success"
         ));
@@ -305,8 +305,8 @@ public sealed class HomeFeedCoordinatorTests
         // Step 2: Refresh again, returning TemporaryBackendFailure
         fakeFeed.ResetCalledTasks();
         var refreshPageTcs = fakeFeed.ExpectLoadFirstPage();
-        refreshPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.TemporaryBackendFailure,
+        refreshPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.TemporaryBackendFailure,
             FeedPage.Empty,
             "private-token " + "x".PadRight(4000, 'x')
         ));
@@ -333,8 +333,8 @@ public sealed class HomeFeedCoordinatorTests
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
-        firstPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        firstPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage([CreateTestVideo("1")], "token_1"),
             "Success"));
 
@@ -345,8 +345,8 @@ public sealed class HomeFeedCoordinatorTests
 
         fakeFeed.ResetCalledTasks();
         var nextPageTcs = fakeFeed.ExpectLoadNextPage();
-        nextPageTcs.SetResult(new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
+        nextPageTcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage([CreateTestVideo("2")], "token_2"),
             "Success"));
 
@@ -357,10 +357,10 @@ public sealed class HomeFeedCoordinatorTests
 
     private sealed class FakeAuthenticatedHomeFeedService : IAuthenticatedHomeFeedService
     {
-        private readonly Queue<(TaskCompletionSource<AuthenticatedHomeFeedResult> Tcs, bool IgnoreCancellation)>
+        private readonly Queue<(TaskCompletionSource<AuthenticatedFeedResult> Tcs, bool IgnoreCancellation)>
             _firstPageTcsQueue = new();
 
-        private readonly Queue<(TaskCompletionSource<AuthenticatedHomeFeedResult> Tcs, bool IgnoreCancellation)>
+        private readonly Queue<(TaskCompletionSource<AuthenticatedFeedResult> Tcs, bool IgnoreCancellation)>
             _nextPageTcsQueue = new();
 
         private TaskCompletionSource _firstPageCalledTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -375,7 +375,7 @@ public sealed class HomeFeedCoordinatorTests
         public Task FirstPageCalledTask => _firstPageCalledTcs.Task;
         public Task NextPageCalledTask => _nextPageCalledTcs.Task;
 
-        public Task<AuthenticatedHomeFeedResult> LoadFirstPageAsync(int count = VideoFeedConstants.DefaultPageSize,
+        public Task<AuthenticatedFeedResult> LoadFirstPageAsync(int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             LoadFirstPageCallCount++;
@@ -383,8 +383,8 @@ public sealed class HomeFeedCoordinatorTests
             _firstPageCalledTcs.TrySetResult();
 
             if (_firstPageTcsQueue.Count == 0)
-                return Task.FromResult(new AuthenticatedHomeFeedResult(
-                    AuthenticatedHomeFeedStatus.Success,
+                return Task.FromResult(new AuthenticatedFeedResult(
+                    AuthenticatedFeedStatus.Success,
                     FeedPage.Empty,
                     "Success"
                 ));
@@ -396,7 +396,7 @@ public sealed class HomeFeedCoordinatorTests
             return tcs.Task;
         }
 
-        public Task<AuthenticatedHomeFeedResult> LoadNextPageAsync(int count = VideoFeedConstants.DefaultPageSize,
+        public Task<AuthenticatedFeedResult> LoadNextPageAsync(int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             LoadNextPageCallCount++;
@@ -404,8 +404,8 @@ public sealed class HomeFeedCoordinatorTests
             _nextPageCalledTcs.TrySetResult();
 
             if (_nextPageTcsQueue.Count == 0)
-                return Task.FromResult(new AuthenticatedHomeFeedResult(
-                    AuthenticatedHomeFeedStatus.Success,
+                return Task.FromResult(new AuthenticatedFeedResult(
+                    AuthenticatedFeedStatus.Success,
                     FeedPage.Empty,
                     "Success"
                 ));
@@ -427,17 +427,17 @@ public sealed class HomeFeedCoordinatorTests
             _nextPageCalledTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        public TaskCompletionSource<AuthenticatedHomeFeedResult> ExpectLoadFirstPage(bool ignoreCancellation = false)
+        public TaskCompletionSource<AuthenticatedFeedResult> ExpectLoadFirstPage(bool ignoreCancellation = false)
         {
-            var tcs = new TaskCompletionSource<AuthenticatedHomeFeedResult>(TaskCreationOptions
+            var tcs = new TaskCompletionSource<AuthenticatedFeedResult>(TaskCreationOptions
                 .RunContinuationsAsynchronously);
             _firstPageTcsQueue.Enqueue((tcs, ignoreCancellation));
             return tcs;
         }
 
-        public TaskCompletionSource<AuthenticatedHomeFeedResult> ExpectLoadNextPage(bool ignoreCancellation = false)
+        public TaskCompletionSource<AuthenticatedFeedResult> ExpectLoadNextPage(bool ignoreCancellation = false)
         {
-            var tcs = new TaskCompletionSource<AuthenticatedHomeFeedResult>(TaskCreationOptions
+            var tcs = new TaskCompletionSource<AuthenticatedFeedResult>(TaskCreationOptions
                 .RunContinuationsAsynchronously);
             _nextPageTcsQueue.Enqueue((tcs, ignoreCancellation));
             return tcs;

@@ -3,27 +3,21 @@ using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Core.Downloads;
 
-/// <summary>
-///     Target storage destination for a download job or preset.
-/// </summary>
+/// <summary>Target storage destination for a download job or preset.</summary>
 public enum DownloadDestinationKind
 {
     Library = 0,
     CustomFolder = 1
 }
 
-/// <summary>
-///     Whether a download produces a video+audio file or extracts audio only.
-/// </summary>
+/// <summary>Whether a download produces a video+audio file or extracts audio only.</summary>
 public enum DownloadMediaMode
 {
     VideoAndAudio = 0,
     AudioOnly = 1
 }
 
-/// <summary>
-///     Target container / audio output format for downloads.
-/// </summary>
+/// <summary>Target container / audio output format for downloads.</summary>
 public enum DownloadContainerFormat
 {
     Auto = 0,
@@ -36,9 +30,7 @@ public enum DownloadContainerFormat
     Flac = 7
 }
 
-/// <summary>
-///     How subtitles are handled during download.
-/// </summary>
+/// <summary>How subtitles are handled during download.</summary>
 public enum DownloadSubtitleMode
 {
     None = 0,
@@ -57,9 +49,7 @@ public enum SponsorBlockDownloadMode
     Off = 2
 }
 
-/// <summary>
-///     Lifecycle state of an individual per-video download job.
-/// </summary>
+/// <summary>Lifecycle state of an individual per-video download job.</summary>
 public enum DownloadJobStatus
 {
     Queued = 0,
@@ -75,30 +65,12 @@ public static class DownloadDestinationKinds
 {
     extension(DownloadDestinationKind kind)
     {
-        public string ToPersistedString()
-        {
-            return kind switch
-            {
-                DownloadDestinationKind.CustomFolder => "CustomFolder",
-                _ => "Library"
-            };
-        }
-
-        public string ToDisplayString()
-        {
-            return kind switch
-            {
-                DownloadDestinationKind.CustomFolder => "Choose folder…",
-                _ => "Library"
-            };
-        }
+        public string ToPersistedString() => kind == DownloadDestinationKind.CustomFolder ? "CustomFolder" : "Library";
+        public string ToDisplayString() => kind == DownloadDestinationKind.CustomFolder ? "Choose folder…" : "Library";
     }
 
     public static DownloadDestinationKind Parse(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-            return DownloadDestinationKind.Library;
-
         var trimmed = value.AsSpan().Trim();
         return trimmed.Equals("CustomFolder", StringComparison.OrdinalIgnoreCase) ||
                trimmed.Equals("External", StringComparison.OrdinalIgnoreCase)
@@ -111,34 +83,14 @@ public static class DownloadMediaModes
 {
     extension(DownloadMediaMode mode)
     {
-        public string ToPersistedString()
-        {
-            return mode switch
-            {
-                DownloadMediaMode.AudioOnly => "AudioOnly",
-                _ => "VideoAndAudio"
-            };
-        }
-
-        public string ToDisplayString()
-        {
-            return mode switch
-            {
-                DownloadMediaMode.AudioOnly => "Audio only",
-                _ => "Video + Audio"
-            };
-        }
+        public string ToPersistedString() => mode == DownloadMediaMode.AudioOnly ? "AudioOnly" : "VideoAndAudio";
+        public string ToDisplayString() => mode == DownloadMediaMode.AudioOnly ? "Audio only" : "Video + Audio";
     }
 
-    public static DownloadMediaMode Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return DownloadMediaMode.VideoAndAudio;
-
-        return value.AsSpan().Trim().Equals("AudioOnly", StringComparison.OrdinalIgnoreCase)
+    public static DownloadMediaMode Parse(string? value) =>
+        value.AsSpan().Trim().Equals("AudioOnly", StringComparison.OrdinalIgnoreCase)
             ? DownloadMediaMode.AudioOnly
             : DownloadMediaMode.VideoAndAudio;
-    }
 }
 
 public static class DownloadContainerFormats
@@ -160,199 +112,108 @@ public static class DownloadContainerFormats
         DownloadContainerFormat.Flac
     ];
 
-    public static IReadOnlyList<DownloadContainerFormat> GetForMode(DownloadMediaMode mode)
-    {
-        return mode == DownloadMediaMode.AudioOnly ? AudioContainers : VideoContainers;
-    }
+    public static IReadOnlyList<DownloadContainerFormat> GetForMode(DownloadMediaMode mode) =>
+        mode == DownloadMediaMode.AudioOnly ? AudioContainers : VideoContainers;
 
     extension(DownloadContainerFormat format)
     {
-        public bool IsAudioContainer()
-        {
-            return format is DownloadContainerFormat.Mp3
-                or DownloadContainerFormat.M4A
-                or DownloadContainerFormat.Opus
-                or DownloadContainerFormat.Flac;
-        }
+        public bool IsAudioContainer() => format is DownloadContainerFormat.Mp3
+            or DownloadContainerFormat.M4A
+            or DownloadContainerFormat.Opus
+            or DownloadContainerFormat.Flac;
 
         public DownloadContainerFormat NormalizeForMode(DownloadMediaMode mode)
         {
             if (format == DownloadContainerFormat.Auto)
                 return DownloadContainerFormat.Auto;
 
-            return mode == DownloadMediaMode.AudioOnly
-                ? format.IsAudioContainer() ? format : DownloadContainerFormat.Auto
-                : !format.IsAudioContainer()
-                    ? format
-                    : DownloadContainerFormat.Auto;
+            return mode == DownloadMediaMode.AudioOnly == format.IsAudioContainer()
+                ? format
+                : DownloadContainerFormat.Auto;
         }
 
-        public string ToPersistedString()
+        public string ToPersistedString() => format switch
         {
-            return format switch
-            {
-                DownloadContainerFormat.Mp4 => "mp4",
-                DownloadContainerFormat.Mkv => "mkv",
-                DownloadContainerFormat.Webm => "webm",
-                DownloadContainerFormat.Mp3 => "mp3",
-                DownloadContainerFormat.M4A => "m4a",
-                DownloadContainerFormat.Opus => "opus",
-                DownloadContainerFormat.Flac => "flac",
-                _ => "Auto"
-            };
-        }
+            DownloadContainerFormat.Auto => "Auto",
+            _ => format.ToString().ToLowerInvariant()
+        };
 
-        public string ToDisplayString()
+        public string ToDisplayString() => format switch
         {
-            return format switch
-            {
-                DownloadContainerFormat.Mp4 => "MP4",
-                DownloadContainerFormat.Mkv => "MKV",
-                DownloadContainerFormat.Webm => "WebM",
-                DownloadContainerFormat.Mp3 => "MP3",
-                DownloadContainerFormat.M4A => "M4A",
-                DownloadContainerFormat.Opus => "Opus",
-                DownloadContainerFormat.Flac => "FLAC",
-                _ => "Auto"
-            };
-        }
+            DownloadContainerFormat.Mp4 => "MP4",
+            DownloadContainerFormat.Mkv => "MKV",
+            DownloadContainerFormat.Webm => "WebM",
+            DownloadContainerFormat.Mp3 => "MP3",
+            DownloadContainerFormat.M4A => "M4A",
+            DownloadContainerFormat.Opus => "Opus",
+            DownloadContainerFormat.Flac => "FLAC",
+            _ => "Auto"
+        };
     }
 
-    public static DownloadContainerFormat Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return DownloadContainerFormat.Auto;
-
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("mp4", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.Mp4;
-        if (trimmed.Equals("mkv", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.Mkv;
-        if (trimmed.Equals("webm", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.Webm;
-        if (trimmed.Equals("mp3", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.Mp3;
-        if (trimmed.Equals("m4a", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.M4A;
-        if (trimmed.Equals("opus", StringComparison.OrdinalIgnoreCase)) return DownloadContainerFormat.Opus;
-        return trimmed.Equals("flac", StringComparison.OrdinalIgnoreCase)
-            ? DownloadContainerFormat.Flac
+    public static DownloadContainerFormat Parse(string? value) =>
+        Enum.TryParse<DownloadContainerFormat>(value.AsSpan().Trim(), true, out var parsed) &&
+        Enum.IsDefined(parsed)
+            ? parsed
             : DownloadContainerFormat.Auto;
-    }
 }
 
 public static class DownloadSubtitleModes
 {
     extension(DownloadSubtitleMode mode)
     {
-        public string ToPersistedString()
-        {
-            return mode switch
-            {
-                DownloadSubtitleMode.Embedded => "Embedded",
-                DownloadSubtitleMode.Sidecar => "Sidecar",
-                _ => "None"
-            };
-        }
+        public string ToPersistedString() => Enum.IsDefined(mode) ? mode.ToString() : "None";
 
-        public string ToDisplayString()
+        public string ToDisplayString() => mode switch
         {
-            return mode switch
-            {
-                DownloadSubtitleMode.Embedded => "Embedded",
-                DownloadSubtitleMode.Sidecar => "Sidecar (.vtt)",
-                _ => "Off"
-            };
-        }
+            DownloadSubtitleMode.Embedded => "Embedded",
+            DownloadSubtitleMode.Sidecar => "Sidecar (.vtt)",
+            _ => "Off"
+        };
     }
 
-    public static DownloadSubtitleMode Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return DownloadSubtitleMode.None;
-
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("Embedded", StringComparison.OrdinalIgnoreCase)) return DownloadSubtitleMode.Embedded;
-        return trimmed.Equals("Sidecar", StringComparison.OrdinalIgnoreCase)
-            ? DownloadSubtitleMode.Sidecar
+    public static DownloadSubtitleMode Parse(string? value) =>
+        Enum.TryParse<DownloadSubtitleMode>(value.AsSpan().Trim(), true, out var parsed) &&
+        Enum.IsDefined(parsed)
+            ? parsed
             : DownloadSubtitleMode.None;
-    }
 }
 
 public static class SponsorBlockDownloadModes
 {
     extension(SponsorBlockDownloadMode mode)
     {
-        public string ToPersistedString()
-        {
-            return mode switch
-            {
-                SponsorBlockDownloadMode.Strip => "Strip",
-                SponsorBlockDownloadMode.Off => "Off",
-                _ => "MarkAsChapters"
-            };
-        }
+        public string ToPersistedString() => Enum.IsDefined(mode) ? mode.ToString() : "MarkAsChapters";
 
-        public string ToDisplayString()
+        public string ToDisplayString() => mode switch
         {
-            return mode switch
-            {
-                SponsorBlockDownloadMode.Strip => "Strip segments",
-                SponsorBlockDownloadMode.Off => "Off",
-                _ => "Mark as chapters"
-            };
-        }
+            SponsorBlockDownloadMode.Strip => "Strip segments",
+            SponsorBlockDownloadMode.Off => "Off",
+            _ => "Mark as chapters"
+        };
     }
 
-    public static SponsorBlockDownloadMode Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return SponsorBlockDownloadMode.MarkAsChapters;
-
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("Strip", StringComparison.OrdinalIgnoreCase)) return SponsorBlockDownloadMode.Strip;
-        return trimmed.Equals("Off", StringComparison.OrdinalIgnoreCase)
-            ? SponsorBlockDownloadMode.Off
+    public static SponsorBlockDownloadMode Parse(string? value) =>
+        Enum.TryParse<SponsorBlockDownloadMode>(value.AsSpan().Trim(), true, out var parsed) &&
+        Enum.IsDefined(parsed)
+            ? parsed
             : SponsorBlockDownloadMode.MarkAsChapters;
-    }
 }
 
 public static class DownloadJobStatuses
 {
-    public static string ToPersistedString(this DownloadJobStatus status)
-    {
-        return status switch
-        {
-            DownloadJobStatus.Downloading => "Downloading",
-            DownloadJobStatus.PostProcessing => "PostProcessing",
-            DownloadJobStatus.Paused => "Paused",
-            DownloadJobStatus.Completed => "Completed",
-            DownloadJobStatus.Failed => "Failed",
-            DownloadJobStatus.Canceled => "Canceled",
-            _ => "Queued"
-        };
-    }
+    public static string ToPersistedString(this DownloadJobStatus status) =>
+        Enum.IsDefined(status) ? status.ToString() : "Queued";
 
-    public static DownloadJobStatus Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return DownloadJobStatus.Queued;
-
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("Downloading", StringComparison.OrdinalIgnoreCase)) return DownloadJobStatus.Downloading;
-        if (trimmed.Equals("PostProcessing", StringComparison.OrdinalIgnoreCase))
-            return DownloadJobStatus.PostProcessing;
-        if (trimmed.Equals("Paused", StringComparison.OrdinalIgnoreCase)) return DownloadJobStatus.Paused;
-        if (trimmed.Equals("Completed", StringComparison.OrdinalIgnoreCase)) return DownloadJobStatus.Completed;
-        if (trimmed.Equals("Failed", StringComparison.OrdinalIgnoreCase)) return DownloadJobStatus.Failed;
-        return trimmed.Equals("Canceled", StringComparison.OrdinalIgnoreCase)
-            ? DownloadJobStatus.Canceled
+    public static DownloadJobStatus Parse(string? value) =>
+        Enum.TryParse<DownloadJobStatus>(value.AsSpan().Trim(), true, out var parsed) &&
+        Enum.IsDefined(parsed)
+            ? parsed
             : DownloadJobStatus.Queued;
-    }
 }
 
 public static class QualityMismatchHelper
 {
-    private static int? GetTargetHeight(VideoQuality quality)
-    {
-        return quality.GetTargetHeight();
-    }
-
     public static string FormatQualityLabel(DownloadMediaMode mediaMode, VideoQuality requestedQuality,
         int? actualHeight)
     {
@@ -379,128 +240,55 @@ public static class QualityMismatchHelper
             return true;
         }
 
-        if (configuredQuality == VideoQuality.Best)
-        {
-            if (entry.RequestedQuality == VideoQuality.Best)
-            {
-                message = string.Empty;
-                return false;
-            }
+        var isMatch = configuredQuality == VideoQuality.Best
+            ? entry.RequestedQuality == VideoQuality.Best
+            : configuredQuality.GetTargetHeight() is { } targetHeight && entry.ActualHeight is > 0
+                ? entry.ActualHeight.Value == targetHeight
+                : entry.RequestedQuality == configuredQuality;
 
-            message = $"Playing offline copy ({entry.QualityLabel})";
-            return true;
-        }
-
-        var targetHeight = GetTargetHeight(configuredQuality);
-        if (targetHeight.HasValue && entry.ActualHeight is > 0)
-        {
-            if (entry.ActualHeight.Value == targetHeight.Value)
-            {
-                message = string.Empty;
-                return false;
-            }
-
-            message = $"Playing offline copy ({entry.QualityLabel})";
-            return true;
-        }
-
-        if (entry.RequestedQuality == configuredQuality)
-        {
-            message = string.Empty;
-            return false;
-        }
-
-        message = $"Playing offline copy ({entry.QualityLabel})";
-        return true;
+        message = isMatch ? string.Empty : $"Playing offline copy ({entry.QualityLabel})";
+        return !isMatch;
     }
 }
 
 public sealed class DownloadDestinationKindConverter : PersistedEnumJsonConverter<DownloadDestinationKind>
 {
     protected override DownloadDestinationKind DefaultValue => DownloadDestinationKind.Library;
-
-    protected override DownloadDestinationKind ParseValue(string? value)
-    {
-        return DownloadDestinationKinds.Parse(value);
-    }
-
-    protected override string FormatValue(DownloadDestinationKind value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override DownloadDestinationKind ParseValue(string? value) => DownloadDestinationKinds.Parse(value);
+    protected override string FormatValue(DownloadDestinationKind value) => value.ToPersistedString();
 }
 
 public sealed class DownloadMediaModeConverter : PersistedEnumJsonConverter<DownloadMediaMode>
 {
     protected override DownloadMediaMode DefaultValue => DownloadMediaMode.VideoAndAudio;
-
-    protected override DownloadMediaMode ParseValue(string? value)
-    {
-        return DownloadMediaModes.Parse(value);
-    }
-
-    protected override string FormatValue(DownloadMediaMode value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override DownloadMediaMode ParseValue(string? value) => DownloadMediaModes.Parse(value);
+    protected override string FormatValue(DownloadMediaMode value) => value.ToPersistedString();
 }
 
 public sealed class DownloadContainerFormatConverter : PersistedEnumJsonConverter<DownloadContainerFormat>
 {
     protected override DownloadContainerFormat DefaultValue => DownloadContainerFormat.Auto;
-
-    protected override DownloadContainerFormat ParseValue(string? value)
-    {
-        return DownloadContainerFormats.Parse(value);
-    }
-
-    protected override string FormatValue(DownloadContainerFormat value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override DownloadContainerFormat ParseValue(string? value) => DownloadContainerFormats.Parse(value);
+    protected override string FormatValue(DownloadContainerFormat value) => value.ToPersistedString();
 }
 
 public sealed class DownloadSubtitleModeConverter : PersistedEnumJsonConverter<DownloadSubtitleMode>
 {
     protected override DownloadSubtitleMode DefaultValue => DownloadSubtitleMode.None;
-
-    protected override DownloadSubtitleMode ParseValue(string? value)
-    {
-        return DownloadSubtitleModes.Parse(value);
-    }
-
-    protected override string FormatValue(DownloadSubtitleMode value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override DownloadSubtitleMode ParseValue(string? value) => DownloadSubtitleModes.Parse(value);
+    protected override string FormatValue(DownloadSubtitleMode value) => value.ToPersistedString();
 }
 
 public sealed class SponsorBlockDownloadModeConverter : PersistedEnumJsonConverter<SponsorBlockDownloadMode>
 {
     protected override SponsorBlockDownloadMode DefaultValue => SponsorBlockDownloadMode.MarkAsChapters;
-
-    protected override SponsorBlockDownloadMode ParseValue(string? value)
-    {
-        return SponsorBlockDownloadModes.Parse(value);
-    }
-
-    protected override string FormatValue(SponsorBlockDownloadMode value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override SponsorBlockDownloadMode ParseValue(string? value) => SponsorBlockDownloadModes.Parse(value);
+    protected override string FormatValue(SponsorBlockDownloadMode value) => value.ToPersistedString();
 }
 
 public sealed class DownloadJobStatusConverter : PersistedEnumJsonConverter<DownloadJobStatus>
 {
     protected override DownloadJobStatus DefaultValue => DownloadJobStatus.Queued;
-
-    protected override DownloadJobStatus ParseValue(string? value)
-    {
-        return DownloadJobStatuses.Parse(value);
-    }
-
-    protected override string FormatValue(DownloadJobStatus value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override DownloadJobStatus ParseValue(string? value) => DownloadJobStatuses.Parse(value);
+    protected override string FormatValue(DownloadJobStatus value) => value.ToPersistedString();
 }

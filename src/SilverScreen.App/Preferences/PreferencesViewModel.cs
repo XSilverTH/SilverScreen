@@ -52,12 +52,7 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public ThemeMode Theme
     {
         get => _preferences.ThemeMode;
-        set
-        {
-            if (_preferences.ThemeMode == value)
-                return;
-            UpdateAndSave(p => p with { ThemeMode = value }, nameof(Theme));
-        }
+        set => SetPref(_preferences.ThemeMode, value, p => p with { ThemeMode = value });
     }
 
     // --- General: Region & Privacy ---
@@ -65,26 +60,14 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public string YouTubeLanguage
     {
         get => _youTubeLanguageDraft;
-        set
-        {
-            var next = value ?? string.Empty;
-            if (string.Equals(_youTubeLanguageDraft, next, StringComparison.Ordinal))
-                return;
-            _youTubeLanguageDraft = next;
-            OnPropertyChanged();
-        }
+        set => SetDraft(ref _youTubeLanguageDraft, value);
     }
 
     public bool YouTubePlaybackTelemetryEnabled
     {
         get => _preferences.YouTubePlaybackTelemetryEnabled;
-        set
-        {
-            if (_preferences.YouTubePlaybackTelemetryEnabled == value)
-                return;
-            UpdateAndSave(p => p with { YouTubePlaybackTelemetryEnabled = value },
-                nameof(YouTubePlaybackTelemetryEnabled));
-        }
+        set => SetPref(_preferences.YouTubePlaybackTelemetryEnabled, value,
+            p => p with { YouTubePlaybackTelemetryEnabled = value });
     }
 
     // --- General: Integrations ---
@@ -92,24 +75,14 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public bool DiscordRichPresenceEnabled
     {
         get => _preferences.DiscordRichPresenceEnabled;
-        set
-        {
-            if (_preferences.DiscordRichPresenceEnabled == value)
-                return;
-            UpdateAndSave(p => p with { DiscordRichPresenceEnabled = value },
-                nameof(DiscordRichPresenceEnabled));
-        }
+        set => SetPref(_preferences.DiscordRichPresenceEnabled, value,
+            p => p with { DiscordRichPresenceEnabled = value });
     }
 
     public bool RydEnabled
     {
         get => _preferences.RydEnabled;
-        set
-        {
-            if (_preferences.RydEnabled == value)
-                return;
-            UpdateAndSave(p => p with { RydEnabled = value }, nameof(RydEnabled));
-        }
+        set => SetPref(_preferences.RydEnabled, value, p => p with { RydEnabled = value });
     }
 
     // --- SponsorBlock ---
@@ -117,35 +90,20 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public bool SponsorBlockAutoSkipEnabled
     {
         get => _preferences.SponsorBlockAutoSkipEnabled;
-        set
-        {
-            if (_preferences.SponsorBlockAutoSkipEnabled == value)
-                return;
-            UpdateAndSave(
-                p => p with { SponsorBlockAutoSkipEnabled = value },
-                nameof(SponsorBlockAutoSkipEnabled),
-                nameof(IsSponsorBlockActive),
-                nameof(SponsorBlockSummary));
-        }
+        set => SetPref(_preferences.SponsorBlockAutoSkipEnabled, value,
+            p => p with { SponsorBlockAutoSkipEnabled = value },
+            nameof(SponsorBlockAutoSkipEnabled), nameof(IsSponsorBlockActive), nameof(SponsorBlockSummary));
     }
 
     public bool SponsorBlockSegmentDisplayEnabled
     {
         get => _preferences.SponsorBlockSegmentDisplayEnabled;
-        set
-        {
-            if (_preferences.SponsorBlockSegmentDisplayEnabled == value)
-                return;
-            UpdateAndSave(
-                p => p with { SponsorBlockSegmentDisplayEnabled = value },
-                nameof(SponsorBlockSegmentDisplayEnabled),
-                nameof(IsSponsorBlockActive),
-                nameof(SponsorBlockSummary));
-        }
+        set => SetPref(_preferences.SponsorBlockSegmentDisplayEnabled, value,
+            p => p with { SponsorBlockSegmentDisplayEnabled = value },
+            nameof(SponsorBlockSegmentDisplayEnabled), nameof(IsSponsorBlockActive), nameof(SponsorBlockSummary));
     }
 
-    public bool IsSponsorBlockActive =>
-        SponsorBlockAutoSkipEnabled || SponsorBlockSegmentDisplayEnabled;
+    public bool IsSponsorBlockActive => SponsorBlockAutoSkipEnabled || SponsorBlockSegmentDisplayEnabled;
 
     public string SponsorBlockSummary
     {
@@ -170,50 +128,49 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public bool SponsorBlockSponsor
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Sponsor);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Sponsor, value, nameof(SponsorBlockSponsor));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Sponsor, value);
     }
 
     public bool SponsorBlockSelfPromotion
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.SelfPromotion);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.SelfPromotion, value, nameof(SponsorBlockSelfPromotion));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.SelfPromotion, value);
     }
 
     public bool SponsorBlockInteractionReminder
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.InteractionReminder);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.InteractionReminder, value,
-            nameof(SponsorBlockInteractionReminder));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.InteractionReminder, value);
     }
 
     public bool SponsorBlockIntro
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Intro);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Intro, value, nameof(SponsorBlockIntro));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Intro, value);
     }
 
     public bool SponsorBlockOutro
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Outro);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Outro, value, nameof(SponsorBlockOutro));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Outro, value);
     }
 
     public bool SponsorBlockPreview
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Preview);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Preview, value, nameof(SponsorBlockPreview));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Preview, value);
     }
 
     public bool SponsorBlockHook
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Hook);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Hook, value, nameof(SponsorBlockHook));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Hook, value);
     }
 
     public bool SponsorBlockFiller
     {
         get => HasSponsorBlockCategory(SponsorBlockCategories.Filler);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Filler, value, nameof(SponsorBlockFiller));
+        set => SetSponsorBlockCategory(SponsorBlockCategories.Filler, value);
     }
 
     // --- Playback ---
@@ -221,15 +178,9 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public PlaybackBackendKind PlaybackBackend
     {
         get => _preferences.PlaybackBackendKind;
-        set
-        {
-            if (_preferences.PlaybackBackendKind == value)
-                return;
-            UpdateAndSave(
-                p => p with { PlaybackBackendKind = value },
-                nameof(PlaybackBackend),
-                nameof(IsExternalMpvSelected));
-        }
+        set => SetPref(_preferences.PlaybackBackendKind, value,
+            p => p with { PlaybackBackendKind = value },
+            nameof(PlaybackBackend), nameof(IsExternalMpvSelected));
     }
 
     public bool IsExternalMpvSelected => _preferences.PlaybackBackendKind == PlaybackBackendKind.ExternalMpv;
@@ -237,23 +188,13 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public bool OpenInFullscreen
     {
         get => _preferences.OpenInFullscreen;
-        set
-        {
-            if (_preferences.OpenInFullscreen == value)
-                return;
-            UpdateAndSave(p => p with { OpenInFullscreen = value }, nameof(OpenInFullscreen));
-        }
+        set => SetPref(_preferences.OpenInFullscreen, value, p => p with { OpenInFullscreen = value });
     }
 
     public bool AutoAdvanceNextVideo
     {
         get => _preferences.AutoAdvanceNextVideo;
-        set
-        {
-            if (_preferences.AutoAdvanceNextVideo == value)
-                return;
-            UpdateAndSave(p => p with { AutoAdvanceNextVideo = value }, nameof(AutoAdvanceNextVideo));
-        }
+        set => SetPref(_preferences.AutoAdvanceNextVideo, value, p => p with { AutoAdvanceNextVideo = value });
     }
 
     public ResumePlaybackMode ResumeMode
@@ -264,78 +205,43 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
             { ResumePlaybackOnDemand: true } => ResumePlaybackMode.Ask,
             _ => ResumePlaybackMode.Off
         };
-        set
-        {
-            if (ResumeMode == value)
-                return;
-            var auto = value == ResumePlaybackMode.Automatic;
-            var onDemand = value == ResumePlaybackMode.Ask;
-            UpdateAndSave(
-                p => p with { ResumePlaybackAutomatically = auto, ResumePlaybackOnDemand = onDemand },
-                nameof(ResumeMode));
-        }
+        set => SetPref(ResumeMode, value,
+            p => p with
+            {
+                ResumePlaybackAutomatically = value == ResumePlaybackMode.Automatic,
+                ResumePlaybackOnDemand = value == ResumePlaybackMode.Ask
+            });
     }
 
     public string MpvExecutablePath
     {
         get => _mpvExecutablePathDraft;
-        set
-        {
-            var next = value ?? string.Empty;
-            if (string.Equals(_mpvExecutablePathDraft, next, StringComparison.Ordinal))
-                return;
-            _mpvExecutablePathDraft = next;
-            OnPropertyChanged();
-        }
+        set => SetDraft(ref _mpvExecutablePathDraft, value);
     }
 
     public VideoQuality VideoQuality
     {
         get => _preferences.Quality;
-        set
-        {
-            if (_preferences.Quality == value)
-                return;
-            UpdateAndSave(p => p with { Quality = value }, nameof(VideoQuality));
-        }
+        set => SetPref(_preferences.Quality, value, p => p with { Quality = value });
     }
 
     public PreferredVideoCodec PreferredCodec
     {
         get => _preferences.PreferredCodec;
-        set
-        {
-            if (_preferences.PreferredCodec == value)
-                return;
-            UpdateAndSave(p => p with { PreferredCodec = value }, nameof(PreferredCodec));
-        }
+        set => SetPref(_preferences.PreferredCodec, value, p => p with { PreferredCodec = value });
     }
 
     public string PreferredSubtitleLanguage
     {
         get => _preferredSubtitleLanguageDraft;
-        set
-        {
-            var next = value ?? string.Empty;
-            if (string.Equals(_preferredSubtitleLanguageDraft, next, StringComparison.Ordinal))
-                return;
-            _preferredSubtitleLanguageDraft = next;
-            OnPropertyChanged();
-        }
+        set => SetDraft(ref _preferredSubtitleLanguageDraft, value);
     }
 
     public bool ExperimentalFastStartupEnabled
     {
         get => !_preferences.DisableExperimentalFastStartup;
-        set
-        {
-            var disable = !value;
-            if (_preferences.DisableExperimentalFastStartup == disable)
-                return;
-            UpdateAndSave(
-                p => p with { DisableExperimentalFastStartup = disable },
-                nameof(ExperimentalFastStartupEnabled));
-        }
+        set => SetPref(!_preferences.DisableExperimentalFastStartup, value,
+            p => p with { DisableExperimentalFastStartup = !value });
     }
 
     // --- Downloads ---
@@ -348,12 +254,9 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
             var next = string.IsNullOrWhiteSpace(value)
                 ? AppPreferences.GetDefaultLibraryDirectory()
                 : value.Trim();
-            if (string.Equals(_preferences.LibraryDirectory, next, StringComparison.Ordinal))
-                return;
-            UpdateAndSave(
+            SetPref(_preferences.LibraryDirectory, next,
                 p => p with { LibraryDirectory = next },
-                nameof(LibraryDirectory),
-                nameof(CanResetLibraryDirectory));
+                nameof(LibraryDirectory), nameof(CanResetLibraryDirectory));
         }
     }
 
@@ -368,21 +271,16 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         {
             var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads,
                 AppPreferences.MaxConcurrentDownloadsLimit);
-            if (_preferences.MaxConcurrentDownloads == clamped)
-                return;
-            UpdateAndSave(p => p with { MaxConcurrentDownloads = clamped }, nameof(MaxConcurrentDownloads));
+            SetPref(_preferences.MaxConcurrentDownloads, clamped,
+                p => p with { MaxConcurrentDownloads = clamped });
         }
     }
 
     public bool ShowCustomDownloadOption
     {
         get => _preferences.ShowCustomDownloadOption;
-        set
-        {
-            if (_preferences.ShowCustomDownloadOption == value)
-                return;
-            UpdateAndSave(p => p with { ShowCustomDownloadOption = value }, nameof(ShowCustomDownloadOption));
-        }
+        set => SetPref(_preferences.ShowCustomDownloadOption, value,
+            p => p with { ShowCustomDownloadOption = value });
     }
 
     public EquatableArray<DownloadPreset> DownloadPresets => _preferences.DownloadPresets;
@@ -392,12 +290,7 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
     public bool ShortcutOsdEnabled
     {
         get => _preferences.ShortcutOsdEnabled;
-        set
-        {
-            if (_preferences.ShortcutOsdEnabled == value)
-                return;
-            UpdateAndSave(p => p with { ShortcutOsdEnabled = value }, nameof(ShortcutOsdEnabled));
-        }
+        set => SetPref(_preferences.ShortcutOsdEnabled, value, p => p with { ShortcutOsdEnabled = value });
     }
 
     public void Dispose()
@@ -486,12 +379,41 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         UpdateAndSave(p => p with { DownloadPresets = [.. next] }, nameof(DownloadPresets));
     }
 
-    private bool HasSponsorBlockCategory(string category)
+    private void SetPref<T>(
+        T current,
+        T next,
+        Func<AppPreferences, AppPreferences> transform,
+        [CallerMemberName] string propertyName = "")
     {
-        return _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+        if (EqualityComparer<T>.Default.Equals(current, next))
+            return;
+        UpdateAndSave(transform, propertyName);
     }
 
-    private void SetSponsorBlockCategory(string category, bool enabled, string propertyName)
+    private void SetPref<T>(
+        T current,
+        T next,
+        Func<AppPreferences, AppPreferences> transform,
+        params string[] affectedProperties)
+    {
+        if (EqualityComparer<T>.Default.Equals(current, next))
+            return;
+        UpdateAndSave(transform, affectedProperties);
+    }
+
+    private void SetDraft(ref string field, string? value, [CallerMemberName] string? propertyName = null)
+    {
+        var next = value ?? string.Empty;
+        if (string.Equals(field, next, StringComparison.Ordinal))
+            return;
+        field = next;
+        OnPropertyChanged(propertyName);
+    }
+
+    private bool HasSponsorBlockCategory(string category) =>
+        _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+
+    private void SetSponsorBlockCategory(string category, bool enabled, [CallerMemberName] string propertyName = "")
     {
         if (HasSponsorBlockCategory(category) == enabled)
             return;

@@ -1,6 +1,7 @@
 using Adw;
 using Giral;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 
@@ -75,51 +76,23 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
 
     private static string FormatSummary(DownloadJob[] jobs)
     {
-        var active = 0;
-        var paused = 0;
-        var failed = 0;
-        var completed = 0;
-        var totalSpeed = 0.0;
-
-        foreach (var job in jobs)
-            if (job.IsActive)
-            {
-                active++;
-                if (job.SpeedBytesPerSecond is > 0)
-                    totalSpeed += job.SpeedBytesPerSecond.Value;
-            }
-            else
-            {
-                switch (job.Status)
-                {
-                    case DownloadJobStatus.Paused:
-                        paused++;
-                        break;
-                    case DownloadJobStatus.Failed:
-                        failed++;
-                        break;
-                    case DownloadJobStatus.Completed:
-                        completed++;
-                        break;
-                }
-            }
-
+        var summary = DownloadJobsSummary.Compute(jobs);
         var parts = new List<string>(3);
-        if (active > 0)
+        if (summary.ActiveCount > 0)
         {
-            parts.Add($"{active} active");
-            if (totalSpeed > 0)
-                parts.Add(DownloadActionHelper.FormatSpeed(totalSpeed));
+            parts.Add($"{summary.ActiveCount} active");
+            if (summary.TotalBytesPerSecond > 0)
+                parts.Add(DownloadActionHelper.FormatSpeed(summary.TotalBytesPerSecond));
         }
-        else if (paused > 0)
+        else if (summary.PausedCount > 0)
         {
-            parts.Add($"{paused} paused");
+            parts.Add($"{summary.PausedCount} paused");
         }
 
-        if (active == 0 && failed > 0)
-            parts.Add($"{failed} failed");
-        if (active == 0 && completed > 0)
-            parts.Add($"{completed} completed");
+        if (summary.ActiveCount == 0 && summary.FailedCount > 0)
+            parts.Add($"{summary.FailedCount} failed");
+        if (summary.ActiveCount == 0 && summary.CompletedCount > 0)
+            parts.Add($"{summary.CompletedCount} completed");
 
         return parts.Count > 0 ? string.Join(" · ", parts) : $"{jobs.Length} recent";
     }

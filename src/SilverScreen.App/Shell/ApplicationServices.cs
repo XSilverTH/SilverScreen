@@ -7,6 +7,7 @@ using SilverScreen.Account.Profile;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Browsing.Home;
 using SilverScreen.Browsing.Search;
+using SilverScreen.Common;
 using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
@@ -41,24 +42,6 @@ using SilverScreen.Queue;
 
 namespace SilverScreen.Shell;
 
-/// <summary>Narrow facade over browsing services consumed by the application shell.</summary>
-public sealed record BrowsingServices(
-    ISearchService Search,
-    ISearchSuggestionService SearchSuggestions,
-    IChannelService Channels,
-    IThumbnailService Thumbnails,
-    HomeFeedCoordinator HomeFeed,
-    IAuthenticatedHistoryService History,
-    IAuthenticatedSubscriptionsService Subscriptions);
-
-/// <summary>Narrow facade over account/session services consumed by the application shell.</summary>
-public sealed record AccountServices(
-    ISessionService Session,
-    IAccountProfileService AccountProfile,
-    IPreferencesService Preferences,
-    IQueueService Queue,
-    INativeAuthService Auth);
-
 /// <summary>Registers SilverScreen's domain, infrastructure, and window-scoped presentation services.</summary>
 public static class ApplicationServiceCollectionExtensions
 {
@@ -75,8 +58,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IWindowStateStore, PreferencesWindowStateStore>();
         services.AddSingleton<IQueueService, QueueService>();
 
-        services.AddSingleton<SecretServiceSessionService>(static provider =>
-            new SecretServiceSessionService(provider.GetRequiredService<IAccountProfileService>));
+        services.AddSingleton<SecretServiceSessionService>(_ => new SecretServiceSessionService());
         services.AddSingleton<ISessionService>(static provider =>
             provider.GetRequiredService<SecretServiceSessionService>());
         services.AddSingleton<ISecretServiceAvailability>(static provider =>
@@ -121,22 +103,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IAuthenticatedSubscriptionsService, YoutubeApiSubscriptionsService>();
         services.AddSingleton<HomeFeedCoordinator>();
         services.AddSingleton<RuntimeDependencyDiagnostics>();
-
-        services.AddSingleton(static provider => new BrowsingServices(
-            provider.GetRequiredService<ISearchService>(),
-            provider.GetRequiredService<ISearchSuggestionService>(),
-            provider.GetRequiredService<IChannelService>(),
-            provider.GetRequiredService<IThumbnailService>(),
-            provider.GetRequiredService<HomeFeedCoordinator>(),
-            provider.GetRequiredService<IAuthenticatedHistoryService>(),
-            provider.GetRequiredService<IAuthenticatedSubscriptionsService>()));
         services.AddSingleton<INativeAuthService, NativeAuthService>();
-        services.AddSingleton(static provider => new AccountServices(
-            provider.GetRequiredService<ISessionService>(),
-            provider.GetRequiredService<IAccountProfileService>(),
-            provider.GetRequiredService<IPreferencesService>(),
-            provider.GetRequiredService<IQueueService>(),
-            provider.GetRequiredService<INativeAuthService>()));
         // --- Window-scoped presentation services (one isolated set per MainWindow) ---
         services.AddScoped<PlayerDependencies>();
         services.AddScoped(static provider =>
@@ -163,19 +130,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<AccountViewModel>(static provider =>
         {
             var dispatcher = provider.GetService<IUiDispatcher>();
-            Action<Action>? dispatch = dispatcher is not null
-                ? action =>
-                {
-                    try
-                    {
-                        if (dispatcher.CheckAccess()) action();
-                        else dispatcher.Post(action);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                    }
-                }
-                : null;
+            Action<Action>? dispatch = dispatcher is not null ? dispatcher.TryDispatch : null;
             return new AccountViewModel(
                 provider.GetRequiredService<IAccountProfileService>(),
                 provider.GetRequiredService<ISessionService>(),

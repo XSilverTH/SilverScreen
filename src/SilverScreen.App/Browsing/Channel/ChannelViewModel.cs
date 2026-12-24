@@ -108,8 +108,7 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
         _engine = new PagedFeedEngine(
             FetchChannelPageAsync,
             (_, _, state) => MapStatus(state),
-            defaultTitle: "Channel",
-            clearOnRefresh: true);
+            defaultTitle: "Channel");
 
         _engine.EngineStateChanged += OnEngineStateChanged;
         _engine.StateChanged += OnEnginePresentationStateChanged;

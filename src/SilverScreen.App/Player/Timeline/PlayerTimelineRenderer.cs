@@ -77,44 +77,21 @@ internal static class PlayerTimelineRenderer
         var progressFraction = Math.Clamp(model.ProgressFraction, 0.0, 1.0);
         var progressX = HorizontalPadding + progressFraction * trackWidth;
         var activeFraction = drag > 0.01 ? progressFraction : model.HoverFraction;
+        var layout = ComputeTrackLayout(model.Chapters, false, trackWidth, hover, drag, interaction, activeFraction);
 
-        var chapters = model.Chapters;
-        var hasMultipleChapters = chapters.Count > 1;
-        var halfGap = hasMultipleChapters ? ChapterGapWidth / 2.0 : 0.0;
-
-        var baseBarHeight = Lerp(IdleBarHeight, HoveredBarHeight, interaction);
-        var emphasizedBarHeight = Lerp(
-            Lerp(IdleBarHeight, ActiveChapterHeight, hover),
-            DragActiveHeight,
-            drag);
-
-        for (var i = 0; i < chapters.Count; i++)
+        for (var i = 0; i < model.Chapters.Count; i++)
         {
-            var chapter = chapters[i];
-            var isFirst = i == 0;
-            var isLast = i == chapters.Count - 1;
-
-            var segLeft = HorizontalPadding + chapter.StartFraction * trackWidth + (isFirst ? 0.0 : halfGap);
-            var segRight = HorizontalPadding + chapter.EndFraction * trackWidth - (isLast ? 0.0 : halfGap);
-            var segWidth = segRight - segLeft;
-            if (segWidth <= 1.0)
+            if (!TryComputeChapterSegment(layout, i, 1.0, out var seg))
                 continue;
 
-            var isEmphasized = !hasMultipleChapters ||
-                               (activeFraction is { } af &&
-                                interaction > 0.01 &&
-                                af >= chapter.StartFraction &&
-                                (af < chapter.EndFraction || (isLast && af <= chapter.EndFraction)));
+            var baselineY = barCenterY - seg.Height / 2.0 - airGap;
+            var chMaxH = maxH * (seg.IsEmphasized ? HeatmapActiveHeightScale : HeatmapInactiveHeightScale);
 
-            var segHeight = isEmphasized ? emphasizedBarHeight : baseBarHeight;
-            var baselineY = barCenterY - segHeight / 2.0 - airGap;
-            var chMaxH = maxH * (isEmphasized ? HeatmapActiveHeightScale : HeatmapInactiveHeightScale);
-
-            var steps = Math.Max(10, (int)(segWidth / 2.6));
+            var steps = Math.Max(10, (int)(seg.Width / 2.6));
             var pts = new HeatmapPoint[steps + 1];
             for (var s = 0; s <= steps; s++)
             {
-                var x = segLeft + s / (double)steps * segWidth;
+                var x = seg.Left + s / (double)steps * seg.Width;
                 var f = (x - HorizontalPadding) / trackWidth;
                 var val = heatmap.Sample(f);
                 var y = baselineY - Math.Pow(val, HeatmapIntensityExponent) * chMaxH;
@@ -122,24 +99,24 @@ internal static class PlayerTimelineRenderer
             }
 
             cr.Save();
-            cr.Rectangle(segLeft, baselineY - chMaxH - 8.0, segWidth, chMaxH + 9.0);
+            cr.Rectangle(seg.Left, baselineY - chMaxH - 8.0, seg.Width, chMaxH + 9.0);
             cr.Clip();
 
             // 1. Soft vertical white gradient fill (D1 · Contour + Soft Fill)
             TraceCatmullRom(cr, pts, HeatmapCatmullRomTension);
-            cr.LineTo(segRight, baselineY);
-            cr.LineTo(segLeft, baselineY);
+            cr.LineTo(seg.Right, baselineY);
+            cr.LineTo(seg.Left, baselineY);
             cr.ClosePath();
 
             using (var fillGrad = new LinearGradient(0.0, baselineY - chMaxH, 0.0, baselineY))
             {
-                fillGrad.AddColorStopRgba(0.0, 1.0, 1.0, 1.0, (isEmphasized ? 0.34 : 0.20) * opacityEnv);
+                fillGrad.AddColorStopRgba(0.0, 1.0, 1.0, 1.0, (seg.IsEmphasized ? 0.34 : 0.20) * opacityEnv);
                 fillGrad.AddColorStopRgba(1.0, 1.0, 1.0, 1.0, 0.02 * opacityEnv);
                 cr.SetSource(fillGrad);
                 cr.FillPreserve();
             }
 
-            if (progressX > segLeft)
+            if (progressX > seg.Left)
             {
                 cr.Save();
                 cr.Clip();
@@ -149,9 +126,9 @@ internal static class PlayerTimelineRenderer
                     playedGrad.AddColorStopRgba(1.0, 1.0, 1.0, 1.0, 0.0);
                     cr.SetSource(playedGrad);
                     cr.Rectangle(
-                        segLeft,
+                        seg.Left,
                         baselineY - chMaxH - 8.0,
-                        Math.Min(segWidth, progressX - segLeft),
+                        Math.Min(seg.Width, progressX - seg.Left),
                         chMaxH + 9.0);
                     cr.Fill();
                 }
@@ -172,13 +149,13 @@ internal static class PlayerTimelineRenderer
             cr.Stroke();
 
             // 3. Intensity-weighted crisp monochrome white contour
-            using (var strokeGrad = new LinearGradient(segLeft, 0.0, segRight, 0.0))
+            using (var strokeGrad = new LinearGradient(seg.Left, 0.0, seg.Right, 0.0))
             {
                 var stopStride = Math.Max(1, pts.Length / 16);
-                var peakAlpha = isEmphasized ? 0.96 : 0.70;
+                var peakAlpha = seg.IsEmphasized ? 0.96 : 0.70;
                 for (var s = 0; s < pts.Length; s += stopStride)
                 {
-                    var stop = Math.Clamp((pts[s].X - segLeft) / segWidth, 0.0, 1.0);
+                    var stop = Math.Clamp((pts[s].X - seg.Left) / seg.Width, 0.0, 1.0);
                     var baseA = Lerp(0.10, peakAlpha, Math.Pow(pts[s].Value, HeatmapStrokeExponent));
                     strokeGrad.AddColorStopRgba(stop, 1.0, 1.0, 1.0, baseA * opacityEnv);
                 }
@@ -217,16 +194,7 @@ internal static class PlayerTimelineRenderer
             : null;
 
         var activeFraction = drag > 0.01 ? progressFraction : model.HoverFraction;
-        var chapters = model.Chapters;
-        var hasMultipleChapters = chapters.Count > 1 && !model.IsLive;
-
-        var baseBarHeight = Lerp(IdleBarHeight, HoveredBarHeight, interaction);
-        var emphasizedBarHeight = Lerp(
-            Lerp(IdleBarHeight, ActiveChapterHeight, hover),
-            DragActiveHeight,
-            drag);
-
-        var halfGap = hasMultipleChapters ? ChapterGapWidth / 2.0 : 0.0;
+        var layout = ComputeTrackLayout(model.Chapters, model.IsLive, trackWidth, hover, drag, interaction, activeFraction);
         var troughAlpha = model.CanSeek || model.IsLive
             ? Lerp(0.22, Lerp(0.28, 0.32, drag), interaction)
             : 0.16;
@@ -246,28 +214,18 @@ internal static class PlayerTimelineRenderer
                     break;
                 }
 
-        for (var i = 0; i < chapters.Count; i++)
+        for (var i = 0; i < model.Chapters.Count; i++)
         {
-            var chapter = chapters[i];
-            var isFirst = i == 0;
-            var isLast = i == chapters.Count - 1;
-
-            var segLeft = HorizontalPadding + chapter.StartFraction * trackWidth + (isFirst ? 0.0 : halfGap);
-            var segRight = HorizontalPadding + chapter.EndFraction * trackWidth - (isLast ? 0.0 : halfGap);
-            var segWidth = segRight - segLeft;
-            if (segWidth <= 0.5)
+            if (!TryComputeChapterSegment(layout, i, 0.5, out var seg))
                 continue;
 
-            var isEmphasized = !hasMultipleChapters ||
-                               (activeFraction is { } af &&
-                                interaction > 0.01 &&
-                                af >= chapter.StartFraction &&
-                                (af < chapter.EndFraction || (isLast && af <= chapter.EndFraction)));
-
-            var segHeight = isEmphasized ? emphasizedBarHeight : baseBarHeight;
+            var segLeft = seg.Left;
+            var segRight = seg.Right;
+            var segWidth = seg.Width;
+            var segHeight = seg.Height;
             var segY = centerY - segHeight / 2.0;
-            var rLeft = isFirst ? segHeight / 2.0 : InnerCornerRadius;
-            var rRight = isLast ? segHeight / 2.0 : InnerCornerRadius;
+            var rLeft = seg.IsFirst ? segHeight / 2.0 : InnerCornerRadius;
+            var rRight = seg.IsLast ? segHeight / 2.0 : InnerCornerRadius;
 
             cr.Save();
             AppendRoundedRect(cr, segLeft, segY, segWidth, segHeight, rLeft, rRight);
@@ -490,10 +448,77 @@ internal static class PlayerTimelineRenderer
         }
     }
 
-    private static double Lerp(double a, double b, double t)
+    private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+    private static TrackLayout ComputeTrackLayout(
+        IReadOnlyList<TimelineChapterSegment> chapters,
+        bool isLive,
+        double trackWidth,
+        double hover,
+        double drag,
+        double interaction,
+        double? activeFraction)
     {
-        return a + (b - a) * t;
+        var hasMultiple = chapters.Count > 1 && !isLive;
+        return new TrackLayout(
+            chapters,
+            trackWidth,
+            hasMultiple,
+            hasMultiple ? ChapterGapWidth / 2.0 : 0.0,
+            interaction,
+            activeFraction,
+            Lerp(IdleBarHeight, HoveredBarHeight, interaction),
+            Lerp(Lerp(IdleBarHeight, ActiveChapterHeight, hover), DragActiveHeight, drag));
     }
+
+    private static bool TryComputeChapterSegment(
+        in TrackLayout layout,
+        int index,
+        double minWidth,
+        out ChapterSegmentGeometry segment)
+    {
+        var chapter = layout.Chapters[index];
+        var isFirst = index == 0;
+        var isLast = index == layout.Chapters.Count - 1;
+        var left = HorizontalPadding + chapter.StartFraction * layout.TrackWidth + (isFirst ? 0.0 : layout.HalfGap);
+        var right = HorizontalPadding + chapter.EndFraction * layout.TrackWidth - (isLast ? 0.0 : layout.HalfGap);
+        var width = right - left;
+        if (width <= minWidth)
+        {
+            segment = default;
+            return false;
+        }
+
+        var isEmphasized = !layout.HasMultipleChapters ||
+                           (layout.ActiveFraction is { } af &&
+                            layout.Interaction > 0.01 &&
+                            af >= chapter.StartFraction &&
+                            (af < chapter.EndFraction || (isLast && af <= chapter.EndFraction)));
+        segment = new ChapterSegmentGeometry(
+            left, right, width,
+            isEmphasized ? layout.EmphasizedBarHeight : layout.BaseBarHeight,
+            isFirst, isLast, isEmphasized);
+        return true;
+    }
+
+    private readonly record struct TrackLayout(
+        IReadOnlyList<TimelineChapterSegment> Chapters,
+        double TrackWidth,
+        bool HasMultipleChapters,
+        double HalfGap,
+        double Interaction,
+        double? ActiveFraction,
+        double BaseBarHeight,
+        double EmphasizedBarHeight);
+
+    private readonly record struct ChapterSegmentGeometry(
+        double Left,
+        double Right,
+        double Width,
+        double Height,
+        bool IsFirst,
+        bool IsLast,
+        bool IsEmphasized);
 
     private readonly record struct HeatmapPoint(double X, double Y, double Value);
 }

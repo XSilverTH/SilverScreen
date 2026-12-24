@@ -28,14 +28,11 @@ public sealed partial class PlayerInfoPanelView(
     : View<Overlay>
 {
     private const int MaxDisplayedTags = 18;
-    private static readonly TimeSpan CueSlideDuration = TimeSpan.FromMilliseconds(200);
     private static readonly ILogger Logger = Log.ForContext<PlayerInfoPanelView>();
 
     private readonly List<Texture> _loadedTextures = [];
-    private bool _bottomEdgeActive;
     private ChannelPickerPopover? _channelPicker;
-    private ScopedDelay? _cueHideDelay;
-    private uint _cueRevealTickId;
+    private EdgeHoverCueController? _cue;
     private RichTextViewController? _descriptionController;
     private CancellationTokenSource? _metadataCts;
     private CollectionModel<string, string>? _tagsModel;
@@ -52,6 +49,12 @@ public sealed partial class PlayerInfoPanelView(
         PlayerInfoCueButton.RemoveCssClass("revealed");
         Root.RemoveOverlay(PlayerInfoCueButton);
         SyncOverlayTarget(false);
+
+        _cue = new EdgeHoverCueController(
+            PlayerInfoCueButton,
+            ViewAsync,
+            () => IsRetired,
+            PlayerCueGeometry.IsInfoCueActive);
 
         _descriptionController = new RichTextViewController(PlayerInfoDescription, linkRouter.Activate);
 
@@ -97,7 +100,7 @@ public sealed partial class PlayerInfoPanelView(
 
         Lifetime.OnRetire(() =>
         {
-            CancelCueTransition();
+            _cue?.CancelPending();
             CancelAndClearMetadataAssets();
             _channelPicker?.Dispose();
             _channelPicker = null;
@@ -118,7 +121,7 @@ public sealed partial class PlayerInfoPanelView(
 
         if (open && viewModel.CurrentVideo is not null)
         {
-            HideCueImmediate();
+            _cue?.HideImmediate();
             PlayerInfoBackdrop.SetVisible(true);
             PlayerInfoRevealer.SetVisible(true);
             PlayerInfoRevealer.RevealChild = true;
@@ -132,7 +135,7 @@ public sealed partial class PlayerInfoPanelView(
             PlayerInfoRevealer.RevealChild = false;
             if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
             PlayerInfoBackdrop.SetVisible(false);
-            HideCueImmediate();
+            _cue?.HideImmediate();
             SyncOverlayTarget(false);
             SetInfoContent(null);
         }
@@ -169,113 +172,14 @@ public sealed partial class PlayerInfoPanelView(
         }
     }
 
-    public void UpdatePointer(double x, double y, double width, double height, bool hasMedia)
-    {
-        if (!hasMedia || IsOpen || width <= 0 || height <= 0)
-        {
-            if (!_bottomEdgeActive) return;
-            _bottomEdgeActive = false;
-            StartCueHideTransition();
-            return;
-        }
+    public void UpdatePointer(double x, double y, double width, double height, bool hasMedia) =>
+        _cue?.UpdatePointer(x, y, width, height, hasMedia && !IsOpen);
 
-        var inZone = PlayerCueGeometry.IsInfoCueActive(x, y, width, height, _bottomEdgeActive);
-        if (_bottomEdgeActive == inZone) return;
-        _bottomEdgeActive = inZone;
-        if (inZone)
-            StartCueShowTransition();
-        else
-            StartCueHideTransition();
-    }
+    public void ClearPointer() => _cue?.ClearPointer();
 
-    public void ClearPointer()
-    {
-        if (!_bottomEdgeActive) return;
-        _bottomEdgeActive = false;
-        StartCueHideTransition();
-    }
-
-    private void StartCueShowTransition()
-    {
-        CancelCueTransition();
-        var wasVisible = PlayerInfoCueButton.GetVisible();
-        PlayerInfoCueButton.SetVisible(true);
-
-        if (wasVisible)
-        {
-            PlayerInfoCueButton.AddCssClass("revealed");
-            return;
-        }
-
-        // Wait one painted frame at the hidden transform before toggling .revealed so GTK starts the transition.
-        var waitedInitialFrame = false;
-        _cueRevealTickId = PlayerInfoCueButton.AddTickCallback((widget, _) =>
-        {
-            if (!waitedInitialFrame)
-            {
-                waitedInitialFrame = true;
-                return true;
-            }
-
-            _cueRevealTickId = 0;
-            if (!IsRetired && _bottomEdgeActive)
-                widget.AddCssClass("revealed");
-            return false;
-        });
-    }
-
-    private void StartCueHideTransition()
-    {
-        CancelCueTransition();
-        var wasRevealed = PlayerInfoCueButton.HasCssClass("revealed");
-        PlayerInfoCueButton.RemoveCssClass("revealed");
-
-        if (!PlayerInfoCueButton.GetVisible() || !wasRevealed)
-        {
-            PlayerInfoCueButton.SetVisible(false);
-            return;
-        }
-
-        _cueHideDelay = ViewAsync.Delay(CueSlideDuration, () =>
-        {
-            _cueHideDelay = null;
-            if (!IsRetired && !_bottomEdgeActive)
-                PlayerInfoCueButton.SetVisible(false);
-        });
-    }
-
-    private void HideCueImmediate()
-    {
-        CancelCueTransition();
-        _bottomEdgeActive = false;
-        PlayerInfoCueButton.RemoveCssClass("revealed");
-        PlayerInfoCueButton.SetVisible(false);
-    }
-
-    private void CancelCueTransition()
-    {
-        _cueHideDelay?.Cancel();
-        _cueHideDelay = null;
-
-        if (_cueRevealTickId == 0) return;
-        PlayerInfoCueButton.RemoveTickCallback(_cueRevealTickId);
-        _cueRevealTickId = 0;
-    }
-
-    private void OnBackdropClicked()
-    {
-        viewModel.SetInfoPanelOpen(false);
-    }
-
-    private void OnCloseButtonClicked()
-    {
-        viewModel.SetInfoPanelOpen(false);
-    }
-
-    private void OnCueButtonClicked()
-    {
-        viewModel.SetInfoPanelOpen(true);
-    }
+    private void OnBackdropClicked() => viewModel.SetInfoPanelOpen(false);
+    private void OnCloseButtonClicked() => viewModel.SetInfoPanelOpen(false);
+    private void OnCueButtonClicked() => viewModel.SetInfoPanelOpen(true);
 
     private void OnChannelButtonClicked()
     {
@@ -589,13 +493,11 @@ public sealed partial class PlayerInfoPanelView(
         int height,
         CancellationToken ct)
     {
-        Pixbuf? pixbuf = null;
+        Texture? texture;
         try
         {
-            var result = await thumbnails.GetThumbnailAsync(imageUrl, ct).ConfigureAwait(false);
-            if (result is not null)
-                pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, width * 2, height * 2, ct)
-                    .ConfigureAwait(false);
+            texture = await ImagePixbufLoader.LoadTextureAsync(thumbnails, imageUrl, width * 2, height * 2, ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -607,31 +509,24 @@ public sealed partial class PlayerInfoPanelView(
             return;
         }
 
-        if (pixbuf is null || IsRetired || ct.IsCancellationRequested)
-        {
-            pixbuf?.Dispose();
+        if (texture is null)
             return;
-        }
 
-        var decoded = pixbuf;
         ViewAsync.Post(() =>
         {
-            try
+            if (IsRetired || ct.IsCancellationRequested)
             {
-                if (IsRetired || ct.IsCancellationRequested) return;
-                var texture = Texture.NewForPixbuf(decoded);
-                _loadedTextures.Add(texture);
-                var picture = Picture.NewForPaintable(texture);
-                picture.ContentFit = ContentFit.Cover;
-                picture.CanShrink = true;
-                picture.WidthRequest = width;
-                picture.HeightRequest = height;
-                artFrame.SetChild(picture);
+                texture.Dispose();
+                return;
             }
-            finally
-            {
-                decoded.Dispose();
-            }
+
+            _loadedTextures.Add(texture);
+            var picture = Picture.NewForPaintable(texture);
+            picture.ContentFit = ContentFit.Cover;
+            picture.CanShrink = true;
+            picture.WidthRequest = width;
+            picture.HeightRequest = height;
+            artFrame.SetChild(picture);
         });
     }
 

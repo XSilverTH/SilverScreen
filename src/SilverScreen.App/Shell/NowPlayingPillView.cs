@@ -28,6 +28,7 @@ public sealed partial class NowPlayingPillView(
     private const int ThumbnailDecodeHeight = 54;
     private static readonly ILogger Logger = Log.ForContext<NowPlayingPillView>();
 
+    private Texture? _thumbnailTexture;
     private string? _loadedThumbnailKey;
     private CancellationTokenSource? _thumbnailCts;
 
@@ -46,6 +47,8 @@ public sealed partial class NowPlayingPillView(
             playback.PlaybackStateChanged -= OnStateChanged;
             navigationService.PageChanged -= OnStateChanged;
             ThumbnailPicture.SetPaintable(null);
+            _thumbnailTexture?.Dispose();
+            _thumbnailTexture = null;
         });
 
         UpdateState();
@@ -210,19 +213,9 @@ public sealed partial class NowPlayingPillView(
     {
         try
         {
-            var result = await thumbnails.GetThumbnailAsync(video, ct).ConfigureAwait(false);
-            if (result is null || ct.IsCancellationRequested)
-            {
-                ViewAsync.Post(() => ApplyThumbnailResult(key, null));
-                return;
-            }
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                result.LocalPath, ThumbnailDecodeWidth, ThumbnailDecodeHeight, ct).ConfigureAwait(false);
-            if (ct.IsCancellationRequested)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
+            var texture = await ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
+                thumbnails, video, ThumbnailDecodeWidth, ThumbnailDecodeHeight, cancellationToken: ct)
+                .ConfigureAwait(false);
             ViewAsync.Post(() =>
             {
                 if (!ApplyThumbnailResult(key, texture))
@@ -244,6 +237,8 @@ public sealed partial class NowPlayingPillView(
         if (IsRetired || !string.Equals(_loadedThumbnailKey, key, StringComparison.Ordinal))
             return false;
 
+        _thumbnailTexture?.Dispose();
+        _thumbnailTexture = texture;
         ThumbnailPicture.SetPaintable(texture);
         ThumbnailStack.VisibleChildName = texture is not null
             ? MediaStackState.Picture
@@ -259,6 +254,8 @@ public sealed partial class NowPlayingPillView(
         _loadedThumbnailKey = null;
         CancelThumbnailLoad();
         ThumbnailPicture.SetPaintable(null);
+        _thumbnailTexture?.Dispose();
+        _thumbnailTexture = null;
         MediaStackState.Reset(ThumbnailStack, true);
     }
 

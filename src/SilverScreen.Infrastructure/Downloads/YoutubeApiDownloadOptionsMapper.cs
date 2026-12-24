@@ -98,24 +98,6 @@ public static class YoutubeApiDownloadOptionsMapper
     public static bool MatchesPreferredCodec(IVideoStreamInfo stream, PreferredVideoCodec codec)
     {
         ArgumentNullException.ThrowIfNull(stream);
-
-        if (codec == PreferredVideoCodec.Any)
-            return true;
-
-        var text = stream.VideoCodec ?? stream.Codecs ?? stream.MimeType;
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        return codec switch
-        {
-            PreferredVideoCodec.Av1 => text.Contains("av01", StringComparison.OrdinalIgnoreCase) ||
-                                       text.Contains("av1", StringComparison.OrdinalIgnoreCase),
-            PreferredVideoCodec.Vp9 => text.Contains("vp09", StringComparison.OrdinalIgnoreCase) ||
-                                       text.Contains("vp9", StringComparison.OrdinalIgnoreCase),
-            PreferredVideoCodec.H264 => text.Contains("avc1", StringComparison.OrdinalIgnoreCase) ||
-                                        text.Contains("avc", StringComparison.OrdinalIgnoreCase) ||
-                                        text.Contains("h264", StringComparison.OrdinalIgnoreCase),
-            _ => true
-        };
+        return codec.MatchesStreamCodec(stream.VideoCodec ?? stream.Codecs ?? stream.MimeType);
     }
 }

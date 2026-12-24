@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Serilog;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
@@ -56,59 +55,27 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         {
             lock (_lock)
             {
-                return [.. _entries.Values.OrderByDescending(e => e.DownloadedAt)];
+                return [.. _entries.Values.OrderByDescending(static e => e.DownloadedAt)];
             }
         }
     }
 
     public event EventHandler? LibraryChanged;
 
-    public LibraryEntry? TryGetEntry(string videoId)
-    {
-        if (string.IsNullOrWhiteSpace(videoId))
-            return null;
+    public LibraryEntry? TryGetEntry(string videoId) =>
+        TryGetEntryWithDirectory(videoId, out var entry, out _) ? entry : null;
 
-        lock (_lock)
-        {
-            return _entries.GetValueOrDefault(videoId);
-        }
-    }
+    public LibraryEntry? TryGetPlayableEntry(string videoId) =>
+        TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir) && entry.IsFileAvailable(libraryDir)
+            ? entry
+            : null;
 
-    public LibraryEntry? TryGetPlayableEntry(string videoId)
-    {
-        if (string.IsNullOrWhiteSpace(videoId))
-            return null;
-
-        LibraryEntry? entry;
-        string libraryDir;
-        lock (_lock)
-        {
-            if (!_entries.TryGetValue(videoId, out entry))
-                return null;
-            libraryDir = _libraryDirectory;
-        }
-
-        return entry.IsFileAvailable(libraryDir) ? entry : null;
-    }
-
-    public bool ContainsPlayable(string videoId)
-    {
-        return TryGetPlayableEntry(videoId) is not null;
-    }
+    public bool ContainsPlayable(string videoId) => TryGetPlayableEntry(videoId) is not null;
 
     public string? TryGetThumbnailPath(string videoId)
     {
-        if (string.IsNullOrWhiteSpace(videoId))
+        if (!TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir))
             return null;
-
-        LibraryEntry? entry;
-        string libraryDir;
-        lock (_lock)
-        {
-            if (!_entries.TryGetValue(videoId, out entry))
-                return null;
-            libraryDir = _libraryDirectory;
-        }
 
         var path = entry.ResolveThumbnailPath(libraryDir);
         return !string.IsNullOrWhiteSpace(path) && File.Exists(path) ? path : null;
@@ -152,9 +119,8 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
 
         if (deleteFileFromDisk)
         {
-            TryDeleteFile(removed.ResolveFilePath(libraryDir));
-            if (removed.ResolveThumbnailPath(libraryDir) is { } thumbPath)
-                TryDeleteFile(thumbPath);
+            AtomicJsonFile.TryDelete(removed.ResolveFilePath(libraryDir));
+            AtomicJsonFile.TryDelete(removed.ResolveThumbnailPath(libraryDir));
         }
 
         LibraryChanged?.Invoke(this, EventArgs.Empty);
@@ -174,6 +140,22 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
 
         LibraryChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
+    }
+
+    private bool TryGetEntryWithDirectory(string videoId, out LibraryEntry entry, out string libraryDir)
+    {
+        entry = null!;
+        libraryDir = string.Empty;
+        if (string.IsNullOrWhiteSpace(videoId))
+            return false;
+
+        lock (_lock)
+        {
+            if (!_entries.TryGetValue(videoId, out entry!))
+                return false;
+            libraryDir = _libraryDirectory;
+            return true;
+        }
     }
 
     private void OnPreferencesChanged(object? sender, AppPreferences preferences)
@@ -197,17 +179,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         var indexPath = Path.Combine(_libraryDirectory, IndexFileName);
         try
         {
-            if (!File.Exists(indexPath))
-                return;
-
-            using var stream = new FileStream(
-                indexPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                4096,
-                FileOptions.SequentialScan);
-            var index = JsonSerializer.Deserialize(stream, LibraryJsonContext.Default.PersistedLibraryIndex);
+            var index = AtomicJsonFile.Read(indexPath, LibraryJsonContext.Default.PersistedLibraryIndex);
             if (index?.Entries is null)
                 return;
 
@@ -227,7 +199,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         var indexPath = Path.Combine(_libraryDirectory, IndexFileName);
         var payload = new PersistedLibraryIndex(
             CurrentSchemaVersion,
-            [.. _entries.Values.OrderByDescending(e => e.DownloadedAt)]);
+            [.. _entries.Values.OrderByDescending(static e => e.DownloadedAt)]);
 
         try
         {
@@ -239,24 +211,8 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         }
     }
 
-    private static string ResolveDirectory(string? configuredDirectory)
-    {
-        var raw = string.IsNullOrWhiteSpace(configuredDirectory)
+    private static string ResolveDirectory(string? configuredDirectory) =>
+        Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDirectory)
             ? AppPreferences.GetDefaultLibraryDirectory()
-            : configuredDirectory.Trim();
-        return Path.GetFullPath(raw);
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to delete file {FilePath}", path);
-        }
-    }
+            : configuredDirectory.Trim());
 }

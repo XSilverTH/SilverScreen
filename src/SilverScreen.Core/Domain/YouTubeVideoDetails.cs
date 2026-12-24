@@ -43,3 +43,8 @@ public sealed record YouTubeVideoDetails(
     string? ThumbnailUrl = null,
     IReadOnlyList<VideoChannel>? Channels = null,
     IReadOnlyList<YouTubeReplayHeatmapSegment>? ReplayHeatmap = null);
+
+public sealed record YouTubeVideoDetailsResult(
+    YouTubeVideoDetails? Details,
+    bool IsSuccess,
+    string StatusMessage);

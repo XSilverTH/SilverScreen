@@ -1,3 +1,4 @@
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Infrastructure.Player;
 
@@ -108,11 +109,11 @@ public class PlayerTimelineGeometryTests
         var chapters = YouTubeChapterParser.ParseFromDescription(description);
 
         Assert.Equal(5, chapters.Count);
-        Assert.Equal(new VideoChapter(TimeSpan.Zero, "Intro"), chapters[0]);
-        Assert.Equal(new VideoChapter(TimeSpan.FromSeconds(85), "Getting Started"), chapters[1]);
-        Assert.Equal(new VideoChapter(TimeSpan.FromSeconds(310), "Deep Dive"), chapters[2]);
-        Assert.Equal(new VideoChapter(TimeSpan.FromMinutes(10), "Demo Section"), chapters[3]);
-        Assert.Equal(new VideoChapter(new TimeSpan(1, 2, 3), "Outro"), chapters[4]);
+        Assert.Equal(new YouTubeVideoChapter(TimeSpan.Zero, "Intro"), chapters[0]);
+        Assert.Equal(new YouTubeVideoChapter(TimeSpan.FromSeconds(85), "Getting Started"), chapters[1]);
+        Assert.Equal(new YouTubeVideoChapter(TimeSpan.FromSeconds(310), "Deep Dive"), chapters[2]);
+        Assert.Equal(new YouTubeVideoChapter(TimeSpan.FromMinutes(10), "Demo Section"), chapters[3]);
+        Assert.Equal(new YouTubeVideoChapter(new TimeSpan(1, 2, 3), "Outro"), chapters[4]);
     }
 
     [Fact]

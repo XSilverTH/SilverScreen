@@ -1,8 +1,8 @@
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Player;
+using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.YouTube;
-using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Enums;
 using YoutubeAPI.Models.ValueTypes;
 
@@ -47,48 +47,29 @@ public sealed class YoutubeApiRatingService(
         {
             throw;
         }
-        catch (YouTubeException exception)
-        {
-            Logger.Debug(exception, "YoutubeAPI failed to read rating for video");
-            return YouTubeRatingState.None;
-        }
         catch (Exception exception)
         {
-            Logger.Debug(exception, "Unexpected failure reading rating for video");
+            Logger.Debug(exception, "Failed to read rating for video");
             return YouTubeRatingState.None;
         }
     }
 
     public Task<bool> SubmitVoteAsync(
-        string videoId,
-        VideoVote vote,
-        CancellationToken cancellationToken = default)
+        string videoId, VideoVote vote, CancellationToken cancellationToken = default) => vote switch
     {
-        var rating = vote switch
-        {
-            VideoVote.Like => VideoRating.Like,
-            VideoVote.Dislike => VideoRating.Dislike,
-            _ => (VideoRating?)null
-        };
-        return rating is null
-            ? Task.FromResult(false)
-            : SetRatingAsync(videoId, rating.Value, cancellationToken);
-    }
+        VideoVote.Like => SetRatingAsync(videoId, VideoRating.Like, cancellationToken),
+        VideoVote.Dislike => SetRatingAsync(videoId, VideoRating.Dislike, cancellationToken),
+        _ => Task.FromResult(false)
+    };
 
     public Task<bool> RemoveVoteAsync(
-        string videoId,
-        VideoVote vote,
-        CancellationToken cancellationToken = default)
-    {
-        return vote is not (VideoVote.Like or VideoVote.Dislike)
-            ? Task.FromResult(false)
-            : SetRatingAsync(videoId, VideoRating.None, cancellationToken);
-    }
+        string videoId, VideoVote vote, CancellationToken cancellationToken = default) =>
+        vote is VideoVote.Like or VideoVote.Dislike
+            ? SetRatingAsync(videoId, VideoRating.None, cancellationToken)
+            : Task.FromResult(false);
 
     private async Task<bool> SetRatingAsync(
-        string videoId,
-        VideoRating rating,
-        CancellationToken cancellationToken)
+        string videoId, VideoRating rating, CancellationToken cancellationToken)
     {
         if (!VideoId.TryParse(videoId, out var parsedVideoId) || !HasAuthenticatedSession())
             return false;
@@ -104,24 +85,12 @@ public sealed class YoutubeApiRatingService(
         {
             throw;
         }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed to set rating {Rating} for video", rating);
-            return false;
-        }
         catch (Exception exception)
         {
-            Logger.Warning(exception, "Unexpected failure setting rating {Rating} for video", rating);
+            Logger.Warning(exception, "Failed to set rating {Rating} for video", rating);
             return false;
         }
     }
 
-    private bool HasAuthenticatedSession()
-    {
-        var session = _sessionService.GetCurrentSession();
-        var cookies = _sessionService.GetManualSessionCookies();
-        return session is { IsSignedIn: true, HasManualSession: true } &&
-               cookies is { Format: SessionCookieFormat.NetscapeCookiesText } &&
-               !string.IsNullOrWhiteSpace(cookies.Content);
-    }
+    private bool HasAuthenticatedSession() => PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null;
 }

@@ -76,28 +76,14 @@ public sealed partial class AccountHeaderButtonView(
         BindingLifetime.OnRetire(() => AccountAvatarPicture.CustomImage = null!);
     }
 
-    private void UpdatePausedIndicator(bool isPaused)
-    {
-        if (isPaused)
-            AccountAvatarStack.AddCssClass("account-watch-history-paused");
-        else
-            AccountAvatarStack.RemoveCssClass("account-watch-history-paused");
-    }
+    private void UpdatePausedIndicator(bool isPaused) =>
+        AccountAvatarStack.SetCssClass("account-watch-history-paused", isPaused);
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(avatarUrl))
-            return null;
-
         try
         {
-            var thumbnail = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (thumbnail is null)
-                return null;
-
-            using var pixbuf =
-                await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 48, 48, ct).ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
+            return await ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, 48, 48, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

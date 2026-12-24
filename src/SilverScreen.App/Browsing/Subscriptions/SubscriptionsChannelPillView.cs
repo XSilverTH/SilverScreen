@@ -171,32 +171,16 @@ public sealed partial class SubscriptionsChannelPillView(
 
     private void SetSelected(bool isSelected)
     {
-        if (isSelected)
-        {
-            Root.AddCssClass("selected");
-            Root.AddCssClass("active");
-        }
-        else
-        {
-            Root.RemoveCssClass("selected");
-            Root.RemoveCssClass("active");
-        }
+        Root.SetCssClass("selected", isSelected);
+        Root.SetCssClass("active", isSelected);
     }
 
     private async Task<Paintable?> LoadAvatarAsync(SubscribedChannel channel, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(channel.AvatarUrl))
-            return null;
-
         try
         {
-            var result = await thumbnails.GetThumbnailAsync(channel.AvatarUrl, ct).ConfigureAwait(false);
-            if (result is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                result.LocalPath, AvatarSize, AvatarSize, ct, AvatarSemaphore).ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
+            return await ImagePixbufLoader.LoadTextureAsync(
+                thumbnails, channel.AvatarUrl, AvatarSize, AvatarSize, ct, AvatarSemaphore).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

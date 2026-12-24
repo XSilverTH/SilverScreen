@@ -3,10 +3,13 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace SilverScreen.Infrastructure.Common;
 
-/// <summary>Writes source-generated JSON through a flushed temporary file before replacing its destination.</summary>
+/// <summary>Atomic file writes, sequential JSON reads, and best-effort file deletion.</summary>
 internal static class AtomicJsonFile
 {
-    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo)
+    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo) =>
+        WriteRaw(filePath, stream => JsonSerializer.Serialize(stream, value, typeInfo));
+
+    public static void WriteRaw(string filePath, Action<FileStream> writeContent, int bufferSize = 4096)
     {
         var directory = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(directory))
@@ -23,10 +26,10 @@ internal static class AtomicJsonFile
                        FileMode.CreateNew,
                        FileAccess.Write,
                        FileShare.None,
-                       4096,
+                       bufferSize,
                        FileOptions.WriteThrough))
             {
-                JsonSerializer.Serialize(stream, value, typeInfo);
+                writeContent(stream);
                 stream.Flush(true);
             }
 
@@ -34,15 +37,38 @@ internal static class AtomicJsonFile
         }
         finally
         {
-            try
-            {
-                if (File.Exists(temporaryPath))
-                    File.Delete(temporaryPath);
-            }
-            catch
-            {
-                // A failed temp-file cleanup must not replace the original write failure.
-            }
+            TryDelete(temporaryPath);
+        }
+    }
+
+    public static T? Read<T>(string filePath, JsonTypeInfo<T> typeInfo) where T : class
+    {
+        if (!File.Exists(filePath))
+            return null;
+
+        using var stream = new FileStream(
+            filePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            4096,
+            FileOptions.SequentialScan);
+        return JsonSerializer.Deserialize(stream, typeInfo);
+    }
+
+    public static void TryDelete(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return;
+
+        try
+        {
+            if (File.Exists(filePath))
+                File.Delete(filePath);
+        }
+        catch
+        {
+            // Best-effort cleanup.
         }
     }
 }

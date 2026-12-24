@@ -2,6 +2,7 @@ using System.Security;
 using Giral;
 using GObject;
 using Gtk;
+using SilverScreen.Common;
 using SilverScreen.Core.Preferences;
 using Object = GObject.Object;
 
@@ -73,9 +74,9 @@ public sealed partial class PlayerOsdView(
         var hasText = !string.IsNullOrEmpty(model.Text);
 
         PlayerOsdBadge.Spacing = hasLevel ? 14 : 10;
-        SetCssClass(PlayerOsdBadge, "player-osd-icon-only", isIconOnly);
-        SetCssClass(PlayerOsdBadge, "player-osd-with-level", hasLevel);
-        SetCssClass(PlayerOsdBadge, "player-osd-dimmed", model.IsDimmed);
+        PlayerOsdBadge.SetCssClass("player-osd-icon-only", isIconOnly);
+        PlayerOsdBadge.SetCssClass("player-osd-with-level", hasLevel);
+        PlayerOsdBadge.SetCssClass("player-osd-dimmed", model.IsDimmed);
         ApplyNudge(model.Nudge);
 
         PlayerOsdIcon.Hexpand = isIconOnly;
@@ -106,7 +107,7 @@ public sealed partial class PlayerOsdView(
             }
 
             PlayerOsdLabel.Xalign = hasLevel ? 1f : 0.5f;
-            SetCssClass(PlayerOsdLabel, "player-osd-value-readout", hasLevel);
+            PlayerOsdLabel.SetCssClass("player-osd-value-readout", hasLevel);
             PlayerOsdLabel.SetVisible(true);
         }
         else
@@ -130,7 +131,7 @@ public sealed partial class PlayerOsdView(
     {
         if (IsRetired) return;
         _isChromeVisible = visible;
-        SetCssClass(Root, "player-osd-chrome-hidden", !visible);
+        Root.SetCssClass("player-osd-chrome-hidden", !visible);
     }
 
     private void ApplyNudge(OsdNudgeDirection nudge)
@@ -146,14 +147,6 @@ public sealed partial class PlayerOsdView(
         var suffix = _nudgeParity ? "a" : "b";
         var dir = nudge == OsdNudgeDirection.Right ? "right" : "left";
         PlayerOsdBadge.AddCssClass($"player-osd-nudge-{dir}-{suffix}");
-    }
-
-    private static void SetCssClass(Widget widget, string className, bool active)
-    {
-        if (active)
-            widget.AddCssClass(className);
-        else
-            widget.RemoveCssClass(className);
     }
 
     private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)

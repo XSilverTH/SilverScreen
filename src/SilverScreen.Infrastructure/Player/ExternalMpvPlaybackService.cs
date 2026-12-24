@@ -29,7 +29,6 @@ public sealed class ExternalMpvPlaybackService(
 
     private bool _disposed;
 
-
     internal ExternalMpvPlaybackService(
         IPreferencesService preferencesService,
         ICookieFileProvider? cookieFileProvider = null,
@@ -58,15 +57,6 @@ public sealed class ExternalMpvPlaybackService(
             _coordinator.Dispose();
     }
 
-    /// <summary>
-    ///     Launches external mpv with the FULL queue snapshot as watch URLs plus cookie lease,
-    ///     ytdl-format, and IPC endpoint. mpv+yt-dlp fetch formats and advance the playlist.
-    ///     If mpv exits fast with a non-zero code (ytdl_hook extraction failure), the current
-    ///     video is resolved once via <see cref="IYouTubeMediaResolver.ResolveStockMediaAsync" />
-    ///     and mpv is relaunched a single time with the direct media URLs. Returns a status
-    ///     string, never throws for empty requests or temporary-file failures (only
-    ///     ArgumentNullException for a null request).
-    /// </summary>
     public Task<string> PlayAsync(PlaybackRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -87,23 +77,17 @@ public sealed class ExternalMpvPlaybackService(
 
         try
         {
-            // Never throws: TemporaryCookieFile.CreateLease returns null on temp-create failure.
             cookieFile = _coordinator.AcquireCookieFileLease();
-            activeOptions = GetActiveOptions();
             ipcDirectory = Directory.CreateTempSubdirectory(ApplicationPaths.Slug + "-mpv-");
             var ipcEndpoint = Path.Combine(ipcDirectory.FullName, "mpv.sock");
 
-            var command =
-                MpvCommandBuilder.Build(request, activeOptions, cookieFile?.Path, ipcEndpoint, playbackUrls);
+            var command = MpvCommandBuilder.Build(request, activeOptions, cookieFile?.Path, ipcEndpoint, playbackUrls);
             if (extraArguments is { Count: > 0 })
                 command = command with { Arguments = [.. command.Arguments, .. extraArguments] };
             Logger.Debug(
-                "Launching MPV. ExecutablePath: {ExecutablePath}; TempCookiesProvided: {TempCookiesProvided}; CookiesOption: {CookiesOption}; VideoCount: {VideoCount}; StartIndex: {StartIndex}",
-                command.ExecutablePath,
-                cookieFile is not null,
-                CommandUsesCookiesOption(command),
-                request.Videos.Length,
-                request.EffectiveStartIndex);
+                "Launching MPV. ExecutablePath: {ExecutablePath}; TempCookiesProvided: {TempCookiesProvided}; VideoCount: {VideoCount}; StartIndex: {StartIndex}",
+                command.ExecutablePath, cookieFile is not null, request.Videos.Length, request.EffectiveStartIndex);
+
             var startInfo = MpvCommandBuilder.BuildStartInfo(command);
             var launchTimestamp = DateTimeOffset.UtcNow;
             var started = await Task.Run(() =>
@@ -116,8 +100,6 @@ public sealed class ExternalMpvPlaybackService(
             if (started is null)
             {
                 Logger.Warning("MPV process start returned no process");
-                CleanupCookieLease(cookieFile, "MPV start returned no process");
-                CleanupIpcDirectory(ipcDirectory);
                 return RuntimeDependencyGuidance.MpvUnavailable(activeOptions.MpvExecutablePath);
             }
 
@@ -127,6 +109,8 @@ public sealed class ExternalMpvPlaybackService(
             var observer = new MpvIpcPlaybackObserver(started, ipcEndpoint, ipcDirectory,
                 state => UpdateActivePlayback(playbackId, state));
             AttachObserver(playbackId, observer);
+
+            // Ownership transfers to observer and exit watcher.
             ipcDirectory = null;
             var cookieFileForProcess = cookieFile;
             cookieFile = null;
@@ -139,30 +123,22 @@ public sealed class ExternalMpvPlaybackService(
         catch (Win32Exception ex)
         {
             Logger.Warning(ex, "MPV process start failed");
-            CleanupCookieLease(cookieFile, "MPV executable start failed");
-            CleanupIpcDirectory(ipcDirectory);
             return RuntimeDependencyGuidance.MpvUnavailable(activeOptions.MpvExecutablePath);
         }
         catch (InvalidOperationException ex)
         {
             Logger.Warning(ex, "MPV playback request rejected");
-            CleanupCookieLease(cookieFile, "MPV playback request rejected");
-            CleanupIpcDirectory(ipcDirectory);
             return DiagnosticSanitizer.Sanitize(ex.Message);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Logger.Warning(ex, "MPV temporary file setup failed");
-            CleanupCookieLease(cookieFile, "MPV temporary file setup failed");
-            CleanupIpcDirectory(ipcDirectory);
             return "Could not prepare temporary files for MPV playback. Try again.";
         }
-        catch (UnauthorizedAccessException ex)
+        finally
         {
-            Logger.Warning(ex, "MPV temporary file setup denied");
-            CleanupCookieLease(cookieFile, "MPV temporary file setup denied");
+            CleanupCookieLease(cookieFile, "MPV launch did not transfer ownership");
             CleanupIpcDirectory(ipcDirectory);
-            return "Could not prepare temporary files for MPV playback. Try again.";
         }
     }
 
@@ -182,15 +158,10 @@ public sealed class ExternalMpvPlaybackService(
         };
     }
 
-    internal long RegisterActivePlayback(PlaybackRequest request)
-    {
-        return _coordinator.RegisterActivePlayback(request);
-    }
+    internal long RegisterActivePlayback(PlaybackRequest request) => _coordinator.RegisterActivePlayback(request);
 
-    internal void UpdateActivePlayback(long playbackId, PlaybackPresenceState state)
-    {
+    internal void UpdateActivePlayback(long playbackId, PlaybackPresenceState state) =>
         _coordinator.UpdateActivePlayback(playbackId, state);
-    }
 
     private void AttachObserver(long playbackId, MpvIpcPlaybackObserver observer)
     {
@@ -220,43 +191,12 @@ public sealed class ExternalMpvPlaybackService(
     {
         try
         {
-            await Task.WhenAll(
-                    process.StandardOutput.ReadToEndAsync(),
-                    process.StandardError.ReadToEndAsync())
+            await Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync())
                 .ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // Diagnostics from mpv are intentionally discarded; they can contain
-            // credential-bearing URLs emitted by ytdl_hook.
-        }
-    }
-
-
-    private static void HandleProcessExited(Process? process, IDisposable? cookieFileLease)
-    {
-        try
-        {
-            var exitCode = TryGetExitCode(process);
-            if (exitCode is { } code)
-                Logger.Information("MPV process exited. ProcessId: {ProcessId}; ExitCode: {ExitCode}",
-                    process is not null ? TryGetProcessId(process) : null,
-                    code);
-            else
-                Logger.Information("MPV process exited. ProcessId: {ProcessId}",
-                    process is not null ? TryGetProcessId(process) : null);
-        }
-        finally
-        {
-            CleanupCookieLease(cookieFileLease, "MPV process exited");
-            try
-            {
-                process?.Dispose();
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning(ex, "Failed to dispose MPV process instance");
-            }
+            // Diagnostics from mpv are intentionally discarded; they may contain credential-bearing URLs.
         }
     }
 
@@ -281,42 +221,35 @@ public sealed class ExternalMpvPlaybackService(
         {
             exitCode = TryGetExitCode(process);
             CompleteActivePlayback(playbackId);
-            HandleProcessExited(process, cookieFileLease);
+            Logger.Information("MPV process exited. ProcessId: {ProcessId}; ExitCode: {ExitCode}",
+                TryGetProcessId(process), exitCode);
+            CleanupCookieLease(cookieFileLease, "MPV process exited");
+            try
+            {
+                process.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning(ex, "Failed to dispose MPV process instance");
+            }
         }
 
         await MaybeRetryWithFallbackAsync(request, exitCode, launchTimestamp, isFallbackRetry)
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    ///     Single-shot recovery for mpv ytdl_hook extraction failures: a fast non-zero exit means
-    ///     mpv never started playing, so the current video is resolved once via
-    ///     <see cref="IYouTubeMediaResolver.ResolveStockMediaAsync" /> and mpv is relaunched with
-    ///     the direct media URLs through the same launch path (fresh cookie lease and IPC
-    ///     directory, cleaned up exactly like the initial launch). The retry never retries itself.
-    ///     Never throws.
-    /// </summary>
     private async Task MaybeRetryWithFallbackAsync(
         PlaybackRequest request,
         int? exitCode,
         DateTimeOffset launchTimestamp,
         bool isFallbackRetry)
     {
-        if (isFallbackRetry || exitCode is null or 0)
-            return;
-        if (DateTimeOffset.UtcNow - launchTimestamp > YtdlHookFailureWindow)
-            return;
-        if (mediaResolver is null)
-        {
-            Logger.Debug("Skipping MPV fallback retry: no media resolver configured");
-            return;
-        }
-
-        if (request.Videos.IsDefaultOrEmpty)
+        if (isFallbackRetry || exitCode is null or 0 ||
+            DateTimeOffset.UtcNow - launchTimestamp > YtdlHookFailureWindow ||
+            mediaResolver is null || request.Videos.IsDefaultOrEmpty)
             return;
 
-        var video = request.Videos[request.EffectiveStartIndex];
-        var videoId = NormalizeToVideoId(video.Id);
+        var videoId = NormalizeToVideoId(request.Videos[request.EffectiveStartIndex].Id);
         if (videoId is null)
         {
             Logger.Warning("Skipping MPV fallback retry: invalid video ID");
@@ -339,15 +272,12 @@ public sealed class ExternalMpvPlaybackService(
         if (fallback is not YouTubeMediaResolutionResult.Success(var media) ||
             string.IsNullOrWhiteSpace(media.VideoUrl))
         {
-            var statusMessage = fallback switch
-            {
-                YouTubeMediaResolutionResult.Failure(var message) => message,
-                _ => "Media is unavailable for this video."
-            };
+            var statusMessage = fallback is YouTubeMediaResolutionResult.Failure(var message)
+                ? message
+                : "Media is unavailable for this video.";
             Logger.Warning("MPV fallback resolution failed: {Status}", statusMessage);
             return;
         }
-
 
         if (media.AvailableAt is { } availableAt &&
             !await WaitForFallbackAvailabilityAsync(availableAt, TimeProvider.System).ConfigureAwait(false))
@@ -364,25 +294,16 @@ public sealed class ExternalMpvPlaybackService(
             extraArgs.Add($"--audio-file={media.AudioUrl}");
         if (!string.IsNullOrWhiteSpace(media.UserAgent))
             extraArgs.Add($"--user-agent={media.UserAgent}");
-        IReadOnlyList<string>? extraArguments = extraArgs.Count > 0 ? extraArgs : null;
         if (Volatile.Read(ref _disposed))
-        {
-            Logger.Information("Skipping MPV fallback relaunch because the playback service is disposed");
             return;
-        }
 
-        var status = await LaunchMpvAsync(
-                request,
-                true,
-                extraArguments,
-                retryPlaybackUrls)
+        var status = await LaunchMpvAsync(request, true, extraArgs.Count > 0 ? extraArgs : null, retryPlaybackUrls)
             .ConfigureAwait(false);
         Logger.Information("MPV fallback relaunch finished: {Status}", status);
     }
 
     internal static async Task<bool> WaitForFallbackAvailabilityAsync(
-        DateTimeOffset availableAt,
-        TimeProvider timeProvider)
+        DateTimeOffset availableAt, TimeProvider timeProvider)
     {
         var availabilityDelay = availableAt - timeProvider.GetUtcNow();
         if (availabilityDelay <= TimeSpan.Zero)
@@ -392,7 +313,6 @@ public sealed class ExternalMpvPlaybackService(
             ? TimeSpan.FromSeconds(30)
             : availabilityDelay;
         await Task.Delay(boundedDelay, timeProvider).ConfigureAwait(false);
-
         return timeProvider.GetUtcNow() >= availableAt;
     }
 
@@ -425,16 +345,14 @@ public sealed class ExternalMpvPlaybackService(
         }
     }
 
-    private static int? TryGetExitCode(Process? process)
+    private static int? TryGetExitCode(Process process)
     {
-        if (process is null) return null;
         try
         {
             return process.HasExited ? process.ExitCode : null;
         }
-        catch (Exception ex)
+        catch
         {
-            Logger.Debug(ex, "Failed to read exit code from MPV process");
             return null;
         }
     }
@@ -445,18 +363,10 @@ public sealed class ExternalMpvPlaybackService(
         {
             return process.Id;
         }
-        catch (Exception ex)
+        catch
         {
-            Logger.Debug(ex, "Failed to read PID from MPV process");
             return null;
         }
-    }
-
-    private static bool CommandUsesCookiesOption(MpvPlaybackCommand command)
-    {
-        return command.Arguments.Any(argument =>
-            argument.Equals("--cookies", StringComparison.OrdinalIgnoreCase)
-            || argument.StartsWith("--cookies-file=", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void CleanupIpcDirectory(DirectoryInfo? directory)

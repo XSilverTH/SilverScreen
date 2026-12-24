@@ -142,41 +142,21 @@ public sealed partial class PlayerControlsBarView(
         PlayerNextQueueButton.Sensitive = queue.CanGoNext;
 
         if (PlayerQueueButton.Active == queue.IsSidebarOpen) return;
-        _suppressQueueNotification = true;
-        try
-        {
-            PlayerQueueButton.Active = queue.IsSidebarOpen;
-        }
-        finally
-        {
-            _suppressQueueNotification = false;
-        }
+        Suppress(ref _suppressQueueNotification, () => PlayerQueueButton.Active = queue.IsSidebarOpen);
     }
 
     private void ApplyAudio(PlayerAudioState audio)
     {
-        _suppressVolumeNotification = true;
-        try
+        Suppress(ref _suppressVolumeNotification, () =>
         {
             if (Math.Abs(PlayerVolumeScale.GetValue() - audio.Volume) > 0.01)
                 PlayerVolumeScale.SetValue(audio.Volume);
-        }
-        finally
-        {
-            _suppressVolumeNotification = false;
-        }
+        });
 
         var pct = Math.Clamp((int)Math.Round(audio.Volume), 0, 100);
         PlayerVolumeValueLabel.SetText(audio.IsMuted ? "Muted" : $"{pct}%");
 
-        var icon = audio.IsMuted || audio.Volume <= 0
-            ? "audio-volume-muted-symbolic"
-            : audio.Volume switch
-            {
-                < 33 => "audio-volume-low-symbolic",
-                < 66 => "audio-volume-medium-symbolic",
-                _ => "audio-volume-high-symbolic"
-            };
+        var icon = PlayerOsdState.GetVolumeIcon(audio.Volume, audio.IsMuted);
         if (string.Equals(_lastVolumeIcon, icon, StringComparison.Ordinal)) return;
 
         _lastVolumeIcon = icon;
@@ -186,17 +166,12 @@ public sealed partial class PlayerControlsBarView(
 
     private void ApplySpeed(double speed)
     {
-        _suppressSpeedNotification = true;
-        try
+        Suppress(ref _suppressSpeedNotification, () =>
         {
             if (Math.Abs(PlayerSpeedScale.GetValue() - speed) > 1e-6)
                 PlayerSpeedScale.SetValue(speed);
             PlayerSpeedLabel.SetText($"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×");
-        }
-        finally
-        {
-            _suppressSpeedNotification = false;
-        }
+        });
     }
 
     private void ConfigureQualityDropdownFactory()
@@ -247,33 +222,16 @@ public sealed partial class PlayerControlsBarView(
         listItem.SetAccessibleLabel(isDownloaded ? $"{text} (Downloaded)" : text);
     }
 
-    private void ApplyQualityOptions()
-    {
-        _suppressQualityNotification = true;
-        try
+    private void ApplyQualityOptions() =>
+        Suppress(ref _suppressQualityNotification, () =>
         {
             var labels = viewModel.QualityOptions.Select(static o => o.Label).ToArray();
             PlayerQualityModel.Splice(0, PlayerQualityModel.GetNItems(), labels);
             ApplySelectedQualityIndexCore();
-        }
-        finally
-        {
-            _suppressQualityNotification = false;
-        }
-    }
+        });
 
-    private void ApplySelectedQualityIndex()
-    {
-        _suppressQualityNotification = true;
-        try
-        {
-            ApplySelectedQualityIndexCore();
-        }
-        finally
-        {
-            _suppressQualityNotification = false;
-        }
-    }
+    private void ApplySelectedQualityIndex() =>
+        Suppress(ref _suppressQualityNotification, ApplySelectedQualityIndexCore);
 
     private void ApplySelectedQualityIndexCore()
     {
@@ -299,8 +257,7 @@ public sealed partial class PlayerControlsBarView(
                 break;
             }
 
-        _suppressSubtitleNotification = true;
-        try
+        Suppress(ref _suppressSubtitleNotification, () =>
         {
             if (labelsChanged)
             {
@@ -313,11 +270,7 @@ public sealed partial class PlayerControlsBarView(
 
             if (PlayerSubtitleDropdown.GetSelected() != selected)
                 PlayerSubtitleDropdown.SetSelected(selected);
-        }
-        finally
-        {
-            _suppressSubtitleNotification = false;
-        }
+        });
 
         UpdateSubtitleButton();
     }
@@ -391,19 +344,22 @@ public sealed partial class PlayerControlsBarView(
         var rawSpeed = PlayerSpeedScale.GetValue();
         var snapped = SnapSpeed(rawSpeed);
         if (Math.Abs(rawSpeed - snapped) > 1e-6)
-        {
-            _suppressSpeedNotification = true;
-            try
-            {
-                PlayerSpeedScale.SetValue(snapped);
-            }
-            finally
-            {
-                _suppressSpeedNotification = false;
-            }
-        }
+            Suppress(ref _suppressSpeedNotification, () => PlayerSpeedScale.SetValue(snapped));
 
         viewModel.SetSpeed(snapped);
+    }
+
+    private static void Suppress(ref bool flag, Action action)
+    {
+        flag = true;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            flag = false;
+        }
     }
 
     private void OnQualityDropdownSelected()

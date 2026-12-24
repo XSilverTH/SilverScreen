@@ -39,7 +39,7 @@ public sealed class SubscriptionsViewModelTests
         Assert.Equal(2, viewModel.State.Channels.Count);
         Assert.Equal(2, viewModel.State.Videos.Count);
         Assert.Null(viewModel.State.SelectedChannel);
-        Assert.Equal(AuthenticatedSubscriptionsStatus.Success, viewModel.State.Status);
+        Assert.Equal(AuthenticatedFeedStatus.Success, viewModel.State.Status);
         Assert.True(viewModel.State.IsSuccess);
     }
 
@@ -54,7 +54,7 @@ public sealed class SubscriptionsViewModelTests
 
         await viewModel.RefreshAsync(20);
 
-        Assert.Equal(AuthenticatedSubscriptionsStatus.AuthenticationRequired, viewModel.State.Status);
+        Assert.Equal(AuthenticatedFeedStatus.AuthenticationRequired, viewModel.State.Status);
         Assert.False(viewModel.State.IsSuccess);
         Assert.Empty(viewModel.State.Videos);
         Assert.Empty(viewModel.State.Channels);
@@ -278,7 +278,7 @@ public sealed class SubscriptionsViewModelTests
             [],
             [shortVideo],
             [longVideo],
-            firstPageStatus: AuthenticatedSubscriptionsStatus.Empty);
+            firstPageStatus: AuthenticatedFeedStatus.Empty);
         using var viewModel = new SubscriptionsViewModel(subsService, new FakeChannelService(), CreateSession());
 
         await viewModel.LoadAsync(20);
@@ -295,7 +295,7 @@ public sealed class SubscriptionsViewModelTests
             [],
             firstPage,
             [],
-            secondPageStatus: AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
+            secondPageStatus: AuthenticatedFeedStatus.TemporaryBackendFailure,
             secondPageMessage: "private-token " + "x".PadRight(4000, 'x'));
 
         using var viewModel = new SubscriptionsViewModel(subsService, new FakeChannelService(), CreateSession());
@@ -349,7 +349,7 @@ public sealed class SubscriptionsViewModelTests
 
         session.ClearSession();
 
-        Assert.Equal(AuthenticatedSubscriptionsStatus.AuthenticationRequired, viewModel.State.Status);
+        Assert.Equal(AuthenticatedFeedStatus.AuthenticationRequired, viewModel.State.Status);
         Assert.Empty(viewModel.State.Videos);
     }
 
@@ -365,7 +365,7 @@ public sealed class SubscriptionsViewModelTests
             CreateVideo("v1", "Video 1", "Channel 1", "https://www.youtube.com/@chan1")
         };
 
-        var tcs = new TaskCompletionSource<AuthenticatedSubscriptionsFeedResult>();
+        var tcs = new TaskCompletionSource<AuthenticatedFeedResult>();
         var subsService = new DelayedFakeSubscriptionsService(channels, tcs.Task);
         var channelService = new FakeChannelService();
         var session = CreateSession();
@@ -383,8 +383,8 @@ public sealed class SubscriptionsViewModelTests
         Assert.Empty(source.State.Videos);
         Assert.Contains(states, s => s.IsLoading);
 
-        tcs.SetResult(new AuthenticatedSubscriptionsFeedResult(
-            AuthenticatedSubscriptionsStatus.Success,
+        tcs.SetResult(new AuthenticatedFeedResult(
+            AuthenticatedFeedStatus.Success,
             new FeedPage(videos),
             "Success"));
 
@@ -424,29 +424,29 @@ public sealed class SubscriptionsViewModelTests
         IReadOnlyList<VideoSummary> firstFeedPage,
         IReadOnlyList<VideoSummary>? secondFeedPage = null,
         IReadOnlyList<VideoSummary>? thirdFeedPage = null,
-        AuthenticatedSubscriptionsStatus secondPageStatus = AuthenticatedSubscriptionsStatus.Success,
+        AuthenticatedFeedStatus secondPageStatus = AuthenticatedFeedStatus.Success,
         string? secondPageMessage = null,
-        AuthenticatedSubscriptionsStatus firstPageStatus = AuthenticatedSubscriptionsStatus.Success)
+        AuthenticatedFeedStatus firstPageStatus = AuthenticatedFeedStatus.Success)
         : IAuthenticatedSubscriptionsService
     {
         private int _feedPageCalls;
 
-        public Task<AuthenticatedSubscriptionsFeedResult> LoadFirstFeedPageAsync(
+        public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
             int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             _feedPageCalls = 1;
             var continuation =
-                secondFeedPage is { Count: > 0 } || secondPageStatus != AuthenticatedSubscriptionsStatus.Success
+                secondFeedPage is { Count: > 0 } || secondPageStatus != AuthenticatedFeedStatus.Success
                     ? "21"
                     : null;
-            return Task.FromResult(new AuthenticatedSubscriptionsFeedResult(
+            return Task.FromResult(new AuthenticatedFeedResult(
                 firstPageStatus,
                 new FeedPage(firstFeedPage, continuation),
                 "Success"));
         }
 
-        public Task<AuthenticatedSubscriptionsFeedResult> LoadNextFeedPageAsync(
+        public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
             int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
@@ -457,9 +457,9 @@ public sealed class SubscriptionsViewModelTests
                 _ => thirdFeedPage ?? []
             };
             var continuation = _feedPageCalls == 2 && thirdFeedPage is { Count: > 0 } ? "41" : null;
-            var status = _feedPageCalls == 2 ? secondPageStatus : AuthenticatedSubscriptionsStatus.Success;
+            var status = _feedPageCalls == 2 ? secondPageStatus : AuthenticatedFeedStatus.Success;
             var message = _feedPageCalls == 2 ? secondPageMessage ?? "Success" : "Success";
-            return Task.FromResult(new AuthenticatedSubscriptionsFeedResult(
+            return Task.FromResult(new AuthenticatedFeedResult(
                 status,
                 new FeedPage(videos, continuation),
                 message));
@@ -469,7 +469,7 @@ public sealed class SubscriptionsViewModelTests
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.Success,
+                AuthenticatedFeedStatus.Success,
                 channels,
                 "Success"));
         }
@@ -523,21 +523,21 @@ public sealed class SubscriptionsViewModelTests
 
     private sealed class DelayedFakeSubscriptionsService(
         IReadOnlyList<SubscribedChannel> channels,
-        Task<AuthenticatedSubscriptionsFeedResult> feedTask) : IAuthenticatedSubscriptionsService
+        Task<AuthenticatedFeedResult> feedTask) : IAuthenticatedSubscriptionsService
     {
-        public Task<AuthenticatedSubscriptionsFeedResult> LoadFirstFeedPageAsync(
+        public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
             int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             return feedTask;
         }
 
-        public Task<AuthenticatedSubscriptionsFeedResult> LoadNextFeedPageAsync(
+        public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
             int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.Success,
+            return Task.FromResult(new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.Success,
                 new FeedPage([]),
                 "Success"));
         }
@@ -546,7 +546,7 @@ public sealed class SubscriptionsViewModelTests
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.Success,
+                AuthenticatedFeedStatus.Success,
                 channels,
                 "Success"));
         }

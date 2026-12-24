@@ -69,8 +69,7 @@ public sealed class PostDetailViewModel(
     {
         lock (_lock)
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
             _disposed = true;
             CancelLoadUnsafe();
         }
@@ -85,8 +84,7 @@ public sealed class PostDetailViewModel(
 
         lock (_lock)
         {
-            if (_disposed)
-                return Task.CompletedTask;
+            if (_disposed) return Task.CompletedTask;
 
             _postId = postId.Trim();
             if (initialPost is not null)
@@ -170,155 +168,34 @@ public sealed class PostDetailViewModel(
         PublishState();
     }
 
-    public async Task ToggleLikeAsync(string postId)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-        {
-            notifications?.ShowToast("Sign in to like posts.");
-            return;
-        }
+    public Task ToggleLikeAsync(string postId) => ExecuteMutationAsync(
+        postId, isPoll: false, "Sign in to like posts.",
+        static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
+        (id, original) => postService.SetLikeAsync(id, !original.IsLiked));
 
-        YouTubePost original;
-        bool targetLike;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || _isMutatingVote || _post is null ||
-                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
-                return;
+    public Task ToggleDislikeAsync(string postId) => ExecuteMutationAsync(
+        postId, isPoll: false, "Sign in to dislike posts.",
+        static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
+        (id, original) => postService.SetDislikeAsync(id, !original.IsDisliked));
 
-            _isMutatingVote = true;
-            original = _post;
-            targetLike = !original.IsLiked;
-            generation = _generation;
-            _post = PostMutationsHelper.ApplyOptimisticLike(original, targetLike);
-        }
+    public Task VotePollAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
+        postId, isPoll: true, "Sign in to vote in polls.",
+        p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
+        (id, _) => postService.VotePollAsync(id, choiceIndex));
 
-        PublishState();
+    public Task UnvotePollAsync(string postId) => ExecuteMutationAsync(
+        postId, isPoll: true, "Sign in to vote in polls.",
+        static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
+        (id, _) => postService.UnvotePollAsync(id));
 
-        var result = await postService.SetLikeAsync(postId, targetLike).ConfigureAwait(false);
-        FinishVoteMutation(generation, original, result);
-    }
-
-    public async Task ToggleDislikeAsync(string postId)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-        {
-            notifications?.ShowToast("Sign in to dislike posts.");
-            return;
-        }
-
-        YouTubePost original;
-        bool targetDislike;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || _isMutatingVote || _post is null ||
-                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
-                return;
-
-            _isMutatingVote = true;
-            original = _post;
-            targetDislike = !original.IsDisliked;
-            generation = _generation;
-            _post = PostMutationsHelper.ApplyOptimisticDislike(original, targetDislike);
-        }
-
-        PublishState();
-
-        var result = await postService.SetDislikeAsync(postId, targetDislike).ConfigureAwait(false);
-        FinishVoteMutation(generation, original, result);
-    }
-
-    public async Task VotePollAsync(string postId, int choiceIndex)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-        {
-            notifications?.ShowToast("Sign in to vote in polls.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || _isMutatingPoll || _post is null ||
-                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
-                return;
-
-            _isMutatingPoll = true;
-            original = _post;
-            generation = _generation;
-            _post = PostMutationsHelper.ApplyOptimisticPollVote(original, choiceIndex);
-        }
-
-        PublishState();
-
-        var result = await postService.VotePollAsync(postId, choiceIndex).ConfigureAwait(false);
-        FinishPollMutation(generation, original, result);
-    }
-
-    public async Task UnvotePollAsync(string postId)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-        {
-            notifications?.ShowToast("Sign in to vote in polls.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || _isMutatingPoll || _post is null ||
-                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
-                return;
-
-            _isMutatingPoll = true;
-            original = _post;
-            generation = _generation;
-            _post = PostMutationsHelper.ApplyOptimisticPollVote(original, null);
-        }
-
-        PublishState();
-
-        var result = await postService.UnvotePollAsync(postId).ConfigureAwait(false);
-        FinishPollMutation(generation, original, result);
-    }
-
-    public async Task AnswerQuizAsync(string postId, int choiceIndex)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-        {
-            notifications?.ShowToast("Sign in to answer quizzes.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || _isMutatingPoll || _post is null ||
-                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
-                return;
-
-            _isMutatingPoll = true;
-            original = _post;
-            generation = _generation;
-            _post = PostMutationsHelper.ApplyOptimisticQuizAnswer(original, choiceIndex);
-        }
-
-        PublishState();
-
-        var result = await postService.AnswerQuizAsync(postId, choiceIndex).ConfigureAwait(false);
-        FinishPollMutation(generation, original, result);
-    }
+    public Task AnswerQuizAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
+        postId, isPoll: true, "Sign in to answer quizzes.",
+        p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
+        (id, _) => postService.AnswerQuizAsync(id, choiceIndex));
 
     public void OpenComments(YouTubePost post)
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         lock (_lock)
         {
             _isCommentsOpen = !_isCommentsOpen;
@@ -331,9 +208,7 @@ public sealed class PostDetailViewModel(
     {
         lock (_lock)
         {
-            if (_disposed || _isCommentsOpen == open)
-                return;
-
+            if (_disposed || _isCommentsOpen == open) return;
             _isCommentsOpen = open;
         }
 
@@ -342,17 +217,48 @@ public sealed class PostDetailViewModel(
 
     public void OpenPost(YouTubePost post)
     {
-        if (_disposed || string.Equals(post.Id, _postId, StringComparison.Ordinal))
+        if (!_disposed && !string.Equals(post.Id, _postId, StringComparison.Ordinal))
+            navigation.NavigateToPost(post.Id, post);
+    }
+
+    private async Task ExecuteMutationAsync(
+        string postId,
+        bool isPoll,
+        string signedOutToast,
+        Func<YouTubePost, YouTubePost> applyOptimistic,
+        Func<string, YouTubePost, Task<YouTubePostActionResult>> execute)
+    {
+        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
+        {
+            notifications?.ShowToast(signedOutToast);
             return;
+        }
 
-        navigation.NavigateToPost(post.Id, post);
-    }
-
-    private void FinishVoteMutation(long generation, YouTubePost original, YouTubePostActionResult result)
-    {
+        YouTubePost original;
+        long generation;
         lock (_lock)
         {
-            _isMutatingVote = false;
+            var isBusy = isPoll ? _isMutatingPoll : _isMutatingVote;
+            if (_disposed || isBusy || _post is null ||
+                !string.Equals(_post.Id, postId, StringComparison.Ordinal))
+                return;
+
+            if (isPoll) _isMutatingPoll = true;
+            else _isMutatingVote = true;
+
+            original = _post;
+            generation = _generation;
+            _post = applyOptimistic(original);
+        }
+
+        PublishState();
+
+        var result = await execute(postId, original).ConfigureAwait(false);
+        lock (_lock)
+        {
+            if (isPoll) _isMutatingPoll = false;
+            else _isMutatingVote = false;
+
             if (_disposed || generation != _generation)
                 return;
 
@@ -363,27 +269,6 @@ public sealed class PostDetailViewModel(
         }
 
         PublishState();
-
-        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
-            notifications?.ShowToast(result.ErrorMessage);
-    }
-
-    private void FinishPollMutation(long generation, YouTubePost original, YouTubePostActionResult result)
-    {
-        lock (_lock)
-        {
-            _isMutatingPoll = false;
-            if (_disposed || generation != _generation)
-                return;
-
-            if (result is { IsSuccess: true, UpdatedPost: { } updated })
-                _post = updated;
-            else if (!result.IsSuccess)
-                _post = original;
-        }
-
-        PublishState();
-
         if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
             notifications?.ShowToast(result.ErrorMessage);
     }
@@ -395,21 +280,9 @@ public sealed class PostDetailViewModel(
         {
             var card = _post is null
                 ? null
-                : new PostCardState(
-                    _post,
-                    _isMutatingVote,
-                    _isMutatingPoll,
-                    IsDetailView: true,
-                    IsOnAuthorChannel: false,
-                    IsCommentsOpen: _isCommentsOpen);
-
-            next = new PostDetailViewState(
-                _postId,
-                card,
-                _isLoading,
-                _isSuccess,
-                _errorMessage,
-                _isCommentsOpen);
+                : new PostCardState(_post, _isMutatingVote, _isMutatingPoll,
+                    IsDetailView: true, IsOnAuthorChannel: false, IsCommentsOpen: _isCommentsOpen);
+            next = new PostDetailViewState(_postId, card, _isLoading, _isSuccess, _errorMessage, _isCommentsOpen);
         }
 
         State = next;
@@ -422,8 +295,6 @@ public sealed class PostDetailViewModel(
         _loadCts = null;
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
 }

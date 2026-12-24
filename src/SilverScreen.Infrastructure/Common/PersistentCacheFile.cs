@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Serilog;
 using SilverScreen.Core.Account.Session;
@@ -16,40 +15,40 @@ internal static class PersistentCacheFile
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(PersistentCacheFile));
 
-    public static string? TryGetActiveSessionHash(ISessionService sessionService)
-    {
-        var session = sessionService.GetCurrentSession();
-        var cookies = sessionService.GetManualSessionCookies();
-        if (session is not { IsSignedIn: true, HasManualSession: true } ||
-            cookies is not { Format: SessionCookieFormat.NetscapeCookiesText } ||
-            string.IsNullOrWhiteSpace(cookies.Content))
-            return null;
+    public static string? TryGetActiveSessionHash(ISessionService sessionService) =>
+        SessionGate.TryGetActiveManualCookies(sessionService, out var cookies) &&
+        cookies is { Format: SessionCookieFormat.NetscapeCookiesText }
+            ? HashSessionCookies(cookies.Content)
+            : null;
 
-        return HashSessionCookies(cookies.Content);
-    }
+    public static string HashSessionCookies(string cookieContent) =>
+        ComputeSha256Hex(cookieContent, zeroBuffer: true);
 
-    public static string HashSessionCookies(string cookieContent)
+    public static string ComputeSha256Hex(string input, bool zeroBuffer = false, bool lowerCase = false)
     {
         Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
-        var maxByteCount = Encoding.UTF8.GetMaxByteCount(cookieContent.Length);
+        var maxByteCount = Encoding.UTF8.GetMaxByteCount(input.Length);
         if (maxByteCount <= 512)
         {
             Span<byte> buffer = stackalloc byte[512];
-            var written = Encoding.UTF8.GetBytes(cookieContent, buffer);
+            var written = Encoding.UTF8.GetBytes(input, buffer);
             SHA256.HashData(buffer[..written], hashBytes);
-            return Convert.ToHexString(hashBytes);
+            if (zeroBuffer)
+                CryptographicOperations.ZeroMemory(buffer[..written]);
+            return lowerCase ? Convert.ToHexStringLower(hashBytes) : Convert.ToHexString(hashBytes);
         }
 
         var rented = ArrayPool<byte>.Shared.Rent(maxByteCount);
         try
         {
-            var written = Encoding.UTF8.GetBytes(cookieContent, rented);
+            var written = Encoding.UTF8.GetBytes(input, rented);
             SHA256.HashData(rented.AsSpan(0, written), hashBytes);
-            return Convert.ToHexString(hashBytes);
+            return lowerCase ? Convert.ToHexStringLower(hashBytes) : Convert.ToHexString(hashBytes);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxByteCount));
+            if (zeroBuffer)
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxByteCount));
             ArrayPool<byte>.Shared.Return(rented);
         }
     }
@@ -64,17 +63,7 @@ internal static class PersistentCacheFile
     {
         try
         {
-            if (!File.Exists(filePath))
-                return null;
-
-            using var stream = new FileStream(
-                filePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                4096,
-                FileOptions.SequentialScan);
-            return JsonSerializer.Deserialize(stream, typeInfo);
+            return AtomicJsonFile.Read(filePath, typeInfo);
         }
         catch (Exception ex)
         {
@@ -95,16 +84,5 @@ internal static class PersistentCacheFile
         }
     }
 
-    public static void Delete(string filePath)
-    {
-        try
-        {
-            if (File.Exists(filePath))
-                File.Delete(filePath);
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to delete persistent cache file {CacheFilePath}", filePath);
-        }
-    }
+    public static void Delete(string filePath) => AtomicJsonFile.TryDelete(filePath);
 }

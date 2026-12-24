@@ -4,6 +4,7 @@ using GObject;
 using Gtk;
 using Pango;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using Functions = Gdk.Functions;
 
@@ -81,7 +82,7 @@ public sealed partial class SearchPopoverView(
     private void Submit(string query)
     {
         DismissSuggestions();
-        PopdownHostPopover();
+        Root.PopdownAncestorPopover();
 
         var trimmed = query.Trim();
         if (SearchViewModel.IsDirectVideoUrl(trimmed))
@@ -153,7 +154,7 @@ public sealed partial class SearchPopoverView(
                     return true;
                 }
 
-                PopdownHostPopover();
+                Root.PopdownAncestorPopover();
                 return true;
 
             case "Return":
@@ -304,16 +305,6 @@ public sealed partial class SearchPopoverView(
         _selectedSuggestionIndex = -1;
         _currentSuggestions = [];
         SuggestionsRevealer.RevealChild = false;
-    }
-
-    private void PopdownHostPopover()
-    {
-        for (var parent = Root.GetParent(); parent is not null; parent = parent.GetParent())
-            if (parent is Popover popover)
-            {
-                popover.Popdown();
-                return;
-            }
     }
 
     private static string FormatSuggestionMarkup(string rawQuery, string suggestion)

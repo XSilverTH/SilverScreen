@@ -1,4 +1,5 @@
 using System.Globalization;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 
@@ -40,20 +41,12 @@ internal static class VideoCardFormatting
         return count == 1 ? $"1 {unit} ago" : $"{count} {unit}s ago";
     }
 
-    public static string FormatViewCount(long viewCount)
+    public static string FormatViewCount(long viewCount) => viewCount switch
     {
-        if (viewCount < 0)
-            return string.Empty;
-
-        return viewCount switch
-        {
-            >= 1_000_000_000 => $"{FormatCompactDecimal(viewCount, 1_000_000_000)}B views",
-            >= 1_000_000 => $"{FormatCompactDecimal(viewCount, 1_000_000)}M views",
-            >= 1_000 => $"{FormatCompactDecimal(viewCount, 1_000)}K views",
-            1 => "1 view",
-            _ => $"{viewCount.ToString("N0", CultureInfo.CurrentCulture)} views"
-        };
-    }
+        < 0 => string.Empty,
+        1 => "1 view",
+        _ => $"{PresentationFormatting.FormatCompactNumber(viewCount)} views"
+    };
 
     public static string FormatExactViewCount(long viewCount)
     {
@@ -63,12 +56,6 @@ internal static class VideoCardFormatting
         return viewCount == 1
             ? "1 view"
             : $"{viewCount.ToString("N0", CultureInfo.CurrentCulture)} views";
-    }
-
-    private static string FormatCompactDecimal(long value, long divisor)
-    {
-        var scaled = Math.Floor(value * 10.0 / divisor) / 10.0;
-        return scaled.ToString("0.#", CultureInfo.CurrentCulture);
     }
 
     public static string FormatCardTooltip(VideoSummary video)

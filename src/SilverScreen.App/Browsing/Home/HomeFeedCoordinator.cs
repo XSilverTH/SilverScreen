@@ -32,11 +32,11 @@ public sealed class HomeFeedCoordinator : IVideoListSource
                     return FeedPageResult.Failed(
                         SessionGate.SessionNoLongerValidMessage,
                         true,
-                        res.Status == AuthenticatedHomeFeedStatus.AuthenticationRejected
+                        res.Status == AuthenticatedFeedStatus.AuthenticationRejected
                             ? FeedAuthenticationStatus.Rejected
                             : FeedAuthenticationStatus.Required);
-                var isSuccess = res.Status is AuthenticatedHomeFeedStatus.Success or AuthenticatedHomeFeedStatus.Empty;
-                var hasContinuation = res.Status == AuthenticatedHomeFeedStatus.Success &&
+                var isSuccess = res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty;
+                var hasContinuation = res.Status == AuthenticatedFeedStatus.Success &&
                                       !string.IsNullOrEmpty(res.FeedPage.ContinuationToken);
 
                 if (!isSuccess) return FeedPageResult.Failed(SessionGate.HomeLoadErrorMessage);
@@ -48,8 +48,7 @@ public sealed class HomeFeedCoordinator : IVideoListSource
                     res.StatusMessage);
             },
             (_, _, state) => MapHomeStatus(state),
-            defaultTitle: "Home",
-            clearOnRefresh: false);
+            defaultTitle: "Home");
 
         _sessionService.SessionChanged += OnSessionChanged;
 

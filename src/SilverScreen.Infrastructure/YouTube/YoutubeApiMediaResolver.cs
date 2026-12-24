@@ -430,58 +430,24 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         {
             throw;
         }
-        catch (OperationCanceledException ex)
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
             Logger.Warning(ex, "Timed out resolving stream manifest for {VideoId}", videoId);
             return (false, null, "Timed out resolving video streams from YouTube.");
-        }
-        catch (TimeoutException ex)
-        {
-            Logger.Warning(ex, "Timed out resolving stream manifest for {VideoId}", videoId);
-            return (false, null, "Timed out resolving video streams from YouTube.");
-        }
-        catch (AuthenticationRequiredException ex)
-        {
-            Logger.Warning(ex, "Sign-in required to resolve stream manifest for {VideoId}", videoId);
-            return (false, null, $"Sign in to YouTube to play this video: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (AuthenticationExpiredException ex)
-        {
-            Logger.Warning(ex, "Authentication expired while resolving stream manifest for {VideoId}", videoId);
-            return (false, null,
-                $"Your YouTube sign-in session expired; sign in again: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (PermissionDeniedException ex)
-        {
-            Logger.Warning(ex, "Permission denied while resolving stream manifest for {VideoId}", videoId);
-            return (false, null,
-                $"Sign in with an authorized account to play this video: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (ResourceNotFoundException ex)
-        {
-            Logger.Warning(ex, "Video not found while resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Video is unavailable: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (ResourceUnavailableException ex)
-        {
-            Logger.Warning(ex, "Video unavailable while resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Video is unavailable: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (HttpRequestException ex)
-        {
-            Logger.Warning(ex, "Network failure while resolving stream manifest for {VideoId}", videoId);
-            return (false, null,
-                $"Network error while resolving video streams: {DiagnosticSanitizer.Sanitize(ex.Message)}");
-        }
-        catch (YouTubeException ex)
-        {
-            Logger.Warning(ex, "YoutubeAPI stream extraction failed for {VideoId}", videoId);
-            return (false, null, $"Failed to extract video formats: {DiagnosticSanitizer.Sanitize(ex.Message)}");
         }
         catch (Exception ex)
         {
-            Logger.Warning(ex, "Unexpected failure resolving stream manifest for {VideoId}", videoId);
-            return (false, null, $"Failed to extract video formats: {DiagnosticSanitizer.Sanitize(ex.Message)}");
+            Logger.Warning(ex, "Failed resolving stream manifest for {VideoId}", videoId);
+            var prefix = ex switch
+            {
+                AuthenticationRequiredException => "Sign in to YouTube to play this video",
+                AuthenticationExpiredException => "Your YouTube sign-in session expired; sign in again",
+                PermissionDeniedException => "Sign in with an authorized account to play this video",
+                ResourceNotFoundException or ResourceUnavailableException => "Video is unavailable",
+                HttpRequestException => "Network error while resolving video streams",
+                _ => "Failed to extract video formats"
+            };
+            return (false, null, $"{prefix}: {DiagnosticSanitizer.Sanitize(ex.Message)}");
         }
     }
 
@@ -499,24 +465,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                     : key.Client!.Videos.GetAsync(VideoId.Parse(videoId), timeoutCts.Token))
                 .ConfigureAwait(false);
             var structured = video.StructuredMetadata;
-            var games = structured?.Games
-                .Select(g => new YouTubeVideoAttribute(
-                    g.Title,
-                    g.Subtitle,
-                    g.SecondarySubtitle,
-                    g.ImageUrl?.ToString(),
-                    g.TargetUrl?.ToString(),
-                    g.IsPortrait))
-                .ToArray() ?? [];
-            var music = structured?.Music
-                .Select(m => new YouTubeVideoAttribute(
-                    m.Title,
-                    m.Subtitle,
-                    m.SecondarySubtitle,
-                    m.ImageUrl?.ToString(),
-                    m.TargetUrl?.ToString(),
-                    m.IsPortrait))
-                .ToArray() ?? [];
+            var games = MapAttributes(structured?.Games);
+            var music = MapAttributes(structured?.Music);
 
             var chapters = video.Chapters
                 .Select(c => new YouTubeVideoChapter(c.Start, c.Title))
@@ -558,12 +508,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         {
             throw;
         }
-        catch (OperationCanceledException exception)
-        {
-            Logger.Warning(exception, "Timed out loading video details for {VideoId}", videoId);
-            return (false, null, "Timed out loading video details from YouTube.");
-        }
-        catch (TimeoutException exception)
+        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
         {
             Logger.Warning(exception, "Timed out loading video details for {VideoId}", videoId);
             return (false, null, "Timed out loading video details from YouTube.");
@@ -575,6 +520,11 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 $"YoutubeAPI could not load video details: {DiagnosticSanitizer.Sanitize(exception.Message)}");
         }
     }
+
+    private static YouTubeVideoAttribute[] MapAttributes(IReadOnlyList<VideoAttributeItem>? attributes) =>
+        attributes?.Select(static a => new YouTubeVideoAttribute(
+            a.Title, a.Subtitle, a.SecondarySubtitle,
+            a.ImageUrl?.ToString(), a.TargetUrl?.ToString(), a.IsPortrait)).ToArray() ?? [];
 
     private static ResolvedMedia? TrySelectMedia(
         StreamManifest manifest,

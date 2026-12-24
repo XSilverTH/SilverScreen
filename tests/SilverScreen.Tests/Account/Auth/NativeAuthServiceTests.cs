@@ -15,7 +15,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task StartAuthAsync_WhenWorkerSucceeds_PersistsCookies()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         using var authService = new NativeAuthService(
             sessionService,
             _ =>
@@ -47,7 +47,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task StartAuthAsync_WhenWorkerExitsNonZero_ReturnsFalseWithoutThrowing()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         using var authService = new NativeAuthService(
             sessionService,
             _ => Process.Start(new ProcessStartInfo
@@ -71,7 +71,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task StartAuthAsync_WhenWorkerWritesEmptyOutput_ReturnsFalse()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         using var authService = new NativeAuthService(
             sessionService,
             _ => Process.Start(new ProcessStartInfo
@@ -95,7 +95,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task StartAuthAsync_WhenAlreadyRunning_ReturnsFalse()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         using var authService = new NativeAuthService(
             sessionService,
             _ => Process.Start(new ProcessStartInfo
@@ -119,7 +119,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task StartAuthAsync_WhenCancelled_ReturnsFalse()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         using var authService = new NativeAuthService(
             sessionService,
             _ => Process.Start(new ProcessStartInfo
@@ -141,7 +141,7 @@ public sealed class NativeAuthServiceTests
     [Fact]
     public async Task Dispose_AbortsInFlightProcess()
     {
-        using var sessionService = new InMemorySessionService();
+        var sessionService = new InMemorySessionService();
         var authService = new NativeAuthService(
             sessionService,
             _ => Process.Start(new ProcessStartInfo

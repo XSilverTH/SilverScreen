@@ -261,8 +261,7 @@ public sealed class PagedFeedEngineTests
 
                 page++;
                 return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            },
-            clearOnRefresh: false);
+            });
 
         await engine.RefreshAsync();
         Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));
@@ -286,8 +285,7 @@ public sealed class PagedFeedEngineTests
 
                 page++;
                 return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            },
-            clearOnRefresh: false);
+            });
 
         await engine.RefreshAsync();
         Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));
@@ -349,31 +347,6 @@ public sealed class PagedFeedEngineTests
         Assert.True(engine.HasMore);
         Assert.NotNull(engine.PaginationError);
         Assert.NotNull(engine.State.PaginationError);
-    }
-
-    [Fact]
-    public async Task FailedRefresh_WithClearOnRefreshTrue_RetainsVideosUntilSuccess()
-    {
-        var page = 1;
-        using var engine = new PagedFeedEngine(
-            (_, _, _) =>
-            {
-                if (page != 1)
-                    return Task.FromResult(FeedPageResult.Failed("Server error"));
-
-                page++;
-                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            },
-            clearOnRefresh: true);
-
-        await engine.RefreshAsync();
-        Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));
-        Assert.True(engine.IsSuccess);
-
-        // Second refresh fails with clearOnRefresh: true, still preserves videos
-        await engine.RefreshAsync();
-        Assert.False(engine.IsSuccess);
-        Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));
     }
 
     [Fact]

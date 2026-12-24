@@ -213,12 +213,6 @@ button.player-reaction-button:disabled label {
     font-weight: 600;
 }
 
-.player-ryd-attribution {
-    color: alpha(#ffffff, 0.72);
-    font-size: smaller;
-    padding: 4px;
-}
-
 .player-queue-controls {
     background-color: transparent;
     border: none;
@@ -343,6 +337,27 @@ button.player-info-cue-button.revealed {
     transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+button.player-comments-cue-button:hover .player-comments-cue-handle,
+button.player-comments-cue-button:focus-visible .player-comments-cue-handle,
+.player-comments-cue-handle:hover,
+.player-comments-cue-handle:focus-visible,
+button.player-info-cue-button:hover .player-info-cue-handle,
+button.player-info-cue-button:focus-visible .player-info-cue-handle,
+.player-info-cue-handle:hover,
+.player-info-cue-handle:focus-visible {
+    background-color: alpha(#ffffff, 0.22);
+    border-color: alpha(#ffffff, 0.4);
+    color: #ffffff;
+}
+
+button.player-comments-cue-button:active .player-comments-cue-handle,
+.player-comments-cue-handle:active,
+button.player-info-cue-button:active .player-info-cue-handle,
+.player-info-cue-handle:active {
+    background-color: alpha(#ffffff, 0.32);
+    border-color: alpha(#ffffff, 0.55);
+}
+
 /* Left-Edge Comments Drawer Tab */
 .player-comments-cue-handle {
     border-left: none;
@@ -360,17 +375,12 @@ button.player-comments-cue-button:hover .player-comments-cue-handle,
 button.player-comments-cue-button:focus-visible .player-comments-cue-handle,
 .player-comments-cue-handle:hover,
 .player-comments-cue-handle:focus-visible {
-    background-color: alpha(#ffffff, 0.22);
-    border-color: alpha(#ffffff, 0.4);
-    color: #ffffff;
     box-shadow: 0 0 16px alpha(#ffffff, 0.22), 4px 2px 18px alpha(#000000, 0.55);
     transform: translateX(2px);
 }
 
 button.player-comments-cue-button:active .player-comments-cue-handle,
 .player-comments-cue-handle:active {
-    background-color: alpha(#ffffff, 0.32);
-    border-color: alpha(#ffffff, 0.55);
     transform: translateX(3px);
 }
 
@@ -391,17 +401,12 @@ button.player-info-cue-button:hover .player-info-cue-handle,
 button.player-info-cue-button:focus-visible .player-info-cue-handle,
 .player-info-cue-handle:hover,
 .player-info-cue-handle:focus-visible {
-    background-color: alpha(#ffffff, 0.22);
-    border-color: alpha(#ffffff, 0.4);
-    color: #ffffff;
     box-shadow: 0 0 16px alpha(#ffffff, 0.22), 0 -4px 18px alpha(#000000, 0.55);
     transform: translateY(-2px);
 }
 
 button.player-info-cue-button:active .player-info-cue-handle,
 .player-info-cue-handle:active {
-    background-color: alpha(#ffffff, 0.32);
-    border-color: alpha(#ffffff, 0.55);
     transform: translateY(-3px);
 }
 

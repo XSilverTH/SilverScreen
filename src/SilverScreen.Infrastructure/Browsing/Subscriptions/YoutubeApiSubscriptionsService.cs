@@ -12,91 +12,35 @@ using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 namespace SilverScreen.Infrastructure.Browsing.Subscriptions;
 
 /// <summary>Keeps the current YoutubeAPI subscriptions and subscribed-channel pages for the active session.</summary>
-public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptionsService, IDisposable
+public sealed class YoutubeApiSubscriptionsService(
+    ISessionService sessionService,
+    IYouTubeClientProvider clientProvider)
+    : YoutubeApiAuthenticatedFeedServiceBase<SubscriptionsContinuation>(sessionService, clientProvider),
+        IAuthenticatedSubscriptionsService
 {
-    private const string EmptySubscriptionsMessage = "No subscription videos were returned.";
-    private const string NoContinuationMessage = "No additional subscription videos are available.";
-    private const string InvalidContinuationMessage = "Invalid subscription continuation.";
-    private const string SuccessMessage = "Subscriptions loaded.";
     private const string ChannelsSuccessMessage = "Subscribed channels loaded.";
     private const string ChannelsEmptyMessage = "No subscribed channels were returned.";
 
-    private static readonly ILogger Logger = Log.ForContext<YoutubeApiSubscriptionsService>();
-    private readonly IYouTubeClientProvider _clientProvider;
-    private readonly List<VideoSummary> _loadedVideos = [];
-    private readonly Lock _lock = new();
-    private readonly ISessionService _sessionService;
-    private string? _continuationToken;
-    private long _requestGeneration;
+    private static readonly ILogger LogInstance = Log.ForContext<YoutubeApiSubscriptionsService>();
 
-    public YoutubeApiSubscriptionsService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
-    {
-        _sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
-        _clientProvider = clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
-        _sessionService.SessionChanged += OnSessionChanged;
-    }
+    protected override ILogger Logger => LogInstance;
+    protected override string FeedLabel => "subscriptions";
+    protected override string AuthRequiredMessage => SessionGate.SubscriptionsSignedOutMessage;
+    protected override string EmptyFeedMessage => "No subscription videos were returned.";
+    protected override string NoContinuationMessage => "No additional subscription videos are available.";
+    protected override string InvalidContinuationMessage => "Invalid subscription continuation.";
+    protected override string SuccessMessage => "Subscriptions loaded.";
+    protected override string LoadErrorMessage => SessionGate.SubscriptionsErrorMessage;
 
-    public async Task<AuthenticatedSubscriptionsFeedResult> LoadFirstFeedPageAsync(
+    public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        if (IsSessionActive())
-        {
-            var generation = BeginRequest();
-            return await FetchFeedPageAsync(null, true, generation, cancellationToken).ConfigureAwait(false);
-        }
+        CancellationToken cancellationToken = default) =>
+        LoadFirstPageCoreAsync(count, cancellationToken);
 
-        InvalidateAndClearCachedResults();
-        return new AuthenticatedSubscriptionsFeedResult(
-            AuthenticatedSubscriptionsStatus.AuthenticationRequired,
-            FeedPage.Empty,
-            SessionGate.SubscriptionsSignedOutMessage);
-    }
-
-    public async Task<AuthenticatedSubscriptionsFeedResult> LoadNextFeedPageAsync(
+    public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        if (!IsSessionActive())
-        {
-            InvalidateAndClearCachedResults();
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.AuthenticationRequired,
-                FeedPage.Empty,
-                SessionGate.SubscriptionsSignedOutMessage);
-        }
-
-        var generation = BeginRequest();
-
-        string? token;
-        lock (_lock)
-        {
-            token = _continuationToken;
-        }
-
-        if (string.IsNullOrWhiteSpace(token))
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.Empty,
-                GetFeed(),
-                NoContinuationMessage);
-
-        SubscriptionsContinuation continuation;
-        try
-        {
-            continuation = SubscriptionsContinuation.Import(token);
-        }
-        catch (Exception exception) when (exception is ArgumentException or FormatException)
-        {
-            Logger.Warning(exception, "Could not import subscriptions continuation");
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.Empty,
-                GetFeed(),
-                InvalidContinuationMessage);
-        }
-
-        return await FetchFeedPageAsync(continuation, false, generation, cancellationToken)
-            .ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken = default) =>
+        LoadNextPageCoreAsync(count, cancellationToken);
 
     public async Task<SubscribedChannelsResult> LoadSubscribedChannelsAsync(
         CancellationToken cancellationToken = default)
@@ -105,23 +49,20 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         {
             InvalidateAndClearCachedResults();
             return new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.AuthenticationRequired,
+                AuthenticatedFeedStatus.AuthenticationRequired,
                 [],
                 SessionGate.SubscriptionsSignedOutMessage);
         }
 
         var generation = GetCurrentGeneration();
-
         try
         {
-            // Channel pages have their own typed continuation protocol. The first page is the complete
-            // channel-page request exposed by the Core contract; unlike the video feed it is not accumulated.
-            var page = await _clientProvider.GetAuthenticatedClient().Account
+            var page = await ClientProvider.GetAuthenticatedClient().Account
                 .GetSubscribedChannelsPageAsync(cancellationToken)
                 .ConfigureAwait(false);
             var channels = page.Items.Select(MapChannel).ToArray();
             return new SubscribedChannelsResult(
-                channels.Length > 0 ? AuthenticatedSubscriptionsStatus.Success : AuthenticatedSubscriptionsStatus.Empty,
+                channels.Length > 0 ? AuthenticatedFeedStatus.Success : AuthenticatedFeedStatus.Empty,
                 channels,
                 channels.Length > 0 ? ChannelsSuccessMessage : ChannelsEmptyMessage);
         }
@@ -131,183 +72,46 @@ public sealed class YoutubeApiSubscriptionsService : IAuthenticatedSubscriptions
         }
         catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
         {
-            Logger.Warning(exception, "YoutubeAPI rejected authentication while loading subscribed channels");
-            TryClearCachedFeed(generation);
+            LogInstance.Warning(exception, "YoutubeAPI rejected authentication while loading subscribed channels");
+            TryClearCachedResults(generation);
             return new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.AuthenticationRejected,
+                AuthenticatedFeedStatus.AuthenticationRejected,
                 [],
                 SessionGate.ServiceAuthenticationRejectedMessage);
         }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading subscribed channels");
-            return new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
-                [],
-                SessionGate.SubscriptionsErrorMessage);
-        }
         catch (Exception exception)
         {
-            Logger.Warning(exception, "Unexpected failure while loading subscribed channels");
+            LogInstance.Warning(exception, "Failed while loading subscribed channels");
             return new SubscribedChannelsResult(
-                AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
+                AuthenticatedFeedStatus.TemporaryBackendFailure,
                 [],
                 SessionGate.SubscriptionsErrorMessage);
         }
     }
 
-    public void Dispose()
-    {
-        _sessionService.SessionChanged -= OnSessionChanged;
-    }
+    protected override SubscriptionsContinuation ImportContinuation(string token) =>
+        SubscriptionsContinuation.Import(token);
 
-    private async Task<AuthenticatedSubscriptionsFeedResult> FetchFeedPageAsync(
+    protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         SubscriptionsContinuation? continuation,
+        int pageSize,
         bool isFirstPage,
-        long generation,
+        HashSet<string> knownVideoIds,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var page = continuation is null
-                ? await _clientProvider.GetAuthenticatedClient().Account
-                    .GetSubscriptionsFeedPageAsync(cancellationToken)
-                    .ConfigureAwait(false)
-                : await _clientProvider.GetAuthenticatedClient().Account
-                    .GetSubscriptionsFeedPageAsync(continuation, cancellationToken)
-                    .ConfigureAwait(false);
-            var videos = page.Items
-                .OfType<VideoFeedItem>()
-                .Where(item => !item.Video.IsShort)
-                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
-                .ToArray();
-            var nextToken = page.Next?.Export();
-
-            if (videos.Length == 0 && isFirstPage)
-            {
-                lock (_lock)
-                {
-                    if (generation == _requestGeneration && IsSessionActive())
-                    {
-                        _loadedVideos.Clear();
-                        _continuationToken = nextToken;
-                    }
-                }
-
-                return new AuthenticatedSubscriptionsFeedResult(
-                    AuthenticatedSubscriptionsStatus.Empty,
-                    new FeedPage(videos, nextToken),
-                    EmptySubscriptionsMessage);
-            }
-
-            lock (_lock)
-            {
-                if (generation != _requestGeneration || !IsSessionActive())
-                    return new AuthenticatedSubscriptionsFeedResult(
-                        AuthenticatedSubscriptionsStatus.Success,
-                        new FeedPage(videos, nextToken),
-                        SuccessMessage);
-
-                if (isFirstPage)
-                    _loadedVideos.Clear();
-
-                foreach (var video in videos)
-                    if (_loadedVideos.All(existing => existing.Id != video.Id))
-                        _loadedVideos.Add(video);
-
-                _continuationToken = nextToken;
-            }
-
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.Success,
-                new FeedPage(videos, nextToken),
-                SuccessMessage);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
-        {
-            Logger.Warning(exception, "YoutubeAPI rejected authentication while loading subscriptions");
-            TryClearCachedFeed(generation);
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.AuthenticationRejected,
-                FeedPage.Empty,
-                SessionGate.ServiceAuthenticationRejectedMessage);
-        }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading subscriptions");
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
-                GetFeed(),
-                SessionGate.SubscriptionsErrorMessage);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Unexpected failure while loading subscriptions");
-            return new AuthenticatedSubscriptionsFeedResult(
-                AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
-                GetFeed(),
-                SessionGate.SubscriptionsErrorMessage);
-        }
-    }
-
-    private FeedPage GetFeed()
-    {
-        lock (_lock)
-        {
-            return new FeedPage([.. _loadedVideos], _continuationToken);
-        }
-    }
-
-    private bool IsSessionActive()
-    {
-        return SessionGate.RequireSignedIn(_sessionService);
-    }
-
-    private void InvalidateAndClearCachedResults()
-    {
-        lock (_lock)
-        {
-            ++_requestGeneration;
-            _loadedVideos.Clear();
-            _continuationToken = null;
-        }
-    }
-
-    private void TryClearCachedFeed(long generation)
-    {
-        lock (_lock)
-        {
-            if (generation != _requestGeneration)
-                return;
-
-            _loadedVideos.Clear();
-            _continuationToken = null;
-        }
-    }
-
-    private long BeginRequest()
-    {
-        lock (_lock)
-        {
-            return ++_requestGeneration;
-        }
-    }
-
-    private long GetCurrentGeneration()
-    {
-        lock (_lock)
-        {
-            return _requestGeneration;
-        }
-    }
-
-    private void OnSessionChanged(object? sender, EventArgs e)
-    {
-        InvalidateAndClearCachedResults();
+        var page = continuation is null
+            ? await ClientProvider.GetAuthenticatedClient().Account
+                .GetSubscriptionsFeedPageAsync(cancellationToken)
+                .ConfigureAwait(false)
+            : await ClientProvider.GetAuthenticatedClient().Account
+                .GetSubscriptionsFeedPageAsync(continuation, cancellationToken)
+                .ConfigureAwait(false);
+        var videos = page.Items
+            .OfType<VideoFeedItem>()
+            .Where(static item => !item.Video.IsShort)
+            .Select(static item => YoutubeApiFeedHelpers.MapVideo(item.Video))
+            .ToArray();
+        return (videos, page.Next?.Export());
     }
 
     private static SubscribedChannel MapChannel(ChannelSummary channel)

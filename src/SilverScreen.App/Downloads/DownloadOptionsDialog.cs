@@ -5,7 +5,6 @@ using Gtk;
 using Serilog;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Preferences;
 using AlertDialog = Adw.AlertDialog;
 using Dialog = Adw.Dialog;
 
@@ -20,6 +19,13 @@ public sealed partial class DownloadOptionsDialog(
     : View<Dialog>
 {
     private static readonly ILogger Logger = Log.ForContext<DownloadOptionsDialog>();
+    private static readonly VideoQuality[] QualityChoices = [.. VideoQualities.All];
+    private static readonly PreferredVideoCodec[] CodecChoices =
+        [PreferredVideoCodec.Any, PreferredVideoCodec.Av1, PreferredVideoCodec.Vp9, PreferredVideoCodec.H264];
+    private static readonly DownloadSubtitleMode[] SubtitleChoices =
+        [DownloadSubtitleMode.None, DownloadSubtitleMode.Embedded, DownloadSubtitleMode.Sidecar];
+    private static readonly SponsorBlockDownloadMode[] SponsorBlockChoices =
+        [SponsorBlockDownloadMode.MarkAsChapters, SponsorBlockDownloadMode.Strip, SponsorBlockDownloadMode.Off];
 
     private IReadOnlyList<DownloadContainerFormat> _activeContainers = DownloadContainerFormats.VideoContainers;
     private string? _customFolderPath;
@@ -28,7 +34,8 @@ public sealed partial class DownloadOptionsDialog(
     protected override void OnInitialized()
     {
         var qualityModel = (StringList)QualityRow.Model;
-        qualityModel.Splice(0, qualityModel.GetNItems(), VideoQualityChoices.Labels);
+        qualityModel.Splice(0, qualityModel.GetNItems(),
+            Array.ConvertAll(QualityChoices, static q => q.ToPersistedString()));
 
         var prefs = preferencesService.GetPreferences();
         var initialOptions = request.InitialOptions
@@ -81,37 +88,17 @@ public sealed partial class DownloadOptionsDialog(
             UpdateCustomFolderDisplay();
 
             MediaModeRow.Selected = options.MediaMode == DownloadMediaMode.AudioOnly ? 1u : 0u;
-
-            var qIdx = VideoQualityChoices.IndexOf(options.Quality);
-            QualityRow.Selected = (uint)(qIdx >= 0 ? qIdx : 0);
-
-            CodecRow.Selected = options.PreferredCodec switch
-            {
-                PreferredVideoCodec.Av1 => 1u,
-                PreferredVideoCodec.Vp9 => 2u,
-                PreferredVideoCodec.H264 => 3u,
-                _ => 0u
-            };
+            QualityRow.Selected = IndexOf(QualityChoices, options.Quality);
+            CodecRow.Selected = IndexOf(CodecChoices, options.PreferredCodec);
 
             RefreshContainerChoices(options.MediaMode, options.Container);
 
-            SubtitleModeRow.Selected = options.SubtitleMode switch
-            {
-                DownloadSubtitleMode.Embedded => 1u,
-                DownloadSubtitleMode.Sidecar => 2u,
-                _ => 0u
-            };
+            SubtitleModeRow.Selected = IndexOf(SubtitleChoices, options.SubtitleMode);
             ((Editable)SubtitleLangRow).SetText(options.SubtitleLanguage);
 
             EmbedMetadataRow.Active = options.EmbedMetadata;
             EmbedThumbnailRow.Active = options.EmbedThumbnail;
-
-            SponsorblockRow.Selected = options.SponsorBlockMode switch
-            {
-                SponsorBlockDownloadMode.Strip => 1u,
-                SponsorBlockDownloadMode.Off => 2u,
-                _ => 0u
-            };
+            SponsorblockRow.Selected = IndexOf(SponsorBlockChoices, options.SponsorBlockMode);
 
             UpdateDynamicVisibility();
             UpdateConfirmSensitivity();
@@ -198,42 +185,27 @@ public sealed partial class DownloadOptionsDialog(
         var mode = MediaModeRow.Selected == 1
             ? DownloadMediaMode.AudioOnly
             : DownloadMediaMode.VideoAndAudio;
-        var quality = VideoQualityChoices.FromIndex(QualityRow.Selected);
-        var codec = CodecRow.Selected switch
-        {
-            1 => PreferredVideoCodec.Av1,
-            2 => PreferredVideoCodec.Vp9,
-            3 => PreferredVideoCodec.H264,
-            _ => PreferredVideoCodec.Any
-        };
-        var subMode = SubtitleModeRow.Selected switch
-        {
-            1 => DownloadSubtitleMode.Embedded,
-            2 => DownloadSubtitleMode.Sidecar,
-            _ => DownloadSubtitleMode.None
-        };
-        var sbMode = SponsorblockRow.Selected switch
-        {
-            1 => SponsorBlockDownloadMode.Strip,
-            2 => SponsorBlockDownloadMode.Off,
-            _ => SponsorBlockDownloadMode.MarkAsChapters
-        };
 
         return new DownloadOptions
         {
             DestinationKind = dest,
             CustomFolderPath = dest == DownloadDestinationKind.CustomFolder ? _customFolderPath : null,
             MediaMode = mode,
-            Quality = quality,
-            PreferredCodec = codec,
+            Quality = AtIndex(QualityChoices, QualityRow.Selected, VideoQuality.Best),
+            PreferredCodec = AtIndex(CodecChoices, CodecRow.Selected, PreferredVideoCodec.Any),
             Container = GetSelectedContainer(),
-            SubtitleMode = subMode,
+            SubtitleMode = AtIndex(SubtitleChoices, SubtitleModeRow.Selected, DownloadSubtitleMode.None),
             SubtitleLanguage = ((Editable)SubtitleLangRow).GetText(),
             EmbedMetadata = EmbedMetadataRow.Active,
             EmbedThumbnail = EmbedThumbnailRow.Active,
-            SponsorBlockMode = sbMode
+            SponsorBlockMode = AtIndex(SponsorBlockChoices, SponsorblockRow.Selected, SponsorBlockDownloadMode.MarkAsChapters)
         }.Normalized();
     }
+
+    private static uint IndexOf<T>(T[] choices, T value) => (uint)Math.Max(0, Array.IndexOf(choices, value));
+
+    private static T AtIndex<T>(T[] choices, uint index, T fallback) =>
+        index < choices.Length ? choices[(int)index] : fallback;
 
     private void OnPresetNameChanged()
     {

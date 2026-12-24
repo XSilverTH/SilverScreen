@@ -86,7 +86,7 @@ public sealed partial class DBusCookieSecretStoreTests
     public async Task SecretServiceSessionService_DefaultConstructor_RestoresWithoutCrashing()
     {
         using var tempDir = new TemporaryDirectory();
-        var service = new SecretServiceSessionService(null, tempDir.Path);
+        var service = new SecretServiceSessionService(tempDir.Path);
 
         await service.WaitForRestoreAsync();
 

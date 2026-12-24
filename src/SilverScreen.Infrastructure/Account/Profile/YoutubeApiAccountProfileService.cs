@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Serilog;
 using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
@@ -8,6 +9,16 @@ using SilverScreen.Infrastructure.YouTube;
 using YoutubeAPI.Exceptions;
 
 namespace SilverScreen.Infrastructure.Account.Profile;
+
+internal sealed record PersistedAccountProfile(
+    string SessionHash,
+    string DisplayName,
+    string? AvatarUrl,
+    DateTimeOffset CachedAtUtc);
+
+[JsonSourceGenerationOptions(WriteIndented = false)]
+[JsonSerializable(typeof(PersistedAccountProfile))]
+internal sealed partial class AccountProfileCacheJsonContext : JsonSerializerContext;
 
 /// <summary>Loads the authenticated YouTube account profile through YoutubeAPI.</summary>
 public sealed class YoutubeApiAccountProfileService : IAccountProfileService, IDisposable
@@ -53,7 +64,7 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
             {
                 _cachedEntry = PersistentCacheFile.Read(
                     _cacheFilePath,
-                    PersistentCacheJsonContext.Default.PersistedAccountProfile);
+                    AccountProfileCacheJsonContext.Default.PersistedAccountProfile);
                 _cacheLoaded = true;
             }
 
@@ -66,12 +77,11 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
         }
     }
 
-
     public async Task<AccountProfileResult> GetCurrentProfileAsync(CancellationToken cancellationToken = default)
     {
         var session = _sessionService.GetCurrentSession();
-        var cookies = _sessionService.GetManualSessionCookies();
-        if (!HasAuthenticatedSession(session, cookies))
+        if (!SessionGate.TryGetActiveManualCookies(_sessionService, out var cookies) ||
+            cookies is not { Format: SessionCookieFormat.NetscapeCookiesText })
         {
             Logger.Debug("Cannot fetch account profile without an authenticated YouTube session");
             ClearCachedProfile();
@@ -86,7 +96,8 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
             var profile = await _clientProvider.GetAuthenticatedClient().Account
                 .GetProfileAsync(cancellationToken)
                 .ConfigureAwait(false);
-            if (!HasMatchingAuthenticatedSession(session, cookies) ||
+            if (_sessionService.GetCurrentSession() != session ||
+                _sessionService.GetManualSessionCookies() != cookies ||
                 string.IsNullOrWhiteSpace(profile.DisplayName))
             {
                 Logger.Warning("YoutubeAPI returned no usable account profile or the session changed");
@@ -94,7 +105,7 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
             }
 
             var accountProfile = new AccountProfile(profile.DisplayName, profile.Avatar?.Url.ToString());
-            SaveCachedProfile(PersistentCacheFile.HashSessionCookies(cookies!.Content), accountProfile);
+            SaveCachedProfile(PersistentCacheFile.HashSessionCookies(cookies.Content), accountProfile);
             Logger.Information("YouTube account profile fetched successfully ({ElapsedTime}ms)",
                 Stopwatch.GetElapsedTime(startTime).Milliseconds);
             return new AccountProfileResult.Success(accountProfile);
@@ -129,62 +140,30 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         _disposed = true;
         _sessionService.SessionChanged -= OnSessionChanged;
-    }
-
-    private bool HasMatchingAuthenticatedSession(AccountSession session, ManualSessionCookies? cookies)
-    {
-        return _sessionService.GetCurrentSession() == session &&
-               _sessionService.GetManualSessionCookies() == cookies &&
-               HasAuthenticatedSession(session, cookies);
-    }
-
-    private static bool HasAuthenticatedSession(AccountSession session, ManualSessionCookies? cookies)
-    {
-        return session is { IsSignedIn: true, HasManualSession: true } &&
-               cookies is { Format: SessionCookieFormat.NetscapeCookiesText } &&
-               !string.IsNullOrWhiteSpace(cookies.Content);
     }
 
     private void LogProfileFailure(Exception exception, string category)
     {
         Logger.Warning(
             "YouTube account profile request failed ({FailureCategory}; {ExceptionClass}). Stored session locally present: {StoredSessionPresent}. Session is retained; no automatic logout was performed. Failure details: {FailureDetails}",
-            category, exception.GetType().Name, HasAuthenticatedSession(),
+            category, exception.GetType().Name, PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null,
             DiagnosticSanitizer.Sanitize(exception.ToString()));
     }
 
-    private static string ClassifyFailure(YouTubeException exception)
+    private static string ClassifyFailure(YouTubeException exception) => exception switch
     {
-        return exception switch
-        {
-            AuthenticationRequiredException or AuthenticationExpiredException => "authentication rejection",
-            YouTubeProtocolException => "protocol",
-            YouTubeRequestException => "request",
-            _ => "YouTube API"
-        };
-    }
-
-    private bool HasAuthenticatedSession()
-    {
-        var session = _sessionService.GetCurrentSession();
-        var cookies = _sessionService.GetManualSessionCookies();
-        return session is { IsSignedIn: true, HasManualSession: true } &&
-               cookies is { Format: SessionCookieFormat.NetscapeCookiesText } &&
-               !string.IsNullOrWhiteSpace(cookies.Content);
-    }
+        AuthenticationRequiredException or AuthenticationExpiredException => "authentication rejection",
+        YouTubeProtocolException => "protocol",
+        YouTubeRequestException => "request",
+        _ => "YouTube API"
+    };
 
     private void SaveCachedProfile(string sessionHash, AccountProfile profile)
     {
-        var entry = new PersistedAccountProfile(
-            sessionHash,
-            profile.DisplayName,
-            profile.AvatarUrl,
-            DateTimeOffset.UtcNow);
+        var entry = new PersistedAccountProfile(sessionHash, profile.DisplayName, profile.AvatarUrl, DateTimeOffset.UtcNow);
         lock (_cacheLock)
         {
             _cachedEntry = entry;
@@ -192,9 +171,7 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
         }
 
         PersistentCacheFile.WriteAtomically(
-            _cacheFilePath,
-            entry,
-            PersistentCacheJsonContext.Default.PersistedAccountProfile);
+            _cacheFilePath, entry, AccountProfileCacheJsonContext.Default.PersistedAccountProfile);
     }
 
     private void ClearCachedProfile()
@@ -210,7 +187,7 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
 
     private void OnSessionChanged(object? sender, EventArgs eventArgs)
     {
-        if (!HasAuthenticatedSession())
+        if (PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is null)
             ClearCachedProfile();
     }
 }

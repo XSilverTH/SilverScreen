@@ -1,7 +1,6 @@
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Infrastructure.Player;
 using YoutubeAPI.Models.Streams;
 
 namespace SilverScreen.Infrastructure.YouTube;
@@ -46,10 +45,6 @@ public static class YouTubeStreamSelector
         return tracks;
     }
 
-    /// <summary>
-    ///     Selects the best playable media streams (adaptive video+audio, muxed, or live HLS/DASH)
-    ///     matching <paramref name="preferredQuality" /> and <paramref name="preferredCodec" />.
-    /// </summary>
     public static ResolvedMedia? SelectMedia(
         StreamManifest manifest,
         string? preferredQuality = null,
@@ -69,23 +64,10 @@ public static class YouTubeStreamSelector
                 ? manifest.HlsManifestUrl
                 : manifest.DashManifestUrl;
             if (!string.IsNullOrWhiteSpace(liveUrl))
-                return new ResolvedMedia(
-                    liveUrl,
-                    null,
-                    normalizedQuality,
-                    GetStreamExpiry(liveUrl, manifest.ExpiresAt),
-                    details,
-                    true,
-                    manifest.UserAgent,
-                    subtitles,
-                    manifest.AvailableAt)
-                {
-                    ClientProfile = manifest.ClientProfile,
-                    UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
-                };
+                return BuildResult(liveUrl, null, normalizedQuality, manifest, details, subtitles, isLive: true);
         }
 
-        var maxTargetHeight = MpvCommandBuilder.ParseTargetHeight(normalizedQuality);
+        var maxTargetHeight = VideoQualities.ParseTargetHeight(normalizedQuality);
         var videoOnly = FilterValidStreams(manifest.VideoOnlyStreams);
         var audioOnly = FilterValidStreams(manifest.AudioOnlyStreams);
         var muxed = FilterValidStreams(manifest.MuxedStreams);
@@ -97,25 +79,23 @@ public static class YouTubeStreamSelector
         {
             var compliantVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, false, preferredCodec);
             if (compliantVideo is not null)
-                return BuildAdaptiveResult(compliantVideo, selectedAudio, normalizedQuality, manifest, details,
+                return BuildResult(compliantVideo.Url, selectedAudio.Url, normalizedQuality, manifest, details,
                     subtitles);
         }
 
-        // Compliant muxed stream is preferable to an over-cap adaptive video stream.
         if (muxed.Count > 0)
         {
             var compliantMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, false, preferredCodec);
             if (compliantMuxed is not null)
-                return BuildSingleStreamResult(compliantMuxed.Url, normalizedQuality, manifest, details, subtitles);
+                return BuildResult(compliantMuxed.Url, null, normalizedQuality, manifest, details, subtitles);
         }
 
-        // Relax height cap if no compliant stream exists.
         VideoStreamInfo? fallbackVideo = null;
         if (videoOnly.Count > 0)
         {
             fallbackVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, true, preferredCodec);
             if (fallbackVideo is not null && selectedAudio is not null)
-                return BuildAdaptiveResult(fallbackVideo, selectedAudio, normalizedQuality, manifest, details,
+                return BuildResult(fallbackVideo.Url, selectedAudio.Url, normalizedQuality, manifest, details,
                     subtitles);
         }
 
@@ -123,38 +103,39 @@ public static class YouTubeStreamSelector
         {
             var fallbackMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, true, preferredCodec);
             if (fallbackMuxed is not null)
-                return BuildSingleStreamResult(fallbackMuxed.Url, normalizedQuality, manifest, details, subtitles);
+                return BuildResult(fallbackMuxed.Url, null, normalizedQuality, manifest, details, subtitles);
         }
 
         if (fallbackVideo is not null)
-            return BuildSingleStreamResult(fallbackVideo.Url, normalizedQuality, manifest, details, subtitles);
+            return BuildResult(fallbackVideo.Url, null, normalizedQuality, manifest, details, subtitles);
 
         var manifestFallbackUrl = !string.IsNullOrWhiteSpace(manifest.HlsManifestUrl)
             ? manifest.HlsManifestUrl
             : manifest.DashManifestUrl;
         return string.IsNullOrWhiteSpace(manifestFallbackUrl)
             ? null
-            : BuildSingleStreamResult(manifestFallbackUrl, normalizedQuality, manifest, details, subtitles);
+            : BuildResult(manifestFallbackUrl, null, normalizedQuality, manifest, details, subtitles);
     }
 
-    private static ResolvedMedia BuildAdaptiveResult(
-        VideoStreamInfo video,
-        AudioStreamInfo audio,
+    private static ResolvedMedia BuildResult(
+        string videoUrl,
+        string? audioUrl,
         string quality,
         StreamManifest manifest,
         YouTubeVideoDetails? details,
-        IReadOnlyList<ResolvedSubtitleTrack> subtitles)
+        IReadOnlyList<ResolvedSubtitleTrack> subtitles,
+        bool? isLive = null)
     {
-        var expiry = MinExpiry(
-            GetStreamExpiry(video.Url, manifest.ExpiresAt),
-            GetStreamExpiry(audio.Url, manifest.ExpiresAt));
+        var expiry = audioUrl is not null
+            ? MinExpiry(GetStreamExpiry(videoUrl, manifest.ExpiresAt), GetStreamExpiry(audioUrl, manifest.ExpiresAt))
+            : GetStreamExpiry(videoUrl, manifest.ExpiresAt);
         return new ResolvedMedia(
-            video.Url,
-            audio.Url,
+            videoUrl,
+            audioUrl,
             quality,
             expiry,
             details,
-            manifest.IsLive,
+            isLive ?? manifest.IsLive,
             manifest.UserAgent,
             subtitles,
             manifest.AvailableAt)
@@ -164,50 +145,22 @@ public static class YouTubeStreamSelector
         };
     }
 
-    private static ResolvedMedia BuildSingleStreamResult(
-        string url,
-        string quality,
-        StreamManifest manifest,
-        YouTubeVideoDetails? details,
-        IReadOnlyList<ResolvedSubtitleTrack> subtitles)
-    {
-        return new ResolvedMedia(
-            url,
-            null,
-            quality,
-            GetStreamExpiry(url, manifest.ExpiresAt),
-            details,
-            manifest.IsLive,
-            manifest.UserAgent,
-            subtitles,
-            manifest.AvailableAt)
-        {
-            ClientProfile = manifest.ClientProfile,
-            UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
-        };
-    }
+    private static List<T> FilterValidStreams<T>(IReadOnlyList<T> streams) where T : IStreamInfo =>
+        [.. streams.Where(static stream => !string.IsNullOrWhiteSpace(stream.Url))];
 
-    private static List<T> FilterValidStreams<T>(IReadOnlyList<T> streams) where T : IStreamInfo
-    {
-        return [.. streams.Where(static stream => !string.IsNullOrWhiteSpace(stream.Url))];
-    }
-
-    private static List<ResolvedSubtitleTrack> MapSubtitles(IReadOnlyList<ClosedCaptionTrack> captions)
-    {
-        if (captions.Count == 0)
-            return [];
-
-        return
-        [
-            .. captions
-                .Where(static track => !string.IsNullOrWhiteSpace(track.Url))
-                .Select(static track => new ResolvedSubtitleTrack(
-                    track.Url,
-                    track.LanguageCode,
-                    track.DisplayName,
-                    track.IsAutoGenerated))
-        ];
-    }
+    private static List<ResolvedSubtitleTrack> MapSubtitles(IReadOnlyList<ClosedCaptionTrack> captions) =>
+        captions.Count == 0
+            ? []
+            :
+            [
+                .. captions
+                    .Where(static track => !string.IsNullOrWhiteSpace(track.Url))
+                    .Select(static track => new ResolvedSubtitleTrack(
+                        track.Url,
+                        track.LanguageCode,
+                        track.DisplayName,
+                        track.IsAutoGenerated))
+            ];
 
     private static T? SelectBestVideoStream<T>(
         List<T> videoStreams,
@@ -215,15 +168,9 @@ public static class YouTubeStreamSelector
         bool allowRelaxation,
         PreferredVideoCodec preferredCodec) where T : class, IVideoStreamInfo
     {
-        var eligible = videoStreams;
-        if (maxHeight.HasValue)
-        {
-            var filtered = new List<T>(videoStreams.Count);
-            foreach (var stream in videoStreams)
-                if (stream.Height.HasValue && stream.Height.Value <= maxHeight.Value)
-                    filtered.Add(stream);
-            eligible = filtered;
-        }
+        var eligible = maxHeight.HasValue
+            ? videoStreams.Where(s => s.Height.HasValue && s.Height.Value <= maxHeight.Value).ToList()
+            : videoStreams;
 
         if (eligible.Count == 0)
         {
@@ -232,35 +179,14 @@ public static class YouTubeStreamSelector
             eligible = videoStreams;
         }
 
-        T? best = null;
-        var bestCodecMatch = -1;
-        var bestHeight = int.MinValue;
-        var bestFps = int.MinValue;
-        var bestBitrate = long.MinValue;
-
-        foreach (var candidate in eligible)
-        {
-            var codecMatch = MatchesCodec(candidate.VideoCodec ?? candidate.Codecs, preferredCodec) ? 1 : 0;
-            var height = candidate.Height ?? 0;
-            var fps = candidate.Framerate ?? 0;
-            var bitrate = candidate.Bitrate;
-
-            if (best is null ||
-                codecMatch > bestCodecMatch ||
-                (codecMatch == bestCodecMatch && (height > bestHeight ||
-                                                  (height == bestHeight && (fps > bestFps ||
-                                                                            (fps == bestFps &&
-                                                                             bitrate > bestBitrate))))))
-            {
-                best = candidate;
-                bestCodecMatch = codecMatch;
-                bestHeight = height;
-                bestFps = fps;
-                bestBitrate = bitrate;
-            }
-        }
-
-        return best;
+        return eligible.MaxBy(candidate => (
+            CodecMatch: preferredCodec != PreferredVideoCodec.Any &&
+                        preferredCodec.MatchesStreamCodec(candidate.VideoCodec ?? candidate.Codecs)
+                ? 1
+                : 0,
+            Height: candidate.Height ?? 0,
+            Fps: candidate.Framerate ?? 0,
+            candidate.Bitrate));
     }
 
     private static MuxedStreamInfo? SelectBestMuxedStream(
@@ -270,74 +196,27 @@ public static class YouTubeStreamSelector
         PreferredVideoCodec preferredCodec)
     {
         var defaultOnly = muxedStreams.Where(static stream => stream.IsDefault).ToList();
-
-        var candidates = defaultOnly.Count > 0 ? defaultOnly : muxedStreams;
-        return SelectBestVideoStream(candidates, maxHeight, allowRelaxation, preferredCodec);
+        return SelectBestVideoStream(defaultOnly.Count > 0 ? defaultOnly : muxedStreams, maxHeight, allowRelaxation,
+            preferredCodec);
     }
 
-    private static AudioStreamInfo? SelectBestAudioStream(List<AudioStreamInfo> audioStreams)
-    {
-        AudioStreamInfo? best = null;
-        var bestIsDefault = -1;
-        var bestIsItag251 = -1;
-        var bestIsOpus = -1;
-        var bestBitrate = long.MinValue;
-
-        foreach (var candidate in audioStreams)
+    private static AudioStreamInfo? SelectBestAudioStream(List<AudioStreamInfo> audioStreams) =>
+        audioStreams.MaxBy(static candidate =>
         {
-            var isDefault = candidate.IsDefault ? 1 : 0;
-            var isItag251 = candidate.Itag == 251 ? 1 : 0;
             var codecText = candidate.AudioCodec ?? candidate.Codecs;
-            var isOpus = !string.IsNullOrWhiteSpace(codecText) &&
-                         codecText.Contains("opus", StringComparison.OrdinalIgnoreCase)
-                ? 1
-                : 0;
-            var bitrate = candidate.Bitrate;
+            return (
+                IsDefault: candidate.IsDefault ? 1 : 0,
+                IsItag251: candidate.Itag == 251 ? 1 : 0,
+                IsOpus: !string.IsNullOrWhiteSpace(codecText) &&
+                        codecText.Contains("opus", StringComparison.OrdinalIgnoreCase)
+                    ? 1
+                    : 0,
+                candidate.Bitrate);
+        });
 
-            if (best is null ||
-                isDefault > bestIsDefault ||
-                (isDefault == bestIsDefault && (isItag251 > bestIsItag251 ||
-                                                (isItag251 == bestIsItag251 && (isOpus > bestIsOpus ||
-                                                    (isOpus == bestIsOpus &&
-                                                     bitrate > bestBitrate))))))
-            {
-                best = candidate;
-                bestIsDefault = isDefault;
-                bestIsItag251 = isItag251;
-                bestIsOpus = isOpus;
-                bestBitrate = bitrate;
-            }
-        }
+    private static DateTimeOffset? GetStreamExpiry(string? url, DateTimeOffset? manifestExpiry) =>
+        YouTubeMediaExpiryParser.TryExtractExpiry(url) ?? manifestExpiry;
 
-        return best;
-    }
-
-    private static bool MatchesCodec(string? videoCodec, PreferredVideoCodec preferred)
-    {
-        if (string.IsNullOrWhiteSpace(videoCodec) || preferred == PreferredVideoCodec.Any)
-            return false;
-
-        return preferred switch
-        {
-            PreferredVideoCodec.Av1 => videoCodec.StartsWith("av01", StringComparison.OrdinalIgnoreCase) ||
-                                       videoCodec.StartsWith("av1", StringComparison.OrdinalIgnoreCase),
-            PreferredVideoCodec.Vp9 => videoCodec.StartsWith("vp9", StringComparison.OrdinalIgnoreCase) ||
-                                       videoCodec.StartsWith("vp09", StringComparison.OrdinalIgnoreCase),
-            PreferredVideoCodec.H264 => videoCodec.StartsWith("avc1", StringComparison.OrdinalIgnoreCase) ||
-                                        videoCodec.StartsWith("h264", StringComparison.OrdinalIgnoreCase),
-            _ => false
-        };
-    }
-
-    private static DateTimeOffset? GetStreamExpiry(string? url, DateTimeOffset? manifestExpiry)
-    {
-        return YouTubeMediaExpiryParser.TryExtractExpiry(url) ?? manifestExpiry;
-    }
-
-    private static DateTimeOffset? MinExpiry(DateTimeOffset? a, DateTimeOffset? b)
-    {
-        if (a is null) return b;
-        if (b is null) return a;
-        return a < b ? a : b;
-    }
+    private static DateTimeOffset? MinExpiry(DateTimeOffset? a, DateTimeOffset? b) =>
+        a is null ? b : b is null ? a : a < b ? a : b;
 }

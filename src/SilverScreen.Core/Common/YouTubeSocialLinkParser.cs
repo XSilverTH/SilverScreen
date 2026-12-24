@@ -88,14 +88,7 @@ public static class YouTubeSocialLinkParser
     public static bool TryParse(string? url, [NotNullWhen(true)] out SocialLinkChip? chip)
     {
         chip = null;
-        if (string.IsNullOrWhiteSpace(url))
-            return false;
-
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return false;
-
-        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
-            !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        if (!YouTubeUrlParser.TryCreateHttpUri(url, out var uri))
             return false;
 
         var host = NormalizeHost(uri.Host);
@@ -103,58 +96,37 @@ public static class YouTubeSocialLinkParser
         if (segments.Length == 0)
             return false;
 
-        var display = host switch
+        (SocialPlatform Platform, string? Display)? match = host switch
         {
-            "youtube.com" or "m.youtube.com" or "music.youtube.com" => ParseYouTube(segments),
-            "x.com" or "twitter.com" or "mobile.twitter.com" => ParseSingleSegment(segments, XTwitterReserved),
-            "twitch.tv" or "m.twitch.tv" => ParseSingleSegment(segments, TwitchReserved),
-            "instagram.com" => ParseSingleSegment(segments, InstagramReserved),
-            "tiktok.com" or "m.tiktok.com" => ParseTikTok(segments),
-            "discord.gg" => segments.Length == 1 ? segments[0] : null,
-            "discord.com" or "discordapp.com" => ParseDiscordInvite(segments),
-            "github.com" => ParseGitHub(segments),
-            "reddit.com" or "old.reddit.com" or "new.reddit.com" => ParseReddit(segments),
-            "bsky.app" => ParseBluesky(segments),
-            "threads.net" or "threads.com" => ParseAtHandle(segments),
-            "facebook.com" or "fb.com" => ParseSingleSegment(segments, FacebookReserved),
-            "patreon.com" => ParsePatreon(segments),
-            "ko-fi.com" => ParseSingleSegment(segments, KoFiReserved),
-            "kick.com" => ParseSingleSegment(segments, KickReserved),
+            "youtube.com" or "m.youtube.com" or "music.youtube.com" => (SocialPlatform.YouTube, ParseYouTube(segments)),
+            "x.com" or "twitter.com" or "mobile.twitter.com" => (SocialPlatform.XTwitter, ParseSingleSegment(segments, XTwitterReserved)),
+            "twitch.tv" or "m.twitch.tv" => (SocialPlatform.Twitch, ParseSingleSegment(segments, TwitchReserved)),
+            "instagram.com" => (SocialPlatform.Instagram, ParseSingleSegment(segments, InstagramReserved)),
+            "tiktok.com" or "m.tiktok.com" => (SocialPlatform.TikTok, ParseAtHandle(segments)),
+            "discord.gg" => (SocialPlatform.Discord, segments.Length == 1 ? segments[0] : null),
+            "discord.com" or "discordapp.com" => (SocialPlatform.Discord, ParseDiscordInvite(segments)),
+            "github.com" => (SocialPlatform.GitHub, ParseGitHub(segments)),
+            "reddit.com" or "old.reddit.com" or "new.reddit.com" => (SocialPlatform.Reddit, ParseReddit(segments)),
+            "bsky.app" => (SocialPlatform.Bluesky, ParseBluesky(segments)),
+            "threads.net" or "threads.com" => (SocialPlatform.Threads, ParseAtHandle(segments)),
+            "facebook.com" or "fb.com" => (SocialPlatform.Facebook, ParseSingleSegment(segments, FacebookReserved)),
+            "patreon.com" => (SocialPlatform.Patreon, ParsePatreon(segments)),
+            "ko-fi.com" => (SocialPlatform.KoFi, ParseSingleSegment(segments, KoFiReserved)),
+            "kick.com" => (SocialPlatform.Kick, ParseSingleSegment(segments, KickReserved)),
             _ => null
         };
 
-        if (string.IsNullOrWhiteSpace(display))
+        if (match is not { Display: { } display } || string.IsNullOrWhiteSpace(display))
             return false;
 
-        var platform = host switch
-        {
-            "youtube.com" or "m.youtube.com" or "music.youtube.com" => SocialPlatform.YouTube,
-            "x.com" or "twitter.com" or "mobile.twitter.com" => SocialPlatform.XTwitter,
-            "twitch.tv" or "m.twitch.tv" => SocialPlatform.Twitch,
-            "instagram.com" => SocialPlatform.Instagram,
-            "tiktok.com" or "m.tiktok.com" => SocialPlatform.TikTok,
-            "discord.gg" or "discord.com" or "discordapp.com" => SocialPlatform.Discord,
-            "github.com" => SocialPlatform.GitHub,
-            "reddit.com" or "old.reddit.com" or "new.reddit.com" => SocialPlatform.Reddit,
-            "bsky.app" => SocialPlatform.Bluesky,
-            "threads.net" or "threads.com" => SocialPlatform.Threads,
-            "facebook.com" or "fb.com" => SocialPlatform.Facebook,
-            "patreon.com" => SocialPlatform.Patreon,
-            "ko-fi.com" => SocialPlatform.KoFi,
-            "kick.com" => SocialPlatform.Kick,
-            _ => throw new InvalidOperationException()
-        };
-
-        chip = new SocialLinkChip(platform, Uri.UnescapeDataString(display), url);
+        chip = new SocialLinkChip(match.Value.Platform, Uri.UnescapeDataString(display), url!);
         return true;
     }
 
-    private static string NormalizeHost(string host)
-    {
-        return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+    private static string NormalizeHost(string host) =>
+        host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
             ? host[4..].ToLowerInvariant()
             : host.ToLowerInvariant();
-    }
 
     private static string[] GetPathSegments(Uri uri)
     {
@@ -175,48 +147,21 @@ public static class YouTubeSocialLinkParser
         return null;
     }
 
-    private static string? ParseSingleSegment(string[] segments, HashSet<string> reserved)
+    private static string? ParseSingleSegment(string[] segments, HashSet<string> reserved) =>
+        segments.Length == 1 && !reserved.Contains(segments[0]) ? segments[0] : null;
+
+    private static string? ParseAtHandle(string[] segments) =>
+        segments.Length == 1 && segments[0].StartsWith('@') && segments[0].Length > 1 ? segments[0] : null;
+
+    private static string? ParseDiscordInvite(string[] segments) =>
+        segments.Length == 2 && segments[0].Equals("invite", StringComparison.OrdinalIgnoreCase) ? segments[1] : null;
+
+    private static string? ParseGitHub(string[] segments) => segments.Length switch
     {
-        if (segments.Length != 1)
-            return null;
-
-        var value = segments[0];
-        return reserved.Contains(value) ? null : value;
-    }
-
-    private static string? ParseTikTok(string[] segments)
-    {
-        if (segments.Length == 1 && segments[0].StartsWith('@') && segments[0].Length > 1)
-            return segments[0];
-
-        return null;
-    }
-
-    private static string? ParseAtHandle(string[] segments)
-    {
-        if (segments.Length == 1 && segments[0].StartsWith('@') && segments[0].Length > 1)
-            return segments[0];
-
-        return null;
-    }
-
-    private static string? ParseDiscordInvite(string[] segments)
-    {
-        if (segments.Length == 2 && segments[0].Equals("invite", StringComparison.OrdinalIgnoreCase))
-            return segments[1];
-
-        return null;
-    }
-
-    private static string? ParseGitHub(string[] segments)
-    {
-        return segments.Length switch
-        {
-            1 when !GitHubReserved.Contains(segments[0]) => segments[0],
-            2 when !GitHubReserved.Contains(segments[0]) => $"{segments[0]}/{segments[1]}",
-            _ => null
-        };
-    }
+        1 when !GitHubReserved.Contains(segments[0]) => segments[0],
+        2 when !GitHubReserved.Contains(segments[0]) => $"{segments[0]}/{segments[1]}",
+        _ => null
+    };
 
     private static string? ParseReddit(string[] segments)
     {
@@ -233,21 +178,13 @@ public static class YouTubeSocialLinkParser
         return null;
     }
 
-    private static string? ParseBluesky(string[] segments)
-    {
-        if (segments.Length == 2 && segments[0].Equals("profile", StringComparison.OrdinalIgnoreCase))
-            return segments[1];
+    private static string? ParseBluesky(string[] segments) =>
+        segments.Length == 2 && segments[0].Equals("profile", StringComparison.OrdinalIgnoreCase) ? segments[1] : null;
 
-        return null;
-    }
-
-    private static string? ParsePatreon(string[] segments)
+    private static string? ParsePatreon(string[] segments) => segments.Length switch
     {
-        return segments.Length switch
-        {
-            1 when !PatreonReserved.Contains(segments[0]) => segments[0],
-            2 when segments[0].Equals("c", StringComparison.OrdinalIgnoreCase) => segments[1],
-            _ => null
-        };
-    }
+        1 when !PatreonReserved.Contains(segments[0]) => segments[0],
+        2 when segments[0].Equals("c", StringComparison.OrdinalIgnoreCase) => segments[1],
+        _ => null
+    };
 }

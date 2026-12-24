@@ -69,18 +69,8 @@ public sealed partial class VideoCardThumbnailView(
     {
         try
         {
-            var localThumbPath = library?.TryGetThumbnailPath(video.Id);
-            if (string.IsNullOrWhiteSpace(localThumbPath))
-            {
-                var result = await thumbnails.GetThumbnailAsync(video, ct).ConfigureAwait(false);
-                if (result is null)
-                    return null;
-                localThumbPath = result.LocalPath;
-            }
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                localThumbPath, CardWidth, ThumbnailHeight, ct).ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
+            return await ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
+                thumbnails, video, CardWidth, ThumbnailHeight, library, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

@@ -142,27 +142,9 @@ public sealed partial class PostCardView(
     {
         try
         {
-            var result = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            if (result is null)
-            {
-                ViewAsync.Post(() =>
-                {
-                    if (!IsRetired && !ct.IsCancellationRequested)
-                        PostAvatarStack.VisibleChildName = MediaStackState.Fallback;
-                });
-                return;
-            }
-
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
+            var texture = await ImagePixbufLoader
+                .LoadTextureAsync(thumbnails, avatarUrl, AvatarSize, AvatarSize, ct)
                 .ConfigureAwait(false);
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
             ViewAsync.Post(() =>
             {
                 if (IsRetired || ct.IsCancellationRequested)
@@ -501,160 +483,100 @@ public sealed partial class PostCardView(
         bool isMutating,
         CancellationToken ct)
     {
-        var container = Box.New(Orientation.Vertical, 8);
-        container.Hexpand = true;
-        container.AddCssClass("post-poll-box");
-
         var showResults = poll.HasVisibleResults;
-
-        foreach (var choice in poll.Choices.AsSpan())
+        var choices = new ChoiceRowDescriptor[poll.Choices.Count];
+        for (var i = 0; i < poll.Choices.Count; i++)
         {
-            var capturedChoice = choice;
-            var button = Button.New();
-            button.Hexpand = true;
-            button.Overflow = Overflow.Hidden;
-            button.Sensitive = !isMutating;
-            button.AddCssClass("post-poll-option");
-            if (choice.IsSelected)
-                button.AddCssClass("post-poll-selected");
-
-            var overlay = Overlay.New();
-            overlay.Hexpand = true;
-
-            var fraction = showResults && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0;
-            var fillKind = choice.IsSelected ? PollFillKind.Selected : PollFillKind.Neutral;
-            var fillBar = CreatePollFillArea(fraction, fillKind);
-            overlay.SetChild(fillBar);
-
-            var content = Box.New(Orientation.Horizontal, 10);
-            content.Hexpand = true;
-            content.Valign = Align.Center;
-            content.AddCssClass("post-poll-option-content");
-
-            if (poll.IsImagePoll && !string.IsNullOrWhiteSpace(choice.ImageUrl))
-            {
-                var thumbStack = CreateSmallImageStack(choice.ImageUrl, PollThumbSize, PollThumbSize,
-                    "post-poll-image-thumb", ct);
-                content.Append(thumbStack);
-            }
-
-            var textLabel = Label.New(choice.Text);
-            textLabel.Xalign = 0;
-            textLabel.Hexpand = true;
-            textLabel.Wrap = true;
-            textLabel.WrapMode = WrapMode.WordChar;
-            textLabel.AddCssClass("post-poll-choice-label");
-            content.Append(textLabel);
-
-            if (choice.IsSelected)
-            {
-                var checkIcon = Image.NewFromIconName("object-select-symbolic");
-                checkIcon.PixelSize = 16;
-                checkIcon.Valign = Align.Center;
-                checkIcon.AddCssClass("post-poll-selected-icon");
-                content.Append(checkIcon);
-            }
-
-            if (showResults)
-            {
-                var pct = PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage);
-                if (!string.IsNullOrEmpty(pct))
+            var choice = poll.Choices[i];
+            choices[i] = new ChoiceRowDescriptor(
+                Text: choice.Text,
+                ImageUrl: poll.IsImagePoll ? choice.ImageUrl : null,
+                Sensitive: !isMutating,
+                ButtonCssClass: choice.IsSelected ? "post-poll-selected" : null,
+                FillKind: choice.IsSelected ? PollFillKind.Selected : PollFillKind.Neutral,
+                FillFraction: showResults && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
+                IconName: choice.IsSelected ? "object-select-symbolic" : null,
+                IconCssClass: choice.IsSelected ? "post-poll-selected-icon" : null,
+                PercentageText: showResults ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
+                OnClick: () =>
                 {
-                    var pctLabel = Label.New(pct);
-                    pctLabel.Valign = Align.Center;
-                    pctLabel.AddCssClass("caption");
-                    pctLabel.AddCssClass("post-poll-percent");
-                    content.Append(pctLabel);
-                }
-            }
-
-            overlay.AddOverlay(content);
-            overlay.SetMeasureOverlay(content, true);
-            button.SetChild(overlay);
-
-            SignalHandler<Button> onClicked = (_, _) =>
-            {
-                if (capturedChoice.IsSelected)
-                    interactions.UnvotePollAsync(postId).FireAndForget(Logger);
-                else
-                    interactions.VotePollAsync(postId, capturedChoice.Index).FireAndForget(Logger);
-            };
-            button.OnClicked += onClicked;
-            _attachmentCleanup.Add(() => button.OnClicked -= onClicked);
-
-            container.Append(button);
+                    if (choice.IsSelected)
+                        interactions.UnvotePollAsync(postId).FireAndForget(Logger);
+                    else
+                        interactions.VotePollAsync(postId, choice.Index).FireAndForget(Logger);
+                });
         }
 
-        var footerRow = Box.New(Orientation.Horizontal, 8);
-        footerRow.Valign = Align.Center;
-
-        var votesText = PostFormatting.FormatVotesLine(poll.TotalVotes, poll.TotalVotesText);
-        if (!string.IsNullOrEmpty(votesText))
-        {
-            var votesLabel = Label.New(votesText);
-            votesLabel.Xalign = 0;
-            votesLabel.AddCssClass("caption");
-            votesLabel.AddCssClass("dim-label");
-            footerRow.Append(votesLabel);
-        }
-
-        if (isMutating)
-        {
-            var spinner = Spinner.New();
-            spinner.WidthRequest = 14;
-            spinner.HeightRequest = 14;
-            spinner.Valign = Align.Center;
-            footerRow.Append(spinner);
-        }
-
-        if (footerRow.GetFirstChild() is not null)
-            container.Append(footerRow);
-
-        return container;
+        return BuildChoicePollWidget(choices, poll.TotalVotes, poll.TotalVotesText, null, isMutating, ct);
     }
 
     private Widget BuildQuizWidget(string postId, QuizPostAttachment quiz, bool isMutating)
+    {
+        var isAnswered = quiz.IsAnswered;
+        var choices = new ChoiceRowDescriptor[quiz.Choices.Count];
+        for (var i = 0; i < quiz.Choices.Count; i++)
+        {
+            var choice = quiz.Choices[i];
+            var (buttonCss, fillKind, iconName, iconCss) =
+                isAnswered && choice.IsCorrect == true
+                    ? ("post-quiz-correct", PollFillKind.Correct, "emblem-ok-symbolic", "post-quiz-correct-icon")
+                    : choice.IsSelected && choice.IsCorrect == false
+                        ? ("post-quiz-wrong", PollFillKind.Wrong, "window-close-symbolic", "post-quiz-wrong-icon")
+                        : choice.IsSelected
+                            ? ("post-poll-selected", PollFillKind.Selected, (string?)null, (string?)null)
+                            : ((string?)null, PollFillKind.Neutral, (string?)null, (string?)null);
+
+            choices[i] = new ChoiceRowDescriptor(
+                Text: choice.Text,
+                ImageUrl: null,
+                Sensitive: !isMutating && (!isAnswered || choice.CanSelect),
+                ButtonCssClass: buttonCss,
+                FillKind: fillKind,
+                FillFraction: isAnswered && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
+                IconName: iconName,
+                IconCssClass: iconCss,
+                PercentageText: isAnswered ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
+                OnClick: () => interactions.AnswerQuizAsync(postId, choice.Index).FireAndForget(Logger));
+        }
+
+        return BuildChoicePollWidget(choices, quiz.TotalVotes, quiz.TotalVotesText,
+            isAnswered ? quiz.Explanation : null, isMutating, CancellationToken.None);
+    }
+
+    private Widget BuildChoicePollWidget(
+        ChoiceRowDescriptor[] choices,
+        long? totalVotes,
+        string? totalVotesText,
+        string? explanation,
+        bool isMutating,
+        CancellationToken ct)
     {
         var container = Box.New(Orientation.Vertical, 8);
         container.Hexpand = true;
         container.AddCssClass("post-poll-box");
 
-        var isAnswered = quiz.IsAnswered;
-
-        foreach (var choice in quiz.Choices.AsSpan())
+        foreach (var choice in choices)
         {
-            var capturedChoice = choice;
             var button = Button.New();
             button.Hexpand = true;
             button.Overflow = Overflow.Hidden;
-            button.Sensitive = !isMutating && (!isAnswered || choice.CanSelect);
+            button.Sensitive = choice.Sensitive;
             button.AddCssClass("post-poll-option");
-
-            if (isAnswered && choice.IsCorrect == true)
-                button.AddCssClass("post-quiz-correct");
-            else if (choice.IsSelected && choice.IsCorrect == false)
-                button.AddCssClass("post-quiz-wrong");
-            else if (choice.IsSelected)
-                button.AddCssClass("post-poll-selected");
+            if (choice.ButtonCssClass is not null)
+                button.AddCssClass(choice.ButtonCssClass);
 
             var overlay = Overlay.New();
             overlay.Hexpand = true;
-
-            var fraction = isAnswered && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0;
-            var fillKind = isAnswered && choice.IsCorrect == true
-                ? PollFillKind.Correct
-                : choice.IsSelected && choice.IsCorrect == false
-                    ? PollFillKind.Wrong
-                    : choice.IsSelected
-                        ? PollFillKind.Selected
-                        : PollFillKind.Neutral;
-            var fillBar = CreatePollFillArea(fraction, fillKind);
-            overlay.SetChild(fillBar);
+            overlay.SetChild(CreatePollFillArea(choice.FillFraction, choice.FillKind));
 
             var content = Box.New(Orientation.Horizontal, 10);
             content.Hexpand = true;
             content.Valign = Align.Center;
             content.AddCssClass("post-poll-option-content");
+
+            if (!string.IsNullOrWhiteSpace(choice.ImageUrl))
+                content.Append(CreateSmallImageStack(choice.ImageUrl, PollThumbSize, PollThumbSize,
+                    "post-poll-image-thumb", ct));
 
             var textLabel = Label.New(choice.Text);
             textLabel.Xalign = 0;
@@ -664,55 +586,41 @@ public sealed partial class PostCardView(
             textLabel.AddCssClass("post-poll-choice-label");
             content.Append(textLabel);
 
-            if (isAnswered && choice.IsCorrect == true)
+            if (choice.IconName is not null)
             {
-                var icon = Image.NewFromIconName("emblem-ok-symbolic");
+                var icon = Image.NewFromIconName(choice.IconName);
                 icon.PixelSize = 16;
                 icon.Valign = Align.Center;
-                icon.AddCssClass("post-quiz-correct-icon");
-                content.Append(icon);
-            }
-            else if (choice.IsSelected && choice.IsCorrect == false)
-            {
-                var icon = Image.NewFromIconName("window-close-symbolic");
-                icon.PixelSize = 16;
-                icon.Valign = Align.Center;
-                icon.AddCssClass("post-quiz-wrong-icon");
+                if (choice.IconCssClass is not null)
+                    icon.AddCssClass(choice.IconCssClass);
                 content.Append(icon);
             }
 
-            if (isAnswered)
+            if (!string.IsNullOrEmpty(choice.PercentageText))
             {
-                var pct = PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage);
-                if (!string.IsNullOrEmpty(pct))
-                {
-                    var pctLabel = Label.New(pct);
-                    pctLabel.Valign = Align.Center;
-                    pctLabel.AddCssClass("caption");
-                    pctLabel.AddCssClass("post-poll-percent");
-                    content.Append(pctLabel);
-                }
+                var pctLabel = Label.New(choice.PercentageText);
+                pctLabel.Valign = Align.Center;
+                pctLabel.AddCssClass("caption");
+                pctLabel.AddCssClass("post-poll-percent");
+                content.Append(pctLabel);
             }
 
             overlay.AddOverlay(content);
             overlay.SetMeasureOverlay(content, true);
             button.SetChild(overlay);
 
-            SignalHandler<Button> onClicked = (_, _) =>
-            {
-                interactions.AnswerQuizAsync(postId, capturedChoice.Index).FireAndForget(Logger);
-            };
-            button.OnClicked += onClicked;
-            _attachmentCleanup.Add(() => button.OnClicked -= onClicked);
+            var onClick = choice.OnClick;
+            SignalHandler<Button> handler = (_, _) => onClick();
+            button.OnClicked += handler;
+            _attachmentCleanup.Add(() => button.OnClicked -= handler);
 
             container.Append(button);
         }
 
-        if (isAnswered && quiz.Explanation is { } explanation && !string.IsNullOrWhiteSpace(explanation))
+        if (!string.IsNullOrWhiteSpace(explanation))
         {
             var explanationBox = Box.New(Orientation.Vertical, 4);
             explanationBox.AddCssClass("post-quiz-explanation");
-
             var heading = Label.New("Explanation");
             heading.Xalign = 0;
             heading.AddCssClass("caption-heading");
@@ -725,14 +633,12 @@ public sealed partial class PostCardView(
             body.AddCssClass("caption");
             body.AddCssClass("dim-label");
             explanationBox.Append(body);
-
             container.Append(explanationBox);
         }
 
         var footerRow = Box.New(Orientation.Horizontal, 8);
         footerRow.Valign = Align.Center;
-
-        var votesText = PostFormatting.FormatVotesLine(quiz.TotalVotes, quiz.TotalVotesText);
+        var votesText = PostFormatting.FormatVotesLine(totalVotes, totalVotesText);
         if (!string.IsNullOrEmpty(votesText))
         {
             var votesLabel = Label.New(votesText);
@@ -756,6 +662,18 @@ public sealed partial class PostCardView(
 
         return container;
     }
+
+    private readonly record struct ChoiceRowDescriptor(
+        string Text,
+        string? ImageUrl,
+        bool Sensitive,
+        string? ButtonCssClass,
+        PollFillKind FillKind,
+        double FillFraction,
+        string? IconName,
+        string? IconCssClass,
+        string? PercentageText,
+        Action OnClick);
 
     private enum PollFillKind
     {
@@ -815,40 +733,37 @@ public sealed partial class PostCardView(
         cr.Fill();
     }
 
-    private Widget BuildEmbeddedVideoWidget(VideoSummary video, CancellationToken ct)
+    private Widget BuildEmbeddedMediaCard(
+        string? thumbnailUrl,
+        Widget? badgeOverlay,
+        string title,
+        string? subtitle,
+        string tooltip,
+        CancellationToken ct)
     {
         var card = Box.New(Orientation.Horizontal, 0);
         card.Hexpand = true;
         card.Overflow = Overflow.Hidden;
         card.AddCssClass("post-embedded-card");
-        card.TooltipText = VideoCardFormatting.FormatCardTooltip(video);
+        card.TooltipText = tooltip;
 
         var thumbOverlay = Overlay.New();
         thumbOverlay.WidthRequest = EmbeddedThumbWidth;
         thumbOverlay.HeightRequest = EmbeddedThumbHeight;
         thumbOverlay.Overflow = Overflow.Hidden;
         thumbOverlay.AddCssClass("post-embedded-thumb");
+        thumbOverlay.SetChild(CreateSmallImageStack(
+            thumbnailUrl, EmbeddedThumbWidth, EmbeddedThumbHeight, null, ct, ContentFit.Cover));
 
-        var thumbStack = CreateSmallImageStack(
-            video.ThumbnailUrl,
-            EmbeddedThumbWidth,
-            EmbeddedThumbHeight,
-            null,
-            ct,
-            ContentFit.Cover);
-        thumbOverlay.SetChild(thumbStack);
-
-        if (video.Duration > TimeSpan.Zero)
+        if (badgeOverlay is not null)
         {
-            var durationLabel = Label.New(VideoCardFormatting.FormatDuration(video.Duration));
-            durationLabel.Halign = Align.End;
-            durationLabel.Valign = Align.End;
-            durationLabel.MarginEnd = 6;
-            durationLabel.MarginBottom = 6;
-            durationLabel.CanTarget = false;
-            durationLabel.AddCssClass("duration-pill");
-            durationLabel.AddCssClass("caption");
-            thumbOverlay.AddOverlay(durationLabel);
+            badgeOverlay.Halign = Align.End;
+            badgeOverlay.Valign = Align.End;
+            badgeOverlay.MarginEnd = 6;
+            badgeOverlay.MarginBottom = 6;
+            badgeOverlay.CanTarget = false;
+            badgeOverlay.AddCssClass("duration-pill");
+            thumbOverlay.AddOverlay(badgeOverlay);
         }
 
         card.Append(thumbOverlay);
@@ -858,7 +773,7 @@ public sealed partial class PostCardView(
         metaBox.Valign = Align.Center;
         metaBox.AddCssClass("post-embedded-meta");
 
-        var titleLabel = Label.New(video.Title);
+        var titleLabel = Label.New(title);
         titleLabel.Xalign = 0;
         titleLabel.Wrap = true;
         titleLabel.WrapMode = WrapMode.WordChar;
@@ -866,6 +781,29 @@ public sealed partial class PostCardView(
         titleLabel.Ellipsize = EllipsizeMode.End;
         titleLabel.AddCssClass("heading");
         metaBox.Append(titleLabel);
+
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            var subLabel = Label.New(subtitle);
+            subLabel.Xalign = 0;
+            subLabel.Ellipsize = EllipsizeMode.End;
+            subLabel.AddCssClass("caption");
+            subLabel.AddCssClass("dim-label");
+            metaBox.Append(subLabel);
+        }
+
+        card.Append(metaBox);
+        return card;
+    }
+
+    private Widget BuildEmbeddedVideoWidget(VideoSummary video, CancellationToken ct)
+    {
+        Label? durationLabel = null;
+        if (video.Duration > TimeSpan.Zero)
+        {
+            durationLabel = Label.New(VideoCardFormatting.FormatDuration(video.Duration));
+            durationLabel.AddCssClass("caption");
+        }
 
         var metaParts = new List<string>(3);
         if (!string.IsNullOrWhiteSpace(video.DisplayChannelName))
@@ -875,17 +813,10 @@ public sealed partial class PostCardView(
         if (video.PublishedAt is { } pub)
             metaParts.Add(VideoCardFormatting.FormatUploadAge(pub, DateTimeOffset.Now));
 
-        if (metaParts.Count > 0)
-        {
-            var subLabel = Label.New(string.Join(" · ", metaParts));
-            subLabel.Xalign = 0;
-            subLabel.Ellipsize = EllipsizeMode.End;
-            subLabel.AddCssClass("caption");
-            subLabel.AddCssClass("dim-label");
-            metaBox.Append(subLabel);
-        }
-
-        card.Append(metaBox);
+        var card = BuildEmbeddedMediaCard(
+            video.ThumbnailUrl, durationLabel, video.Title,
+            metaParts.Count > 0 ? string.Join(" · ", metaParts) : null,
+            VideoCardFormatting.FormatCardTooltip(video), ct);
 
         var click = GestureClick.New();
         click.Button = 0;
@@ -915,35 +846,7 @@ public sealed partial class PostCardView(
 
     private Widget BuildEmbeddedPlaylistWidget(PlaylistPostAttachment playlist, CancellationToken ct)
     {
-        var card = Box.New(Orientation.Horizontal, 0);
-        card.Hexpand = true;
-        card.Overflow = Overflow.Hidden;
-        card.AddCssClass("post-embedded-card");
-        card.TooltipText = "Open playlist in browser";
-
-        var thumbOverlay = Overlay.New();
-        thumbOverlay.WidthRequest = EmbeddedThumbWidth;
-        thumbOverlay.HeightRequest = EmbeddedThumbHeight;
-        thumbOverlay.Overflow = Overflow.Hidden;
-        thumbOverlay.AddCssClass("post-embedded-thumb");
-
-        var thumbStack = CreateSmallImageStack(
-            playlist.ThumbnailUrl,
-            EmbeddedThumbWidth,
-            EmbeddedThumbHeight,
-            null,
-            ct,
-            ContentFit.Cover);
-        thumbOverlay.SetChild(thumbStack);
-
         var badgeBox = Box.New(Orientation.Horizontal, 4);
-        badgeBox.Halign = Align.End;
-        badgeBox.Valign = Align.End;
-        badgeBox.MarginEnd = 6;
-        badgeBox.MarginBottom = 6;
-        badgeBox.CanTarget = false;
-        badgeBox.AddCssClass("duration-pill");
-
         var badgeIcon = Image.NewFromIconName("view-list-symbolic");
         badgeIcon.PixelSize = 12;
         badgeBox.Append(badgeIcon);
@@ -954,35 +857,12 @@ public sealed partial class PostCardView(
         var badgeLabel = Label.New(badgeText);
         badgeLabel.AddCssClass("caption");
         badgeBox.Append(badgeLabel);
-        thumbOverlay.AddOverlay(badgeBox);
-
-        card.Append(thumbOverlay);
-
-        var metaBox = Box.New(Orientation.Vertical, 4);
-        metaBox.Hexpand = true;
-        metaBox.Valign = Align.Center;
-        metaBox.AddCssClass("post-embedded-meta");
-
-        var titleLabel = Label.New(playlist.Title);
-        titleLabel.Xalign = 0;
-        titleLabel.Wrap = true;
-        titleLabel.WrapMode = WrapMode.WordChar;
-        titleLabel.Lines = 2;
-        titleLabel.Ellipsize = EllipsizeMode.End;
-        titleLabel.AddCssClass("heading");
-        metaBox.Append(titleLabel);
 
         var subtitle = string.IsNullOrWhiteSpace(playlist.AuthorName)
             ? "YouTube Playlist"
             : $"{playlist.AuthorName} · Playlist";
-        var subLabel = Label.New(subtitle);
-        subLabel.Xalign = 0;
-        subLabel.Ellipsize = EllipsizeMode.End;
-        subLabel.AddCssClass("caption");
-        subLabel.AddCssClass("dim-label");
-        metaBox.Append(subLabel);
-
-        card.Append(metaBox);
+        var card = BuildEmbeddedMediaCard(
+            playlist.ThumbnailUrl, badgeBox, playlist.Title, subtitle, "Open playlist in browser", ct);
 
         AttachClickGesture(card, () => LaunchExternalUrlAsync(playlist.Url).FireAndForget(Logger));
         return card;
@@ -1154,135 +1034,17 @@ public sealed partial class PostCardView(
         return stack;
     }
 
-    private async Task LoadAttachmentImageAsync(
+    private Task LoadAttachmentImageAsync(
         string url,
         Stack stack,
         Picture picture,
         int decodeWidth,
         int decodeHeight,
         bool allowAnimation,
-        CancellationToken ct)
-    {
-        try
-        {
-            var cached = await thumbnails.GetThumbnailAsync(url, ct).ConfigureAwait(false);
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            if (cached is null)
-            {
-                ViewAsync.Post(() =>
-                {
-                    if (!IsRetired && !ct.IsCancellationRequested)
-                        stack.VisibleChildName = MediaStackState.Fallback;
-                });
-                return;
-            }
-
-            if (allowAnimation &&
-                (PostFormatting.LooksLikeAnimatedImage(url) ||
-                 cached.LocalPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)))
-            {
-                ViewAsync.Post(() =>
-                    LoadAnimatedAttachmentAsync(cached.LocalPath, stack, picture, decodeWidth, decodeHeight, ct)
-                        .FireAndForget(Logger));
-                return;
-            }
-
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(cached.LocalPath, decodeWidth, decodeHeight, ct)
-                .ConfigureAwait(false);
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-            ViewAsync.Post(() =>
-            {
-                if (IsRetired || ct.IsCancellationRequested)
-                {
-                    texture?.Dispose();
-                    return;
-                }
-
-                if (texture is null)
-                {
-                    stack.VisibleChildName = MediaStackState.Fallback;
-                    return;
-                }
-
-                _attachmentTextures.Add(texture);
-                picture.SetPaintable(texture);
-                stack.VisibleChildName = MediaStackState.Picture;
-            });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to load post attachment image");
-            ViewAsync.Post(() =>
-            {
-                if (!IsRetired && !ct.IsCancellationRequested)
-                    stack.VisibleChildName = MediaStackState.Fallback;
-            });
-        }
-    }
-
-    private async Task LoadAnimatedAttachmentAsync(
-        string localPath,
-        Stack stack,
-        Picture picture,
-        int decodeWidth,
-        int decodeHeight,
-        CancellationToken ct)
-    {
-        if (IsRetired || ct.IsCancellationRequested)
-            return;
-
-        try
-        {
-            var animation = new AnimatedImage(picture);
-            _attachmentAnimations.Add(animation);
-            await animation.LoadAsync(localPath, ct);
-            if (IsRetired || ct.IsCancellationRequested)
-                return;
-
-            stack.VisibleChildName = MediaStackState.Picture;
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Animated post image failed; falling back to static decode");
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(localPath, decodeWidth, decodeHeight, ct)
-                .ConfigureAwait(false);
-            if (IsRetired || ct.IsCancellationRequested)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-            ViewAsync.Post(() =>
-            {
-                if (IsRetired || ct.IsCancellationRequested)
-                {
-                    texture?.Dispose();
-                    return;
-                }
-
-                if (texture is null)
-                {
-                    stack.VisibleChildName = MediaStackState.Fallback;
-                    return;
-                }
-
-                _attachmentTextures.Add(texture);
-                picture.SetPaintable(texture);
-                stack.VisibleChildName = MediaStackState.Picture;
-            });
-        }
-    }
+        CancellationToken ct) =>
+        PostMediaLoader.LoadIntoStackAsync(
+            thumbnails, url, null, stack, picture, decodeWidth, decodeHeight, allowAnimation,
+            () => !IsRetired, ViewAsync.Post, _attachmentTextures.Add, _attachmentAnimations.Add, ct);
 
     private void AttachClickGesture(Widget widget, Action onClick)
     {
@@ -1419,29 +1181,8 @@ public sealed partial class PostCardView(
         }
     }
 
-    private async Task LaunchExternalUrlAsync(string url, CancellationToken ct = default)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            Clipboard.SetText(url);
-            notifications?.ShowToast("Link copied");
-            return;
-        }
-
-        try
-        {
-            await Launcher.LaunchAsync(uri, ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to open external URL from post");
-            Clipboard.SetText(url);
-            notifications?.ShowToast("Link copied");
-        }
-    }
+    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default) =>
+        UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
 
     private void CancelAndReleaseAvatar()
     {

@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
@@ -10,7 +8,6 @@ using YoutubeAPI.Clients;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.ValueTypes;
-using YoutubeAPI.Models.Videos;
 using ApiChannelVideoSort = YoutubeAPI.Models.Enums.ChannelVideoSort;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
 using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
@@ -40,15 +37,14 @@ public sealed class YoutubeApiChannelService(
     private readonly BoundedLruCache<(string ChannelKey, ChannelVideoSort Sort), CachedFirstPage> _firstPageCache =
         new(MaxCachedFirstPages, timeProvider: timeProvider);
 
-    private readonly ConcurrentDictionary<(string ChannelKey, ChannelVideoSort Sort), Lazy<Task<ChannelPage>>>
-        _inFlightFirstPages = new();
+    private readonly SingleflightGroup<(string ChannelKey, ChannelVideoSort Sort), ChannelPage> _inFlightFirstPages =
+        new();
 
     private readonly BoundedLruCache<string, CachedChannelMetadata> _metadataCache =
         new(MaxCachedChannels, StringComparer.Ordinal, timeProvider);
 
     private readonly SemaphoreSlim _subscribedChannelsGate = new(1, 1);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-
     private CachedSubscribedChannels? _subscribedChannelsCache;
 
     public async Task<ChannelPage> GetChannelAsync(
@@ -79,64 +75,18 @@ public sealed class YoutubeApiChannelService(
                     return cachedPage.Page;
                 }
 
-                return await LoadFirstPageCoalescedAsync(
-                    client,
-                    channelReference,
-                    channelKey,
-                    channelUrl,
-                    fallbackName,
-                    sort,
-                    apiSort,
+                return await _inFlightFirstPages.RunAsync(
+                    (channelKey, sort),
+                    () => ExecuteFirstPageAsync(
+                        client, channelReference, channelKey, channelUrl, fallbackName, apiSort, (channelKey, sort)),
                     cancellationToken).ConfigureAwait(false);
             }
 
             var videosPage = await client.Channels.GetVideosPageAsync(continuation, cancellationToken)
                 .ConfigureAwait(false);
-            return BuildChannelPage(
-                channelUrl,
-                fallbackName,
-                null,
-                null,
-                null,
-                apiSort,
-                videosPage);
+            return BuildChannelPage(channelUrl, fallbackName, null, null, null, apiSort, videosPage);
         }
-        catch (FormatException exception)
-        {
-            Logger.Warning(exception, "Invalid YouTube channel or continuation reference");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (ArgumentException exception)
-        {
-            Logger.Warning(exception, "Invalid YouTube channel reference");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (AuthenticationRequiredException exception)
-        {
-            Logger.Warning(exception, "YouTube channel request requires authentication");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (AuthenticationExpiredException exception)
-        {
-            Logger.Warning(exception, "YouTube channel authentication expired");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (PermissionDeniedException exception)
-        {
-            Logger.Warning(exception, "YouTube denied channel request");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (ResourceNotFoundException exception)
-        {
-            Logger.Warning(exception, "YouTube channel was not found");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (RateLimitedException exception)
-        {
-            Logger.Warning(exception, "YouTube channel request was rate limited");
-            return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
-        }
-        catch (YouTubeException exception)
+        catch (Exception exception) when (exception is YouTubeException or FormatException or ArgumentException)
         {
             Logger.Warning(exception, "YouTube channel request failed");
             return ChannelPage.Failed(channelUrl, fallbackName, sort, "Could not load channel.");
@@ -145,17 +95,13 @@ public sealed class YoutubeApiChannelService(
 
     public Task<ChannelSubscriptionResult> SubscribeAsync(
         string channelIdOrUrl,
-        CancellationToken cancellationToken = default)
-    {
-        return SetSubscriptionAsync(channelIdOrUrl, true, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        SetSubscriptionAsync(channelIdOrUrl, true, cancellationToken);
 
     public Task<ChannelSubscriptionResult> UnsubscribeAsync(
         string channelIdOrUrl,
-        CancellationToken cancellationToken = default)
-    {
-        return SetSubscriptionAsync(channelIdOrUrl, false, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        SetSubscriptionAsync(channelIdOrUrl, false, cancellationToken);
 
     private async Task<ChannelSubscriptionResult> SetSubscriptionAsync(
         string channelIdOrUrl,
@@ -172,10 +118,7 @@ public sealed class YoutubeApiChannelService(
         {
             var client = _clientProvider.GetAuthenticatedClient();
             var resolvedChannelId = await MutateSubscriptionAsync(
-                client.Channels,
-                channelIdOrUrl,
-                subscribe,
-                cancellationToken).ConfigureAwait(false);
+                client.Channels, channelIdOrUrl, subscribe, cancellationToken).ConfigureAwait(false);
 
             UpdateSubscribedChannelsCache(client, resolvedChannelId.Value, subscribe);
             if (_metadataCache.TryGetValue(resolvedChannelId.Value, out var existingMetadata) &&
@@ -190,8 +133,7 @@ public sealed class YoutubeApiChannelService(
         {
             throw;
         }
-        catch (Exception exception) when (exception is AuthenticationRequiredException or AuthenticationExpiredException
-                                              or PermissionDeniedException)
+        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
         {
             Logger.Warning(exception, "YouTube authentication rejected while updating channel subscription");
             return new ChannelSubscriptionResult(false, !subscribe,
@@ -213,9 +155,8 @@ public sealed class YoutubeApiChannelService(
     {
         var resolvedChannelId = ChannelId.TryParse(channelIdOrUrl, out var parsedId)
             ? parsedId
-            : (await channels.GetAsync(
-                ChannelReference.Parse(channelIdOrUrl),
-                cancellationToken).ConfigureAwait(false)).Id;
+            : (await channels.GetAsync(ChannelReference.Parse(channelIdOrUrl), cancellationToken)
+                .ConfigureAwait(false)).Id;
         var canonicalReference = ChannelReference.FromId(resolvedChannelId);
 
         if (subscribe)
@@ -226,37 +167,6 @@ public sealed class YoutubeApiChannelService(
         return resolvedChannelId;
     }
 
-    private async Task<ChannelPage> LoadFirstPageCoalescedAsync(
-        YouTubeClient client,
-        ChannelReference channelReference,
-        string channelKey,
-        string channelUrl,
-        string fallbackName,
-        ChannelVideoSort sort,
-        ApiChannelVideoSort apiSort,
-        CancellationToken cancellationToken)
-    {
-        var flightKey = (channelKey, sort);
-        var lazy = _inFlightFirstPages.GetOrAdd(flightKey, _ =>
-        {
-            var box = new StrongBox<Lazy<Task<ChannelPage>>>();
-            box.Value = new Lazy<Task<ChannelPage>>(
-                () => ExecuteFirstPageAsync(
-                    client,
-                    channelReference,
-                    channelKey,
-                    channelUrl,
-                    fallbackName,
-                    apiSort,
-                    flightKey,
-                    box.Value!),
-                LazyThreadSafetyMode.ExecutionAndPublication);
-            return box.Value;
-        });
-
-        return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     private async Task<ChannelPage> ExecuteFirstPageAsync(
         YouTubeClient client,
         ChannelReference channelReference,
@@ -264,97 +174,61 @@ public sealed class YoutubeApiChannelService(
         string channelUrl,
         string fallbackName,
         ApiChannelVideoSort apiSort,
-        (string ChannelKey, ChannelVideoSort Sort) flightKey,
-        Lazy<Task<ChannelPage>> self)
+        (string ChannelKey, ChannelVideoSort Sort) flightKey)
     {
-        try
+        if (_firstPageCache.TryGetValue(flightKey, out var cachedPage) &&
+            ReferenceEquals(cachedPage.Client, client))
+            return cachedPage.Page;
+
+        // Fetch the videos tab first: YoutubeAPI populates its internal channel metadata cache
+        // from the same browse response header, making Channels.GetAsync a zero-latency hit.
+        var videosPage = await client.Channels
+            .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        if (!_metadataCache.TryGetValue(channelKey, out var metadata) || !ReferenceEquals(metadata.Client, client))
         {
-            if (_firstPageCache.TryGetValue(flightKey, out var cachedPage) &&
-                ReferenceEquals(cachedPage.Client, client))
-                return cachedPage.Page;
+            var apiMetadata = await client.Channels
+                .GetAsync(channelReference, CancellationToken.None)
+                .ConfigureAwait(false);
 
-            if (!_metadataCache.TryGetValue(channelKey, out var metadata) ||
-                !ReferenceEquals(metadata.Client, client))
-            {
-                // Fetch the videos tab first: YoutubeAPI populates its internal channel metadata cache
-                // from the same browse response header, making the subsequent Channels.GetAsync call
-                // a zero-latency cache hit instead of a duplicate browse round-trip.
-                var videosPage = await client.Channels
-                    .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None)
-                    .ConfigureAwait(false);
-                var apiMetadata = await client.Channels
-                    .GetAsync(channelReference, CancellationToken.None)
-                    .ConfigureAwait(false);
+            var subscribed = apiMetadata.IsSubscribed ??
+                             (await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false))
+                             ?.Contains(apiMetadata.Id.Value);
 
-                var isSubscribed = apiMetadata.IsSubscribed;
-                if (isSubscribed is null)
-                {
-                    var subscribedChannelIds = await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false);
-                    isSubscribed = subscribedChannelIds?.Contains(apiMetadata.Id.Value);
-                }
-
-                metadata = new CachedChannelMetadata(
-                    client,
-                    apiMetadata.Id.Value,
-                    apiMetadata.Title,
-                    string.IsNullOrWhiteSpace(apiMetadata.Description) ? null : apiMetadata.Description,
-                    ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Thumbnails),
-                    apiMetadata.SubscriberCount,
-                    isSubscribed,
-                    ThumbnailResolutionSelector.SelectBannerThumbnail(apiMetadata.Banners),
-                    string.IsNullOrWhiteSpace(apiMetadata.Handle) ? null : apiMetadata.Handle);
-                _metadataCache.Set(channelKey, metadata, MetadataCacheTtl);
-                if (!string.Equals(channelKey, metadata.ChannelId, StringComparison.Ordinal))
-                    _metadataCache.Set(metadata.ChannelId, metadata, MetadataCacheTtl);
-
-                var page = BuildChannelPage(
-                    channelUrl,
-                    string.IsNullOrWhiteSpace(metadata.Title) ? fallbackName : metadata.Title,
-                    metadata.Description,
-                    metadata.AvatarUrl,
-                    metadata.SubscriberCount,
-                    apiSort,
-                    videosPage,
-                    metadata.ChannelId,
-                    isSubscribed,
-                    metadata.BannerUrl,
-                    metadata.Handle);
-                _firstPageCache.Set(flightKey, new CachedFirstPage(client, page), FirstPageCacheTtl);
-                return page;
-            }
-            else
-            {
-                var videosPage = await client.Channels
-                    .GetVideosPageAsync(channelReference, apiSort, CancellationToken.None)
-                    .ConfigureAwait(false);
-                var isSubscribed = metadata.IsSubscribed;
-                if (isSubscribed is null)
-                {
-                    var subscribedChannelIds = await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false);
-                    isSubscribed = subscribedChannelIds?.Contains(metadata.ChannelId);
-                }
-
-                var page = BuildChannelPage(
-                    channelUrl,
-                    string.IsNullOrWhiteSpace(metadata.Title) ? fallbackName : metadata.Title,
-                    metadata.Description,
-                    metadata.AvatarUrl,
-                    metadata.SubscriberCount,
-                    apiSort,
-                    videosPage,
-                    metadata.ChannelId,
-                    isSubscribed,
-                    metadata.BannerUrl,
-                    metadata.Handle);
-                _firstPageCache.Set(flightKey, new CachedFirstPage(client, page), FirstPageCacheTtl);
-                return page;
-            }
+            metadata = new CachedChannelMetadata(
+                client,
+                apiMetadata.Id.Value,
+                apiMetadata.Title,
+                string.IsNullOrWhiteSpace(apiMetadata.Description) ? null : apiMetadata.Description,
+                ThumbnailResolutionSelector.SelectAvatarThumbnail(apiMetadata.Thumbnails),
+                apiMetadata.SubscriberCount,
+                subscribed,
+                ThumbnailResolutionSelector.SelectBannerThumbnail(apiMetadata.Banners),
+                string.IsNullOrWhiteSpace(apiMetadata.Handle) ? null : apiMetadata.Handle);
+            _metadataCache.Set(channelKey, metadata, MetadataCacheTtl);
+            if (!string.Equals(channelKey, metadata.ChannelId, StringComparison.Ordinal))
+                _metadataCache.Set(metadata.ChannelId, metadata, MetadataCacheTtl);
         }
-        finally
-        {
-            _inFlightFirstPages.TryRemove(
-                new KeyValuePair<(string ChannelKey, ChannelVideoSort Sort), Lazy<Task<ChannelPage>>>(flightKey, self));
-        }
+
+        var isSubscribed = metadata.IsSubscribed ??
+                           (await GetSubscribedChannelIdsAsync(client).ConfigureAwait(false))
+                           ?.Contains(metadata.ChannelId);
+
+        var page = BuildChannelPage(
+            channelUrl,
+            string.IsNullOrWhiteSpace(metadata.Title) ? fallbackName : metadata.Title,
+            metadata.Description,
+            metadata.AvatarUrl,
+            metadata.SubscriberCount,
+            apiSort,
+            videosPage,
+            metadata.ChannelId,
+            isSubscribed,
+            metadata.BannerUrl,
+            metadata.Handle);
+        _firstPageCache.Set(flightKey, new CachedFirstPage(client, page), FirstPageCacheTtl);
+        return page;
     }
 
     private async Task<HashSet<string>?> GetSubscribedChannelIdsAsync(YouTubeClient client)
@@ -382,31 +256,22 @@ public sealed class YoutubeApiChannelService(
                 ids.Add(item.Id.Value);
 
             var next = page.Next;
-            var pageCount = 1;
-            while (next is not null && pageCount < MaxSubscribedChannelPages)
+            for (var pageCount = 1; next is not null && pageCount < MaxSubscribedChannelPages; pageCount++)
             {
                 page = await client.Account.GetSubscribedChannelsPageAsync(next, CancellationToken.None)
                     .ConfigureAwait(false);
                 foreach (var item in page.Items)
                     ids.Add(item.Id.Value);
                 next = page.Next;
-                pageCount++;
             }
 
             _subscribedChannelsCache = new CachedSubscribedChannels(
-                client,
-                ids,
-                _timeProvider.GetUtcNow() + SubscribedChannelsCacheTtl);
+                client, ids, _timeProvider.GetUtcNow() + SubscribedChannelsCacheTtl);
             return ids;
-        }
-        catch (Exception exception) when (exception is YouTubeException or OperationCanceledException)
-        {
-            Logger.Debug(exception, "Could not determine channel subscription status");
-            return null;
         }
         catch (Exception exception)
         {
-            Logger.Debug(exception, "Unexpected error checking channel subscription status");
+            Logger.Debug(exception, "Could not determine channel subscription status");
             return null;
         }
         finally
@@ -444,12 +309,14 @@ public sealed class YoutubeApiChannelService(
         string? handle = null)
     {
         var videos = videosPage.Items
-            .Where(video => !video.IsShort)
-            .DistinctBy(video => video.Id)
-            .Select(video => MapVideo(video, channelName, video.PlaybackProgress))
+            .Where(static video => !video.IsShort)
+            .DistinctBy(static video => video.Id)
+            .Select(video =>
+            {
+                var mapped = YoutubeApiFeedHelpers.MapVideo(video, channelName);
+                return mapped.Channels.Count > 1 ? mapped : mapped with { ChannelName = channelName };
+            })
             .ToArray();
-        var nextContinuationToken = videosPage.Next?.Export();
-        var resultSort = ToCoreSort(apiSort);
         var status = videos.Length == 0 ? "This channel has no videos to show." : null;
 
         return new ChannelPage(
@@ -459,65 +326,31 @@ public sealed class YoutubeApiChannelService(
             avatarUrl,
             subscriberCount,
             videos,
-            resultSort,
+            ToCoreSort(apiSort),
             status,
             true,
-            nextContinuationToken,
+            videosPage.Next?.Export(),
             channelId,
             isSubscribed,
             bannerUrl,
             handle);
     }
 
-    private static ApiChannelVideoSort ToApiSort(ChannelVideoSort sort)
+    private static ApiChannelVideoSort ToApiSort(ChannelVideoSort sort) => sort switch
     {
-        return sort switch
-        {
-            ChannelVideoSort.Newest => ApiChannelVideoSort.Newest,
-            ChannelVideoSort.Oldest => ApiChannelVideoSort.Oldest,
-            ChannelVideoSort.Popular => ApiChannelVideoSort.Popular,
-            _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
-        };
-    }
+        ChannelVideoSort.Newest => ApiChannelVideoSort.Newest,
+        ChannelVideoSort.Oldest => ApiChannelVideoSort.Oldest,
+        ChannelVideoSort.Popular => ApiChannelVideoSort.Popular,
+        _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
+    };
 
-    private static ChannelVideoSort ToCoreSort(ApiChannelVideoSort sort)
+    private static ChannelVideoSort ToCoreSort(ApiChannelVideoSort sort) => sort switch
     {
-        return sort switch
-        {
-            ApiChannelVideoSort.Newest => ChannelVideoSort.Newest,
-            ApiChannelVideoSort.Oldest => ChannelVideoSort.Oldest,
-            ApiChannelVideoSort.Popular => ChannelVideoSort.Popular,
-            _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
-        };
-    }
-
-    private static VideoSummary MapVideo(
-        ApiVideoSummary video,
-        string channelName,
-        VideoPlaybackProgress? playbackProgress)
-    {
-        var thumbnailUrl = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
-        var publishedAt = video.PublishedAt;
-        var approximateUploadDate = publishedAt is { } value
-            ? (DateOnly?)DateOnly.FromDateTime(value.DateTime)
-            : null;
-
-        var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
-        return new VideoSummary(
-            video.Id.Value,
-            video.Title,
-            channels.Count > 1 ? video.Channel.Title : channelName,
-            video.Duration ?? TimeSpan.Zero,
-            thumbnailUrl,
-            video.IsShort,
-            video.Url.ToString(),
-            approximateUploadDate,
-            publishedAt,
-            video.Channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(playbackProgress),
-            Channels: channels,
-            ViewCount: video.Statistics.ViewCount);
-    }
+        ApiChannelVideoSort.Newest => ChannelVideoSort.Newest,
+        ApiChannelVideoSort.Oldest => ChannelVideoSort.Oldest,
+        ApiChannelVideoSort.Popular => ChannelVideoSort.Popular,
+        _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
+    };
 
     private sealed record CachedChannelMetadata(
         YouTubeClient Client,

@@ -80,7 +80,8 @@ public sealed partial class QueueItemRowView(
 
         MediaStackState.Reset(ThumbnailStack, true);
         Bind(ThumbnailPicture, p => p.Paintable)
-            .FromAsync(ct => LoadThumbnailAsync(item.Video, ct))
+            .FromAsync(ct => ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
+                thumbnails, item.Video, ThumbnailWidth, ThumbnailHeight, cancellationToken: ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
@@ -127,21 +128,8 @@ public sealed partial class QueueItemRowView(
         Position.SetVisible(!isPlaying);
         PlayingIcon.SetVisible(isPlaying);
 
-        if (isPlaying)
-        {
-            Root.AddCssClass("now-playing");
-            Root.RemoveCssClass("played");
-        }
-        else if (currentPlayingIndex >= 0 && index < currentPlayingIndex)
-        {
-            Root.RemoveCssClass("now-playing");
-            Root.AddCssClass("played");
-        }
-        else
-        {
-            Root.RemoveCssClass("now-playing");
-            Root.RemoveCssClass("played");
-        }
+        Root.SetCssClass("now-playing", isPlaying);
+        Root.SetCssClass("played", !isPlaying && currentPlayingIndex >= 0 && index < currentPlayingIndex);
     }
 
     private void RequestPlay()
@@ -160,28 +148,5 @@ public sealed partial class QueueItemRowView(
     {
         if (TryGetViewModel(out var item))
             coordinator.RemoveRequested?.Invoke(item.Id);
-    }
-
-    private async Task<Paintable?> LoadThumbnailAsync(VideoSummary video, CancellationToken ct)
-    {
-        try
-        {
-            var result = await thumbnails.GetThumbnailAsync(video, ct).ConfigureAwait(false);
-            if (result is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                result.LocalPath, ThumbnailWidth, ThumbnailHeight, ct).ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to load thumbnail for queue item");
-            return null;
-        }
     }
 }

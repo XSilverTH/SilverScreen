@@ -29,13 +29,38 @@ Adw.HeaderBar ShellHeaderBarView {
   };
 
   [start]
-  SilverScreen.NavigationBackButtonView {}
+  Button back_button {
+    icon-name: "go-previous-symbolic";
+    tooltip-text: "Back";
+    action-name: "win.go-back";
+    visible: false;
+
+    styles [
+      "flat",
+    ]
+  }
 
   [start]
   SilverScreen.AccountHeaderButtonView {}
 
   [start]
-  SilverScreen.SearchHeaderButtonView search_button_host {}
+  MenuButton search_button {
+    tooltip-text: "Search";
+    icon-name: "system-search-symbolic";
+
+    styles [
+      "flat",
+    ]
+
+    popover: Popover search_popover {
+      closed => $OnSearchPopoverClosed();
+      notify::visible => $OnSearchPopoverVisibleChanged();
+
+      child: SilverScreen.SearchPopoverView search_popover_host {
+        lazy: true;
+      };
+    };
+  }
 
   [end]
   MenuButton app_menu_button {
@@ -45,13 +70,61 @@ Adw.HeaderBar ShellHeaderBarView {
   }
 
   [end]
-  SilverScreen.QueueHeaderButtonView queue_button_host {}
+  ToggleButton queue_button {
+    visible: false;
+    tooltip-text: "Queue (Middle-click a video card to queue)";
+
+    styles [
+      "flat",
+      "queue-indicator",
+    ]
+
+    child: Label queue_button_label {
+      styles [
+        "queue-count",
+      ]
+
+      halign: center;
+      valign: center;
+      width-request: 24;
+      height-request: 24;
+    };
+  }
 
   [end]
   SilverScreen.DownloadsHeaderButtonView {}
 
   [end]
-  SilverScreen.RefreshHeaderButtonView {}
+  Button refresh_button {
+    tooltip-text: "Refresh";
+    action-name: "win.refresh";
+
+    styles [
+      "flat",
+    ]
+
+    child: Stack home_refresh_stack {
+      StackPage {
+        name: "idle";
+
+        child: Image {
+          icon-name: "view-refresh-symbolic";
+          accessible-role: presentation;
+        };
+      }
+
+      StackPage {
+        name: "loading";
+
+        child: Adw.Spinner home_refresh_spinner {
+          width-request: 16;
+          height-request: 16;
+          halign: center;
+          valign: center;
+        };
+      }
+    };
+  }
 
   [end]
   SilverScreen.DependencyWarningButtonView {}

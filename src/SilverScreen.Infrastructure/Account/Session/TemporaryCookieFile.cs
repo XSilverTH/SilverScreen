@@ -41,7 +41,8 @@ public static partial class TemporaryCookieFile
     private const uint UnixRegularFile = 0x8000;
     private const uint UnixSocket = 0xC000;
     private static readonly TimeSpan DefaultStaleAge = TimeSpan.FromHours(1);
-    private static readonly ConcurrentDictionary<string, byte> ActiveLeaseDirectories = new();
+    private static readonly ConcurrentDictionary<string, byte> ActiveLeaseDirectories =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     private static readonly ILogger Logger = Log.ForContext(typeof(TemporaryCookieFile));
 
@@ -90,28 +91,16 @@ public static partial class TemporaryCookieFile
 
     /// <summary>
     ///     Best-effort lease creation. Never throws: returns <c>null</c> when there are
-    ///     no cookies to persist or the temporary file could not be created, so playback
-    ///     proceeds without saved sign-in instead of surfacing an exception to the UI.
+    ///     no cookies to persist or the temporary file could not be created.
     /// </summary>
     public static CookieFileLease? CreateLease(string? cookieContent, string? tempRoot = null)
     {
-        return TryCreateLease(cookieContent, tempRoot).Lease;
-    }
-
-    /// <summary>
-    ///     Best-effort lease creation with a user-facing error string. Never throws.
-    ///     The error is <c>null</c> when a lease was created or no cookies were needed;
-    ///     otherwise it explains the failure for status-line guidance.
-    /// </summary>
-    private static (CookieFileLease? Lease, string? ErrorMessage) TryCreateLease(
-        string? cookieContent,
-        string? tempRoot = null)
-    {
         if (string.IsNullOrWhiteSpace(cookieContent))
-            return (null, null);
+            return null;
 
         var root = tempRoot ?? GetDefaultTempRoot();
-        var directoryPath = Path.Combine(root, $"{DirectoryPrefix}{Environment.ProcessId}-{Guid.NewGuid():N}");
+        var directoryPath = Path.GetFullPath(
+            Path.Combine(root, $"{DirectoryPrefix}{Environment.ProcessId}-{Guid.NewGuid():N}"));
         try
         {
             if (OperatingSystem.IsLinux())
@@ -121,40 +110,39 @@ public static partial class TemporaryCookieFile
                 Directory.CreateDirectory(directoryPath);
 
             var cookieFilePath = Path.Combine(directoryPath, "cookies.txt");
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
             if (OperatingSystem.IsLinux())
-            {
-                var options = new FileStreamOptions
-                {
-                    Mode = FileMode.CreateNew,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-                };
-                using var stream = new FileStream(cookieFilePath, options);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+            using (var stream = new FileStream(cookieFilePath, options))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
                 writer.Write(cookieContent);
-            }
-            else
-            {
-                using var stream = new FileStream(cookieFilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(cookieContent);
-            }
 
             ActiveLeaseDirectories.TryAdd(directoryPath, 0);
-            // Only the cookie file path (never its contents) reaches the logs.
             Logger.Debug("Created temporary cookie lease at {CookieFilePath}", cookieFilePath);
-            return (
-                new CookieFileLease(cookieFilePath, directoryPath,
-                    () => { ActiveLeaseDirectories.TryRemove(directoryPath, out _); }), null);
+            return new CookieFileLease(cookieFilePath, () =>
+            {
+                try
+                {
+                    DeleteDirectoryRecursively(directoryPath);
+                }
+                finally
+                {
+                    ActiveLeaseDirectories.TryRemove(directoryPath, out _);
+                }
+            });
         }
         catch (Exception ex)
         {
             Logger.Error(ex, "Failed to create temporary cookie file in {TempRoot}", root);
             ActiveLeaseDirectories.TryRemove(directoryPath, out _);
             DeleteDirectoryRecursively(directoryPath);
-            return (null,
-                "Could not prepare the temporary sign-in file, continuing without saved sign-in.");
+            return null;
         }
     }
 
@@ -436,17 +424,12 @@ public static partial class TemporaryCookieFile
     {
         try
         {
-            var normalized = Path.GetFullPath(directoryFullName);
-            if (ActiveLeaseDirectories.Keys.Any(key => string.Equals(Path.GetFullPath(key), normalized,
-                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
-                return true;
+            return ActiveLeaseDirectories.ContainsKey(Path.GetFullPath(directoryFullName));
         }
         catch
         {
-            // Ignore path normalization errors
+            return false;
         }
-
-        return false;
     }
 
 

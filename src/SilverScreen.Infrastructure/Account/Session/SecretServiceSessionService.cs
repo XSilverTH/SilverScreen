@@ -1,11 +1,7 @@
-using System.Diagnostics;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Serilog;
-using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
-using SilverScreen.Core.Browsing.Home;
 using SilverScreen.Core.Common;
 using YoutubeAPI;
 
@@ -16,56 +12,30 @@ namespace SilverScreen.Infrastructure.Account.Session;
 ///     asynchronously and never waits for the keyring; session state is published when the
 ///     operation completes. All later keyring access is asynchronous as well.
 /// </summary>
-public sealed class SecretServiceSessionService : ISessionService, ISecretServiceAvailability, IDisposable
+public sealed class SecretServiceSessionService : ISessionService, ISecretServiceAvailability
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly ILogger Logger = Log.ForContext<SecretServiceSessionService>();
-    private readonly Func<IAuthenticatedHomeFeedService>? _feedServiceFactory;
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _persistenceGate = new(1, 1);
-    private readonly Func<IAccountProfileService>? _profileServiceFactory;
     private readonly Task _restoreTask;
     private readonly string _signOutIntentPath;
-
     private readonly ICookieSecretStore _store;
     private readonly string? _tempRoot;
     private bool _isAvailable = true;
-    private bool _isValidating;
     private ManualSessionCookies? _manualCookies;
-    private CancellationTokenSource? _validationCts;
 
-    public SecretServiceSessionService(
-        Func<IAccountProfileService>? profileServiceFactory,
-        string? tempRoot = null)
-        : this(new DBusCookieSecretStore(), profileServiceFactory, null, tempRoot)
+    public SecretServiceSessionService(string? tempRoot = null)
+        : this(new DBusCookieSecretStore(), tempRoot)
     {
     }
 
-    internal SecretServiceSessionService(
-        ICookieSecretStore store,
-        string? tempRoot = null,
-        Func<IAccountProfileService>? profileServiceFactory = null)
-        : this(store, profileServiceFactory, null, tempRoot)
-    {
-    }
-
-    private SecretServiceSessionService(
-        ICookieSecretStore store,
-        Func<IAccountProfileService>? profileServiceFactory,
-        Func<IAuthenticatedHomeFeedService>? feedServiceFactory,
-        string? tempRoot = null)
+    internal SecretServiceSessionService(ICookieSecretStore store, string? tempRoot = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _profileServiceFactory = profileServiceFactory;
-        _feedServiceFactory = feedServiceFactory;
         _tempRoot = tempRoot;
         _signOutIntentPath = GetSignOutIntentPath(tempRoot);
         _restoreTask = Task.Run(RestoreStoredCookiesAsync);
-    }
-
-    public void Dispose()
-    {
-        CancelValidation();
     }
 
     public bool IsAvailable
@@ -115,130 +85,10 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    public CookieFileLease? CreateCookieFile()
-    {
-        return AcquireCookieFileLease();
-    }
+    public CookieFileLease? CreateCookieFile() => AcquireCookieFileLease();
 
-    public CookieContainer? CreateCookieContainer()
-    {
-        lock (_gate)
-        {
-            if (_manualCookies is null || _manualCookies.Format != SessionCookieFormat.NetscapeCookiesText ||
-                string.IsNullOrWhiteSpace(_manualCookies.Content))
-                return null;
-
-            return NetscapeCookieParser.CreateCookieContainer(_manualCookies.Content);
-        }
-    }
-
-    public async Task<string> ValidateSessionAsync(CancellationToken cancellationToken = default)
-    {
-        Logger.Information("Starting YouTube session validation");
-        CancellationTokenSource linkedCts;
-        IAccountProfileService? profileService;
-        IAuthenticatedHomeFeedService? feedService;
-        lock (_gate)
-        {
-            var session = GetCurrentSession();
-            if (!session.IsSignedIn || !session.HasManualSession)
-                return SessionValidationFormatter.NoActiveSessionMessage;
-
-            if (_isValidating)
-                return SessionValidationFormatter.AlreadyRunningMessage;
-
-            _isValidating = true;
-            _validationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            linkedCts = _validationCts;
-            profileService = _profileServiceFactory?.Invoke();
-            feedService = _feedServiceFactory?.Invoke();
-        }
-
-        try
-        {
-            if (profileService is not null)
-            {
-                var profileResult = await profileService.GetCurrentProfileAsync(linkedCts.Token)
-                    .ConfigureAwait(false);
-                var profileStatus = profileResult switch
-                {
-                    AccountProfileResult.Success => AuthenticatedHomeFeedStatus.Success,
-                    AccountProfileResult.AuthenticationRequired => AuthenticatedHomeFeedStatus.AuthenticationRequired,
-                    AccountProfileResult.AuthenticationRejected => AuthenticatedHomeFeedStatus.AuthenticationRejected,
-                    AccountProfileResult.TemporaryFailure => AuthenticatedHomeFeedStatus.TemporaryBackendFailure,
-                    _ => throw new UnreachableException()
-                };
-                var succeeded = profileStatus == AuthenticatedHomeFeedStatus.Success;
-                var profileRequiresAuth = profileStatus is AuthenticatedHomeFeedStatus.AuthenticationRequired
-                    or AuthenticatedHomeFeedStatus.AuthenticationRejected;
-                var profileValidationResult = new HomeSessionValidationResult(
-                    succeeded,
-                    0,
-                    false,
-                    profileRequiresAuth,
-                    profileStatus,
-                    succeeded
-                        ? "Account profile loaded."
-                        : profileRequiresAuth
-                            ? "The YouTube session was rejected or has expired."
-                            : "The account profile could not be verified right now.");
-                return SessionValidationFormatter.FormatResult(profileValidationResult);
-            }
-
-            if (feedService is null)
-                return SessionValidationFormatter.FormatUnexpectedError();
-
-            var feedResult = await feedService.LoadFirstPageAsync(cancellationToken: linkedCts.Token)
-                .ConfigureAwait(false);
-            var isSuccess = feedResult.Status == AuthenticatedHomeFeedStatus.Success;
-            var videoCount = feedResult.FeedPage.Videos.Count;
-            var hasContinuation = !string.IsNullOrEmpty(feedResult.FeedPage.ContinuationToken);
-            var requiresAuth = feedResult.Status is AuthenticatedHomeFeedStatus.AuthenticationRequired
-                or AuthenticatedHomeFeedStatus.AuthenticationRejected;
-
-            var homeResult = new HomeSessionValidationResult(
-                isSuccess,
-                videoCount,
-                hasContinuation,
-                requiresAuth,
-                feedResult.Status,
-                feedResult.StatusMessage);
-            return SessionValidationFormatter.FormatResult(homeResult);
-        }
-        catch (OperationCanceledException)
-        {
-            return SessionValidationFormatter.FormatCancellation();
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Unexpected error during session validation");
-            return SessionValidationFormatter.FormatUnexpectedError();
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                _isValidating = false;
-                _validationCts?.Dispose();
-                _validationCts = null;
-            }
-        }
-    }
-
-    public void CancelValidation()
-    {
-        lock (_gate)
-        {
-            if (_isValidating && _validationCts != null)
-                _validationCts.Cancel();
-        }
-    }
-
-
-    public void SetManualSession(string cookieContent, SessionCookieFormat format)
-    {
+    public void SetManualSession(string cookieContent, SessionCookieFormat format) =>
         SetManualSessionAsync(cookieContent, format).GetAwaiter().GetResult();
-    }
 
     public async Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format)
     {
@@ -260,7 +110,7 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
                     _manualCookies = new ManualSessionCookies(format, cookieContent);
                 }
 
-                Logger.Information("Successfully persisted YouTube session to Secret Service (Format: {Format}",
+                Logger.Information("Successfully persisted YouTube session to Secret Service (Format: {Format})",
                     format);
                 SessionChanged?.Invoke(this, EventArgs.Empty);
             }
@@ -285,10 +135,7 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    public void ClearSession()
-    {
-        ClearSessionAsync().GetAwaiter().GetResult();
-    }
+    public void ClearSession() => ClearSessionAsync().GetAwaiter().GetResult();
 
     public async Task ClearSessionAsync()
     {
@@ -296,7 +143,6 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         await _persistenceGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            CancelValidation();
             bool changed;
             PersistSignOutIntent();
             try
@@ -333,10 +179,7 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    internal Task WaitForRestoreAsync()
-    {
-        return _restoreTask;
-    }
+    internal Task WaitForRestoreAsync() => _restoreTask;
 
     private async Task RestoreStoredCookiesAsync()
     {
@@ -428,32 +271,7 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
     {
         try
         {
-            var directory = Path.GetDirectoryName(_signOutIntentPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-            var temporaryPath = Path.Combine(
-                directory ?? Directory.GetCurrentDirectory(),
-                $".{Path.GetFileName(_signOutIntentPath)}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (var stream = new FileStream(
-                           temporaryPath,
-                           FileMode.CreateNew,
-                           FileAccess.Write,
-                           FileShare.None,
-                           64,
-                           FileOptions.WriteThrough))
-                {
-                    stream.WriteByte((byte)'1');
-                    stream.Flush(true);
-                }
-
-                File.Move(temporaryPath, _signOutIntentPath, true);
-            }
-            finally
-            {
-                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
-            }
+            Common.AtomicJsonFile.WriteRaw(_signOutIntentPath, static stream => stream.WriteByte((byte)'1'), 64);
         }
         catch (Exception exception)
         {
@@ -474,12 +292,10 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    private static string GetSignOutIntentPath(string? tempRoot)
-    {
-        return !string.IsNullOrWhiteSpace(tempRoot)
+    private static string GetSignOutIntentPath(string? tempRoot) =>
+        !string.IsNullOrWhiteSpace(tempRoot)
             ? Path.Combine(tempRoot, $".{ApplicationPaths.Slug}-signed-out")
             : Path.Combine(ApplicationPaths.ConfigAppDirectory, "sign-out-intent");
-    }
 
     private static byte[] Encode(string cookieContent)
     {

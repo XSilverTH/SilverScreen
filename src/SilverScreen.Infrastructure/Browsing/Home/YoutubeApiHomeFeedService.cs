@@ -3,7 +3,6 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Browsing.Home;
 using SilverScreen.Infrastructure.YouTube;
-using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.Feeds;
 using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
@@ -11,270 +10,78 @@ using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 namespace SilverScreen.Infrastructure.Browsing.Home;
 
 /// <summary>Keeps the current YoutubeAPI home-feed page sequence for the active session.</summary>
-public sealed class YoutubeApiHomeFeedService : IAuthenticatedHomeFeedService, IDisposable
+public sealed class YoutubeApiHomeFeedService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
+    : YoutubeApiAuthenticatedFeedServiceBase<HomeContinuation>(sessionService, clientProvider),
+        IAuthenticatedHomeFeedService
 {
-    private const string EmptyFeedMessage = "No usable recommendations were returned.";
-    private const string NoContinuationMessage = "No additional recommendations are available.";
-    private const string InvalidContinuationMessage = "Invalid recommendation continuation.";
-    private const string SuccessMessage = "Recommendations loaded.";
+    private static readonly ILogger LogInstance = Log.ForContext<YoutubeApiHomeFeedService>();
 
-    private static readonly ILogger Logger = Log.ForContext<YoutubeApiHomeFeedService>();
-    private readonly IYouTubeClientProvider _clientProvider;
-    private readonly List<VideoSummary> _loadedVideos = [];
-    private readonly Lock _lock = new();
-    private readonly ISessionService _sessionService;
-    private FeedPage _cachedFeedPage = FeedPage.Empty;
-    private string? _continuationToken;
-    private long _requestGeneration;
+    protected override ILogger Logger => LogInstance;
+    protected override string FeedLabel => "home recommendations";
+    protected override string AuthRequiredMessage => SessionGate.HomeServiceAuthenticationRequiredMessage;
+    protected override string EmptyFeedMessage => "No usable recommendations were returned.";
+    protected override string NoContinuationMessage => "No additional recommendations are available.";
+    protected override string InvalidContinuationMessage => "Invalid recommendation continuation.";
+    protected override string SuccessMessage => "Recommendations loaded.";
+    protected override string LoadErrorMessage => SessionGate.HomeLoadErrorMessage;
 
-    public YoutubeApiHomeFeedService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
-    {
-        _sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
-        _clientProvider = clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
-        _sessionService.SessionChanged += OnSessionChanged;
-    }
-
-    public async Task<AuthenticatedHomeFeedResult> LoadFirstPageAsync(
+    public Task<AuthenticatedFeedResult> LoadFirstPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        var pageSize = Math.Max(count, 1);
-        if (IsSessionActive())
-        {
-            var generation = BeginRequest();
-            return await FetchPageAsync(null, pageSize, true, generation, cancellationToken).ConfigureAwait(false);
-        }
+        CancellationToken cancellationToken = default) =>
+        LoadFirstPageCoreAsync(count, cancellationToken);
 
-        InvalidateAndClearCachedResults();
-        return new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.AuthenticationRequired,
-            FeedPage.Empty,
-            SessionGate.HomeServiceAuthenticationRequiredMessage);
-    }
-
-    public async Task<AuthenticatedHomeFeedResult> LoadNextPageAsync(
+    public Task<AuthenticatedFeedResult> LoadNextPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        var pageSize = Math.Max(count, 1);
-        if (!IsSessionActive())
-        {
-            InvalidateAndClearCachedResults();
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.AuthenticationRequired,
-                FeedPage.Empty,
-                SessionGate.HomeServiceAuthenticationRequiredMessage);
-        }
+        CancellationToken cancellationToken = default) =>
+        LoadNextPageCoreAsync(count, cancellationToken);
 
-        var generation = BeginRequest();
+    protected override HomeContinuation ImportContinuation(string token) => HomeContinuation.Import(token);
 
-        string? token;
-        lock (_lock)
-        {
-            token = _continuationToken;
-        }
-
-        if (string.IsNullOrWhiteSpace(token))
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.Empty,
-                GetHomeFeed(),
-                NoContinuationMessage);
-
-        HomeContinuation continuation;
-        try
-        {
-            continuation = HomeContinuation.Import(token);
-        }
-        catch (Exception exception) when (exception is ArgumentException or FormatException)
-        {
-            Logger.Warning(exception, "Could not import home feed continuation");
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.Empty,
-                GetHomeFeed(),
-                InvalidContinuationMessage);
-        }
-
-        return await FetchPageAsync(continuation, pageSize, false, generation, cancellationToken).ConfigureAwait(false);
-    }
-
-    public void Dispose()
-    {
-        _sessionService.SessionChanged -= OnSessionChanged;
-    }
-
-    private async Task<AuthenticatedHomeFeedResult> FetchPageAsync(
+    protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         HomeContinuation? continuation,
         int pageSize,
         bool isFirstPage,
-        long generation,
+        HashSet<string> knownVideoIds,
         CancellationToken cancellationToken)
     {
-        try
+        var videos = new List<VideoSummary>();
+        var currentContinuation = continuation;
+        string? nextToken;
+        do
         {
-            var videos = new List<VideoSummary>();
-            var knownVideoIds = new HashSet<string>(StringComparer.Ordinal);
-            if (!isFirstPage)
-                lock (_lock)
-                {
-                    foreach (var video in _loadedVideos)
-                        knownVideoIds.Add(video.Id);
-                }
+            cancellationToken.ThrowIfCancellationRequested();
+            var currentToken = currentContinuation?.Export();
+            var page = currentContinuation is null
+                ? await ClientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(cancellationToken)
+                    .ConfigureAwait(false)
+                : await ClientProvider.GetAuthenticatedClient().Account
+                    .GetHomeFeedPageAsync(currentContinuation, cancellationToken)
+                    .ConfigureAwait(false);
 
-            var currentContinuation = continuation;
-            string? nextToken;
-            do
+            videos.AddRange(page.Items.OfType<VideoFeedItem>().Where(static item => !item.Video.IsShort)
+                .Select(static item => YoutubeApiFeedHelpers.MapVideo(item.Video))
+                .Where(video => knownVideoIds.Add(video.Id)));
+
+            nextToken = page.Next?.Export();
+            // Return the first batch promptly after a single round-trip while VideoListView streams the rest;
+            // on continuation pages, only loop if Shorts/duplicate filtering produced zero new videos.
+            var targetCount = isFirstPage ? Math.Min(pageSize, 12) : 1;
+            if (videos.Count >= targetCount || string.IsNullOrWhiteSpace(nextToken))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var currentToken = currentContinuation?.Export();
-                var page = currentContinuation is null
-                    ? await _clientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(cancellationToken)
-                        .ConfigureAwait(false)
-                    : await _clientProvider.GetAuthenticatedClient().Account
-                        .GetHomeFeedPageAsync(currentContinuation, cancellationToken)
-                        .ConfigureAwait(false);
-
-                videos.AddRange(page.Items.OfType<VideoFeedItem>().Where(item => !item.Video.IsShort)
-                    .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
-                    .Where(video => knownVideoIds.Add(video.Id)));
-
-                nextToken = page.Next?.Export();
-                // Return the first batch promptly after a single round-trip so videos appear immediately
-                // while VideoListView streams any remaining batches needed to fill the viewport;
-                // on continuation pages, only loop if Shorts/duplicate filtering produced zero new videos.
-                var targetCount = isFirstPage ? Math.Min(pageSize, 12) : 1;
-                if (videos.Count >= targetCount || string.IsNullOrWhiteSpace(nextToken))
-                {
-                    if (string.IsNullOrWhiteSpace(nextToken))
-                        nextToken = null;
-                    break;
-                }
-
-                // A repeated continuation cannot produce any more progress and would otherwise
-                // make a malformed response spin forever.
-                if (string.Equals(nextToken, currentToken, StringComparison.Ordinal))
-                {
+                if (string.IsNullOrWhiteSpace(nextToken))
                     nextToken = null;
-                    break;
-                }
+                break;
+            }
 
-                currentContinuation = page.Next;
-            } while (true);
+            if (string.Equals(nextToken, currentToken, StringComparison.Ordinal))
+            {
+                nextToken = null;
+                break;
+            }
 
-            if (videos.Count != 0 || !isFirstPage) return CommitVideos(videos, nextToken, isFirstPage, generation);
-            TryClearCachedResults(generation);
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.Empty,
-                FeedPage.Empty,
-                EmptyFeedMessage);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
-        {
-            Logger.Warning(exception, "YoutubeAPI rejected authentication while loading home recommendations");
-            TryClearCachedResults(generation);
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.AuthenticationRejected,
-                FeedPage.Empty,
-                SessionGate.ServiceAuthenticationRejectedMessage);
-        }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading home recommendations");
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.TemporaryBackendFailure,
-                GetHomeFeed(),
-                SessionGate.HomeLoadErrorMessage);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Unexpected failure while loading home recommendations");
-            return new AuthenticatedHomeFeedResult(
-                AuthenticatedHomeFeedStatus.TemporaryBackendFailure,
-                GetHomeFeed(),
-                SessionGate.HomeLoadErrorMessage);
-        }
-    }
+            currentContinuation = page.Next;
+        } while (true);
 
-    private AuthenticatedHomeFeedResult CommitVideos(
-        IReadOnlyList<VideoSummary> videos,
-        string? nextToken,
-        bool isFirstPage,
-        long generation)
-    {
-        lock (_lock)
-        {
-            if (generation != _requestGeneration || !IsSessionActive())
-                return new AuthenticatedHomeFeedResult(
-                    AuthenticatedHomeFeedStatus.Success,
-                    new FeedPage(videos, nextToken),
-                    SuccessMessage);
-
-            if (isFirstPage)
-                _loadedVideos.Clear();
-
-            foreach (var video in videos)
-                if (_loadedVideos.All(existing => existing.Id != video.Id))
-                    _loadedVideos.Add(video);
-
-            _continuationToken = nextToken;
-            _cachedFeedPage = new FeedPage([.. _loadedVideos], _continuationToken);
-        }
-
-        return new AuthenticatedHomeFeedResult(
-            AuthenticatedHomeFeedStatus.Success,
-            new FeedPage(videos, nextToken),
-            SuccessMessage);
-    }
-
-    private FeedPage GetHomeFeed()
-    {
-        lock (_lock)
-        {
-            return _cachedFeedPage;
-        }
-    }
-
-    private bool IsSessionActive()
-    {
-        return SessionGate.RequireSignedIn(_sessionService);
-    }
-
-    private void InvalidateAndClearCachedResults()
-    {
-        lock (_lock)
-        {
-            ++_requestGeneration;
-            _loadedVideos.Clear();
-            _continuationToken = null;
-            _cachedFeedPage = FeedPage.Empty;
-        }
-    }
-
-    private void TryClearCachedResults(long generation)
-    {
-        lock (_lock)
-        {
-            if (!YoutubeApiFeedHelpers.TryClearCachedVideos(generation, _requestGeneration, _loadedVideos))
-                return;
-
-            _continuationToken = null;
-            _cachedFeedPage = FeedPage.Empty;
-        }
-    }
-
-    private long BeginRequest()
-    {
-        lock (_lock)
-        {
-            return ++_requestGeneration;
-        }
-    }
-
-    private void OnSessionChanged(object? sender, EventArgs e)
-    {
-        InvalidateAndClearCachedResults();
+        return (videos, nextToken);
     }
 }

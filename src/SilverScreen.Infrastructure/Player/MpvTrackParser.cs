@@ -11,47 +11,23 @@ public static class MpvTrackParser
 
     internal static List<MpvSubtitleTrack> ReadSubtitleTracks(ILibMpvNativeApi native, nint handle)
     {
-        var trackListJson = native.GetPropertyString(handle, "track-list");
-        if (string.IsNullOrWhiteSpace(trackListJson))
-            return ReadSubtitleTracksLegacy(native, handle);
-
-        try
+        var selectedTrackId = ParseLong(native.GetPropertyString(handle, "sid")) ?? 0;
+        var allTracks = ReadAllTracks(native, handle);
+        var tracks = new List<MpvSubtitleTrack>();
+        foreach (var track in allTracks)
         {
-            using var doc = JsonDocument.Parse(trackListJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                var selectedTrackId = ParseLong(native.GetPropertyString(handle, "sid")) ?? 0;
-                var tracks = new List<MpvSubtitleTrack>();
+            if (!string.Equals(track.Type, "sub", StringComparison.Ordinal))
+                continue;
 
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var type = GetJsonString(element, "type");
-                    if (!string.Equals(type, "sub", StringComparison.Ordinal) ||
-                        !element.TryGetProperty("id", out var idProp) ||
-                        !idProp.TryGetInt64(out var trackId))
-                        continue;
-
-                    var title = GetJsonString(element, "title") ?? GetMetadataString(element, "title");
-                    var language = GetJsonString(element, "lang") ?? GetMetadataString(element, "language");
-                    var isSelected = GetJsonBool(element, "selected") || trackId == selectedTrackId;
-                    var label = FormatSubtitleLabel(title, language, trackId);
-
-                    tracks.Add(new MpvSubtitleTrack(
-                        trackId,
-                        language ?? label,
-                        label,
-                        isSelected));
-                }
-
-                return tracks;
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to parse subtitle track-list JSON from libmpv");
+            var label = FormatSubtitleLabel(track.Title, track.Language, track.Id);
+            tracks.Add(new MpvSubtitleTrack(
+                track.Id,
+                track.Language ?? label,
+                label,
+                track.IsSelected || track.Id == selectedTrackId));
         }
 
-        return ReadSubtitleTracksLegacy(native, handle);
+        return tracks;
     }
 
     internal static List<MpvChapter> ReadChapters(ILibMpvNativeApi native, nint handle)
@@ -81,52 +57,123 @@ public static class MpvTrackParser
     {
         var trackListJson = native.GetPropertyString(handle, "track-list");
         if (string.IsNullOrWhiteSpace(trackListJson))
-            return ReadAllTracksLegacy(native, handle);
+            return [];
 
         try
         {
             using var doc = JsonDocument.Parse(trackListJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                return [];
+
+            var tracks = new List<PlaybackStatsTrack>(doc.RootElement.GetArrayLength());
+            foreach (var element in doc.RootElement.EnumerateArray())
             {
-                var tracks = new List<PlaybackStatsTrack>(doc.RootElement.GetArrayLength());
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    if (!element.TryGetProperty("id", out var idProp) || !idProp.TryGetInt64(out var id))
-                        continue;
+                if (!element.TryGetProperty("id", out var idProp) || !idProp.TryGetInt64(out var id))
+                    continue;
 
-                    tracks.Add(new PlaybackStatsTrack(
-                        id,
-                        GetJsonString(element, "type") ?? "unknown",
-                        GetJsonString(element, "title") ?? GetMetadataString(element, "title"),
-                        GetJsonString(element, "lang") ?? GetMetadataString(element, "language"),
-                        GetJsonString(element, "codec"),
-                        GetJsonInt(element, "demux-w"),
-                        GetJsonInt(element, "demux-h"),
-                        GetJsonDouble(element, "demux-fps"),
-                        GetJsonInt(element, "demux-samplerate"),
-                        GetJsonString(element, "demux-channels"),
-                        GetJsonDouble(element, "demux-bitrate"),
-                        GetJsonBool(element, "selected"),
-                        GetJsonBool(element, "default")));
-                }
-
-                return tracks;
+                tracks.Add(new PlaybackStatsTrack(
+                    id,
+                    GetJsonString(element, "type") ?? "unknown",
+                    GetJsonString(element, "title") ?? GetMetadataString(element, "title"),
+                    GetJsonString(element, "lang") ?? GetMetadataString(element, "language"),
+                    GetJsonString(element, "codec"),
+                    GetJsonInt(element, "demux-w"),
+                    GetJsonInt(element, "demux-h"),
+                    GetJsonDouble(element, "demux-fps"),
+                    GetJsonInt(element, "demux-samplerate"),
+                    GetJsonString(element, "demux-channels"),
+                    GetJsonDouble(element, "demux-bitrate"),
+                    GetJsonBool(element, "selected"),
+                    GetJsonBool(element, "default")));
             }
+
+            return tracks;
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to parse track-list JSON from libmpv");
+            return [];
         }
+    }
 
-        return ReadAllTracksLegacy(native, handle);
+    internal static PlaybackStats? ReadStats(
+        ILibMpvNativeApi native,
+        nint handle,
+        MpvState state,
+        bool includeTracks,
+        string? fallbackTitle,
+        ref string? cachedMpvVersion,
+        ref string? cachedFfmpegVersion)
+    {
+        if (handle == 0 || !state.HasMedia)
+            return null;
+
+        try
+        {
+            var videoCodec = GetString(native, handle, "video-codec", "video-format");
+            var audioCodec = GetString(native, handle, "audio-codec-name", "audio-codec", "audio-format");
+
+            return new PlaybackStats(
+                GetString(native, handle, "media-title") ?? fallbackTitle,
+                GetString(native, handle, "file-format"),
+                GetString(native, handle, "demuxer"),
+                GetString(native, handle, "path", "stream-open-filename"),
+                GetParsed(native, handle, ParseLong, "file-size"),
+                videoCodec,
+                GetString(native, handle, "video-decoder-name") ?? videoCodec,
+                GetString(native, handle, "hwdec-current", "hwdec-active"),
+                GetParsed(native, handle, ParseInt, "video-params/w"),
+                GetParsed(native, handle, ParseInt, "video-params/h"),
+                GetParsed(native, handle, ParseInt, "dwidth", "video-params/dw"),
+                GetParsed(native, handle, ParseInt, "dheight", "video-params/dh"),
+                GetParsed(native, handle, ParseDouble, "video-params/aspect"),
+                GetParsed(native, handle, ParseDouble, "container-fps"),
+                GetParsed(native, handle, ParseDouble, "estimated-vf-fps"),
+                GetParsed(native, handle, ParseDouble, "video-bitrate"),
+                GetString(native, handle, "video-params/pixelformat"),
+                GetString(native, handle, "video-params/colormatrix"),
+                GetString(native, handle, "video-params/colorlevels"),
+                GetString(native, handle, "video-params/primaries"),
+                GetString(native, handle, "video-params/gamma"),
+                audioCodec,
+                GetString(native, handle, "audio-decoder-name") ?? audioCodec,
+                GetParsed(native, handle, ParseInt, "audio-params/samplerate"),
+                GetParsed(native, handle, ParseInt, "audio-params/channel-count"),
+                GetString(native, handle, "audio-params/channels"),
+                GetString(native, handle, "audio-params/format"),
+                GetParsed(native, handle, ParseDouble, "audio-bitrate"),
+                GetParsed(native, handle, ParseLong, "frame-drop-count", "decoder-frame-drop-count"),
+                GetParsed(native, handle, ParseLong, "vo-drop-frame-count"),
+                GetParsed(native, handle, ParseLong, "mistimed-frame-count"),
+                GetParsed(native, handle, ParseDouble, "vsync-ratio"),
+                GetParsed(native, handle, ParseDouble, "avsync"),
+                GetParsed(native, handle, ParseDouble, "demuxer-cache-duration"),
+                GetParsed(native, handle, ParseLong, "demuxer-cache-state/bytes"),
+                state.Position,
+                state.Duration,
+                GetParsed(native, handle, ParseDouble, "percent-pos"),
+                state.Speed,
+                state.Volume,
+                state.IsMuted,
+                state.IsPaused,
+                state.SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Label,
+                GetString(native, handle, "current-tracks/audio/title", "current-tracks/audio/lang"),
+                includeTracks ? ReadAllTracks(native, handle) : [],
+                cachedMpvVersion ??= native.GetPropertyString(handle, "mpv-version"),
+                cachedFfmpegVersion ??= native.GetPropertyString(handle, "ffmpeg-version"),
+                "libmpv (OpenGL)");
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to query playback stats from libmpv");
+            return null;
+        }
     }
 
     public static MpvSubtitleTrack[] WithSelectedSubtitle(
         IReadOnlyList<MpvSubtitleTrack> tracks,
-        long selectedTrackId)
-    {
-        return [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
-    }
+        long selectedTrackId) =>
+        [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
 
     public static int FindPreferredSubtitleIndex(
         IReadOnlyList<ResolvedSubtitleTrack> subtitles,
@@ -161,129 +208,72 @@ public static class MpvTrackParser
                 StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<MpvSubtitleTrack> ReadSubtitleTracksLegacy(ILibMpvNativeApi native, nint handle)
-    {
-        var trackCount = ParseInt(native.GetPropertyString(handle, "track-list/count")) ?? 0;
-        if (trackCount <= 0)
-            return [];
-
-        var selectedTrackId = ParseLong(native.GetPropertyString(handle, "sid")) ?? 0;
-        var tracks = new List<MpvSubtitleTrack>();
-        for (var i = 0; i < trackCount; i++)
-        {
-            var prefix = $"track-list/{i}";
-            if (!string.Equals(native.GetPropertyString(handle, $"{prefix}/type"), "sub", StringComparison.Ordinal))
-                continue;
-
-            var trackId = ParseLong(native.GetPropertyString(handle, $"{prefix}/id"));
-            if (trackId is null)
-                continue;
-
-            var title = native.GetPropertyString(handle, $"{prefix}/title");
-            var language = native.GetPropertyString(handle, $"{prefix}/lang");
-            var label = FormatSubtitleLabel(title, language, trackId.Value);
-            tracks.Add(new MpvSubtitleTrack(trackId.Value, language ?? label, label, trackId.Value == selectedTrackId));
-        }
-
-        return tracks;
-    }
-
-    private static List<PlaybackStatsTrack> ReadAllTracksLegacy(ILibMpvNativeApi native, nint handle)
-    {
-        var trackCount = ParseInt(native.GetPropertyString(handle, "track-list/count")) ?? 0;
-        if (trackCount <= 0)
-            return [];
-
-        var tracks = new List<PlaybackStatsTrack>(trackCount);
-        for (var i = 0; i < trackCount; i++)
-        {
-            var prefix = $"track-list/{i}";
-            var id = ParseLong(native.GetPropertyString(handle, $"{prefix}/id"));
-            if (id is null)
-                continue;
-
-            tracks.Add(new PlaybackStatsTrack(
-                id.Value,
-                native.GetPropertyString(handle, $"{prefix}/type") ?? "unknown",
-                native.GetPropertyString(handle, $"{prefix}/title"),
-                native.GetPropertyString(handle, $"{prefix}/lang"),
-                native.GetPropertyString(handle, $"{prefix}/codec"),
-                ParseInt(native.GetPropertyString(handle, $"{prefix}/demux-w")),
-                ParseInt(native.GetPropertyString(handle, $"{prefix}/demux-h")),
-                ParseDouble(native.GetPropertyString(handle, $"{prefix}/demux-fps")),
-                ParseInt(native.GetPropertyString(handle, $"{prefix}/demux-samplerate")),
-                native.GetPropertyString(handle, $"{prefix}/demux-channels"),
-                ParseDouble(native.GetPropertyString(handle, $"{prefix}/demux-bitrate")),
-                string.Equals(native.GetPropertyString(handle, $"{prefix}/selected"), "yes",
-                    StringComparison.OrdinalIgnoreCase),
-                string.Equals(native.GetPropertyString(handle, $"{prefix}/default"), "yes",
-                    StringComparison.OrdinalIgnoreCase)));
-        }
-
-        return tracks;
-    }
-
-    private static string FormatSubtitleLabel(string? title, string? language, long trackId)
+    internal static string FormatSubtitleLabel(string? title, string? language, long trackId)
     {
         if (string.IsNullOrWhiteSpace(title))
             return string.IsNullOrWhiteSpace(language) ? $"Subtitle {trackId}" : language;
 
-        if (string.IsNullOrWhiteSpace(language) ||
-            string.Equals(title, language, StringComparison.OrdinalIgnoreCase))
-            return title;
-
-        return $"{title} ({language})";
+        return string.IsNullOrWhiteSpace(language) ||
+               string.Equals(title, language, StringComparison.OrdinalIgnoreCase)
+            ? title
+            : $"{title} ({language})";
     }
 
-    private static string? GetJsonString(JsonElement element, string propertyName)
+    private static string? GetString(ILibMpvNativeApi native, nint handle, params ReadOnlySpan<string> names)
     {
-        return element.TryGetProperty(propertyName, out var prop) ? prop.GetString() : null;
+        foreach (var name in names)
+        {
+            var value = native.GetPropertyString(handle, name);
+            if (!string.IsNullOrEmpty(value))
+                return value;
+        }
+
+        return null;
     }
 
-    private static string? GetMetadataString(JsonElement element, string propertyName)
+    private static T? GetParsed<T>(
+        ILibMpvNativeApi native,
+        nint handle,
+        Func<string?, T?> parser,
+        params ReadOnlySpan<string> names) where T : struct
     {
-        return element.TryGetProperty("metadata", out var meta) &&
-               meta.TryGetProperty(propertyName, out var prop)
+        foreach (var name in names)
+            if (parser(native.GetPropertyString(handle, name)) is { } parsed)
+                return parsed;
+        return null;
+    }
+
+    private static string? GetJsonString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var prop) ? prop.GetString() : null;
+
+    private static string? GetMetadataString(JsonElement element, string propertyName) =>
+        element.TryGetProperty("metadata", out var meta) && meta.TryGetProperty(propertyName, out var prop)
             ? prop.GetString()
             : null;
-    }
 
-    private static int? GetJsonInt(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var prop) && prop.TryGetInt32(out var val) ? val : null;
-    }
+    private static int? GetJsonInt(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var prop) && prop.TryGetInt32(out var val) ? val : null;
 
-    private static double? GetJsonDouble(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var prop) && prop.TryGetDouble(out var val) &&
-               double.IsFinite(val)
+    private static double? GetJsonDouble(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var prop) && prop.TryGetDouble(out var val) && double.IsFinite(val)
             ? val
             : null;
-    }
 
-    private static bool GetJsonBool(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var prop) &&
-               (prop.ValueKind == JsonValueKind.True ||
-                (prop.ValueKind == JsonValueKind.String &&
-                 string.Equals(prop.GetString(), "yes", StringComparison.OrdinalIgnoreCase)));
-    }
+    private static bool GetJsonBool(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var prop) &&
+        (prop.ValueKind == JsonValueKind.True ||
+         (prop.ValueKind == JsonValueKind.String &&
+          string.Equals(prop.GetString(), "yes", StringComparison.OrdinalIgnoreCase)));
 
-    private static int? ParseInt(string? value)
-    {
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-    }
+    private static int? ParseInt(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
 
-    private static long? ParseLong(string? value)
-    {
-        return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-    }
+    private static long? ParseLong(string? value) =>
+        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
 
-    private static double? ParseDouble(string? value)
-    {
-        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
-               double.IsFinite(parsed)
+    private static double? ParseDouble(string? value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+        double.IsFinite(parsed)
             ? parsed
             : null;
-    }
 }

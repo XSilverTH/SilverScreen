@@ -17,12 +17,6 @@ public union YouTubeUrlParseResult(
         _ => null
     };
 
-    public string? CanonicalPostUrl => Value switch
-    {
-        Post(var postId) => $"https://www.youtube.com/post/{Uri.EscapeDataString(postId)}",
-        _ => null
-    };
-
     public sealed record NotYouTube;
 
     public sealed record Video(string VideoId);
@@ -210,7 +204,15 @@ public static class YouTubeUrlParser
         }
     }
 
-    private static bool IsValidVideoId(string videoId)
+    public static bool TryCreateHttpUri(string? url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    {
+        uri = null;
+        return !string.IsNullOrWhiteSpace(url) &&
+               Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri) &&
+               IsSupportedScheme(uri);
+    }
+
+    public static bool IsValidVideoId(string videoId)
     {
         return videoId.Length == 11
                && videoId.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');

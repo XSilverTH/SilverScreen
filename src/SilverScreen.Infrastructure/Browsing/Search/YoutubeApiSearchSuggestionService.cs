@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Infrastructure.Common;
@@ -7,10 +5,7 @@ using SilverScreen.Infrastructure.YouTube;
 
 namespace SilverScreen.Infrastructure.Browsing.Search;
 
-/// <summary>
-///     Loads YouTube query completions through YoutubeAPI with short-lived LRU caching and singleflight
-///     deduplication.
-/// </summary>
+/// <summary>Loads YouTube query completions through YoutubeAPI with short-lived LRU caching and singleflight deduplication.</summary>
 public sealed class YoutubeApiSearchSuggestionService(
     IYouTubeClientProvider clientProvider,
     TimeProvider? timeProvider = null) : ISearchSuggestionService
@@ -25,7 +20,7 @@ public sealed class YoutubeApiSearchSuggestionService(
     private readonly IYouTubeClientProvider _clientProvider =
         clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
 
-    private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<string>>>> _inFlight =
+    private readonly SingleflightGroup<string, IReadOnlyList<string>> _inFlight =
         new(StringComparer.OrdinalIgnoreCase);
 
     public async Task<IReadOnlyList<string>> GetSuggestionsAsync(
@@ -38,18 +33,24 @@ public sealed class YoutubeApiSearchSuggestionService(
         if (_cache.TryGetValue(normalized, out var cached))
             return cached;
 
-        var lazy = _inFlight.GetOrAdd(normalized, _ =>
-        {
-            var box = new StrongBox<Lazy<Task<IReadOnlyList<string>>>>();
-            box.Value = new Lazy<Task<IReadOnlyList<string>>>(
-                () => FetchAndCacheAsync(normalized, box.Value!),
-                LazyThreadSafetyMode.ExecutionAndPublication);
-            return box.Value;
-        });
-
         try
         {
-            return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await _inFlight.RunAsync(normalized, async () =>
+            {
+                try
+                {
+                    var results = await _clientProvider.GetClient().Search
+                        .GetSuggestionsAsync(normalized, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    _cache.Set(normalized, results, CacheTtl);
+                    return results;
+                }
+                catch (Exception exception)
+                {
+                    Logger.Debug(exception, "YoutubeAPI suggestions failed");
+                    return [];
+                }
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -59,30 +60,6 @@ public sealed class YoutubeApiSearchSuggestionService(
         {
             Logger.Debug(exception, "YoutubeAPI suggestions failed");
             return [];
-        }
-    }
-
-    private async Task<IReadOnlyList<string>> FetchAndCacheAsync(
-        string normalizedQuery,
-        Lazy<Task<IReadOnlyList<string>>> self)
-    {
-        try
-        {
-            var results = await _clientProvider.GetClient().Search
-                .GetSuggestionsAsync(normalizedQuery, CancellationToken.None)
-                .ConfigureAwait(false);
-            _cache.Set(normalizedQuery, results, CacheTtl);
-            return results;
-        }
-        catch (Exception exception)
-        {
-            Logger.Debug(exception, "YoutubeAPI suggestions failed");
-            return [];
-        }
-        finally
-        {
-            _inFlight.TryRemove(
-                new KeyValuePair<string, Lazy<Task<IReadOnlyList<string>>>>(normalizedQuery, self));
         }
     }
 }

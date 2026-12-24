@@ -1,8 +1,8 @@
-using Adw;
 using Giral;
 using GObject;
 using Gtk;
 using Pango;
+using SilverScreen.Common;
 using Context = Cairo.Context;
 using Functions = PangoCairo.Functions;
 using Object = GObject.Object;
@@ -140,36 +140,15 @@ internal sealed class PlayerStreamDelayController
     {
         if (_hasCachedAccent) return;
 
-        double fillR = 0.21, fillG = 0.52, fillB = 0.89, fillA = 1.0;
-        var hasBg = area.GetStyleContext().LookupColor("accent_bg_color", out var accentBg);
-        if (hasBg)
-        {
-            fillR = accentBg.Red;
-            fillG = accentBg.Green;
-            fillB = accentBg.Blue;
-            fillA = accentBg.Alpha;
-        }
-        else
-        {
-            try
-            {
-                var adwRgba = StyleManager.GetDefault().AccentColorRgba;
-                fillR = adwRgba.Red;
-                fillG = adwRgba.Green;
-                fillB = adwRgba.Blue;
-                fillA = adwRgba.Alpha;
-            }
-            catch
-            {
-                // default fallback
-            }
-        }
+        var rgba = area.GetStyleContext().LookupColor("accent_bg_color", out var accentBg)
+            ? accentBg
+            : UiHelpers.GetAccentColorRgba();
 
-        _accentR = fillR;
-        _accentG = fillG;
-        _accentB = fillB;
-        _accentA = fillA;
-        _accentIsLight = IsLightColor(fillR, fillG, fillB);
+        _accentR = rgba.Red;
+        _accentG = rgba.Green;
+        _accentB = rgba.Blue;
+        _accentA = rgba.Alpha;
+        _accentIsLight = IsLightColor(rgba.Red, rgba.Green, rgba.Blue);
         _hasCachedAccent = true;
     }
 

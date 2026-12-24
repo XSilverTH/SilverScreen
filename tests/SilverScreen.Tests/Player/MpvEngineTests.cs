@@ -475,11 +475,6 @@ public sealed class MpvEngineTests
             return 0;
         }
 
-        public int SetPropertyInt64(nint handle, string name, long value)
-        {
-            return 0;
-        }
-
         public string? GetPropertyString(nint handle, string name)
         {
             return name == "playlist/0/id"

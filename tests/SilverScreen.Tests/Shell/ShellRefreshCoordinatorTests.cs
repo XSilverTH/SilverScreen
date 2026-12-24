@@ -16,7 +16,7 @@ public sealed class ShellRefreshCoordinatorTests
         var coordinator = new ShellRefreshCoordinator();
         var loading = false;
 
-        coordinator.RegisterHandler(() => Task.CompletedTask, () => loading);
+        using var _ = coordinator.RegisterActivePage(() => Task.CompletedTask, () => loading);
 
         Assert.False(coordinator.IsLoading);
 
@@ -30,7 +30,7 @@ public sealed class ShellRefreshCoordinatorTests
         var coordinator = new ShellRefreshCoordinator();
         var invoked = false;
 
-        coordinator.RegisterHandler(() =>
+        using var _ = coordinator.RegisterActivePage(() =>
         {
             invoked = true;
             return Task.CompletedTask;
@@ -48,7 +48,7 @@ public sealed class ShellRefreshCoordinatorTests
         var loading = false;
         var receivedStates = new List<bool>();
 
-        coordinator.RegisterHandler(() => Task.CompletedTask, () => loading);
+        using var _ = coordinator.RegisterActivePage(() => Task.CompletedTask, () => loading);
         coordinator.LoadingChanged += (_, state) => receivedStates.Add(state);
 
         loading = true;

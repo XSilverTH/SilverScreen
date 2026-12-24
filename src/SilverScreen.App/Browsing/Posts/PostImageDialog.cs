@@ -148,130 +148,12 @@ public sealed partial class PostImageDialog(
 
         stack.VisibleChildName = MediaStackState.Loading;
 
-        LoadImageIntoPageAsync(image, stack, picture, ct).FireAndForget(Logger);
+        PostMediaLoader.LoadIntoStackAsync(
+                thumbnails, image.BestFullUrl, image.Url, stack, picture,
+                MaxDecodeWidth, MaxDecodeHeight, allowAnimation: true,
+                () => !IsRetired, ViewAsync.Post, _textures.Add, _animations.Add, ct)
+            .FireAndForget(Logger);
         return stack;
-    }
-
-    private async Task LoadImageIntoPageAsync(
-        YouTubePostImage image,
-        Stack stack,
-        Picture picture,
-        CancellationToken ct)
-    {
-        try
-        {
-            var url = image.BestFullUrl;
-            var cached = await thumbnails.GetThumbnailAsync(url, ct).ConfigureAwait(false);
-            if (cached is null && !string.Equals(url, image.Url, StringComparison.Ordinal))
-                cached = await thumbnails.GetThumbnailAsync(image.Url, ct).ConfigureAwait(false);
-
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            if (cached is null)
-            {
-                ViewAsync.Post(() =>
-                {
-                    if (!IsRetired && !ct.IsCancellationRequested)
-                        stack.VisibleChildName = MediaStackState.Fallback;
-                });
-                return;
-            }
-
-            if (PostFormatting.LooksLikeAnimatedImage(url) ||
-                cached.LocalPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
-            {
-                ViewAsync.Post(() => LoadAnimatedIntoPageAsync(cached.LocalPath, stack, picture, ct).FireAndForget(Logger));
-                return;
-            }
-
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(cached.LocalPath, MaxDecodeWidth, MaxDecodeHeight, ct)
-                .ConfigureAwait(false);
-            if (ct.IsCancellationRequested || IsRetired)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-            ViewAsync.Post(() =>
-            {
-                if (IsRetired || ct.IsCancellationRequested)
-                {
-                    texture?.Dispose();
-                    return;
-                }
-
-                if (texture is null)
-                {
-                    stack.VisibleChildName = MediaStackState.Fallback;
-                    return;
-                }
-
-                _textures.Add(texture);
-                picture.SetPaintable(texture);
-                stack.VisibleChildName = MediaStackState.Picture;
-            });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to load image in lightbox dialog");
-            ViewAsync.Post(() =>
-            {
-                if (!IsRetired && !ct.IsCancellationRequested)
-                    stack.VisibleChildName = MediaStackState.Fallback;
-            });
-        }
-    }
-
-    private async Task LoadAnimatedIntoPageAsync(string localPath, Stack stack, Picture picture, CancellationToken ct)
-    {
-        if (IsRetired || ct.IsCancellationRequested)
-            return;
-
-        try
-        {
-            var animation = new AnimatedImage(picture);
-            _animations.Add(animation);
-            await animation.LoadAsync(localPath, ct);
-            if (IsRetired || ct.IsCancellationRequested)
-                return;
-
-            stack.VisibleChildName = MediaStackState.Picture;
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Animated image playback failed in lightbox; falling back to static frame");
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(localPath, MaxDecodeWidth, MaxDecodeHeight, ct)
-                .ConfigureAwait(false);
-            if (IsRetired || ct.IsCancellationRequested)
-                return;
-
-            var texture = pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-            ViewAsync.Post(() =>
-            {
-                if (IsRetired || ct.IsCancellationRequested)
-                {
-                    texture?.Dispose();
-                    return;
-                }
-
-                if (texture is null)
-                {
-                    stack.VisibleChildName = MediaStackState.Fallback;
-                    return;
-                }
-
-                _textures.Add(texture);
-                picture.SetPaintable(texture);
-                stack.VisibleChildName = MediaStackState.Picture;
-            });
-        }
     }
 
     private void OnCarouselPageChanged(Carousel sender, Carousel.PageChangedSignalArgs args)
@@ -355,32 +237,12 @@ public sealed partial class PostImageDialog(
         notifications?.ShowToast("Image link copied");
     }
 
-    private async Task OnOpenInBrowserClicked(CancellationToken ct)
+    private Task OnOpenInBrowserClicked(CancellationToken ct)
     {
         if (_currentIndex < 0 || _currentIndex >= _images.Count)
-            return;
+            return Task.CompletedTask;
 
-        var url = _images[_currentIndex].BestFullUrl;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            Clipboard.SetText(url);
-            notifications?.ShowToast("Image link copied");
-            return;
-        }
-
-        try
-        {
-            await Launcher.LaunchAsync(uri, ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to launch post image URL in browser");
-            Clipboard.SetText(url);
-            notifications?.ShowToast("Image link copied");
-        }
+        return UiHelpers.OpenExternalUrlAsync(Root, _images[_currentIndex].BestFullUrl, notifications);
     }
 
     private void CancelAndReleaseMedia()

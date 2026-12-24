@@ -4,6 +4,7 @@ using System.Text;
 using Serilog;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
+using SilverScreen.Infrastructure.Common;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
@@ -60,9 +61,7 @@ internal static class DownloadPostProcessor
             if (stripSegments && TryBuildTrimFilter(sponsorBlockSegments, job.Video.Duration,
                     options.MediaMode == DownloadMediaMode.AudioOnly, out var filterComplex, out var mapArgs))
             {
-                args.Add("-filter_complex");
-                args.Add(filterComplex);
-                args.AddRange(mapArgs);
+                args.AddRange(["-filter_complex", filterComplex, .. mapArgs]);
             }
             else
             {
@@ -71,16 +70,10 @@ internal static class DownloadPostProcessor
                     metadataFile = Path.Combine(directory, $".{baseName}.ffmeta-{Guid.NewGuid():N}.txt");
                     await File.WriteAllTextAsync(metadataFile, BuildChaptersMetadata(sponsorBlockSegments),
                         new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                    args.Add("-i");
-                    args.Add(metadataFile);
-                    args.Add("-map_metadata");
-                    args.Add("1");
+                    args.AddRange(["-i", metadataFile, "-map_metadata", "1"]);
                 }
 
-                args.Add("-map");
-                args.Add("0");
-                args.Add("-c");
-                args.Add("copy");
+                args.AddRange(["-map", "0", "-c", "copy"]);
             }
 
             if (needsMetadata)
@@ -98,8 +91,8 @@ internal static class DownloadPostProcessor
             }
 
             File.Move(tempOutput, finalPath, true);
-            if (!string.Equals(finalPath, inputPath, StringComparison.Ordinal) && File.Exists(inputPath))
-                TryDelete(inputPath);
+            if (!string.Equals(finalPath, inputPath, StringComparison.Ordinal))
+                AtomicJsonFile.TryDelete(inputPath);
 
             return finalPath;
         }
@@ -114,10 +107,8 @@ internal static class DownloadPostProcessor
         }
         finally
         {
-            if (File.Exists(tempOutput))
-                TryDelete(tempOutput);
-            if (metadataFile is not null && File.Exists(metadataFile))
-                TryDelete(metadataFile);
+            AtomicJsonFile.TryDelete(tempOutput);
+            AtomicJsonFile.TryDelete(metadataFile);
         }
     }
 
@@ -134,21 +125,11 @@ internal static class DownloadPostProcessor
     private static void AddMetadataArgs(List<string> args, DownloadJob job)
     {
         if (!string.IsNullOrWhiteSpace(job.Video.Title))
-        {
-            args.Add("-metadata");
-            args.Add($"title={job.Video.Title}");
-        }
-
+            args.AddRange(["-metadata", $"title={job.Video.Title}"]);
         if (!string.IsNullOrWhiteSpace(job.Video.ChannelName))
-        {
-            args.Add("-metadata");
-            args.Add($"artist={job.Video.ChannelName}");
-        }
-
-        var watchUrl = PlaybackRequest.BuildWatchUrl(job.Video.Id);
-        if (string.IsNullOrWhiteSpace(watchUrl)) return;
-        args.Add("-metadata");
-        args.Add($"comment={watchUrl}");
+            args.AddRange(["-metadata", $"artist={job.Video.ChannelName}"]);
+        if (PlaybackRequest.BuildWatchUrl(job.Video.Id) is { } watchUrl)
+            args.AddRange(["-metadata", $"comment={watchUrl}"]);
     }
 
     private static string BuildChaptersMetadata(IReadOnlyList<SponsorBlockSegment> segments)
@@ -330,37 +311,12 @@ internal static class DownloadPostProcessor
     private static string? FindFfmpegExecutable()
     {
         var configured = Environment.GetEnvironmentVariable("YTAPI_FFMPEG_PATH");
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            var found = FindExecutable(configured.Trim());
-            if (found is not null)
-                return found;
-        }
+        if (RuntimeDependencyDiagnostics.TryFindExecutable(configured) is { } configuredPath)
+            return configuredPath;
 
         var name = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
         var local = Path.Combine(AppContext.BaseDirectory, name);
-        return File.Exists(local) ? local : FindExecutable(name);
-    }
-
-    private static string? FindExecutable(string path)
-    {
-        if (Path.IsPathRooted(path) || path.Contains(Path.DirectorySeparatorChar) ||
-            path.Contains(Path.AltDirectorySeparatorChar))
-            return File.Exists(path) ? Path.GetFullPath(path) : null;
-
-        var dirs = Environment.GetEnvironmentVariable("PATH")
-            ?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? [];
-        return dirs.Select(dir => Path.Combine(dir.Trim('"'), path)).FirstOrDefault(File.Exists);
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch
-        {
-        }
+        return RuntimeDependencyDiagnostics.TryFindExecutable(local) ??
+               RuntimeDependencyDiagnostics.TryFindExecutable(name);
     }
 }

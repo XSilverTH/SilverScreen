@@ -4,6 +4,7 @@ using Giral;
 using GObject;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.DBus;
@@ -64,7 +65,6 @@ public sealed class DesktopMediaIntegration(
             _disposed = true;
             connection = _connection;
             _connection = null;
-            _mprisHandler?.Dispose();
             _mprisHandler = null;
         }
 
@@ -141,10 +141,7 @@ public sealed class DesktopMediaIntegration(
             lock (_gate)
             {
                 if (_disposed)
-                {
-                    handler.Dispose();
                     return;
-                }
 
                 _connection = connection;
                 _mprisHandler = handler;
@@ -168,7 +165,6 @@ public sealed class DesktopMediaIntegration(
             lock (_gate)
             {
                 _connection = null;
-                _mprisHandler?.Dispose();
                 _mprisHandler = null;
             }
         }
@@ -423,52 +419,20 @@ public sealed class DesktopMediaIntegration(
 
                 if (shouldInhibit)
                 {
-                    if (portalAvailable)
-                        try
-                        {
-                            var token = $"silverscreen_{Interlocked.Increment(ref _requestTokenCounter)}";
-                            var result = await inhibitPortalAsync(token, PortalIdleInhibitFlag, InhibitReason)
-                                .ConfigureAwait(false);
-                            if (result.Accepted)
+                    if (portalAvailable && await TryAcquireDbusInhibitAsync(
+                            generation,
+                            async () =>
                             {
-                                var releaseImmediately = false;
-                                lock (_gate)
-                                {
-                                    if (_disposed || _dbusGeneration != generation || !_isPlaying)
-                                        releaseImmediately = true;
-                                    else
-                                        _portalInhibitRequest = result.Handle;
-                                }
-
-                                if (!releaseImmediately) return;
-                                bool sameGeneration;
-                                lock (_gate)
-                                {
-                                    sameGeneration = _dbusGeneration == generation;
-                                }
-
-                                if (sameGeneration)
-                                    await closePortalRequestAsync(result.Handle).ConfigureAwait(false);
-
-                                return;
-                            }
-
-                            lock (_gate)
-                            {
-                                if (_dbusGeneration == generation)
-                                    _portalAvailable = false;
-                            }
-                        }
-                        catch (Exception exception)
-                        {
-                            lock (_gate)
-                            {
-                                if (_dbusGeneration == generation)
-                                    _portalAvailable = false;
-                            }
-
-                            Logger.Warning(exception, "Could not inhibit desktop idle lock through the portal");
-                        }
+                                var token = $"silverscreen_{Interlocked.Increment(ref _requestTokenCounter)}";
+                                var result = await inhibitPortalAsync(token, PortalIdleInhibitFlag, InhibitReason)
+                                    .ConfigureAwait(false);
+                                return (result.Accepted, result.Handle);
+                            },
+                            handle => _portalInhibitRequest = handle,
+                            closePortalRequestAsync,
+                            () => _portalAvailable = false,
+                            "Could not inhibit desktop idle lock through the portal").ConfigureAwait(false))
+                        return;
 
                     lock (_gate)
                     {
@@ -476,42 +440,14 @@ public sealed class DesktopMediaIntegration(
                             return;
                     }
 
-                    try
-                    {
-                        var newCookie =
-                            await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
-                                .ConfigureAwait(false);
-                        var releaseImmediately = false;
-                        lock (_gate)
-                        {
-                            if (_disposed || _dbusGeneration != generation || !_isPlaying)
-                                releaseImmediately = true;
-                            else
-                                _screenSaverCookie = newCookie;
-                        }
-
-                        if (releaseImmediately)
-                        {
-                            bool sameGeneration;
-                            lock (_gate)
-                            {
-                                sameGeneration = _dbusGeneration == generation;
-                            }
-
-                            if (sameGeneration)
-                                await unInhibitScreenSaverAsync(newCookie).ConfigureAwait(false);
-                        }
-                    }
-                    catch (Exception exception)
-                    {
-                        lock (_gate)
-                        {
-                            if (_dbusGeneration == generation)
-                                _screenSaverAvailable = false;
-                        }
-
-                        Logger.Warning(exception, "Could not inhibit desktop idle lock through ScreenSaver D-Bus");
-                    }
+                    await TryAcquireDbusInhibitAsync(
+                        generation,
+                        async () => (true, await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
+                            .ConfigureAwait(false)),
+                        newCookie => _screenSaverCookie = newCookie,
+                        unInhibitScreenSaverAsync,
+                        () => _screenSaverAvailable = false,
+                        "Could not inhibit desktop idle lock through ScreenSaver D-Bus").ConfigureAwait(false);
                 }
                 else
                 {
@@ -544,6 +480,56 @@ public sealed class DesktopMediaIntegration(
             }
         }
 
+        private async Task<bool> TryAcquireDbusInhibitAsync<THandle>(
+            long generation,
+            Func<Task<(bool Accepted, THandle Handle)>> acquireAsync,
+            Action<THandle> storeHandleLocked,
+            Func<THandle, Task> releaseAsync,
+            Action markUnavailableLocked,
+            string errorMessage)
+        {
+            try
+            {
+                var (accepted, handle) = await acquireAsync().ConfigureAwait(false);
+                if (!accepted)
+                {
+                    lock (_gate)
+                    {
+                        if (_dbusGeneration == generation)
+                            markUnavailableLocked();
+                    }
+
+                    return false;
+                }
+
+                bool releaseImmediately;
+                bool sameGeneration;
+                lock (_gate)
+                {
+                    sameGeneration = _dbusGeneration == generation;
+                    releaseImmediately = _disposed || !sameGeneration || !_isPlaying;
+                    if (!releaseImmediately)
+                        storeHandleLocked(handle);
+                }
+
+                if (releaseImmediately && sameGeneration)
+                    await releaseAsync(handle).ConfigureAwait(false);
+
+                return true;
+            }
+            catch (Exception exception)
+            {
+                lock (_gate)
+                {
+                    if (_dbusGeneration == generation)
+                        markUnavailableLocked();
+                }
+
+                Logger.Warning(exception, errorMessage);
+                return false;
+            }
+        }
+
         private void SyncGtkInhibit(bool shouldInhibit)
         {
             if (_overrideGtkSync is not null)
@@ -556,27 +542,13 @@ public sealed class DesktopMediaIntegration(
                 return;
 
             if (_dispatcher is not null)
-            {
-                if (_dispatcher.CheckAccess())
-                    Work();
-                else
-                    try
-                    {
-                        _dispatcher.Post(Work);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        // UI dispatcher stopping during application shutdown.
-                    }
-            }
+                _dispatcher.TryDispatch(Work);
             else
-            {
                 Functions.IdleAdd(0, () =>
                 {
                     Work();
                     return false;
                 });
-            }
 
             return;
 
@@ -781,32 +753,18 @@ public sealed class DesktopMediaIntegration(
             connection,
             MprisObjectPath, false),
         IMediaPlayer2Handler, IMediaPlayer2Properties,
-        IPlayerHandler, IPlayerProperties, IDisposable
+        IPlayerHandler, IPlayerProperties
     {
-        public void Dispose()
+        private static ValueTask Run(Action action)
         {
-        }
-
-        ValueTask IMediaPlayer2Handler.RaiseAsync()
-        {
-            owner.Raise();
+            action();
             return default;
         }
 
-        ValueTask IMediaPlayer2Handler.QuitAsync()
-        {
-            return default;
-        }
-
-        ValueTask IMediaPlayer2Handler.HandleGetPropertyAsync(IMediaPlayer2Handler.GetPropertyContext context)
-        {
-            return context.Handle(this);
-        }
-
-        ValueTask IMediaPlayer2Handler.HandleGetAllPropertiesAsync(IMediaPlayer2Handler.GetAllPropertiesContext context)
-        {
-            return context.Handle(this);
-        }
+        ValueTask IMediaPlayer2Handler.RaiseAsync() => Run(owner.Raise);
+        ValueTask IMediaPlayer2Handler.QuitAsync() => default;
+        ValueTask IMediaPlayer2Handler.HandleGetPropertyAsync(IMediaPlayer2Handler.GetPropertyContext context) => context.Handle(this);
+        ValueTask IMediaPlayer2Handler.HandleGetAllPropertiesAsync(IMediaPlayer2Handler.GetAllPropertiesContext context) => context.Handle(this);
 
         bool IMediaPlayer2Properties.CanQuit => false;
         bool IMediaPlayer2Properties.CanRaise => true;
@@ -816,71 +774,23 @@ public sealed class DesktopMediaIntegration(
         string[] IMediaPlayer2Properties.SupportedUriSchemes => ["http", "https"];
         string[] IMediaPlayer2Properties.SupportedMimeTypes => ["video/mp4", "video/webm"];
 
-        ValueTask IPlayerHandler.NextAsync()
-        {
-            owner.GetController()?.NextVideo();
-            return default;
-        }
+        ValueTask IPlayerHandler.NextAsync() => Run(() => owner.GetController()?.NextVideo());
+        ValueTask IPlayerHandler.PreviousAsync() => Run(() => owner.GetController()?.PreviousVideo());
+        ValueTask IPlayerHandler.PauseAsync() => Run(() => owner.GetController()?.SetPaused(true));
+        ValueTask IPlayerHandler.PlayPauseAsync() => Run(() => owner.GetController()?.TogglePause());
+        ValueTask IPlayerHandler.StopAsync() => Run(() => owner.GetController()?.Stop());
+        ValueTask IPlayerHandler.PlayAsync() => Run(() => owner.GetController()?.SetPaused(false));
+        ValueTask IPlayerHandler.SeekAsync(long offset) => Run(() => owner.GetController()?.SeekRelative(offset / 1_000_000d));
 
-        ValueTask IPlayerHandler.PreviousAsync()
+        ValueTask IPlayerHandler.SetPositionAsync(ObjectPath trackId, long position) => Run(() =>
         {
-            owner.GetController()?.PreviousVideo();
-            return default;
-        }
-
-        ValueTask IPlayerHandler.PauseAsync()
-        {
-            owner.GetController()?.SetPaused(true);
-            return default;
-        }
-
-        ValueTask IPlayerHandler.PlayPauseAsync()
-        {
-            owner.GetController()?.TogglePause();
-            return default;
-        }
-
-        ValueTask IPlayerHandler.StopAsync()
-        {
-            owner.GetController()?.Stop();
-            return default;
-        }
-
-        ValueTask IPlayerHandler.PlayAsync()
-        {
-            owner.GetController()?.SetPaused(false);
-            return default;
-        }
-
-        ValueTask IPlayerHandler.SeekAsync(long offset)
-        {
-            owner.GetController()?.SeekRelative(offset / 1_000_000d);
-            return default;
-        }
-
-        ValueTask IPlayerHandler.SetPositionAsync(ObjectPath trackId, long position)
-        {
-            var snapshot = owner.GetSnapshot();
-            if (trackId == snapshot.TrackId)
+            if (trackId == owner.GetSnapshot().TrackId)
                 owner.GetController()?.SeekAbsolute(Math.Max(0, position) / 1_000_000d);
-            return default;
-        }
+        });
 
-
-        ValueTask IPlayerHandler.HandleGetPropertyAsync(IPlayerHandler.GetPropertyContext context)
-        {
-            return context.Handle(this);
-        }
-
-        ValueTask IPlayerHandler.HandleGetAllPropertiesAsync(IPlayerHandler.GetAllPropertiesContext context)
-        {
-            return context.Handle(this);
-        }
-
-        ValueTask IPlayerHandler.HandleSetPropertyAsync(IPlayerHandler.SetPropertyContext context)
-        {
-            return context.Handle(this);
-        }
+        ValueTask IPlayerHandler.HandleGetPropertyAsync(IPlayerHandler.GetPropertyContext context) => context.Handle(this);
+        ValueTask IPlayerHandler.HandleGetAllPropertiesAsync(IPlayerHandler.GetAllPropertiesContext context) => context.Handle(this);
+        ValueTask IPlayerHandler.HandleSetPropertyAsync(IPlayerHandler.SetPropertyContext context) => context.Handle(this);
 
         string IPlayerProperties.PlaybackStatus => owner.GetSnapshot().PlaybackStatus;
         string IPlayerProperties.LoopStatus => "None";
@@ -910,39 +820,14 @@ public sealed class DesktopMediaIntegration(
         bool IPlayerProperties.CanSeek => owner.GetSnapshot().CanSeek;
         bool IPlayerProperties.CanControl => true;
 
-        public void PublishInitialState()
-        {
-            var snapshot = owner.GetSnapshot();
-            PublishChanges(DesktopPlaybackSnapshot.Stopped, snapshot);
-        }
+        public void PublishInitialState() => PublishChanges(DesktopPlaybackSnapshot.Stopped, owner.GetSnapshot());
 
         public void PublishChanges(DesktopPlaybackSnapshot previous, DesktopPlaybackSnapshot current)
         {
             try
             {
-                var prevDuration = previous.Duration != TimeSpan.Zero
-                    ? previous.Duration
-                    : previous.Metadata.TryGetValue("mpris:length", out var pl)
-                        ? TimeSpan.FromTicks(pl.GetInt64() * 10)
-                        : TimeSpan.Zero;
-                var currDuration = current.Duration != TimeSpan.Zero
-                    ? current.Duration
-                    : current.Metadata.TryGetValue("mpris:length", out var cl)
-                        ? TimeSpan.FromTicks(cl.GetInt64() * 10)
-                        : TimeSpan.Zero;
-                var durationChangedFromZero = prevDuration == TimeSpan.Zero && currDuration > TimeSpan.Zero;
-
-                var prevTitle = !string.IsNullOrEmpty(previous.Title)
-                    ? previous.Title
-                    : previous.Metadata.TryGetValue("xesam:title", out var pt)
-                        ? pt.GetString()
-                        : string.Empty;
-                var currTitle = !string.IsNullOrEmpty(current.Title)
-                    ? current.Title
-                    : current.Metadata.TryGetValue("xesam:title", out var ct)
-                        ? ct.GetString()
-                        : string.Empty;
-                var titleChanged = !string.Equals(prevTitle, currTitle, StringComparison.Ordinal);
+                var durationChangedFromZero = previous.Duration == TimeSpan.Zero && current.Duration > TimeSpan.Zero;
+                var titleChanged = !string.Equals(previous.Title, current.Title, StringComparison.Ordinal);
 
                 if (!Equals(previous.TrackId, current.TrackId) || durationChangedFromZero || titleChanged)
                     Connection.EmitPropertyChanged(MprisObjectPath, this, PlayerProperty.Metadata);

@@ -121,25 +121,19 @@ public sealed partial class LibraryItemCardView(
         SizeLabel.SetText(DownloadActionHelper.FormatBytes(entry.FileSizeBytes));
 
         var isAvailable = entry.IsFileAvailable(library.LibraryDirectory);
-        FormatPill.RemoveCssClass("library-missing-badge");
-        if (!isAvailable)
-        {
-            FormatPill.AddCssClass("library-missing-badge");
-            FormatPill.SetText("Missing file");
-        }
-        else
-        {
-            var badge = string.IsNullOrWhiteSpace(entry.Container)
+        FormatPill.SetCssClass("library-missing-badge", !isAvailable);
+        FormatPill.SetText(!isAvailable
+            ? "Missing file"
+            : string.IsNullOrWhiteSpace(entry.Container)
                 ? entry.QualityLabel
-                : $"{entry.QualityLabel} · {entry.Container}";
-            FormatPill.SetText(badge);
-        }
+                : $"{entry.QualityLabel} · {entry.Container}");
 
         Card.TooltipText = $"{entry.Video.Title} — {entry.Video.DisplayChannelName}";
 
         MediaStackState.Reset(ThumbStack, true);
         Bind(ThumbPicture, p => p.Paintable)
-            .FromAsync(ct => LoadThumbnailAsync(entry, ct))
+            .FromAsync(ct => ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
+                thumbnails, entry.Video, CardWidth, ThumbnailHeight, library, ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
@@ -164,34 +158,6 @@ public sealed partial class LibraryItemCardView(
         });
     }
 
-    private async Task<Paintable?> LoadThumbnailAsync(LibraryEntry entry, CancellationToken ct)
-    {
-        try
-        {
-            var localThumb = entry.ResolveThumbnailPath(library.LibraryDirectory);
-            if (string.IsNullOrWhiteSpace(localThumb) || !File.Exists(localThumb))
-            {
-                var fetched = await thumbnails.GetThumbnailAsync(entry.Video, ct).ConfigureAwait(false);
-                localThumb = fetched?.LocalPath;
-            }
-
-            if (string.IsNullOrWhiteSpace(localThumb) || !File.Exists(localThumb))
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                localThumb, CardWidth, ThumbnailHeight, ct).ConfigureAwait(false);
-            return pixbuf is not null ? Texture.NewForPixbuf(pixbuf) : null;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private void Play(LibraryEntry entry, bool alternate)
     {
         if (!entry.IsFileAvailable(library.LibraryDirectory))
@@ -201,24 +167,9 @@ public sealed partial class LibraryItemCardView(
         }
 
         var playable = entry.ToPlayableVideoSummary(library.LibraryDirectory);
-        PlayInternalAsync(playable, alternate).FireAndForget(Logger);
-    }
-
-    private async Task PlayInternalAsync(VideoSummary video, bool alternate)
-    {
-        try
-        {
-            var result = alternate
-                ? await playback.PlayAlternateAsync(new PlaybackRequest([video])).ConfigureAwait(false)
-                : await playback.PlayAsync(new PlaybackRequest([video])).ConfigureAwait(false);
-            if (!PlaybackResult.IsSuccessStatus(result))
-                notifications.ShowToast(result);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to play Library item");
-            notifications.ShowToast($"Could not play “{video.Title}”.");
-        }
+        UiHelpers.PlayAndToastAsync(
+                playback, new PlaybackRequest([playable]), notifications, "Library", alternate, playable.Title)
+            .FireAndForget(Logger);
     }
 
     private void AddToQueue(LibraryEntry entry)
@@ -290,30 +241,12 @@ public sealed partial class LibraryItemCardView(
             AddToQueue(e);
     }
 
-    private PopoverMenu? EnsurePopoverMenu()
-    {
-        if (_popoverMenu is not null || _menuModel is null)
-            return _popoverMenu;
-
-        _popoverMenu = PopoverMenu.NewFromModel(_menuModel);
-        _popoverMenu.HasArrow = false;
-        _popoverMenu.SetParent(Card);
-        return _popoverMenu;
-    }
-
     private void OnCardRightClicked(GestureClick sender, GestureClick.PressedSignalArgs args)
     {
-        if (!TryGetViewModel(out _) || EnsurePopoverMenu() is not { } popover)
+        if (!TryGetViewModel(out _) || _menuModel is null)
             return;
         sender.SetState(EventSequenceState.Claimed);
-        popover.SetPointingTo(new Rectangle
-        {
-            X = (int)args.X,
-            Y = (int)args.Y,
-            Width = 1,
-            Height = 1
-        });
-        popover.Popup();
+        UiHelpers.ShowContextMenuAt(ref _popoverMenu, _menuModel, Card, (int)args.X, (int)args.Y);
     }
 
     private void OnChannelClicked(GestureClick sender, GestureClick.ReleasedSignalArgs args)
@@ -334,17 +267,13 @@ public sealed partial class LibraryItemCardView(
             case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
                 Play(entry, false);
                 return true;
-            case Constants.KEY_Menu or Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
-                if (EnsurePopoverMenu() is not { } popover) return true;
-                popover.SetPointingTo(new Rectangle
-                {
-                    X = Math.Max(0, Card.GetWidth() / 2),
-                    Y = Math.Max(0, Card.GetHeight() / 2),
-                    Width = 1,
-                    Height = 1
-                });
-                popover.Popup();
-
+            case Constants.KEY_Menu:
+            case Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
+                if (_menuModel is not null)
+                    UiHelpers.ShowContextMenuAt(
+                        ref _popoverMenu, _menuModel, Card,
+                        Math.Max(0, Card.GetWidth() / 2),
+                        Math.Max(0, Card.GetHeight() / 2));
                 return true;
             default:
                 return false;

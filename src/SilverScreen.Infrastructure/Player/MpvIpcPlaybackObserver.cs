@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
@@ -11,9 +10,12 @@ namespace SilverScreen.Infrastructure.Player;
 
 internal sealed class MpvIpcPlaybackObserver : IDisposable
 {
-    private const int PropertyRequestIdOffset = 100;
+    internal const int PropertyRequestIdOffset = 100;
     private static readonly ILogger Logger = Log.ForContext<MpvIpcPlaybackObserver>();
-    private static readonly string[] ObservedProperties = ["time-pos", "duration", "pause", "playlist-pos", "speed"];
+
+    internal static readonly string[] ObservedProperties =
+        ["time-pos", "duration", "pause", "playlist-pos", "speed"];
+
     private readonly CancellationTokenSource _cancellation = new();
     private readonly string _endpoint;
     private readonly DirectoryInfo _endpointDirectory;
@@ -48,7 +50,7 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
         }
         catch
         {
-            // The observer is best-effort and must never affect MPV process cleanup.
+            // Best-effort observer must never affect MPV process cleanup.
         }
         finally
         {
@@ -64,8 +66,10 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
             if (socket is null) return;
 
             await using var stream = new NetworkStream(socket, false);
-            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true);
-            writer.AutoFlush = true;
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true)
+            {
+                AutoFlush = true
+            };
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
             await SubscribeAsync(writer, _cancellation.Token).ConfigureAwait(false);
 
@@ -78,15 +82,9 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
                 if (!MpvIpcPlaybackProtocol.TryApply(line, ref state, out var property)) continue;
                 switch (property)
                 {
-                    case "pause":
-                        hasPause = true;
-                        break;
-                    case "time-pos" or "duration":
-                        hasTimeline = true;
-                        break;
-                    case "playlist-pos":
-                        hasPlaylistPosition = true;
-                        break;
+                    case "pause": hasPause = true; break;
+                    case "time-pos" or "duration": hasTimeline = true; break;
+                    case "playlist-pos": hasPlaylistPosition = true; break;
                 }
 
                 if (hasPause && hasTimeline && hasPlaylistPosition) _stateChanged(state);
@@ -131,18 +129,13 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
         for (var index = 0; index < ObservedProperties.Length; index++)
         {
             var property = ObservedProperties[index];
-            await RequestPropertyAsync(writer, property, index, cancellationToken).ConfigureAwait(false);
-            var observation = $"{{\"command\":[\"observe_property\",{index},\"{property}\"]}}";
-            await writer.WriteLineAsync(observation.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.WriteLineAsync(
+                $"{{\"command\":[\"get_property\",\"{property}\"],\"request_id\":{PropertyRequestIdOffset + index}}}"
+                    .AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.WriteLineAsync(
+                $"{{\"command\":[\"observe_property\",{index},\"{property}\"]}}".AsMemory(),
+                cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    private static Task RequestPropertyAsync(StreamWriter writer, string property, int index,
-        CancellationToken cancellationToken)
-    {
-        var request =
-            $"{{\"command\":[\"get_property\",\"{property}\"],\"request_id\":{PropertyRequestIdOffset + index}}}";
-        return writer.WriteLineAsync(request.AsMemory(), cancellationToken);
     }
 
     private void DeleteEndpoint()
@@ -152,10 +145,7 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
             File.Delete(_endpoint);
             _endpointDirectory.Delete(true);
         }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
@@ -165,132 +155,32 @@ internal static class MpvIpcPlaybackProtocol
 {
     public static bool TryApply(string message, ref PlaybackPresenceState state, out string? property)
     {
-        if (string.IsNullOrWhiteSpace(message))
-        {
-            property = null;
-            return false;
-        }
-
-        var maxBytes = Encoding.UTF8.GetMaxByteCount(message.Length);
-        if (maxBytes <= 512)
-        {
-            Span<byte> stackBuffer = stackalloc byte[512];
-            var written = Encoding.UTF8.GetBytes(message, stackBuffer);
-            return TryApply(stackBuffer[..written], ref state, out property);
-        }
-
-        var rented = ArrayPool<byte>.Shared.Rent(maxBytes);
-        try
-        {
-            var written = Encoding.UTF8.GetBytes(message, rented);
-            return TryApply(rented.AsSpan(0, written), ref state, out property);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
-    private static bool TryApply(ReadOnlySpan<byte> utf8Message, ref PlaybackPresenceState state, out string? property)
-    {
         property = null;
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
         try
         {
-            var reader = new Utf8JsonReader(utf8Message);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data))
                 return false;
 
-            var isPropertyChange = false;
-            string? eventPropertyName = null;
-            int? requestId = null;
-            var hasData = false;
-            var dataTokenType = JsonTokenType.None;
-            double doubleValue = 0;
-            var intValue = 0;
-            var hasIntValue = false;
-            var boolValue = false;
-
-            while (reader.Read())
+            if (root.TryGetProperty("event", out var eventProp) &&
+                eventProp.ValueKind == JsonValueKind.String &&
+                eventProp.ValueEquals("property-change"u8))
             {
-                if (reader.TokenType == JsonTokenType.EndObject)
-                    break;
-
-                if (reader.TokenType != JsonTokenType.PropertyName)
-                    continue;
-
-                if (reader.ValueTextEquals("event"u8))
-                {
-                    if (!reader.Read()) return false;
-                    isPropertyChange = reader.TokenType == JsonTokenType.String &&
-                                       reader.ValueTextEquals("property-change"u8);
-                    if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
-                        reader.Skip();
-                }
-                else if (reader.ValueTextEquals("name"u8))
-                {
-                    if (!reader.Read()) return false;
-                    switch (reader.TokenType)
-                    {
-                        case JsonTokenType.String:
-                            eventPropertyName = MatchKnownProperty(ref reader);
-                            break;
-                        case JsonTokenType.StartObject or JsonTokenType.StartArray:
-                            reader.Skip();
-                            break;
-                    }
-                }
-                else if (reader.ValueTextEquals("request_id"u8))
-                {
-                    if (!reader.Read()) return false;
-                    switch (reader.TokenType)
-                    {
-                        case JsonTokenType.Number when reader.TryGetInt32(out var parsedRequestId):
-                            requestId = parsedRequestId;
-                            break;
-                        case JsonTokenType.StartObject or JsonTokenType.StartArray:
-                            reader.Skip();
-                            break;
-                    }
-                }
-                else if (reader.ValueTextEquals("data"u8))
-                {
-                    if (!reader.Read()) return false;
-                    dataTokenType = reader.TokenType;
-                    switch (dataTokenType)
-                    {
-                        case JsonTokenType.Number:
-                            hasData = reader.TryGetDouble(out doubleValue);
-                            hasIntValue = reader.TryGetInt32(out intValue);
-                            break;
-                        case JsonTokenType.True:
-                            hasData = true;
-                            boolValue = true;
-                            break;
-                        case JsonTokenType.False:
-                            hasData = true;
-                            boolValue = false;
-                            break;
-                        case JsonTokenType.StartObject or JsonTokenType.StartArray:
-                            reader.Skip();
-                            break;
-                    }
-                }
-                else
-                {
-                    if (!reader.Read()) return false;
-                    if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
-                        reader.Skip();
-                }
+                if (root.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                    property = nameProp.GetString();
             }
-
-            if (!hasData)
-                return false;
-
-            property = isPropertyChange
-                ? eventPropertyName
-                : requestId.HasValue
-                    ? PropertyForRequestId(requestId.Value)
-                    : null;
+            else if (root.TryGetProperty("request_id", out var reqIdProp) &&
+                     reqIdProp.ValueKind == JsonValueKind.Number &&
+                     reqIdProp.TryGetInt32(out var requestId))
+            {
+                var idx = requestId - MpvIpcPlaybackObserver.PropertyRequestIdOffset;
+                if ((uint)idx < (uint)MpvIpcPlaybackObserver.ObservedProperties.Length)
+                    property = MpvIpcPlaybackObserver.ObservedProperties[idx];
+            }
 
             if (property is null)
                 return false;
@@ -298,25 +188,24 @@ internal static class MpvIpcPlaybackProtocol
             var observedAt = DateTimeOffset.UtcNow;
             switch (property)
             {
-                case "time-pos" when dataTokenType == JsonTokenType.Number && double.IsFinite(doubleValue) &&
-                                     doubleValue >= 0:
-                    state = state with { Position = TimeSpan.FromSeconds(doubleValue), ObservedAt = observedAt };
+                case "time-pos" when TryGetNonNegativeDouble(data, out var pos):
+                    state = state with { Position = TimeSpan.FromSeconds(pos), ObservedAt = observedAt };
                     return true;
-                case "duration" when dataTokenType == JsonTokenType.Number && double.IsFinite(doubleValue) &&
-                                     doubleValue >= 0:
-                    state = state with { Duration = TimeSpan.FromSeconds(doubleValue), ObservedAt = observedAt };
+                case "duration" when TryGetNonNegativeDouble(data, out var dur):
+                    state = state with { Duration = TimeSpan.FromSeconds(dur), ObservedAt = observedAt };
                     return true;
-                case "pause" when dataTokenType is JsonTokenType.True or JsonTokenType.False:
-                    state = state with { IsPaused = boolValue, ObservedAt = observedAt };
+                case "pause" when data.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                    state = state with { IsPaused = data.ValueKind == JsonValueKind.True, ObservedAt = observedAt };
                     return true;
-                case "playlist-pos" when dataTokenType == JsonTokenType.Number && hasIntValue:
-                    state = state with { PlaylistIndex = intValue, ObservedAt = observedAt };
+                case "playlist-pos" when data.ValueKind == JsonValueKind.Number && data.TryGetInt32(out var playlistPos):
+                    state = state with { PlaylistIndex = playlistPos, ObservedAt = observedAt };
                     return true;
-                case "speed" when dataTokenType == JsonTokenType.Number && double.IsFinite(doubleValue) &&
-                                  doubleValue > 0:
-                    state = state with { Speed = doubleValue, ObservedAt = observedAt };
+                case "speed" when data.ValueKind == JsonValueKind.Number && data.TryGetDouble(out var speed) &&
+                                  double.IsFinite(speed) && speed > 0:
+                    state = state with { Speed = speed, ObservedAt = observedAt };
                     return true;
                 default:
+                    property = null;
                     return false;
             }
         }
@@ -326,25 +215,15 @@ internal static class MpvIpcPlaybackProtocol
         }
     }
 
-    private static string? MatchKnownProperty(ref Utf8JsonReader reader)
+    private static bool TryGetNonNegativeDouble(JsonElement element, out double value)
     {
-        if (reader.ValueTextEquals("time-pos"u8)) return "time-pos";
-        if (reader.ValueTextEquals("duration"u8)) return "duration";
-        if (reader.ValueTextEquals("pause"u8)) return "pause";
-        if (reader.ValueTextEquals("playlist-pos"u8)) return "playlist-pos";
-        return reader.ValueTextEquals("speed"u8) ? "speed" : null;
-    }
+        if (element.ValueKind == JsonValueKind.Number &&
+            element.TryGetDouble(out value) &&
+            double.IsFinite(value) &&
+            value >= 0)
+            return true;
 
-    private static string? PropertyForRequestId(int requestId)
-    {
-        return requestId switch
-        {
-            100 => "time-pos",
-            101 => "duration",
-            102 => "pause",
-            103 => "playlist-pos",
-            104 => "speed",
-            _ => null
-        };
+        value = 0;
+        return false;
     }
 }

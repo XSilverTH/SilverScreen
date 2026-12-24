@@ -67,42 +67,43 @@ internal sealed class PlaybackModeRoutingService(
 
     private PlaybackRequest ResolveLibraryCopies(PlaybackRequest request)
     {
+        var resolved = ResolveLibraryCopies(request, libraryService, out var startEntry);
+        if (startEntry is not null &&
+            QualityMismatchHelper.TryGetMismatchMessage(startEntry, preferencesService.GetPreferences().Quality,
+                out var mismatchMessage))
+            notifications?.ShowToast(mismatchMessage);
+        return resolved;
+    }
+
+    internal static PlaybackRequest ResolveLibraryCopies(
+        PlaybackRequest request,
+        ILibraryService? libraryService,
+        out LibraryEntry? startEntry)
+    {
+        startEntry = null;
         if (libraryService is null || request.Videos.IsDefaultOrEmpty)
             return request;
 
-        var prefs = preferencesService.GetPreferences();
         var updated = new VideoSummary[request.Videos.Length];
-        LibraryEntry? startEntry = null;
         var changed = false;
 
         for (var i = 0; i < request.Videos.Length; i++)
         {
             var video = request.Videos[i];
-            if (!string.IsNullOrWhiteSpace(video.LocalFilePath))
-            {
-                updated[i] = video;
-                if (i == request.EffectiveStartIndex)
-                    startEntry = libraryService.TryGetPlayableEntry(video.Id);
-                continue;
-            }
-
             var entry = libraryService.TryGetPlayableEntry(video.Id);
-            if (entry is not null)
+            if (i == request.EffectiveStartIndex)
+                startEntry = entry;
+
+            if (string.IsNullOrWhiteSpace(video.LocalFilePath) && entry is not null)
             {
                 updated[i] = entry.ToPlayableVideoSummary(libraryService.LibraryDirectory);
                 changed = true;
-                if (i == request.EffectiveStartIndex)
-                    startEntry = entry;
             }
             else
             {
                 updated[i] = video;
             }
         }
-
-        if (startEntry is not null &&
-            QualityMismatchHelper.TryGetMismatchMessage(startEntry, prefs.Quality, out var mismatchMessage))
-            notifications?.ShowToast(mismatchMessage);
 
         return changed ? request with { Videos = [.. updated] } : request;
     }

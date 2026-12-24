@@ -95,8 +95,7 @@ public sealed class ChannelPostsViewModel
     {
         lock (_lock)
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
             _disposed = true;
             CancelAllUnsafe();
         }
@@ -111,9 +110,7 @@ public sealed class ChannelPostsViewModel
         var changed = false;
         lock (_lock)
         {
-            if (_disposed)
-                return;
-
+            if (_disposed) return;
             var index = FindPostIndexUnsafe(updated.Id);
             if (index >= 0 && !_mutatingVotePostIds.Contains(updated.Id) && !_mutatingPollPostIds.Contains(updated.Id))
             {
@@ -159,11 +156,8 @@ public sealed class ChannelPostsViewModel
 
         lock (_lock)
         {
-            if (_disposed)
-                return Task.CompletedTask;
-
-            if (string.Equals(_channelUrl, channelUrl, StringComparison.Ordinal) &&
-                (_hasLoaded || _isLoading))
+            if (_disposed) return Task.CompletedTask;
+            if (string.Equals(_channelUrl, channelUrl, StringComparison.Ordinal) && (_hasLoaded || _isLoading))
                 return Task.CompletedTask;
         }
 
@@ -255,12 +249,7 @@ public sealed class ChannelPostsViewModel
         lock (_lock)
         {
             return new ChannelPostsSnapshot(
-                _channelUrl,
-                [.. _posts],
-                _nextContinuationToken,
-                _hasLoaded,
-                _isSuccess,
-                _statusMessage);
+                _channelUrl, [.. _posts], _nextContinuationToken, _hasLoaded, _isSuccess, _statusMessage);
         }
     }
 
@@ -269,8 +258,7 @@ public sealed class ChannelPostsViewModel
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_lock)
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
 
             CancelAllUnsafe();
             _generation++;
@@ -291,180 +279,34 @@ public sealed class ChannelPostsViewModel
         PublishState();
     }
 
-    public async Task ToggleLikeAsync(string postId)
-    {
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
-        {
-            _notifications?.ShowToast("Sign in to like posts.");
-            return;
-        }
+    public Task ToggleLikeAsync(string postId) => ExecuteMutationAsync(
+        postId, _mutatingVotePostIds, "Sign in to like posts.",
+        static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
+        (id, original) => _postService.SetLikeAsync(id, !original.IsLiked));
 
-        YouTubePost original;
-        bool targetLike;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || !_mutatingVotePostIds.Add(postId))
-                return;
+    public Task ToggleDislikeAsync(string postId) => ExecuteMutationAsync(
+        postId, _mutatingVotePostIds, "Sign in to dislike posts.",
+        static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
+        (id, original) => _postService.SetDislikeAsync(id, !original.IsDisliked));
 
-            var index = FindPostIndexUnsafe(postId);
-            if (index < 0)
-            {
-                _mutatingVotePostIds.Remove(postId);
-                return;
-            }
+    public Task VotePollAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
+        postId, _mutatingPollPostIds, "Sign in to vote in polls.",
+        p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
+        (id, _) => _postService.VotePollAsync(id, choiceIndex));
 
-            original = _posts[index];
-            targetLike = !original.IsLiked;
-            generation = _generation;
-            _posts[index] = PostMutationsHelper.ApplyOptimisticLike(original, targetLike);
-        }
+    public Task UnvotePollAsync(string postId) => ExecuteMutationAsync(
+        postId, _mutatingPollPostIds, "Sign in to vote in polls.",
+        static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
+        (id, _) => _postService.UnvotePollAsync(id));
 
-        PublishState();
-
-        var result = await _postService.SetLikeAsync(postId, targetLike).ConfigureAwait(false);
-        FinishVoteMutation(postId, generation, original, result);
-    }
-
-    public async Task ToggleDislikeAsync(string postId)
-    {
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
-        {
-            _notifications?.ShowToast("Sign in to dislike posts.");
-            return;
-        }
-
-        YouTubePost original;
-        bool targetDislike;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || !_mutatingVotePostIds.Add(postId))
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index < 0)
-            {
-                _mutatingVotePostIds.Remove(postId);
-                return;
-            }
-
-            original = _posts[index];
-            targetDislike = !original.IsDisliked;
-            generation = _generation;
-            _posts[index] = PostMutationsHelper.ApplyOptimisticDislike(original, targetDislike);
-        }
-
-        PublishState();
-
-        var result = await _postService.SetDislikeAsync(postId, targetDislike).ConfigureAwait(false);
-        FinishVoteMutation(postId, generation, original, result);
-    }
-
-    public async Task VotePollAsync(string postId, int choiceIndex)
-    {
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
-        {
-            _notifications?.ShowToast("Sign in to vote in polls.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || !_mutatingPollPostIds.Add(postId))
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index < 0)
-            {
-                _mutatingPollPostIds.Remove(postId);
-                return;
-            }
-
-            original = _posts[index];
-            generation = _generation;
-            _posts[index] = PostMutationsHelper.ApplyOptimisticPollVote(original, choiceIndex);
-        }
-
-        PublishState();
-
-        var result = await _postService.VotePollAsync(postId, choiceIndex).ConfigureAwait(false);
-        FinishPollMutation(postId, generation, original, result);
-    }
-
-    public async Task UnvotePollAsync(string postId)
-    {
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
-        {
-            _notifications?.ShowToast("Sign in to vote in polls.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || !_mutatingPollPostIds.Add(postId))
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index < 0)
-            {
-                _mutatingPollPostIds.Remove(postId);
-                return;
-            }
-
-            original = _posts[index];
-            generation = _generation;
-            _posts[index] = PostMutationsHelper.ApplyOptimisticPollVote(original, null);
-        }
-
-        PublishState();
-
-        var result = await _postService.UnvotePollAsync(postId).ConfigureAwait(false);
-        FinishPollMutation(postId, generation, original, result);
-    }
-
-    public async Task AnswerQuizAsync(string postId, int choiceIndex)
-    {
-        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
-        {
-            _notifications?.ShowToast("Sign in to answer quizzes.");
-            return;
-        }
-
-        YouTubePost original;
-        long generation;
-        lock (_lock)
-        {
-            if (_disposed || !_mutatingPollPostIds.Add(postId))
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index < 0)
-            {
-                _mutatingPollPostIds.Remove(postId);
-                return;
-            }
-
-            original = _posts[index];
-            generation = _generation;
-            _posts[index] = PostMutationsHelper.ApplyOptimisticQuizAnswer(original, choiceIndex);
-        }
-
-        PublishState();
-
-        var result = await _postService.AnswerQuizAsync(postId, choiceIndex).ConfigureAwait(false);
-        FinishPollMutation(postId, generation, original, result);
-    }
+    public Task AnswerQuizAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
+        postId, _mutatingPollPostIds, "Sign in to answer quizzes.",
+        p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
+        (id, _) => _postService.AnswerQuizAsync(id, choiceIndex));
 
     public void OpenComments(YouTubePost post)
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         lock (_lock)
         {
             _activeCommentsPostId = string.Equals(_activeCommentsPostId, post.Id, StringComparison.Ordinal)
@@ -479,9 +321,7 @@ public sealed class ChannelPostsViewModel
     {
         lock (_lock)
         {
-            if (_disposed || _activeCommentsPostId is null)
-                return;
-
+            if (_disposed || _activeCommentsPostId is null) return;
             _activeCommentsPostId = null;
         }
 
@@ -490,10 +330,64 @@ public sealed class ChannelPostsViewModel
 
     public void OpenPost(YouTubePost post)
     {
-        if (_disposed)
-            return;
+        if (!_disposed)
+            _navigation.NavigateToPost(post.Id, post);
+    }
 
-        _navigation.NavigateToPost(post.Id, post);
+    private async Task ExecuteMutationAsync(
+        string postId,
+        HashSet<string> busySet,
+        string signedOutToast,
+        Func<YouTubePost, YouTubePost> applyOptimistic,
+        Func<string, YouTubePost, Task<YouTubePostActionResult>> execute)
+    {
+        if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
+        {
+            _notifications?.ShowToast(signedOutToast);
+            return;
+        }
+
+        YouTubePost original;
+        long generation;
+        lock (_lock)
+        {
+            if (_disposed || !busySet.Add(postId))
+                return;
+
+            var index = FindPostIndexUnsafe(postId);
+            if (index < 0)
+            {
+                busySet.Remove(postId);
+                return;
+            }
+
+            original = _posts[index];
+            generation = _generation;
+            _posts[index] = applyOptimistic(original);
+        }
+
+        PublishState();
+
+        var result = await execute(postId, original).ConfigureAwait(false);
+        lock (_lock)
+        {
+            busySet.Remove(postId);
+            if (_disposed || generation != _generation)
+                return;
+
+            var index = FindPostIndexUnsafe(postId);
+            if (index >= 0)
+            {
+                if (result is { IsSuccess: true, UpdatedPost: { } updated })
+                    _posts[index] = updated;
+                else if (!result.IsSuccess)
+                    _posts[index] = original;
+            }
+        }
+
+        PublishState();
+        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+            _notifications?.ShowToast(result.ErrorMessage);
     }
 
     private async Task LoadFirstPageAsync(string channelUrl)
@@ -503,8 +397,7 @@ public sealed class ChannelPostsViewModel
 
         lock (_lock)
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
 
             CancelAllUnsafe();
             generation = ++_generation;
@@ -559,69 +452,8 @@ public sealed class ChannelPostsViewModel
         PublishState();
     }
 
-    private void FinishVoteMutation(
-        string postId,
-        long generation,
-        YouTubePost original,
-        YouTubePostActionResult result)
-    {
-        lock (_lock)
-        {
-            _mutatingVotePostIds.Remove(postId);
-            if (_disposed || generation != _generation)
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index >= 0)
-            {
-                if (result is { IsSuccess: true, UpdatedPost: { } updated })
-                    _posts[index] = updated;
-                else if (!result.IsSuccess)
-                    _posts[index] = original;
-            }
-        }
-
-        PublishState();
-
-        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
-            _notifications?.ShowToast(result.ErrorMessage);
-    }
-
-    private void FinishPollMutation(
-        string postId,
-        long generation,
-        YouTubePost original,
-        YouTubePostActionResult result)
-    {
-        lock (_lock)
-        {
-            _mutatingPollPostIds.Remove(postId);
-            if (_disposed || generation != _generation)
-                return;
-
-            var index = FindPostIndexUnsafe(postId);
-            if (index >= 0)
-            {
-                if (result is { IsSuccess: true, UpdatedPost: { } updated })
-                    _posts[index] = updated;
-                else if (!result.IsSuccess)
-                    _posts[index] = original;
-            }
-        }
-
-        PublishState();
-
-        if (!result.IsSuccess && !string.IsNullOrWhiteSpace(result.ErrorMessage))
-            _notifications?.ShowToast(result.ErrorMessage);
-    }
-
-    private int FindPostIndexUnsafe(string postId)
-    {
-        for (var i = 0; i < _posts.Count; i++)
-            if (string.Equals(_posts[i].Id, postId, StringComparison.Ordinal))
-                return i;
-        return -1;
-    }
+    private int FindPostIndexUnsafe(string postId) =>
+        _posts.FindIndex(p => string.Equals(p.Id, postId, StringComparison.Ordinal));
 
     private void PublishState()
     {
@@ -642,15 +474,9 @@ public sealed class ChannelPostsViewModel
             }
 
             next = new ChannelPostsViewState(
-                _channelUrl,
-                items,
-                _isLoading,
-                _isLoadingMore,
+                _channelUrl, items, _isLoading, _isLoadingMore,
                 !string.IsNullOrWhiteSpace(_nextContinuationToken),
-                _isSuccess,
-                _statusMessage,
-                _paginationError,
-                _activeCommentsPostId);
+                _isSuccess, _statusMessage, _paginationError, _activeCommentsPostId);
         }
 
         State = next;
@@ -666,8 +492,6 @@ public sealed class ChannelPostsViewModel
         _loadMoreCts = null;
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
 }

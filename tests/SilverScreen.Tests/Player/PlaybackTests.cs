@@ -222,23 +222,6 @@ public sealed class PlaybackTests
         Assert.Null(PlaybackCoordinator.GetVideoAt(request, -1));
         Assert.Null(PlaybackCoordinator.GetVideoAt(request, 2));
         Assert.Null(PlaybackCoordinator.GetVideoAt(null, 0));
-
-        Assert.True(PlaybackCoordinator.TryResolveVideoChange(request, 0, "vid1", 1, out var resolvedVideo,
-            out var changed));
-        Assert.Equal(v2, resolvedVideo);
-        Assert.True(changed);
-
-        Assert.True(PlaybackCoordinator.TryResolveVideoChange(request, 0, "vid1", 0, out var sameVideo,
-            out var sameChanged));
-        Assert.Equal(v1, sameVideo);
-        Assert.False(sameChanged);
-
-        Assert.False(PlaybackCoordinator.TryResolveVideoChange(request, 0, "vid1", 5, out _, out _));
-
-        var v3 = CreateVideo("vid3");
-        var updated = PlaybackCoordinator.UpdateQueue([v1, v2, v3]);
-        Assert.Equal(3, updated.Videos.Length);
-        Assert.Equal("vid3", updated.Videos[2].Id);
     }
 
     [Fact]

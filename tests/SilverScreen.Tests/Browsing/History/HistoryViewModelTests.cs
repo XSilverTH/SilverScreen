@@ -15,8 +15,8 @@ public sealed class HistoryViewModelTests
         var signInCalled = false;
         var service = new FakeHistoryService
         {
-            FirstPage = new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.AuthenticationRejected,
+            FirstPage = new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.AuthenticationRejected,
                 FeedPage.Empty,
                 "private-token " + "x".PadRight(4000, 'x'))
         };
@@ -37,12 +37,12 @@ public sealed class HistoryViewModelTests
     {
         var service = new FakeHistoryService
         {
-            FirstPage = new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Success,
+            FirstPage = new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.Success,
                 new FeedPage([CreateVideo("v1")], "next"),
                 "Watch history loaded."),
-            NextPage = new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Success,
+            NextPage = new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.Success,
                 new FeedPage([CreateVideo("v1"), CreateVideo("v2")]),
                 "Watch history loaded.")
         };
@@ -61,12 +61,12 @@ public sealed class HistoryViewModelTests
     {
         var service = new FakeHistoryService
         {
-            FirstPage = new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Empty,
+            FirstPage = new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.Empty,
                 new FeedPage([CreateVideo("short", true)], "next"),
                 "No watch history was returned."),
-            NextPage = new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Success,
+            NextPage = new AuthenticatedFeedResult(
+                AuthenticatedFeedStatus.Success,
                 new FeedPage([CreateVideo("long")]),
                 "Watch history loaded.")
         };
@@ -95,21 +95,21 @@ public sealed class HistoryViewModelTests
 
     private sealed class FakeHistoryService : IAuthenticatedHistoryService
     {
-        public AuthenticatedHistoryResult FirstPage { get; init; } = new(
-            AuthenticatedHistoryStatus.Empty, FeedPage.Empty, "No watch history was returned.");
+        public AuthenticatedFeedResult FirstPage { get; init; } = new(
+            AuthenticatedFeedStatus.Empty, FeedPage.Empty, "No watch history was returned.");
 
-        public AuthenticatedHistoryResult NextPage { get; init; } = new(
-            AuthenticatedHistoryStatus.Empty, FeedPage.Empty, "No additional watch history is available.");
+        public AuthenticatedFeedResult NextPage { get; init; } = new(
+            AuthenticatedFeedStatus.Empty, FeedPage.Empty, "No additional watch history is available.");
 
         public int NextPageCallCount { get; private set; }
 
-        public Task<AuthenticatedHistoryResult> LoadFirstPageAsync(int count = VideoFeedConstants.DefaultPageSize,
+        public Task<AuthenticatedFeedResult> LoadFirstPageAsync(int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(FirstPage);
         }
 
-        public Task<AuthenticatedHistoryResult> LoadNextPageAsync(int count = VideoFeedConstants.DefaultPageSize,
+        public Task<AuthenticatedFeedResult> LoadNextPageAsync(int count = VideoFeedConstants.DefaultPageSize,
             CancellationToken cancellationToken = default)
         {
             NextPageCallCount++;

@@ -2,32 +2,21 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using YoutubeAPI.Exceptions;
 using ApiChannelSummary = YoutubeAPI.Models.Channels.ChannelSummary;
+using ApiPlaybackProgress = YoutubeAPI.Models.Videos.VideoPlaybackProgress;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
 
 namespace SilverScreen.Infrastructure.YouTube;
 
-/// <summary>Shared helpers for mapping authenticated YoutubeAPI feed items.</summary>
+/// <summary>Shared helpers for mapping authenticated YoutubeAPI feed items and playback progress.</summary>
 internal static class YoutubeApiFeedHelpers
 {
-    /// <summary>Clears a cached video list only when the request that failed is still current.</summary>
-    /// <remarks>The caller must hold the lock protecting the list and request generation.</remarks>
-    public static bool TryClearCachedVideos(
-        long generation,
-        long currentGeneration,
-        List<VideoSummary> loadedVideos)
-    {
-        if (generation != currentGeneration)
-            return false;
+    public static bool IsAuthenticationFailure(YouTubeException exception) =>
+        exception is AuthenticationRequiredException or AuthenticationExpiredException or PermissionDeniedException;
 
-        loadedVideos.Clear();
-        return true;
-    }
-
-    public static bool IsAuthenticationFailure(YouTubeException exception)
-    {
-        return exception is AuthenticationRequiredException or AuthenticationExpiredException
-            or PermissionDeniedException;
-    }
+    public static YouTubePlaybackProgress? MapPlaybackProgress(ApiPlaybackProgress? progress) =>
+        progress is null
+            ? null
+            : new YouTubePlaybackProgress(progress.WatchedFraction, progress.ResumePosition, progress.IsCompleted);
 
     public static EquatableArray<VideoChannel> MapChannels(IReadOnlyList<ApiChannelSummary>? channels)
     {
@@ -56,15 +45,18 @@ internal static class YoutubeApiFeedHelpers
             : new EquatableArray<VideoChannel>([.. mapped]);
     }
 
-    public static VideoSummary MapVideo(ApiVideoSummary video)
+    public static VideoSummary MapVideo(ApiVideoSummary video, string? fallbackChannelName = null)
     {
         var thumbnail = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
         var channel = video.Channel;
+        var channelTitle = string.IsNullOrWhiteSpace(channel.Title)
+            ? fallbackChannelName ?? string.Empty
+            : channel.Title;
         var channels = MapChannels(video.Channels);
         return new VideoSummary(
             video.Id.Value,
             video.Title,
-            channel.Title,
+            channelTitle,
             video.Duration ?? TimeSpan.Zero,
             thumbnail,
             video.IsShort,
@@ -72,7 +64,7 @@ internal static class YoutubeApiFeedHelpers
             video.PublishedAt is { } publishedAt ? DateOnly.FromDateTime(publishedAt.UtcDateTime) : null,
             video.PublishedAt,
             channel.Url.ToString(),
-            YouTubePlaybackProgressMapper.Map(video.PlaybackProgress),
+            MapPlaybackProgress(video.PlaybackProgress),
             Channels: channels,
             ViewCount: video.Statistics.ViewCount);
     }

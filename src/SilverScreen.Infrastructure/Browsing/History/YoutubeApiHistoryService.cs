@@ -3,7 +3,6 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
 using SilverScreen.Core.Browsing.History;
 using SilverScreen.Infrastructure.YouTube;
-using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.Feeds;
 using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
@@ -11,230 +10,52 @@ using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 namespace SilverScreen.Infrastructure.Browsing.History;
 
 /// <summary>Keeps the current YoutubeAPI watch-history page sequence for the active session.</summary>
-public sealed class YoutubeApiHistoryService : IAuthenticatedHistoryService, IDisposable
+public sealed class YoutubeApiHistoryService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
+    : YoutubeApiAuthenticatedFeedServiceBase<HistoryContinuation>(sessionService, clientProvider),
+        IAuthenticatedHistoryService
 {
-    private const string EmptyHistoryMessage = "No watch history was returned.";
-    private const string NoContinuationMessage = "No additional watch history is available.";
-    private const string InvalidContinuationMessage = "Invalid history continuation.";
-    private const string SuccessMessage = "Watch history loaded.";
+    private static readonly ILogger LogInstance = Log.ForContext<YoutubeApiHistoryService>();
 
-    private static readonly ILogger Logger = Log.ForContext<YoutubeApiHistoryService>();
-    private readonly IYouTubeClientProvider _clientProvider;
-    private readonly List<VideoSummary> _loadedVideos = [];
-    private readonly Lock _lock = new();
-    private readonly ISessionService _sessionService;
-    private string? _continuationToken;
-    private long _requestGeneration;
+    protected override ILogger Logger => LogInstance;
+    protected override string FeedLabel => "watch history";
+    protected override string AuthRequiredMessage => SessionGate.HistoryServiceAuthenticationRequiredMessage;
+    protected override string EmptyFeedMessage => "No watch history was returned.";
+    protected override string NoContinuationMessage => "No additional watch history is available.";
+    protected override string InvalidContinuationMessage => "Invalid history continuation.";
+    protected override string SuccessMessage => "Watch history loaded.";
+    protected override string LoadErrorMessage => SessionGate.HistoryErrorMessage;
 
-    public YoutubeApiHistoryService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
-    {
-        _sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
-        _clientProvider = clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
-        _sessionService.SessionChanged += OnSessionChanged;
-    }
-
-    public async Task<AuthenticatedHistoryResult> LoadFirstPageAsync(
+    public Task<AuthenticatedFeedResult> LoadFirstPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        if (IsSessionActive())
-        {
-            var generation = BeginRequest();
-            return await FetchPageAsync(null, true, generation, cancellationToken).ConfigureAwait(false);
-        }
+        CancellationToken cancellationToken = default) =>
+        LoadFirstPageCoreAsync(count, cancellationToken);
 
-        InvalidateAndClearCachedResults();
-        return new AuthenticatedHistoryResult(
-            AuthenticatedHistoryStatus.AuthenticationRequired,
-            FeedPage.Empty,
-            SessionGate.HistoryServiceAuthenticationRequiredMessage);
-    }
-
-    public async Task<AuthenticatedHistoryResult> LoadNextPageAsync(
+    public Task<AuthenticatedFeedResult> LoadNextPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        if (!IsSessionActive())
-        {
-            InvalidateAndClearCachedResults();
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.AuthenticationRequired,
-                FeedPage.Empty,
-                SessionGate.HistoryServiceAuthenticationRequiredMessage);
-        }
+        CancellationToken cancellationToken = default) =>
+        LoadNextPageCoreAsync(count, cancellationToken);
 
-        var generation = BeginRequest();
-        string? token;
-        lock (_lock)
-        {
-            token = _continuationToken;
-        }
+    protected override HistoryContinuation ImportContinuation(string token) => HistoryContinuation.Import(token);
 
-        if (string.IsNullOrWhiteSpace(token))
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Empty,
-                GetHistory(),
-                NoContinuationMessage);
-
-        HistoryContinuation continuation;
-        try
-        {
-            continuation = HistoryContinuation.Import(token);
-        }
-        catch (Exception exception) when (exception is ArgumentException or FormatException)
-        {
-            Logger.Warning(exception, "Could not import history continuation");
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Empty,
-                GetHistory(),
-                InvalidContinuationMessage);
-        }
-
-        return await FetchPageAsync(continuation, false, generation, cancellationToken).ConfigureAwait(false);
-    }
-
-    public void Dispose()
-    {
-        _sessionService.SessionChanged -= OnSessionChanged;
-    }
-
-    private async Task<AuthenticatedHistoryResult> FetchPageAsync(
+    protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         HistoryContinuation? continuation,
+        int pageSize,
         bool isFirstPage,
-        long generation,
+        HashSet<string> knownVideoIds,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var page = continuation is null
-                ? await _clientProvider.GetAuthenticatedClient().Account.GetHistoryPageAsync(cancellationToken)
-                    .ConfigureAwait(false)
-                : await _clientProvider.GetAuthenticatedClient().Account
-                    .GetHistoryPageAsync(continuation, cancellationToken)
-                    .ConfigureAwait(false);
-            var videos = page.Items
-                .Select(entry => entry.Item)
-                .OfType<VideoFeedItem>()
-                .Where(item => !item.Video.IsShort)
-                .Select(item => YoutubeApiFeedHelpers.MapVideo(item.Video))
-                .ToArray();
-            var nextToken = page.Next?.Export();
-
-            if (videos.Length == 0 && isFirstPage)
-            {
-                lock (_lock)
-                {
-                    if (generation == _requestGeneration && IsSessionActive())
-                    {
-                        _loadedVideos.Clear();
-                        _continuationToken = nextToken;
-                    }
-                }
-
-                return new AuthenticatedHistoryResult(
-                    AuthenticatedHistoryStatus.Empty,
-                    new FeedPage(videos, nextToken),
-                    EmptyHistoryMessage);
-            }
-
-            lock (_lock)
-            {
-                if (generation != _requestGeneration || !IsSessionActive())
-                    return new AuthenticatedHistoryResult(
-                        AuthenticatedHistoryStatus.Success,
-                        new FeedPage(videos, nextToken),
-                        SuccessMessage);
-
-                if (isFirstPage)
-                    _loadedVideos.Clear();
-
-                foreach (var video in videos)
-                    if (_loadedVideos.All(existing => existing.Id != video.Id))
-                        _loadedVideos.Add(video);
-
-                _continuationToken = nextToken;
-            }
-
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.Success,
-                new FeedPage(videos, nextToken),
-                SuccessMessage);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
-        {
-            Logger.Warning(exception, "YoutubeAPI rejected authentication while loading watch history");
-            TryClearCachedResults(generation);
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.AuthenticationRejected,
-                FeedPage.Empty,
-                SessionGate.ServiceAuthenticationRejectedMessage);
-        }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading watch history");
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.TemporaryBackendFailure,
-                GetHistory(),
-                SessionGate.HistoryErrorMessage);
-        }
-        catch (Exception exception)
-        {
-            Logger.Warning(exception, "Unexpected failure while loading watch history");
-            return new AuthenticatedHistoryResult(
-                AuthenticatedHistoryStatus.TemporaryBackendFailure,
-                GetHistory(),
-                SessionGate.HistoryErrorMessage);
-        }
-    }
-
-    private FeedPage GetHistory()
-    {
-        lock (_lock)
-        {
-            return new FeedPage([.. _loadedVideos], _continuationToken);
-        }
-    }
-
-    private bool IsSessionActive()
-    {
-        return SessionGate.RequireSignedIn(_sessionService);
-    }
-
-    private void InvalidateAndClearCachedResults()
-    {
-        lock (_lock)
-        {
-            ++_requestGeneration;
-            _loadedVideos.Clear();
-            _continuationToken = null;
-        }
-    }
-
-    private void TryClearCachedResults(long generation)
-    {
-        lock (_lock)
-        {
-            if (!YoutubeApiFeedHelpers.TryClearCachedVideos(generation, _requestGeneration, _loadedVideos))
-                return;
-
-            _continuationToken = null;
-        }
-    }
-
-    private long BeginRequest()
-    {
-        lock (_lock)
-        {
-            return ++_requestGeneration;
-        }
-    }
-
-    private void OnSessionChanged(object? sender, EventArgs e)
-    {
-        InvalidateAndClearCachedResults();
+        var page = continuation is null
+            ? await ClientProvider.GetAuthenticatedClient().Account.GetHistoryPageAsync(cancellationToken)
+                .ConfigureAwait(false)
+            : await ClientProvider.GetAuthenticatedClient().Account
+                .GetHistoryPageAsync(continuation, cancellationToken)
+                .ConfigureAwait(false);
+        var videos = page.Items
+            .Select(static entry => entry.Item)
+            .OfType<VideoFeedItem>()
+            .Where(static item => !item.Video.IsShort)
+            .Select(static item => YoutubeApiFeedHelpers.MapVideo(item.Video))
+            .ToArray();
+        return (videos, page.Next?.Export());
     }
 }

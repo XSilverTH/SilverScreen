@@ -104,11 +104,8 @@ public class PagedFeedEngine : IVideoListSource
         string defaultEmptyTitle = "No videos found",
         string defaultEmptyDescription = "No videos are available right now.",
         string defaultEmptyIcon = "applications-internet-symbolic",
-        string defaultIcon = "video-x-generic-symbolic",
-        // ReSharper disable once UnusedParameter.Local
-        bool clearOnRefresh = false)
+        string defaultIcon = "video-x-generic-symbolic")
     {
-        _ = clearOnRefresh;
         _fetcher = fetcher;
         _statusMapper = statusMapper;
         _loadingMessage = loadingMessage;
@@ -261,8 +258,7 @@ public class PagedFeedEngine : IVideoListSource
         string defaultEmptyTitle = "No videos found",
         string defaultEmptyDescription = "No videos are available right now.",
         string defaultEmptyIcon = "applications-internet-symbolic",
-        string defaultIcon = "video-x-generic-symbolic",
-        bool clearOnRefresh = false)
+        string defaultIcon = "video-x-generic-symbolic")
     {
         return new PagedFeedEngine(
             async (token, count, ct) =>
@@ -280,8 +276,7 @@ public class PagedFeedEngine : IVideoListSource
             defaultEmptyTitle,
             defaultEmptyDescription,
             defaultEmptyIcon,
-            defaultIcon,
-            clearOnRefresh);
+            defaultIcon);
     }
 
     public void Configure(

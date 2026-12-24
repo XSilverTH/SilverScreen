@@ -146,29 +146,6 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task SecretServiceSessionValidation_UsesLightweightProfileCheck()
-    {
-        using var tempRoot = new TemporaryDirectory();
-        var store = new FakeCookieSecretStore();
-        var profileCalls = 0;
-        var profile = new FakeProfileService(() =>
-        {
-            profileCalls++;
-            return Task.FromResult<AccountProfileResult>(
-                new AccountProfileResult.Success(new AccountProfile("Test account")));
-        });
-        using var service = new SecretServiceSessionService(
-            store, tempRoot.Path, () => profile);
-        await service.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
-
-        await service.ValidateSessionAsync();
-
-        Assert.Equal(FakeCookieContent, store.StoredContent);
-        Assert.True(service.GetCurrentSession().IsSignedIn);
-        Assert.Equal(1, profileCalls);
-    }
-
-    [Fact]
     public async Task SecretServiceSessionRecoversAfterStartupKeyringFailure()
     {
         var store = new FakeCookieSecretStore { FailLoad = true };
@@ -260,22 +237,6 @@ public sealed class SessionTests
         Assert.NotNull(lease);
         Assert.StartsWith(tempRoot.Path, lease.Path, StringComparison.Ordinal);
         Assert.Equal(FakeCookieContent, File.ReadAllText(lease.Path));
-    }
-
-    [Fact]
-    public void SessionService_CreatesCookieContainerFromManualSession()
-    {
-        var service = new InMemorySessionService();
-        Assert.Null(service.CreateCookieContainer());
-
-        service.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
-        var container = service.CreateCookieContainer();
-
-        Assert.NotNull(container);
-        var uri = new Uri("https://www.youtube.com");
-        var cookies = container.GetCookies(uri);
-        Assert.NotEmpty(cookies);
-        Assert.Equal("fake-session-value", cookies["SID"]?.Value);
     }
 
     [Fact]

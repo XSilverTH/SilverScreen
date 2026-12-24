@@ -1,21 +1,24 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Text.RegularExpressions;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Infrastructure.Player;
 
+public sealed class PlaybackOptions
+{
+    public string MpvExecutablePath { get; init; } = AppPreferences.DefaultMpvExecutablePath;
+    public bool ExternalMpvEnabled { get; init; } = true;
+    public string VideoQuality { get; init; } = AppPreferences.DefaultVideoQuality.ToPersistedString();
+    public PreferredVideoCodec PreferredCodec { get; init; } = PreferredVideoCodec.Any;
+    public bool Fullscreen { get; init; } = true;
+    public bool AutoAdvanceNextVideo { get; init; } = true;
+}
+
 public sealed record MpvPlaybackCommand(string ExecutablePath, IReadOnlyList<string> Arguments);
 
-public static partial class MpvCommandBuilder
+public static class MpvCommandBuilder
 {
-    /// <summary>
-    ///     Builds the external-mpv argv for the FULL queue snapshot: watch URLs plus cookie
-    ///     lease plus ytdl-format plus IPC endpoint. mpv+yt-dlp fetch formats and advance the
-    ///     playlist itself. Resolved direct URLs are never used here. Pure: no I/O.
-    /// </summary>
     public static MpvPlaybackCommand Build(PlaybackRequest request, PlaybackOptions options,
         string? cookieFilePath = null, string? inputIpcServerPath = null,
         IReadOnlyList<string>? playbackUrls = null)
@@ -29,8 +32,6 @@ public static partial class MpvCommandBuilder
         if (string.IsNullOrWhiteSpace(options.MpvExecutablePath))
             throw new InvalidOperationException(RuntimeDependencyGuidance.MpvUnavailable(options.MpvExecutablePath));
 
-        // Throws PlaybackRequest.EmptyQueueMessage when the snapshot is empty; the service
-        // returns that text as the status string instead of throwing out of PlayAsync.
         playbackUrls ??= GetPlaybackUrls(request);
         if (playbackUrls.Count != request.Videos.Length)
             throw new ArgumentException("Playback URL count must match the request queue.", nameof(playbackUrls));
@@ -42,39 +43,29 @@ public static partial class MpvCommandBuilder
         var hasRemoteTargets = playbackUrls.Any(static url => !IsLocalFileTarget(url));
         if (hasRemoteTargets)
         {
-            var ytdlRawOptions = new List<string>();
             if (!string.IsNullOrWhiteSpace(cookieFilePath))
-            {
-                arguments.Add("--cookies");
-                arguments.Add($"--cookies-file={cookieFilePath}");
-                ytdlRawOptions.Add($"cookies={cookieFilePath}");
-            }
+                arguments.AddRange([
+                    "--cookies",
+                    $"--cookies-file={cookieFilePath}",
+                    $"--ytdl-raw-options=cookies={cookieFilePath}"
+                ]);
 
-
-            if (ytdlRawOptions.Count > 0)
-                arguments.Add($"--ytdl-raw-options={string.Join(',', ytdlRawOptions)}");
-
-            var ytdlFormat = BuildYtdlFormat(options.VideoQuality, options.PreferredCodec);
-            if (ytdlFormat is not null)
+            if (BuildYtdlFormat(options.VideoQuality, options.PreferredCodec) is { } ytdlFormat)
                 arguments.Add($"--ytdl-format={ytdlFormat}");
         }
 
         arguments.Add(options.AutoAdvanceNextVideo ? "--keep-open=yes" : "--keep-open=always");
         if (!string.IsNullOrWhiteSpace(inputIpcServerPath))
             arguments.Add($"--input-ipc-server={inputIpcServerPath}");
-
         if (request.EffectiveStartIndex > 0)
             arguments.Add($"--playlist-start={request.EffectiveStartIndex}");
 
         arguments.AddRange(playbackUrls);
-
         return new MpvPlaybackCommand(options.MpvExecutablePath, arguments);
     }
 
-    private static bool IsLocalFileTarget(string? target)
-    {
-        return !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
-    }
+    private static bool IsLocalFileTarget(string? target) =>
+        !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
 
     public static IReadOnlyList<string> GetPlaybackUrls(PlaybackRequest request)
     {
@@ -98,12 +89,9 @@ public static partial class MpvCommandBuilder
             var playbackUrl = string.IsNullOrWhiteSpace(video.WatchUrl)
                 ? PlaybackRequest.BuildWatchUrl(video.Id)
                 : video.WatchUrl;
-
             if (string.IsNullOrWhiteSpace(playbackUrl))
                 throw new InvalidOperationException("No playable URL is available.");
-
-            if (!Uri.TryCreate(playbackUrl, UriKind.Absolute, out var uri)
-                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            if (!YouTubeUrlParser.TryCreateHttpUri(playbackUrl, out _))
                 throw new InvalidOperationException("Playback URL must be an absolute HTTP or HTTPS URL.");
 
             playbackUrls.Add(playbackUrl);
@@ -112,63 +100,22 @@ public static partial class MpvCommandBuilder
         return playbackUrls;
     }
 
-    /// <summary>
-    ///     Single source of truth mapping a quality label and codec preference to the yt-dlp/mpv format selector.
-    ///     Null means "Best" (leave the player default in place). Pure: no I/O.
-    /// </summary>
     public static string? BuildYtdlFormat(string videoQuality,
         PreferredVideoCodec preferredCodec = PreferredVideoCodec.Any)
     {
-        var targetHeight = ParseTargetHeight(videoQuality);
+        var targetHeight = VideoQualities.ParseTargetHeight(videoQuality);
         var codecPrefix = BuildCodecTargetFormat(preferredCodec, targetHeight);
 
         if (targetHeight is null)
-            return codecPrefix is null
-                ? null
-                : $"{codecPrefix}bestvideo+bestaudio/best";
+            return codecPrefix is null ? null : $"{codecPrefix}bestvideo+bestaudio/best";
 
         var baseFormat = $"bestvideo[height<={targetHeight.Value}]+bestaudio/best[height<={targetHeight.Value}]";
         return codecPrefix is not null ? $"{codecPrefix}{baseFormat}" : baseFormat;
     }
 
-    internal static int? ParseTargetHeight(string? quality)
-    {
-        if (string.IsNullOrWhiteSpace(quality))
-            return null;
-
-        var trimmed = quality.Trim();
-        if (string.Equals(trimmed, "Best", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, "Auto", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        if (string.Equals(trimmed, "8k", StringComparison.OrdinalIgnoreCase)) return 4320;
-        if (string.Equals(trimmed, "4k", StringComparison.OrdinalIgnoreCase)) return 2160;
-        if (string.Equals(trimmed, "2k", StringComparison.OrdinalIgnoreCase)) return 1440;
-
-        var knownQualityHeight = VideoQualities.Parse(trimmed).GetTargetHeight();
-        if (knownQualityHeight.HasValue) return knownQualityHeight;
-
-        var match = HeightRegex().Match(trimmed);
-        if (match.Success && int.TryParse(match.Groups["height"].ValueSpan, NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out var h))
-            return h;
-
-        var bareNumberMatch = BareNumberRegex().Match(trimmed);
-        if (bareNumberMatch.Success && int.TryParse(bareNumberMatch.ValueSpan, NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out var bareH))
-            return bareH;
-
-        if (trimmed.Contains("8K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("4320")) return 4320;
-        if (trimmed.Contains("4K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("2160")) return 2160;
-        if (trimmed.Contains("2K", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("1440")) return 1440;
-
-        return null;
-    }
-
     private static string? BuildCodecTargetFormat(PreferredVideoCodec codec, int? targetHeight)
     {
         var heightCondition = targetHeight.HasValue ? $"[height<={targetHeight.Value}]" : string.Empty;
-
         return codec switch
         {
             PreferredVideoCodec.Av1 => $"bestvideo[vcodec^=av01]{heightCondition}+bestaudio/",
@@ -179,12 +126,6 @@ public static partial class MpvCommandBuilder
             _ => null
         };
     }
-
-    [GeneratedRegex(@"(?<height>\d{2,4})p", RegexOptions.IgnoreCase, "en-US")]
-    private static partial Regex HeightRegex();
-
-    [GeneratedRegex(@"^\d{2,4}$")]
-    private static partial Regex BareNumberRegex();
 
     public static ProcessStartInfo BuildStartInfo(MpvPlaybackCommand command)
     {
@@ -198,9 +139,8 @@ public static partial class MpvCommandBuilder
             UseShellExecute = false,
             CreateNoWindow = true
         };
-
-        foreach (var argument in command.Arguments) startInfo.ArgumentList.Add(argument);
-
+        foreach (var argument in command.Arguments)
+            startInfo.ArgumentList.Add(argument);
         return startInfo;
     }
 }

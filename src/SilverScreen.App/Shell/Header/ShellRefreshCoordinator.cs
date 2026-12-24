@@ -3,13 +3,8 @@ namespace SilverScreen.Shell.Header;
 public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
 {
     private readonly List<Registration> _registrations = [];
-    private Func<bool>? _fallbackIsLoadingHandler;
-    private Func<Task>? _fallbackRefreshHandler;
 
-    public bool IsLoading =>
-        _registrations.Count > 0
-            ? _registrations[^1].IsLoadingHandler()
-            : _fallbackIsLoadingHandler?.Invoke() ?? false;
+    public bool IsLoading => _registrations.Count > 0 && _registrations[^1].IsLoadingHandler();
 
     public event EventHandler<bool>? LoadingChanged;
 
@@ -23,24 +18,10 @@ public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
         return reg;
     }
 
-    public Task RefreshActivePageAsync()
-    {
-        if (_registrations.Count > 0)
-            return _registrations[^1].RefreshHandler();
-        return _fallbackRefreshHandler is not null ? _fallbackRefreshHandler() : Task.CompletedTask;
-    }
+    public Task RefreshActivePageAsync() =>
+        _registrations.Count > 0 ? _registrations[^1].RefreshHandler() : Task.CompletedTask;
 
-    public void NotifyLoadingChanged()
-    {
-        LoadingChanged?.Invoke(this, IsLoading);
-    }
-
-    public void RegisterHandler(Func<Task> refreshHandler, Func<bool> isLoadingHandler)
-    {
-        _fallbackRefreshHandler = refreshHandler ?? throw new ArgumentNullException(nameof(refreshHandler));
-        _fallbackIsLoadingHandler = isLoadingHandler ?? throw new ArgumentNullException(nameof(isLoadingHandler));
-        NotifyLoadingChanged();
-    }
+    public void NotifyLoadingChanged() => LoadingChanged?.Invoke(this, IsLoading);
 
     private void Remove(Registration reg)
     {
@@ -59,8 +40,7 @@ public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
 
         public void Dispose()
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
             _disposed = true;
             owner.Remove(this);
         }

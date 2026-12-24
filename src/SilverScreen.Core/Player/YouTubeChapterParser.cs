@@ -1,16 +1,10 @@
 using System.Text.RegularExpressions;
 using SilverScreen.Core.Common;
+using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Core.Player;
 
-/// <summary>
-///     A chapter parsed from a YouTube video description.
-/// </summary>
-public readonly record struct VideoChapter(TimeSpan Start, string Title);
-
-/// <summary>
-///     Parses YouTube-style chapters from a video description.
-/// </summary>
+/// <summary>Parses YouTube-style chapters from a video description.</summary>
 public static partial class YouTubeChapterParser
 {
     // Matches a leading timestamp like: "0:00 Intro", "00:00 - Intro", "[0:00] Intro", "(0:00) Intro",
@@ -26,12 +20,12 @@ public static partial class YouTubeChapterParser
         RegexOptions.CultureInvariant)]
     private static partial Regex TrailingTimestampRegex();
 
-    public static IReadOnlyList<VideoChapter> ParseFromDescription(string? description)
+    public static IReadOnlyList<YouTubeVideoChapter> ParseFromDescription(string? description)
     {
         if (string.IsNullOrWhiteSpace(description))
             return [];
 
-        var candidates = new List<VideoChapter>();
+        var candidates = new List<YouTubeVideoChapter>();
         var lines = description.AsSpan();
 
         while (!lines.IsEmpty)
@@ -57,9 +51,9 @@ public static partial class YouTubeChapterParser
         return ExtractBestChapterSequence(candidates);
     }
 
-    private static bool TryParseLine(string line, out VideoChapter chapter)
+    private static bool TryParseLine(string line, out YouTubeVideoChapter chapter)
     {
-        chapter = default;
+        chapter = null!;
         if (string.IsNullOrWhiteSpace(line))
             return false;
 
@@ -67,8 +61,7 @@ public static partial class YouTubeChapterParser
         if (leading.Success &&
             YouTubeRichText.TryParseTimestamp(leading.Groups["ts"].ValueSpan, out var start))
         {
-            var title = CleanTitle(leading.Groups["title"].Value);
-            chapter = new VideoChapter(start, title);
+            chapter = new YouTubeVideoChapter(start, CleanTitle(leading.Groups["title"].Value));
             return true;
         }
 
@@ -81,11 +74,11 @@ public static partial class YouTubeChapterParser
         if (string.IsNullOrWhiteSpace(trailingTitle))
             return false;
 
-        chapter = new VideoChapter(trailingStart, trailingTitle);
+        chapter = new YouTubeVideoChapter(trailingStart, trailingTitle);
         return true;
     }
 
-    private static List<VideoChapter> ExtractBestChapterSequence(List<VideoChapter> candidates)
+    private static List<YouTubeVideoChapter> ExtractBestChapterSequence(List<YouTubeVideoChapter> candidates)
     {
         if (candidates.Count < 2)
             return [];
@@ -95,7 +88,7 @@ public static partial class YouTubeChapterParser
         if (startIndex < 0)
             return [];
 
-        var sequence = new List<VideoChapter> { candidates[startIndex] };
+        var sequence = new List<YouTubeVideoChapter> { candidates[startIndex] };
         for (var i = startIndex + 1; i < candidates.Count; i++)
         {
             var next = candidates[i];
@@ -110,8 +103,6 @@ public static partial class YouTubeChapterParser
         return sequence.Count >= 2 ? sequence : [];
     }
 
-    private static string CleanTitle(string raw)
-    {
-        return raw.Trim().Trim('-', '–', '—', ':', '|', '•', '·').Trim();
-    }
+    private static string CleanTitle(string raw) =>
+        raw.Trim().Trim('-', '–', '—', ':', '|', '•', '·').Trim();
 }

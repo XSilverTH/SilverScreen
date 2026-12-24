@@ -215,7 +215,7 @@ public class PlayerOsdState(
         return $"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×";
     }
 
-    private static string GetVolumeIcon(double volume, bool isMuted)
+    internal static string GetVolumeIcon(double volume, bool isMuted)
     {
         if (isMuted || volume <= 0) return "audio-volume-muted-symbolic";
         return volume switch

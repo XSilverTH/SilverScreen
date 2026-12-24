@@ -1,5 +1,7 @@
 using Gdk;
 using GdkPixbuf;
+using SilverScreen.Core.Domain;
+using SilverScreen.Core.Downloads;
 
 namespace SilverScreen.Common;
 
@@ -34,6 +36,68 @@ internal static class ImagePixbufLoader
             if (acquired)
                 semaphore.Release();
         }
+    }
+
+    public static async Task<Texture?> LoadTextureAsync(
+        IThumbnailService thumbnailService,
+        string? url,
+        int width,
+        int height,
+        CancellationToken cancellationToken = default,
+        SemaphoreSlim? decodeSemaphore = null)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+
+        var result = await thumbnailService.GetThumbnailAsync(url, cancellationToken).ConfigureAwait(false);
+        if (result is null || cancellationToken.IsCancellationRequested || !File.Exists(result.LocalPath))
+            return null;
+
+        return await DecodeTextureFromFileAsync(result.LocalPath, width, height, cancellationToken, decodeSemaphore)
+            .ConfigureAwait(false);
+    }
+
+    public static async Task<Texture?> LoadVideoThumbnailTextureAsync(
+        IThumbnailService thumbnailService,
+        VideoSummary video,
+        int width,
+        int height,
+        ILibraryService? libraryService = null,
+        CancellationToken cancellationToken = default,
+        SemaphoreSlim? decodeSemaphore = null)
+    {
+        string? localPath = null;
+        if (libraryService?.TryGetThumbnailPath(video.Id) is { } offlineThumb && File.Exists(offlineThumb))
+        {
+            localPath = offlineThumb;
+        }
+        else if (!string.IsNullOrWhiteSpace(video.ThumbnailUrl))
+        {
+            var result = await thumbnailService.GetThumbnailAsync(video, cancellationToken).ConfigureAwait(false);
+            if (result is not null && File.Exists(result.LocalPath))
+                localPath = result.LocalPath;
+        }
+
+        if (localPath is null || cancellationToken.IsCancellationRequested)
+            return null;
+
+        return await DecodeTextureFromFileAsync(localPath, width, height, cancellationToken, decodeSemaphore)
+            .ConfigureAwait(false);
+    }
+
+    public static async Task<Texture?> DecodeTextureFromFileAsync(
+        string localPath,
+        int width,
+        int height,
+        CancellationToken cancellationToken = default,
+        SemaphoreSlim? decodeSemaphore = null)
+    {
+        using var pixbuf = await DecodeAsync(localPath, width, height, cancellationToken, decodeSemaphore)
+            .ConfigureAwait(false);
+        if (pixbuf is null || cancellationToken.IsCancellationRequested)
+            return null;
+
+        return Texture.NewForPixbuf(pixbuf);
     }
 
     public static long EstimateTextureBytes(Paintable? paintable)

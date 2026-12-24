@@ -9,121 +9,35 @@ namespace SilverScreen.Player.Info;
 [View(Composable = true)]
 public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : View<Button>
 {
-    private static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(200);
-
-    private ScopedDelay? _hideDelay;
-    private bool _leftEdgeActive;
-    private uint _revealTickId;
+    private EdgeHoverCueController? _cue;
 
     protected override void OnInitialized()
     {
+        _cue = new EdgeHoverCueController(
+            Root,
+            ViewAsync,
+            () => IsRetired,
+            PlayerCueGeometry.IsCommentsCueActive,
+            SyncHostVisibility);
         SyncHostVisibility(false);
 
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.IsCommentsOpen, open =>
         {
-            if (open) Hide();
+            if (open) _cue.HideImmediate();
         });
         bindings.Observe(static vm => vm.CurrentVideo, video =>
         {
-            if (video is null) Hide();
+            if (video is null) _cue.HideImmediate();
         });
 
-        Lifetime.OnRetire(CancelPendingTransition);
+        Lifetime.OnRetire(() => _cue.CancelPending());
     }
 
-    public void UpdatePointer(double x, double y, double width, double height, bool commentsOpen, bool hasMedia)
-    {
-        if (!hasMedia || commentsOpen || width <= 0 || height <= 0)
-        {
-            if (!_leftEdgeActive) return;
-            _leftEdgeActive = false;
-            StartHideTransition();
-            return;
-        }
+    public void UpdatePointer(double x, double y, double width, double height, bool commentsOpen, bool hasMedia) =>
+        _cue?.UpdatePointer(x, y, width, height, hasMedia && !commentsOpen);
 
-        var inZone = PlayerCueGeometry.IsCommentsCueActive(x, y, width, height, _leftEdgeActive);
-        if (_leftEdgeActive == inZone) return;
-        _leftEdgeActive = inZone;
-        if (inZone)
-            StartShowTransition();
-        else
-            StartHideTransition();
-    }
-
-    public void ClearPointer()
-    {
-        if (!_leftEdgeActive) return;
-        _leftEdgeActive = false;
-        StartHideTransition();
-    }
-
-    private void Hide()
-    {
-        CancelPendingTransition();
-        _leftEdgeActive = false;
-        Root.RemoveCssClass("revealed");
-        SyncHostVisibility(false);
-    }
-
-    private void StartShowTransition()
-    {
-        CancelPendingTransition();
-        var wasVisible = Root.GetVisible();
-        SyncHostVisibility(true);
-
-        if (wasVisible)
-        {
-            Root.AddCssClass("revealed");
-            return;
-        }
-
-        // Wait one painted frame at the hidden transform before toggling .revealed so GTK starts the transition.
-        var waitedInitialFrame = false;
-        _revealTickId = Root.AddTickCallback((widget, _) =>
-        {
-            if (!waitedInitialFrame)
-            {
-                waitedInitialFrame = true;
-                return true;
-            }
-
-            _revealTickId = 0;
-            if (!IsRetired && _leftEdgeActive)
-                widget.AddCssClass("revealed");
-            return false;
-        });
-    }
-
-    private void StartHideTransition()
-    {
-        CancelPendingTransition();
-        var wasRevealed = Root.HasCssClass("revealed");
-        Root.RemoveCssClass("revealed");
-
-        if (!Root.GetVisible() || !wasRevealed)
-        {
-            SyncHostVisibility(false);
-            return;
-        }
-
-        _hideDelay = ViewAsync.Delay(SlideDuration, () =>
-        {
-            _hideDelay = null;
-            if (!IsRetired && !_leftEdgeActive)
-                SyncHostVisibility(false);
-        });
-    }
-
-    private void CancelPendingTransition()
-    {
-        _hideDelay?.Cancel();
-        _hideDelay = null;
-
-        if (_revealTickId == 0) return;
-        Root.RemoveTickCallback(_revealTickId);
-        _revealTickId = 0;
-    }
+    public void ClearPointer() => _cue?.ClearPointer();
 
     private void SyncHostVisibility(bool visible)
     {
@@ -133,8 +47,5 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         host.CanTarget = visible;
     }
 
-    private void OnCueButtonClicked()
-    {
-        viewModel.SetCommentsOpen(true);
-    }
+    private void OnCueButtonClicked() => viewModel.SetCommentsOpen(true);
 }

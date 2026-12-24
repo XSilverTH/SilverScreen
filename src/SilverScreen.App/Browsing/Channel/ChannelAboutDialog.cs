@@ -1,5 +1,5 @@
 using Giral;
-using Serilog;
+using SilverScreen.Common;
 using Dialog = Adw.Dialog;
 
 namespace SilverScreen.Browsing.Channel;
@@ -8,7 +8,6 @@ namespace SilverScreen.Browsing.Channel;
 public sealed partial class ChannelAboutDialog(INotificationService? notifications = null)
     : View<Dialog>
 {
-    private static readonly ILogger Logger = Log.ForContext<ChannelAboutDialog>();
     private string? _channelUrl;
     private string? _contactInfo;
     private bool _initialized;
@@ -70,32 +69,10 @@ public sealed partial class ChannelAboutDialog(INotificationService? notificatio
         AboutDetailsGroup.Visible = AboutHandleRow.Visible || AboutSubscribersRow.Visible;
     }
 
-    private async Task OnChannelLinkActivated(CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(_channelUrl))
-            return;
-
-        if (!Uri.TryCreate(_channelUrl, UriKind.Absolute, out var uri))
-        {
-            Clipboard.SetText(_channelUrl);
-            notifications?.ShowToast("Channel link copied");
-            return;
-        }
-
-        try
-        {
-            await Launcher.LaunchAsync(uri, ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to open channel URL; copying to clipboard instead");
-            Clipboard.SetText(_channelUrl);
-            notifications?.ShowToast("Channel link copied");
-        }
-    }
+    private Task OnChannelLinkActivated(CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(_channelUrl)
+            ? Task.CompletedTask
+            : UiHelpers.OpenExternalUrlAsync(Root, _channelUrl, notifications);
 
     private void OnRssFeedActivated()
     {

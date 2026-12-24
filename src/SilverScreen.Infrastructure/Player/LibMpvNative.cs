@@ -146,7 +146,6 @@ internal interface ILibMpvNativeApi : IDisposable
     int SetPropertyString(nint handle, string name, string value);
     int SetPropertyDouble(nint handle, string name, double value);
     int SetPropertyFlag(nint handle, string name, bool value);
-    int SetPropertyInt64(nint handle, string name, long value);
     string? GetPropertyString(nint handle, string name);
     int Command(nint handle, params string[] arguments);
     LibMpvEvent WaitEvent(nint handle, double timeout);
@@ -200,9 +199,9 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     private readonly delegate* unmanaged[Cdecl]<nint, double, LibMpvEvent*> _waitEvent;
     private readonly delegate* unmanaged[Cdecl]<nint, void> _wakeup;
     private nint _epoxyLibrary;
-    private delegate* unmanaged[Cdecl]<uint, void> _glClear;
-    private delegate* unmanaged[Cdecl]<float, float, float, float, void> _glClearColor;
-    private delegate* unmanaged[Cdecl]<uint, int*, void> _glGetIntegerv;
+    private nint _glClear;
+    private nint _glClearColor;
+    private nint _glGetIntegerv;
     private nint _mpvLibrary;
 
     public LibMpvNative()
@@ -262,12 +261,6 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
             _eglGetProcAddress = GetEpoxyResolver("epoxy_eglGetProcAddress");
             _glxGetProcAddress = GetEpoxyResolver("epoxy_glXGetProcAddress");
             _currentForOpenGl = this;
-            fixed (byte* functionNamePointer = "glGetIntegerv\0"u8)
-            {
-                _glGetIntegerv =
-                    (delegate* unmanaged[Cdecl]<uint, int*, void>)ResolveOpenGlProcAddress(functionNamePointer);
-            }
-
             IsLoaded = true;
         }
         catch (Exception exception)
@@ -278,8 +271,6 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     }
 
     private bool IsLoaded { get; }
-
-    internal static Func<(int ParamType, nint DisplayHandle)>? NativeDisplayResolverOverride { get; set; }
 
     bool ILibMpvNativeApi.IsAvailable => IsLoaded;
     public string? AvailabilityError { get; }
@@ -353,31 +344,18 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         }
     }
 
-    public int SetPropertyDouble(nint handle, string name, double value)
-    {
-        var nativeName = Utf8(name);
-        fixed (byte* namePointer = nativeName)
-        {
-            return _setProperty(handle, namePointer, LibMpvFormat.Double, &value);
-        }
-    }
+    public int SetPropertyDouble(nint handle, string name, double value) =>
+        SetPropertyUnmanaged(handle, name, LibMpvFormat.Double, value);
 
-    public int SetPropertyFlag(nint handle, string name, bool value)
-    {
-        var nativeName = Utf8(name);
-        var nativeValue = value ? 1 : 0;
-        fixed (byte* namePointer = nativeName)
-        {
-            return _setProperty(handle, namePointer, LibMpvFormat.Flag, &nativeValue);
-        }
-    }
+    public int SetPropertyFlag(nint handle, string name, bool value) =>
+        SetPropertyUnmanaged(handle, name, LibMpvFormat.Flag, value ? 1 : 0);
 
-    public int SetPropertyInt64(nint handle, string name, long value)
+    private int SetPropertyUnmanaged<T>(nint handle, string name, LibMpvFormat format, T value) where T : unmanaged
     {
         var nativeName = Utf8(name);
         fixed (byte* namePointer = nativeName)
         {
-            return _setProperty(handle, namePointer, LibMpvFormat.Int64, &value);
+            return _setProperty(handle, namePointer, format, &value);
         }
     }
 
@@ -434,8 +412,7 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
             parameters[paramCount++] = new LibMpvRenderParam(1, (nint)apiTypePointer);
             parameters[paramCount++] = new LibMpvRenderParam(2, (nint)(&initParameters));
 
-            var (displayParamType, displayHandle) =
-                NativeDisplayResolverOverride?.Invoke() ?? ResolveNativeDisplayParam();
+            var (displayParamType, displayHandle) = ResolveNativeDisplayParam();
             if (displayParamType != 0 && displayHandle != 0)
                 parameters[paramCount++] = new LibMpvRenderParam(displayParamType, displayHandle);
 
@@ -485,54 +462,36 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
 
     public int GetFramebufferBinding()
     {
-        var function = _glGetIntegerv;
-        if (function == null)
-        {
-            fixed (byte* functionNamePointer = "glGetIntegerv\0"u8)
-            {
-                function =
-                    (delegate* unmanaged[Cdecl]<uint, int*, void>)ResolveOpenGlProcAddress(functionNamePointer);
-            }
-
-            if (function == null) throw new InvalidOperationException("libepoxy could not resolve glGetIntegerv.");
-            _glGetIntegerv = function;
-        }
-
+        var fn = (delegate* unmanaged[Cdecl]<uint, int*, void>)ResolveGlProc(ref _glGetIntegerv, "glGetIntegerv\0"u8);
         var framebuffer = 0;
-        function(0x8CA6, &framebuffer);
+        fn(0x8CA6, &framebuffer);
         return framebuffer;
     }
 
     public void ClearFramebuffer()
     {
-        var clearColor = _glClearColor;
-        if (clearColor == null)
-        {
-            fixed (byte* functionNamePointer = "glClearColor\0"u8)
-            {
-                clearColor =
-                    (delegate* unmanaged[Cdecl]<float, float, float, float, void>)ResolveOpenGlProcAddress(
-                        functionNamePointer);
-            }
-
-            if (clearColor == null) throw new InvalidOperationException("libepoxy could not resolve glClearColor.");
-            _glClearColor = clearColor;
-        }
-
-        var clear = _glClear;
-        if (clear == null)
-        {
-            fixed (byte* functionNamePointer = "glClear\0"u8)
-            {
-                clear = (delegate* unmanaged[Cdecl]<uint, void>)ResolveOpenGlProcAddress(functionNamePointer);
-            }
-
-            if (clear == null) throw new InvalidOperationException("libepoxy could not resolve glClear.");
-            _glClear = clear;
-        }
-
+        var clearColor =
+            (delegate* unmanaged[Cdecl]<float, float, float, float, void>)ResolveGlProc(ref _glClearColor,
+                "glClearColor\0"u8);
+        var clear = (delegate* unmanaged[Cdecl]<uint, void>)ResolveGlProc(ref _glClear, "glClear\0"u8);
         clearColor(0f, 0f, 0f, 1f);
         clear(0x00004000u);
+    }
+
+    private nint ResolveGlProc(ref nint slot, ReadOnlySpan<byte> utf8NullTerminatedName)
+    {
+        if (slot != 0)
+            return slot;
+
+        fixed (byte* ptr = utf8NullTerminatedName)
+        {
+            slot = ResolveOpenGlProcAddress(ptr);
+        }
+
+        return slot != 0
+            ? slot
+            : throw new InvalidOperationException(
+                $"libepoxy could not resolve {Encoding.UTF8.GetString(utf8NullTerminatedName[..^1])}.");
     }
 
     public int Render(nint context, int framebuffer, int width, int height)
@@ -561,9 +520,9 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
     public void Dispose()
     {
         if (ReferenceEquals(_currentForOpenGl, this)) _currentForOpenGl = null;
-        _glClear = null;
-        _glClearColor = null;
-        _glGetIntegerv = null;
+        _glClear = 0;
+        _glClearColor = 0;
+        _glGetIntegerv = 0;
         if (_epoxyLibrary != 0)
         {
             NativeLibrary.Free(_epoxyLibrary);
@@ -596,36 +555,28 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
                 var display = gdkDisplayGetDefault();
                 if (display == 0) return (0, 0);
 
-                // Wayland check: MPV_RENDER_PARAM_WL_DISPLAY = 9
-                if (NativeLibrary.TryGetExport(gtkLibrary, "gdk_wayland_display_get_type", out var wlTypeExport) &&
-                    NativeLibrary.TryGetExport(gtkLibrary, "gdk_wayland_display_get_wl_display", out var wlGetExport))
+                // Wayland: MPV_RENDER_PARAM_WL_DISPLAY = 9; X11: MPV_RENDER_PARAM_X11_DISPLAY = 8
+                if (TryResolveBackend("gdk_wayland_display_get_type", "gdk_wayland_display_get_wl_display") is
+                    { } wlDisplay)
+                    return (9, wlDisplay);
+
+                return TryResolveBackend("gdk_x11_display_get_type", "gdk_x11_display_get_xdisplay") is { } x11Display
+                    ? (8, x11Display)
+                    : (0, 0);
+
+                nint? TryResolveBackend(string typeSymbol, string getSymbol)
                 {
-                    var gdkWaylandDisplayGetType = (delegate* unmanaged[Cdecl]<nuint>)wlTypeExport;
-                    var gdkWaylandDisplayGetWlDisplay = (delegate* unmanaged[Cdecl]<nint, nint>)wlGetExport;
+                    if (!NativeLibrary.TryGetExport(gtkLibrary, typeSymbol, out var typeExport) ||
+                        !NativeLibrary.TryGetExport(gtkLibrary, getSymbol, out var getExport))
+                        return null;
 
-                    var wlType = gdkWaylandDisplayGetType();
-                    if (gTypeCheckInstanceIsA(display, wlType) != 0)
-                    {
-                        var wlDisplay = gdkWaylandDisplayGetWlDisplay(display);
-                        if (wlDisplay != 0) return (9, wlDisplay);
-                    }
+                    var gType = ((delegate* unmanaged[Cdecl]<nuint>)typeExport)();
+                    if (gTypeCheckInstanceIsA(display, gType) == 0)
+                        return null;
+
+                    var handle = ((delegate* unmanaged[Cdecl]<nint, nint>)getExport)(display);
+                    return handle != 0 ? handle : null;
                 }
-
-                // X11 check: MPV_RENDER_PARAM_X11_DISPLAY = 8
-                if (!NativeLibrary.TryGetExport(gtkLibrary, "gdk_x11_display_get_type", out var x11TypeExport) ||
-                    !NativeLibrary.TryGetExport(gtkLibrary, "gdk_x11_display_get_xdisplay", out var x11GetExport))
-                    return (0, 0);
-
-                var gdkX11DisplayGetType = (delegate* unmanaged[Cdecl]<nuint>)x11TypeExport;
-                var gdkX11DisplayGetXDisplay = (delegate* unmanaged[Cdecl]<nint, nint>)x11GetExport;
-
-                var x11Type = gdkX11DisplayGetType();
-                if (gTypeCheckInstanceIsA(display, x11Type) == 0) return (0, 0);
-                var x11Display = gdkX11DisplayGetXDisplay(display);
-                if (x11Display != 0)
-                    return (8, x11Display);
-
-                return (0, 0);
             }
             finally
             {

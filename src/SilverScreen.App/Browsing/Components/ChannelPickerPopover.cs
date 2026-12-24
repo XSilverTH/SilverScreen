@@ -303,35 +303,20 @@ public sealed class ChannelPickerPopover(
 
         try
         {
-            var thumbnail = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (thumbnail is null || ct.IsCancellationRequested)
-            {
-                context.Async.Post(() =>
-                {
-                    if (!_disposed && !ct.IsCancellationRequested && IsOpen)
-                        avatarStack.VisibleChildName = MediaStackState.Fallback;
-                });
-                return;
-            }
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                thumbnail.LocalPath, AvatarDecodeSize, AvatarDecodeSize, ct).ConfigureAwait(false);
-            if (pixbuf is null || ct.IsCancellationRequested)
-            {
-                context.Async.Post(() =>
-                {
-                    if (!_disposed && !ct.IsCancellationRequested && IsOpen)
-                        avatarStack.VisibleChildName = MediaStackState.Fallback;
-                });
-                return;
-            }
-
-            var texture = Texture.NewForPixbuf(pixbuf);
+            var texture = await ImagePixbufLoader
+                .LoadTextureAsync(thumbnails, avatarUrl, AvatarDecodeSize, AvatarDecodeSize, ct)
+                .ConfigureAwait(false);
             context.Async.Post(() =>
             {
                 if (_disposed || ct.IsCancellationRequested || !IsOpen)
                 {
-                    texture.Dispose();
+                    texture?.Dispose();
+                    return;
+                }
+
+                if (texture is null)
+                {
+                    avatarStack.VisibleChildName = MediaStackState.Fallback;
                     return;
                 }
 

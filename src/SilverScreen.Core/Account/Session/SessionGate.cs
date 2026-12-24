@@ -1,21 +1,10 @@
-using SilverScreen.Core.Browsing.History;
-using SilverScreen.Core.Browsing.Home;
-using SilverScreen.Core.Browsing.Subscriptions;
+using SilverScreen.Core.Browsing;
 
 namespace SilverScreen.Core.Account.Session;
 
 /// <summary>
 ///     Single source of truth for the signed-in session predicate and every
 ///     session-gate message used by the feed and account surfaces.
-///     Home, History, Subscriptions, and Account previously hand-rolled the same
-///     "is there a usable signed-in session" check and copied the same
-///     user-facing strings, so copy drifted (e.g. "session" vs "sign-in" wording
-///     for the same expired sign-in state). All call sites delegate here:
-///     <see cref="RequireSignedIn" /> is the only session predicate and the
-///     constants below are the only message source.
-///     The predicate is fail-closed: a null service never counts as signed in.
-///     The presentation fallbacks reuse the gate strings directly so feed surfaces
-///     can never drift from the service messages again.
 /// </summary>
 public static class SessionGate
 {
@@ -48,32 +37,27 @@ public static class SessionGate
     public const string SubscriptionsEmptyTitle = "No subscriptions";
     public const string SubscriptionsEmptyMessage = "Channels you subscribe to on YouTube will appear here.";
 
-    public static bool RequireSignedIn(ISessionService? sessionService)
+    public static bool RequireSignedIn(ISessionService? sessionService) =>
+        TryGetActiveManualCookies(sessionService, out _);
+
+    public static bool TryGetActiveManualCookies(ISessionService? sessionService, out ManualSessionCookies? cookies)
     {
+        cookies = null;
         if (sessionService is null)
             return false;
 
         var session = sessionService.GetCurrentSession();
-        var cookies = sessionService.GetManualSessionCookies();
-        return session is { IsSignedIn: true, HasManualSession: true } && cookies != null &&
-               !string.IsNullOrWhiteSpace(cookies.Content);
+        var manualCookies = sessionService.GetManualSessionCookies();
+        if (session is not { IsSignedIn: true, HasManualSession: true } ||
+            manualCookies is null ||
+            string.IsNullOrWhiteSpace(manualCookies.Content))
+            return false;
+
+        cookies = manualCookies;
+        return true;
     }
 
-    public static bool IsAuthInvalid(AuthenticatedHomeFeedStatus status)
-    {
-        return status is AuthenticatedHomeFeedStatus.AuthenticationRequired
-            or AuthenticatedHomeFeedStatus.AuthenticationRejected;
-    }
-
-    public static bool IsAuthInvalid(AuthenticatedHistoryStatus status)
-    {
-        return status is AuthenticatedHistoryStatus.AuthenticationRequired
-            or AuthenticatedHistoryStatus.AuthenticationRejected;
-    }
-
-    public static bool IsAuthInvalid(AuthenticatedSubscriptionsStatus status)
-    {
-        return status is AuthenticatedSubscriptionsStatus.AuthenticationRequired
-            or AuthenticatedSubscriptionsStatus.AuthenticationRejected;
-    }
+    public static bool IsAuthInvalid(AuthenticatedFeedStatus status) =>
+        status is AuthenticatedFeedStatus.AuthenticationRequired
+            or AuthenticatedFeedStatus.AuthenticationRejected;
 }

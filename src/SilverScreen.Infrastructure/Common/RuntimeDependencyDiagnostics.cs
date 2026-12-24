@@ -159,22 +159,32 @@ public sealed class RuntimeDependencyDiagnostics
         return available;
     }
 
-    private static bool IsExecutableAvailable(string executablePath)
+    internal static string? TryFindExecutable(string? executablePath)
     {
-        if (string.IsNullOrWhiteSpace(executablePath)) return false;
+        if (string.IsNullOrWhiteSpace(executablePath)) return null;
 
         var trimmedPath = executablePath.Trim();
         if (Path.IsPathFullyQualified(trimmedPath) ||
             trimmedPath.Contains(Path.DirectorySeparatorChar) ||
             trimmedPath.Contains(Path.AltDirectorySeparatorChar))
-            return IsExecutableFile(trimmedPath);
+            return IsExecutableFile(trimmedPath) ? trimmedPath : null;
 
         var searchPath = Environment.GetEnvironmentVariable("PATH");
-        return !string.IsNullOrWhiteSpace(searchPath) && searchPath.Split(Path.PathSeparator)
-            .Select(directory =>
-                Path.Combine(string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory, trimmedPath))
-            .Any(IsExecutableFile);
+        if (string.IsNullOrWhiteSpace(searchPath)) return null;
+
+        foreach (var directory in searchPath.Split(Path.PathSeparator))
+        {
+            var candidate = Path.Combine(
+                string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory,
+                trimmedPath);
+            if (IsExecutableFile(candidate))
+                return candidate;
+        }
+
+        return null;
     }
+
+    private static bool IsExecutableAvailable(string executablePath) => TryFindExecutable(executablePath) is not null;
 
     private static bool IsExecutableFile(string path)
     {

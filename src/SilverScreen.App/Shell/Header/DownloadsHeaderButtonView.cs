@@ -2,6 +2,7 @@ using Adw;
 using Cairo;
 using Giral;
 using Gtk;
+using SilverScreen.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Downloads;
 using Object = GObject.Object;
@@ -77,76 +78,45 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
 
         SetButtonVisible(true);
 
-        var activeCount = 0;
-        var pausedCount = 0;
-        var failedCount = 0;
-        var completedCount = 0;
-        var activeProgressSum = 0.0;
-        var pausedProgressSum = 0.0;
-        var totalSpeed = 0.0;
-
-        foreach (var job in jobs)
-            if (job.IsActive)
-            {
-                activeCount++;
-                activeProgressSum += job.Status == DownloadJobStatus.PostProcessing
-                    ? 1.0
-                    : Math.Clamp(job.ProgressFraction, 0.0, 1.0);
-                if (job.SpeedBytesPerSecond is > 0)
-                    totalSpeed += job.SpeedBytesPerSecond.Value;
-            }
-            else
-            {
-                switch (job.Status)
-                {
-                    case DownloadJobStatus.Paused:
-                        pausedCount++;
-                        pausedProgressSum += Math.Clamp(job.ProgressFraction, 0.0, 1.0);
-                        break;
-                    case DownloadJobStatus.Failed:
-                        failedCount++;
-                        break;
-                    case DownloadJobStatus.Completed:
-                        completedCount++;
-                        break;
-                }
-            }
+        var summary = DownloadJobsSummary.Compute(jobs);
 
         StatusIcon.RemoveCssClass("success");
         StatusIcon.RemoveCssClass("error");
         StatusIcon.RemoveCssClass("dim-label");
 
-        if (activeCount > 0)
+        if (summary.ActiveCount > 0)
         {
             _ringState = RingState.Active;
-            _progressFraction = activeProgressSum / activeCount;
+            _progressFraction = summary.AverageProgress;
             StatusIcon.IconName = "folder-download-symbolic";
-            CountLabel.SetText(activeCount.ToString());
+            CountLabel.SetText(summary.ActiveCount.ToString());
             CountLabel.Visible = true;
 
-            var speedText = totalSpeed > 0 ? $" · {DownloadActionHelper.FormatSpeed(totalSpeed)}" : string.Empty;
-            Root.TooltipText = $"Downloads — {activeCount} active{speedText}";
+            var speedText = summary.TotalBytesPerSecond > 0
+                ? $" · {DownloadActionHelper.FormatSpeed(summary.TotalBytesPerSecond)}"
+                : string.Empty;
+            Root.TooltipText = $"Downloads — {summary.ActiveCount} active{speedText}";
         }
-        else if (pausedCount > 0)
+        else if (summary.PausedCount > 0)
         {
             _ringState = RingState.Paused;
-            _progressFraction = pausedProgressSum / pausedCount;
+            _progressFraction = summary.PausedAverageProgress;
             StatusIcon.IconName = "media-playback-pause-symbolic";
             StatusIcon.AddCssClass("dim-label");
-            CountLabel.SetText(pausedCount.ToString());
+            CountLabel.SetText(summary.PausedCount.ToString());
             CountLabel.Visible = true;
-            Root.TooltipText = $"Downloads — {pausedCount} paused";
+            Root.TooltipText = $"Downloads — {summary.PausedCount} paused";
         }
-        else if (failedCount > 0)
+        else if (summary.FailedCount > 0)
         {
             _ringState = RingState.Failed;
             _progressFraction = 1.0;
             StatusIcon.IconName = "dialog-error-symbolic";
             StatusIcon.AddCssClass("error");
             CountLabel.Visible = false;
-            Root.TooltipText = completedCount > 0
-                ? $"Downloads — {failedCount} failed, {completedCount} completed"
-                : $"Downloads — {failedCount} failed";
+            Root.TooltipText = summary.CompletedCount > 0
+                ? $"Downloads — {summary.FailedCount} failed, {summary.CompletedCount} completed"
+                : $"Downloads — {summary.FailedCount} failed";
         }
         else
         {
@@ -155,9 +125,9 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
             StatusIcon.IconName = "emblem-ok-symbolic";
             StatusIcon.AddCssClass("success");
             CountLabel.Visible = false;
-            var noun = completedCount == 1 ? "download" : "downloads";
-            Root.TooltipText = completedCount > 0
-                ? $"Downloads — {completedCount} {noun} finished"
+            var noun = summary.CompletedCount == 1 ? "download" : "downloads";
+            Root.TooltipText = summary.CompletedCount > 0
+                ? $"Downloads — {summary.CompletedCount} {noun} finished"
                 : "Downloads";
         }
 
@@ -228,22 +198,10 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
             return;
         }
 
-        try
-        {
-            var adw = StyleManager.GetDefault().AccentColorRgba;
-            r = adw.Red;
-            g = adw.Green;
-            b = adw.Blue;
-            return;
-        }
-        catch
-        {
-            // fallback
-        }
-
-        r = 0.21;
-        g = 0.52;
-        b = 0.89;
+        var adw = UiHelpers.GetAccentColorRgba();
+        r = adw.Red;
+        g = adw.Green;
+        b = adw.Blue;
     }
 
     private static void GetThemeColor(

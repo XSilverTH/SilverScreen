@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
@@ -36,12 +35,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     private readonly Dictionary<Guid, CancellationTokenSource> _activeCts = [];
     private readonly Dictionary<Guid, Task> _activeTasks = [];
     private readonly HashSet<Guid> _cancelRequested = [];
-    private readonly IYouTubeClientProvider? _clientProvider;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly bool _enablePostProcessing;
 
     private readonly Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
-        Task<ApiDownloadResult>>? _executeDownloadAsync;
+        Task<ApiDownloadResult>> _executeDownloadAsync;
 
     private readonly List<CoreDownloadJob> _jobs = [];
     private readonly ILibraryService _libraryService;
@@ -63,12 +61,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         : this(
             preferencesService,
             libraryService,
-            GetDefaultQueueFilePath(),
-            clientProvider ?? throw new ArgumentNullException(nameof(clientProvider)),
-            null,
+            Path.Combine(ApplicationPaths.DataAppDirectory, "downloads.json"),
+            CreateClientExecutor(clientProvider ?? throw new ArgumentNullException(nameof(clientProvider))),
             thumbnailService,
             sponsorBlockService,
-            true)
+            enablePostProcessing: true)
     {
     }
 
@@ -81,36 +78,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         IThumbnailService? thumbnailService = null,
         ISponsorBlockService? sponsorBlockService = null,
         bool enablePostProcessing = false)
-        : this(
-            preferencesService,
-            libraryService,
-            queueFilePath,
-            null,
-            executeDownloadAsync ?? throw new ArgumentNullException(nameof(executeDownloadAsync)),
-            thumbnailService,
-            sponsorBlockService,
-            enablePostProcessing)
-    {
-    }
-
-    private DownloadCoordinatorService(
-        IPreferencesService preferencesService,
-        ILibraryService libraryService,
-        string queueFilePath,
-        IYouTubeClientProvider? clientProvider,
-        Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
-            Task<ApiDownloadResult>>? executeDownloadAsync,
-        IThumbnailService? thumbnailService,
-        ISponsorBlockService? sponsorBlockService,
-        bool enablePostProcessing)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _libraryService = libraryService ?? throw new ArgumentNullException(nameof(libraryService));
         _queueFilePath = string.IsNullOrWhiteSpace(queueFilePath)
             ? throw new ArgumentException("Queue file path is required.", nameof(queueFilePath))
             : queueFilePath;
-        _clientProvider = clientProvider;
-        _executeDownloadAsync = executeDownloadAsync;
+        _executeDownloadAsync = executeDownloadAsync ?? throw new ArgumentNullException(nameof(executeDownloadAsync));
         _thumbnailService = thumbnailService;
         _sponsorBlockService = sponsorBlockService;
         _enablePostProcessing = enablePostProcessing;
@@ -128,19 +102,9 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             _disposed = true;
             _preferencesService.PreferencesChanged -= OnPreferencesChanged;
 
-            // Convert active/queued jobs to Paused before canceling tasks so they can resume on next launch.
             for (var i = 0; i < _jobs.Count; i++)
-            {
-                var job = _jobs[i];
-                if (!job.IsActive) continue;
-                _jobs[i] = job with
-                {
-                    Status = DownloadJobStatus.Paused,
-                    SpeedBytesPerSecond = null,
-                    Eta = null,
-                    StatusText = "Paused"
-                };
-            }
+                if (_jobs[i].IsActive)
+                    _jobs[i] = WithIdleStatus(_jobs[i], DownloadJobStatus.Paused, "Paused");
 
             PersistQueueLocked(true);
             _disposeCts.Cancel();
@@ -170,6 +134,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     }
 
     public event EventHandler? JobsChanged;
+    public event EventHandler<DownloadJobEventArgs>? JobCompleted;
+    public event EventHandler<DownloadJobEventArgs>? JobFailed;
 
     public Task<DownloadEnqueueResult> EnqueueAsync(
         DownloadEnqueueRequest request,
@@ -199,34 +165,20 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     continue;
                 }
 
-                // Avoid queueing duplicate active/paused jobs for the exact same video & destination.
-                var existingIndex = _jobs.FindIndex(j =>
+                var duplicate = _jobs.Any(j =>
                     string.Equals(j.Video.Id, video.Id, StringComparison.Ordinal) &&
                     string.Equals(j.TargetDirectory, targetDirectory, StringComparison.Ordinal) &&
                     (j.IsActive || j.Status == DownloadJobStatus.Paused));
-                if (existingIndex >= 0)
+                if (duplicate)
                 {
                     skipped++;
                     continue;
                 }
 
-                var job = new CoreDownloadJob(
-                    Guid.NewGuid(),
-                    video,
-                    options,
-                    targetDirectory,
-                    request.PresetName,
-                    DownloadJobStatus.Queued,
-                    0,
-                    null,
-                    null,
-                    null,
-                    null,
-                    "Queued",
-                    null,
-                    null,
-                    DateTimeOffset.UtcNow);
-                _jobs.Insert(0, job);
+                _jobs.Insert(0, new CoreDownloadJob(
+                    Guid.NewGuid(), video, options, targetDirectory, request.PresetName,
+                    DownloadJobStatus.Queued, 0, null, null, null, null, "Queued", null, null,
+                    DateTimeOffset.UtcNow));
                 enqueued++;
             }
 
@@ -253,141 +205,75 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     public Task PauseAsync(Guid jobId)
     {
-        var changed = false;
-        lock (_lock)
+        TryMutateJob(jobId, job =>
         {
-            if (_disposed) return Task.CompletedTask;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return Task.CompletedTask;
-
-            var job = _jobs[index];
-            if (!job.CanPause) return Task.CompletedTask;
-
+            if (!job.CanPause) return null;
             if (job.Status == DownloadJobStatus.Queued)
-            {
-                _jobs[index] = job with
-                {
-                    Status = DownloadJobStatus.Paused,
-                    SpeedBytesPerSecond = null,
-                    Eta = null,
-                    StatusText = "Paused"
-                };
-                PersistQueueLocked(true);
-                changed = true;
-            }
-            else if (_activeCts.TryGetValue(jobId, out var cts))
-            {
+                return WithIdleStatus(job, DownloadJobStatus.Paused, "Paused");
+
+            if (_activeCts.TryGetValue(jobId, out var cts))
                 cts.Cancel();
-            }
-        }
-
-        if (changed)
-            JobsChanged?.Invoke(this, EventArgs.Empty);
-
+            return null;
+        }, out _);
         return Task.CompletedTask;
     }
 
     public Task ResumeAsync(Guid jobId)
     {
-        lock (_lock)
-        {
-            if (_disposed) return Task.CompletedTask;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return Task.CompletedTask;
-
-            var job = _jobs[index];
-            if (!job.CanResume) return Task.CompletedTask;
-
-            _cancelRequested.Remove(jobId);
-            _jobs[index] = job with
+        if (TryMutateJob(jobId, job =>
             {
-                Status = DownloadJobStatus.Queued,
-                ErrorMessage = null,
-                StatusText = "Queued"
-            };
-            PersistQueueLocked(true);
-        }
-
-        ScheduleProcessing();
-        JobsChanged?.Invoke(this, EventArgs.Empty);
+                if (!job.CanResume) return null;
+                _cancelRequested.Remove(jobId);
+                return job with { Status = DownloadJobStatus.Queued, ErrorMessage = null, StatusText = "Queued" };
+            }, out _))
+            ScheduleProcessing();
 
         return Task.CompletedTask;
     }
 
     public Task CancelAsync(Guid jobId)
     {
-        var changed = false;
-        string? cleanupDir = null;
-        string? cleanupVideoId = null;
-
-        lock (_lock)
+        (string Dir, string VideoId)? cleanup = null;
+        TryMutateJob(jobId, job =>
         {
-            if (_disposed) return Task.CompletedTask;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return Task.CompletedTask;
-
-            var job = _jobs[index];
-            if (!job.CanCancel) return Task.CompletedTask;
-
+            if (!job.CanCancel) return null;
             if (job.Status is DownloadJobStatus.Queued or DownloadJobStatus.Paused)
             {
-                cleanupDir = job.TargetDirectory;
-                cleanupVideoId = job.Video.Id;
-                _jobs[index] = job with
-                {
-                    Status = DownloadJobStatus.Canceled,
-                    SpeedBytesPerSecond = null,
-                    Eta = null,
-                    StatusText = "Canceled"
-                };
-                PersistQueueLocked(true);
-                changed = true;
+                cleanup = (job.TargetDirectory, job.Video.Id);
+                return WithIdleStatus(job, DownloadJobStatus.Canceled, "Canceled");
             }
-            else if (_activeCts.TryGetValue(jobId, out var cts))
+
+            if (_activeCts.TryGetValue(jobId, out var cts))
             {
                 _cancelRequested.Add(jobId);
                 cts.Cancel();
             }
-        }
 
-        if (cleanupDir is not null && cleanupVideoId is not null)
-            CleanupPartFiles(cleanupDir, cleanupVideoId);
+            return null;
+        }, out _);
 
-        if (changed)
-            JobsChanged?.Invoke(this, EventArgs.Empty);
+        if (cleanup is { } target)
+            CleanupPartFiles(target.Dir, target.VideoId);
 
         return Task.CompletedTask;
     }
 
     public Task RetryAsync(Guid jobId)
     {
-        lock (_lock)
-        {
-            if (_disposed) return Task.CompletedTask;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return Task.CompletedTask;
-
-            var job = _jobs[index];
-            if (!job.CanRetry) return Task.CompletedTask;
-
-            _cancelRequested.Remove(jobId);
-            _jobs[index] = job with
+        if (TryMutateJob(jobId, job =>
             {
-                Status = DownloadJobStatus.Queued,
-                ProgressFraction = 0,
-                DownloadedBytes = null,
-                TotalBytes = null,
-                SpeedBytesPerSecond = null,
-                Eta = null,
-                ErrorMessage = null,
-                StatusText = "Queued",
-                CompletedAt = null
-            };
-            PersistQueueLocked(true);
-        }
-
-        ScheduleProcessing();
-        JobsChanged?.Invoke(this, EventArgs.Empty);
+                if (!job.CanRetry) return null;
+                _cancelRequested.Remove(jobId);
+                return WithIdleStatus(job, DownloadJobStatus.Queued, "Queued") with
+                {
+                    ProgressFraction = 0,
+                    DownloadedBytes = null,
+                    TotalBytes = null,
+                    ErrorMessage = null,
+                    CompletedAt = null
+                };
+            }, out _))
+            ScheduleProcessing();
 
         return Task.CompletedTask;
     }
@@ -430,13 +316,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         return Task.CompletedTask;
     }
 
-    public event EventHandler<DownloadJobEventArgs>? JobCompleted;
-    public event EventHandler<DownloadJobEventArgs>? JobFailed;
-
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
-    {
-        ScheduleProcessing();
-    }
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences) => ScheduleProcessing();
 
     private void ScheduleProcessing()
     {
@@ -452,15 +332,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
             while (_activeTasks.Count + toStart.Count < maxConcurrency)
             {
-                // Process oldest queued jobs first (queued items are inserted at 0, so scan from the back).
-                var nextIndex = -1;
-                for (var i = _jobs.Count - 1; i >= 0; i--)
-                    if (_jobs[i].Status == DownloadJobStatus.Queued)
-                    {
-                        nextIndex = i;
-                        break;
-                    }
-
+                var nextIndex = _jobs.FindLastIndex(static j => j.Status == DownloadJobStatus.Queued);
                 if (nextIndex < 0)
                     break;
 
@@ -526,23 +398,15 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             }
 
             var result = await ExecuteWithCodecFallbackAsync(
-                initialJob,
-                forceOverwrite,
-                progress => ApplyProgress(jobId, progress),
-                cancellationToken).ConfigureAwait(false);
+                initialJob, forceOverwrite, progress => ApplyProgress(jobId, progress), cancellationToken)
+                .ConfigureAwait(false);
 
-            // YoutubeAPI writes subtitle sidecars whenever SubtitleLanguages is non-null.
-            // In Embedded mode, clean up the extra sidecars so only the embedded tracks remain.
             if (options.SubtitleMode == DownloadSubtitleMode.Embedded && result.Sidecars.Count > 0)
                 foreach (var sidecar in result.Sidecars)
                     if (sidecar.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase))
-                        TryDeleteFile(sidecar);
+                        AtomicJsonFile.TryDelete(sidecar);
 
-            var resolvedPath = ResolveOutputFilePath(
-                result.Path,
-                initialJob.TargetDirectory,
-                initialJob.Video.Id);
-
+            var resolvedPath = ResolveOutputFilePath(result.Path, initialJob.TargetDirectory, initialJob.Video.Id);
             if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
             {
                 FailJob(jobId, "Download finished, but the output media file could not be found.");
@@ -555,12 +419,12 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
             if (_enablePostProcessing)
             {
-                MarkPostProcessing(jobId);
-                resolvedPath = await DownloadPostProcessor.ProcessAsync(
-                    initialJob,
-                    resolvedPath,
-                    sponsorSegments,
-                    cancellationToken).ConfigureAwait(false);
+                TryMutateJob(jobId, static job => job.Status == DownloadJobStatus.PostProcessing
+                    ? null
+                    : WithIdleStatus(job, DownloadJobStatus.PostProcessing, "Processing…"), out _);
+                resolvedPath = await DownloadPostProcessor
+                    .ProcessAsync(initialJob, resolvedPath, sponsorSegments, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             if (isLibrary)
@@ -570,19 +434,32 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     : options.Quality.GetTargetHeight();
                 var actualExt = Path.GetExtension(resolvedPath).TrimStart('.');
                 await FinalizeLibraryEntryAsync(
-                    initialJob,
-                    resolvedPath,
-                    actualHeight,
-                    actualExt,
-                    previousEntry,
-                    sponsorSegments).ConfigureAwait(false);
+                    initialJob, resolvedPath, actualHeight, actualExt, previousEntry, sponsorSegments)
+                    .ConfigureAwait(false);
             }
 
-            CompleteJob(jobId, resolvedPath);
+            if (TryMutateJob(jobId, job => WithIdleStatus(job, DownloadJobStatus.Completed, "Completed") with
+                {
+                    ProgressFraction = 1.0,
+                    ErrorMessage = null,
+                    ResolvedFilePath = resolvedPath,
+                    CompletedAt = DateTimeOffset.UtcNow
+                }, out var completed) && completed is not null)
+                JobCompleted?.Invoke(this, new DownloadJobEventArgs(completed));
         }
         catch (OperationCanceledException)
         {
-            HandleJobCanceled(jobId, initialJob);
+            var shouldCleanup = false;
+            TryMutateJob(jobId, job =>
+            {
+                shouldCleanup = _cancelRequested.Contains(jobId);
+                return shouldCleanup
+                    ? WithIdleStatus(job, DownloadJobStatus.Canceled, "Canceled")
+                    : WithIdleStatus(job, DownloadJobStatus.Paused, "Paused");
+            }, out _);
+
+            if (shouldCleanup)
+                CleanupPartFiles(initialJob.TargetDirectory, initialJob.Video.Id);
         }
         catch (Exception ex)
         {
@@ -612,43 +489,36 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         var apiOptions = YoutubeApiDownloadOptionsMapper.Build(job, true, forceOverwrite);
         try
         {
-            return await ExecuteDownloadAsync(job, apiOptions, onProgress, cancellationToken).ConfigureAwait(false);
+            return await _executeDownloadAsync(job, apiOptions, onProgress, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
             when (apiOptions.VideoFilter is not null &&
                   ex.Message.Contains("No video stream matches", StringComparison.OrdinalIgnoreCase))
         {
-            Logger.Debug(
-                "Preferred codec {Codec} unavailable for {VideoId}; falling back to any codec",
+            Logger.Debug("Preferred codec {Codec} unavailable for {VideoId}; falling back to any codec",
                 job.Options.PreferredCodec, job.Video.Id);
             var fallbackOptions = YoutubeApiDownloadOptionsMapper.Build(job, false, forceOverwrite);
-            return await ExecuteDownloadAsync(job, fallbackOptions, onProgress, cancellationToken)
+            return await _executeDownloadAsync(job, fallbackOptions, onProgress, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
 
-    private async Task<ApiDownloadResult> ExecuteDownloadAsync(
-        CoreDownloadJob job,
-        ApiDownloadOptions options,
-        Action<ApiDownloadProgress> onProgress,
-        CancellationToken cancellationToken)
-    {
-        if (_executeDownloadAsync is not null)
-            return await _executeDownloadAsync(job, options, onProgress, cancellationToken).ConfigureAwait(false);
-
-        var client = _clientProvider!.GetClient();
-        var ytJob = client.Downloads.CreateJob(job.Video.Id, options);
-        ytJob.ProgressChanged += onProgress;
-        try
+    private static Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
+        Task<ApiDownloadResult>> CreateClientExecutor(IYouTubeClientProvider clientProvider) =>
+        async (job, options, onProgress, ct) =>
         {
-            await ytJob.StartAsync(cancellationToken).ConfigureAwait(false);
-            return await ytJob.Completion.ConfigureAwait(false);
-        }
-        finally
-        {
-            ytJob.ProgressChanged -= onProgress;
-        }
-    }
+            var ytJob = clientProvider.GetClient().Downloads.CreateJob(job.Video.Id, options);
+            ytJob.ProgressChanged += onProgress;
+            try
+            {
+                await ytJob.StartAsync(ct).ConfigureAwait(false);
+                return await ytJob.Completion.ConfigureAwait(false);
+            }
+            finally
+            {
+                ytJob.ProgressChanged -= onProgress;
+            }
+        };
 
     private async Task FinalizeLibraryEntryAsync(
         CoreDownloadJob job,
@@ -664,15 +534,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         if (previousEntry is not null)
         {
             var previousAbsPath = previousEntry.ResolveFilePath(libraryDir);
-            if (!string.Equals(previousAbsPath, resolvedPath, StringComparison.Ordinal) &&
-                File.Exists(previousAbsPath))
-                TryDeleteFile(previousAbsPath);
+            if (!string.Equals(previousAbsPath, resolvedPath, StringComparison.Ordinal))
+                AtomicJsonFile.TryDelete(previousAbsPath);
         }
 
         var relativeThumbPath = await CacheLibraryThumbnailAsync(job.Video, libraryDir).ConfigureAwait(false);
         var fileSize = new FileInfo(resolvedPath).Length;
         var segments = sponsorSegments.Count > 0 ? [.. sponsorSegments] : Array.Empty<SponsorBlockSegment>();
-
         var container = !string.IsNullOrWhiteSpace(actualExt)
             ? actualExt.TrimStart('.').ToUpperInvariant()
             : Path.GetExtension(resolvedPath).TrimStart('.').ToUpperInvariant();
@@ -765,7 +633,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             var fraction = progress is { TotalBytes: > 0, BytesDownloaded: >= 0 }
                 ? Math.Clamp((double)progress.BytesDownloaded / progress.TotalBytes.Value, 0, 1)
                 : job.ProgressFraction;
-
             var speed = nextStatus == DownloadJobStatus.Downloading && progress.BytesPerSecond > 0
                 ? progress.BytesPerSecond
                 : (double?)null;
@@ -800,142 +667,47 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             JobsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void MarkPostProcessing(Guid jobId)
-    {
-        lock (_lock)
-        {
-            if (_disposed) return;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return;
-            var job = _jobs[index];
-            if (job.Status == DownloadJobStatus.PostProcessing) return;
-
-            _jobs[index] = job with
-            {
-                Status = DownloadJobStatus.PostProcessing,
-                SpeedBytesPerSecond = null,
-                Eta = null,
-                StatusText = "Processing…"
-            };
-            PersistQueueLocked(true);
-        }
-
-        JobsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void HandleJobCanceled(Guid jobId, CoreDownloadJob initialJob)
-    {
-        var shouldCleanup = false;
-        lock (_lock)
-        {
-            if (_disposed) return;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return;
-
-            DownloadJobStatus targetStatus;
-            if (_cancelRequested.Contains(jobId))
-            {
-                targetStatus = DownloadJobStatus.Canceled;
-                shouldCleanup = true;
-            }
-            else
-            {
-                // Pause or app shutdown keeps .part files intact.
-                targetStatus = DownloadJobStatus.Paused;
-            }
-
-            _jobs[index] = _jobs[index] with
-            {
-                Status = targetStatus,
-                SpeedBytesPerSecond = null,
-                Eta = null,
-                StatusText = targetStatus == DownloadJobStatus.Paused ? "Paused" : "Canceled"
-            };
-            PersistQueueLocked(true);
-        }
-
-        if (shouldCleanup)
-            CleanupPartFiles(initialJob.TargetDirectory, initialJob.Video.Id);
-
-        JobsChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void CompleteJob(Guid jobId, string resolvedPath)
-    {
-        CoreDownloadJob completed;
-        lock (_lock)
-        {
-            if (_disposed) return;
-            var index = FindJobIndexLocked(jobId);
-            if (index < 0) return;
-
-            completed = _jobs[index] with
-            {
-                Status = DownloadJobStatus.Completed,
-                ProgressFraction = 1.0,
-                SpeedBytesPerSecond = null,
-                Eta = null,
-                StatusText = "Completed",
-                ErrorMessage = null,
-                ResolvedFilePath = resolvedPath,
-                CompletedAt = DateTimeOffset.UtcNow
-            };
-            _jobs[index] = completed;
-            PersistQueueLocked(true);
-        }
-
-        JobsChanged?.Invoke(this, EventArgs.Empty);
-        JobCompleted?.Invoke(this, new DownloadJobEventArgs(completed));
-    }
-
     private void FailJob(Guid jobId, string errorMessage)
     {
-        CoreDownloadJob failed;
+        if (TryMutateJob(jobId,
+                job => WithIdleStatus(job, DownloadJobStatus.Failed, "Failed") with { ErrorMessage = errorMessage },
+                out var failed) && failed is not null)
+            JobFailed?.Invoke(this, new DownloadJobEventArgs(failed));
+    }
+
+    private bool TryMutateJob(
+        Guid jobId,
+        Func<CoreDownloadJob, CoreDownloadJob?> transform,
+        out CoreDownloadJob? updated)
+    {
+        updated = null;
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed) return false;
             var index = FindJobIndexLocked(jobId);
-            if (index < 0) return;
+            if (index < 0) return false;
 
-            failed = _jobs[index] with
-            {
-                Status = DownloadJobStatus.Failed,
-                SpeedBytesPerSecond = null,
-                Eta = null,
-                StatusText = "Failed",
-                ErrorMessage = errorMessage
-            };
-            _jobs[index] = failed;
+            updated = transform(_jobs[index]);
+            if (updated is null) return false;
+
+            _jobs[index] = updated;
             PersistQueueLocked(true);
         }
 
         JobsChanged?.Invoke(this, EventArgs.Empty);
-        JobFailed?.Invoke(this, new DownloadJobEventArgs(failed));
+        return true;
     }
 
-    private int FindJobIndexLocked(Guid jobId)
-    {
-        for (var i = 0; i < _jobs.Count; i++)
-            if (_jobs[i].Id == jobId)
-                return i;
-        return -1;
-    }
+    private static CoreDownloadJob WithIdleStatus(CoreDownloadJob job, DownloadJobStatus status, string statusText) =>
+        job with { Status = status, SpeedBytesPerSecond = null, Eta = null, StatusText = statusText };
+
+    private int FindJobIndexLocked(Guid jobId) => _jobs.FindIndex(j => j.Id == jobId);
 
     private void LoadQueueFromDisk()
     {
         try
         {
-            if (!File.Exists(_queueFilePath))
-                return;
-
-            using var stream = new FileStream(
-                _queueFilePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                4096,
-                FileOptions.SequentialScan);
-            var persisted = JsonSerializer.Deserialize(stream, DownloadQueueJsonContext.Default.PersistedDownloadQueue);
+            var persisted = AtomicJsonFile.Read(_queueFilePath, LibraryJsonContext.Default.PersistedDownloadQueue);
             if (persisted?.Jobs is null)
                 return;
 
@@ -946,16 +718,9 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     if (job.Status == DownloadJobStatus.Completed)
                         continue;
 
-                    var restored = job.IsActive
-                        ? job with
-                        {
-                            Status = DownloadJobStatus.Paused,
-                            SpeedBytesPerSecond = null,
-                            Eta = null,
-                            StatusText = "Paused"
-                        }
-                        : job;
-                    _jobs.Add(restored);
+                    _jobs.Add(job.IsActive
+                        ? WithIdleStatus(job, DownloadJobStatus.Paused, "Paused")
+                        : job);
                 }
             }
         }
@@ -972,13 +737,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
         try
         {
-            var persistable = _jobs
-                .Where(static j => j.Status is not DownloadJobStatus.Completed)
-                .ToArray();
+            var persistable = _jobs.Where(static j => j.Status is not DownloadJobStatus.Completed).ToArray();
             AtomicJsonFile.Write(
                 _queueFilePath,
                 new PersistedDownloadQueue(CurrentQueueSchemaVersion, persistable),
-                DownloadQueueJsonContext.Default.PersistedDownloadQueue);
+                LibraryJsonContext.Default.PersistedDownloadQueue);
         }
         catch (Exception ex)
         {
@@ -986,32 +749,35 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         }
     }
 
-    private static string? ResolveOutputFilePath(
-        string? finalFilePath,
-        string targetDirectory,
-        string videoId)
+    private static IEnumerable<string> EnumerateJobFiles(string directory, string videoId)
+    {
+        if (!Directory.Exists(directory))
+            return [];
+
+        var idToken = $"[{videoId}]";
+        return Directory.EnumerateFiles(directory)
+            .Where(file => Path.GetFileName(file).Contains(idToken, StringComparison.Ordinal));
+    }
+
+    private static bool IsPartFile(string fileName) =>
+        fileName.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
+        fileName.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase) ||
+        fileName.Contains(".part", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ResolveOutputFilePath(string? finalFilePath, string targetDirectory, string videoId)
     {
         if (!string.IsNullOrWhiteSpace(finalFilePath) && File.Exists(finalFilePath))
             return Path.GetFullPath(finalFilePath);
 
-        if (!Directory.Exists(targetDirectory))
-            return null;
-
-        var idToken = $"[{videoId}]";
         try
         {
-            foreach (var file in Directory.EnumerateFiles(targetDirectory))
+            foreach (var file in EnumerateJobFiles(targetDirectory, videoId))
             {
                 var name = Path.GetFileName(file);
-                if (!name.Contains(idToken, StringComparison.Ordinal))
-                    continue;
-
-                if (name.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase))
-                    continue;
+                if (IsPartFile(name)) continue;
 
                 var ext = Path.GetExtension(name);
-                if (ext.Equals(".part", StringComparison.OrdinalIgnoreCase) ||
-                    ext.Equals(".srt", StringComparison.OrdinalIgnoreCase) ||
+                if (ext.Equals(".srt", StringComparison.OrdinalIgnoreCase) ||
                     ext.Equals(".vtt", StringComparison.OrdinalIgnoreCase) ||
                     ext.Equals(".ass", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -1029,20 +795,9 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private static bool HasPartFiles(string directory, string videoId)
     {
-        if (!Directory.Exists(directory))
-            return false;
-
-        var idToken = $"[{videoId}]";
         try
         {
-            return Directory.EnumerateFiles(directory)
-                .Any(file =>
-                {
-                    var name = Path.GetFileName(file);
-                    return name.Contains(idToken, StringComparison.Ordinal) &&
-                           (name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
-                            name.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase));
-                });
+            return EnumerateJobFiles(directory, videoId).Any(static file => IsPartFile(Path.GetFileName(file)));
         }
         catch
         {
@@ -1052,40 +807,15 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private static void CleanupPartFiles(string directory, string videoId)
     {
-        if (!Directory.Exists(directory))
-            return;
-
-        var idToken = $"[{videoId}]";
         try
         {
-            foreach (var file in Directory.EnumerateFiles(directory))
-            {
-                var name = Path.GetFileName(file);
-                if (name.Contains(idToken, StringComparison.Ordinal) &&
-                    name.Contains(".part", StringComparison.OrdinalIgnoreCase))
-                    TryDeleteFile(file);
-            }
+            foreach (var file in EnumerateJobFiles(directory, videoId))
+                if (IsPartFile(Path.GetFileName(file)))
+                    AtomicJsonFile.TryDelete(file);
         }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to clean up .part files in {Directory}", directory);
-        }
-    }
-
-    private static string GetDefaultQueueFilePath()
-    {
-        return Path.Combine(ApplicationPaths.DataAppDirectory, "downloads.json");
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch
-        {
         }
     }
 }

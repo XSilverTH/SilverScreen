@@ -47,14 +47,13 @@ public sealed class YoutubeApiPostService(
             if (string.IsNullOrWhiteSpace(continuationToken))
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
-                var channelReference = ChannelReference.Parse(channelUrl);
-                page = await client.Channels.GetPostsPageAsync(channelReference, cancellationToken)
+                page = await client.Channels.GetPostsPageAsync(ChannelReference.Parse(channelUrl), cancellationToken)
                     .ConfigureAwait(false);
             }
             else
             {
-                var continuation = ChannelPostsContinuation.Import(continuationToken);
-                page = await client.Channels.GetPostsPageAsync(continuation, cancellationToken)
+                page = await client.Channels
+                    .GetPostsPageAsync(ChannelPostsContinuation.Import(continuationToken), cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -94,14 +93,9 @@ public sealed class YoutubeApiPostService(
             Logger.Warning(exception, "YouTube rate limited channel posts request");
             return YouTubePostsPage.Failed("YouTube is rate limiting requests. Try again shortly.");
         }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading channel posts");
-            return YouTubePostsPage.Failed("Could not load channel posts. Try again in a moment.");
-        }
         catch (Exception exception)
         {
-            Logger.Warning(exception, "Unexpected failure while loading channel posts");
+            Logger.Warning(exception, "Failed while loading channel posts");
             return YouTubePostsPage.Failed("Could not load channel posts. Try again in a moment.");
         }
     }
@@ -143,172 +137,147 @@ public sealed class YoutubeApiPostService(
             Logger.Warning(exception, "YouTube rate limited post detail request");
             return YouTubePostResult.Failed("YouTube is rate limiting requests. Try again shortly.");
         }
-        catch (YouTubeException exception)
-        {
-            Logger.Warning(exception, "YoutubeAPI failed while loading post details");
-            return YouTubePostResult.Failed("Could not load this post. Try again in a moment.");
-        }
         catch (Exception exception)
         {
-            Logger.Warning(exception, "Unexpected failure while loading post details");
+            Logger.Warning(exception, "Failed while loading post details");
             return YouTubePostResult.Failed("Could not load this post. Try again in a moment.");
         }
     }
 
-    public async Task<YouTubePostActionResult> SetLikeAsync(
-        string postId,
-        bool like,
-        CancellationToken cancellationToken = default)
+    public Task<YouTubePostActionResult> SetLikeAsync(
+        string postId, bool like, CancellationToken cancellationToken = default) =>
+        SetReactionAsync(postId, isLike: true, active: like, cancellationToken);
+
+    public Task<YouTubePostActionResult> SetDislikeAsync(
+        string postId, bool dislike, CancellationToken cancellationToken = default) =>
+        SetReactionAsync(postId, isLike: false, active: dislike, cancellationToken);
+
+    public Task<YouTubePostActionResult> VotePollAsync(
+        string postId, int choiceIndex, CancellationToken cancellationToken = default)
     {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-            return new YouTubePostActionResult(false, ErrorMessage: "Sign in to like posts.");
+        if (choiceIndex < 0)
+            return Task.FromResult(new YouTubePostActionResult(false, ErrorMessage: "Could not submit poll vote."));
 
-        if (!PostId.TryParse(postId, out var parsedPostId))
-            return new YouTubePostActionResult(false, ErrorMessage: "Could not update post like.");
-
-        try
-        {
-            var client = _clientProvider.GetAuthenticatedClient();
-            var cached = GetCachedApiPost(client, parsedPostId.Value);
-
-            if (cached is not null)
+        return ExecutePostInteractionAsync(
+            postId,
+            signedOutMessage: "Sign in to vote in polls.",
+            invalidIdMessage: "Could not submit poll vote.",
+            actionDescription: "vote in this poll",
+            execute: async (client, parsedPostId, cached, ct) =>
             {
-                if (like)
-                    await client.Posts.LikeAsync(cached, cancellationToken).ConfigureAwait(false);
+                if (cached?.Attachment is ApiPollAttachment poll &&
+                    (uint)choiceIndex < (uint)poll.Choices.Count &&
+                    poll.Choices[choiceIndex].CanSelect)
+                    await client.Posts.VoteAsync(poll.Choices[choiceIndex], ct).ConfigureAwait(false);
                 else
-                    await client.Posts.UnlikeAsync(cached, cancellationToken).ConfigureAwait(false);
+                    await client.Posts.VoteAsync(parsedPostId, choiceIndex, ct).ConfigureAwait(false);
 
-                var updated = ApplyLikeUpdate(cached, like);
-                CacheApiPost(client, updated);
-                var mapped = YoutubeApiPostMapper.Map(updated);
-                PostUpdated?.Invoke(this, mapped);
-                return new YouTubePostActionResult(true, mapped);
-            }
-
-            if (like)
-                await client.Posts.LikeAsync(parsedPostId, cancellationToken).ConfigureAwait(false);
-            else
-                await client.Posts.UnlikeAsync(parsedPostId, cancellationToken).ConfigureAwait(false);
-
-            return new YouTubePostActionResult(true);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, "like"));
-        }
+                return await TryRefreshPostAsync(client, parsedPostId, ct).ConfigureAwait(false);
+            },
+            cancellationToken);
     }
 
-    public async Task<YouTubePostActionResult> SetDislikeAsync(
-        string postId,
-        bool dislike,
-        CancellationToken cancellationToken = default)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-            return new YouTubePostActionResult(false, ErrorMessage: "Sign in to dislike posts.");
-
-        if (!PostId.TryParse(postId, out var parsedPostId))
-            return new YouTubePostActionResult(false, ErrorMessage: "Could not update post dislike.");
-
-        try
-        {
-            var client = _clientProvider.GetAuthenticatedClient();
-            var cached = GetCachedApiPost(client, parsedPostId.Value);
-
-            if (cached is not null)
+    public Task<YouTubePostActionResult> UnvotePollAsync(
+        string postId, CancellationToken cancellationToken = default) =>
+        ExecutePostInteractionAsync(
+            postId,
+            signedOutMessage: "Sign in to vote in polls.",
+            invalidIdMessage: "Could not remove poll vote.",
+            actionDescription: "update your vote",
+            execute: async (client, parsedPostId, cached, ct) =>
             {
-                if (dislike)
-                    await client.Posts.DislikeAsync(cached, cancellationToken).ConfigureAwait(false);
+                if (cached?.Attachment is ApiPollAttachment poll &&
+                    (poll.SelectedChoice is { CanDeselect: true } selected ||
+                     (selected = poll.Choices.FirstOrDefault(static c => c.CanDeselect)) is not null))
+                    await client.Posts.UnvoteAsync(selected, ct).ConfigureAwait(false);
                 else
-                    await client.Posts.UndislikeAsync(cached, cancellationToken).ConfigureAwait(false);
+                    await client.Posts.UnvoteAsync(parsedPostId, ct).ConfigureAwait(false);
 
-                var updated = ApplyDislikeUpdate(cached, dislike);
-                CacheApiPost(client, updated);
-                var mapped = YoutubeApiPostMapper.Map(updated);
-                PostUpdated?.Invoke(this, mapped);
-                return new YouTubePostActionResult(true, mapped);
-            }
+                return await TryRefreshPostAsync(client, parsedPostId, ct).ConfigureAwait(false);
+            },
+            cancellationToken);
 
-            if (dislike)
-                await client.Posts.DislikeAsync(parsedPostId, cancellationToken).ConfigureAwait(false);
-            else
-                await client.Posts.UndislikeAsync(parsedPostId, cancellationToken).ConfigureAwait(false);
+    public Task<YouTubePostActionResult> AnswerQuizAsync(
+        string postId, int choiceIndex, CancellationToken cancellationToken = default)
+    {
+        if (choiceIndex < 0)
+            return Task.FromResult(new YouTubePostActionResult(false, ErrorMessage: "Could not submit quiz answer."));
 
-            return new YouTubePostActionResult(true);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, "dislike"));
-        }
+        return ExecutePostInteractionAsync(
+            postId,
+            signedOutMessage: "Sign in to answer quizzes.",
+            invalidIdMessage: "Could not submit quiz answer.",
+            actionDescription: "answer this quiz",
+            execute: async (client, parsedPostId, cached, ct) =>
+            {
+                if (cached?.Attachment is ApiQuizAttachment quiz &&
+                    (uint)choiceIndex < (uint)quiz.Choices.Count &&
+                    quiz.Choices[choiceIndex].CanSelect)
+                    await client.Posts.AnswerQuizAsync(quiz.Choices[choiceIndex], ct).ConfigureAwait(false);
+                else
+                    await client.Posts.AnswerQuizAsync(parsedPostId, choiceIndex, ct).ConfigureAwait(false);
+
+                return await TryRefreshPostAsync(client, parsedPostId, ct).ConfigureAwait(false);
+            },
+            cancellationToken);
     }
 
-    public async Task<YouTubePostActionResult> VotePollAsync(
-        string postId,
-        int choiceIndex,
-        CancellationToken cancellationToken = default)
+    public IYouTubeCommentService CreatePostCommentService() => new YoutubeApiPostCommentService(_clientProvider);
+
+    private Task<YouTubePostActionResult> SetReactionAsync(
+        string postId, bool isLike, bool active, CancellationToken cancellationToken)
     {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-            return new YouTubePostActionResult(false, ErrorMessage: "Sign in to vote in polls.");
+        var verb = isLike ? "like" : "dislike";
+        return ExecutePostInteractionAsync(
+            postId,
+            signedOutMessage: $"Sign in to {verb} posts.",
+            invalidIdMessage: $"Could not update post {verb}.",
+            actionDescription: verb,
+            execute: async (client, parsedPostId, cached, ct) =>
+            {
+                if (cached is not null)
+                {
+                    await (isLike
+                        ? active ? client.Posts.LikeAsync(cached, ct) : client.Posts.UnlikeAsync(cached, ct)
+                        : active ? client.Posts.DislikeAsync(cached, ct) : client.Posts.UndislikeAsync(cached, ct))
+                        .ConfigureAwait(false);
 
-        if (!PostId.TryParse(postId, out var parsedPostId) || choiceIndex < 0)
-            return new YouTubePostActionResult(false, ErrorMessage: "Could not submit poll vote.");
+                    var updated = isLike ? ApplyLikeUpdate(cached, active) : ApplyDislikeUpdate(cached, active);
+                    CacheApiPost(client, updated);
+                    var mapped = YoutubeApiPostMapper.Map(updated);
+                    PostUpdated?.Invoke(this, mapped);
+                    return mapped;
+                }
 
-        try
-        {
-            var client = _clientProvider.GetAuthenticatedClient();
-            var cached = GetCachedApiPost(client, parsedPostId.Value);
-
-            if (cached?.Attachment is ApiPollAttachment poll &&
-                (uint)choiceIndex < (uint)poll.Choices.Count &&
-                poll.Choices[choiceIndex].CanSelect)
-                await client.Posts.VoteAsync(poll.Choices[choiceIndex], cancellationToken).ConfigureAwait(false);
-            else
-                await client.Posts.VoteAsync(parsedPostId, choiceIndex, cancellationToken).ConfigureAwait(false);
-
-            var refreshed = await TryRefreshPostAsync(client, parsedPostId, cancellationToken).ConfigureAwait(false);
-            return new YouTubePostActionResult(true, refreshed);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, "vote in this poll"));
-        }
+                await (isLike
+                    ? active ? client.Posts.LikeAsync(parsedPostId, ct) : client.Posts.UnlikeAsync(parsedPostId, ct)
+                    : active ? client.Posts.DislikeAsync(parsedPostId, ct) : client.Posts.UndislikeAsync(parsedPostId, ct))
+                    .ConfigureAwait(false);
+                return null;
+            },
+            cancellationToken);
     }
 
-    public async Task<YouTubePostActionResult> UnvotePollAsync(
+    private async Task<YouTubePostActionResult> ExecutePostInteractionAsync(
         string postId,
-        CancellationToken cancellationToken = default)
+        string signedOutMessage,
+        string invalidIdMessage,
+        string actionDescription,
+        Func<YouTubeClient, PostId, ApiPost?, CancellationToken, Task<YouTubePost?>> execute,
+        CancellationToken cancellationToken)
     {
         if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-            return new YouTubePostActionResult(false, ErrorMessage: "Sign in to vote in polls.");
+            return new YouTubePostActionResult(false, ErrorMessage: signedOutMessage);
 
         if (!PostId.TryParse(postId, out var parsedPostId))
-            return new YouTubePostActionResult(false, ErrorMessage: "Could not remove poll vote.");
+            return new YouTubePostActionResult(false, ErrorMessage: invalidIdMessage);
 
         try
         {
             var client = _clientProvider.GetAuthenticatedClient();
             var cached = GetCachedApiPost(client, parsedPostId.Value);
-
-            if (cached?.Attachment is ApiPollAttachment poll &&
-                (poll.SelectedChoice is { CanDeselect: true } selected ||
-                 (selected = poll.Choices.FirstOrDefault(static c => c.CanDeselect)) is not null))
-                await client.Posts.UnvoteAsync(selected, cancellationToken).ConfigureAwait(false);
-            else
-                await client.Posts.UnvoteAsync(parsedPostId, cancellationToken).ConfigureAwait(false);
-
-            var refreshed = await TryRefreshPostAsync(client, parsedPostId, cancellationToken).ConfigureAwait(false);
-            return new YouTubePostActionResult(true, refreshed);
+            var updatedPost = await execute(client, parsedPostId, cached, cancellationToken).ConfigureAwait(false);
+            return new YouTubePostActionResult(true, updatedPost);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -316,55 +285,12 @@ public sealed class YoutubeApiPostService(
         }
         catch (Exception exception)
         {
-            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, "update your vote"));
+            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, actionDescription));
         }
-    }
-
-    public async Task<YouTubePostActionResult> AnswerQuizAsync(
-        string postId,
-        int choiceIndex,
-        CancellationToken cancellationToken = default)
-    {
-        if (sessionService is not null && !SessionGate.RequireSignedIn(sessionService))
-            return new YouTubePostActionResult(false, ErrorMessage: "Sign in to answer quizzes.");
-
-        if (!PostId.TryParse(postId, out var parsedPostId) || choiceIndex < 0)
-            return new YouTubePostActionResult(false, ErrorMessage: "Could not submit quiz answer.");
-
-        try
-        {
-            var client = _clientProvider.GetAuthenticatedClient();
-            var cached = GetCachedApiPost(client, parsedPostId.Value);
-
-            if (cached?.Attachment is ApiQuizAttachment quiz &&
-                (uint)choiceIndex < (uint)quiz.Choices.Count &&
-                quiz.Choices[choiceIndex].CanSelect)
-                await client.Posts.AnswerQuizAsync(quiz.Choices[choiceIndex], cancellationToken).ConfigureAwait(false);
-            else
-                await client.Posts.AnswerQuizAsync(parsedPostId, choiceIndex, cancellationToken).ConfigureAwait(false);
-
-            var refreshed = await TryRefreshPostAsync(client, parsedPostId, cancellationToken).ConfigureAwait(false);
-            return new YouTubePostActionResult(true, refreshed);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            return new YouTubePostActionResult(false, ErrorMessage: MapActionError(exception, "answer this quiz"));
-        }
-    }
-
-    public IYouTubeCommentService CreatePostCommentService()
-    {
-        return new YoutubeApiPostCommentService(_clientProvider);
     }
 
     private async Task<YouTubePost?> TryRefreshPostAsync(
-        YouTubeClient client,
-        PostId postId,
-        CancellationToken cancellationToken)
+        YouTubeClient client, PostId postId, CancellationToken cancellationToken)
     {
         try
         {
@@ -385,17 +311,13 @@ public sealed class YoutubeApiPostService(
         }
     }
 
-    private void CacheApiPost(YouTubeClient client, ApiPost post)
-    {
+    private void CacheApiPost(YouTubeClient client, ApiPost post) =>
         _apiPostCache.Set(post.Id.Value, new CachedApiPost(client, post), PostCacheTtl);
-    }
 
-    private ApiPost? GetCachedApiPost(YouTubeClient client, string postId)
-    {
-        return _apiPostCache.TryGetValue(postId, out var cached) && ReferenceEquals(cached.Client, client)
+    private ApiPost? GetCachedApiPost(YouTubeClient client, string postId) =>
+        _apiPostCache.TryGetValue(postId, out var cached) && ReferenceEquals(cached.Client, client)
             ? cached.Post
             : null;
-    }
 
     private static ApiPost ApplyLikeUpdate(ApiPost post, bool like)
     {
@@ -403,12 +325,7 @@ public sealed class YoutubeApiPostService(
         if (likeCount is { } current && post.IsLiked != like)
             likeCount = Math.Max(0, current + (like ? 1 : -1));
 
-        return post with
-        {
-            IsLiked = like,
-            IsDisliked = like ? false : post.IsDisliked,
-            LikeCount = likeCount
-        };
+        return post with { IsLiked = like, IsDisliked = like ? false : post.IsDisliked, LikeCount = likeCount };
     }
 
     private static ApiPost ApplyDislikeUpdate(ApiPost post, bool dislike)
@@ -417,35 +334,25 @@ public sealed class YoutubeApiPostService(
         if (dislike && post.IsLiked && likeCount is { } current)
             likeCount = Math.Max(0, current - 1);
 
-        return post with
-        {
-            IsLiked = dislike ? false : post.IsLiked,
-            IsDisliked = dislike,
-            LikeCount = likeCount
-        };
+        return post with { IsLiked = dislike ? false : post.IsLiked, IsDisliked = dislike, LikeCount = likeCount };
     }
 
-    private static string MapActionError(Exception exception, string actionDescription)
+    private static string MapActionError(Exception exception, string actionDescription) => exception switch
     {
-        switch (exception)
-        {
-            case AuthenticationRequiredException:
-                return $"Sign in to YouTube to {actionDescription}.";
-            case AuthenticationExpiredException:
-            case PermissionDeniedException:
-                return "Your YouTube session expired. Please sign in again.";
-            case RateLimitedException:
-                return "You are making requests too quickly. Try again shortly.";
-            case InvalidOperationException:
-                Logger.Warning(exception, "Post interaction action token unavailable");
-                return $"Could not {actionDescription}.";
-            case YouTubeException:
-                Logger.Warning(exception, "YoutubeAPI failed during post interaction");
-                return $"Could not {actionDescription}. Try again shortly.";
-            default:
-                Logger.Warning(exception, "Unexpected failure during post interaction");
-                return $"Could not {actionDescription}. Try again shortly.";
-        }
+        AuthenticationRequiredException => $"Sign in to YouTube to {actionDescription}.",
+        AuthenticationExpiredException or PermissionDeniedException =>
+            "Your YouTube session expired. Please sign in again.",
+        RateLimitedException => "You are making requests too quickly. Try again shortly.",
+        InvalidOperationException => LogAndReturn(exception, "Post interaction action token unavailable",
+            $"Could not {actionDescription}."),
+        _ => LogAndReturn(exception, "Failure during post interaction",
+            $"Could not {actionDescription}. Try again shortly.")
+    };
+
+    private static string LogAndReturn(Exception ex, string logMessage, string userMessage)
+    {
+        Logger.Warning(ex, logMessage);
+        return userMessage;
     }
 
     private sealed record CachedApiPost(YouTubeClient Client, ApiPost Post);

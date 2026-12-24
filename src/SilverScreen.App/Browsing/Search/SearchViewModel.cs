@@ -50,8 +50,7 @@ public sealed class SearchViewModel : IVideoListSource
             null,
             "Loading more results…",
             new VideoListStatus("No results found", "Search results will appear here.", "system-search-symbolic"),
-            "Search",
-            clearOnRefresh: true);
+            "Search");
     }
 
     public string Summary => State.Status.Description ?? string.Empty;

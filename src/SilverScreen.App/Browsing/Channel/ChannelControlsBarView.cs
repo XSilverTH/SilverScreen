@@ -65,34 +65,16 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
             target.Active = true;
     }
 
-    private void OnSectionVideosToggled()
-    {
-        if (!_updatingControls && SectionVideosButton.Active)
-            ViewModel.SetActiveSection(ChannelSection.Videos);
-    }
+    private void OnSectionVideosToggled() => SelectSection(SectionVideosButton, ChannelSection.Videos);
+    private void OnSectionPlaylistsToggled() => SelectSection(SectionPlaylistsButton, ChannelSection.Playlists);
+    private void OnSectionLiveToggled() => SelectSection(SectionLiveButton, ChannelSection.Live);
+    private void OnSectionPostsToggled() => SelectSection(SectionPostsButton, ChannelSection.Posts);
+    private void OnSectionChannelsToggled() => SelectSection(SectionChannelsButton, ChannelSection.Channels);
 
-    private void OnSectionPlaylistsToggled()
+    private void SelectSection(ToggleButton button, ChannelSection section)
     {
-        if (!_updatingControls && SectionPlaylistsButton.Active)
-            ViewModel.SetActiveSection(ChannelSection.Playlists);
-    }
-
-    private void OnSectionLiveToggled()
-    {
-        if (!_updatingControls && SectionLiveButton.Active)
-            ViewModel.SetActiveSection(ChannelSection.Live);
-    }
-
-    private void OnSectionPostsToggled()
-    {
-        if (!_updatingControls && SectionPostsButton.Active)
-            ViewModel.SetActiveSection(ChannelSection.Posts);
-    }
-
-    private void OnSectionChannelsToggled()
-    {
-        if (!_updatingControls && SectionChannelsButton.Active)
-            ViewModel.SetActiveSection(ChannelSection.Channels);
+        if (!_updatingControls && button.Active)
+            ViewModel.SetActiveSection(section);
     }
 
     private void OnFilterOfflineToggled()

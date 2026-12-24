@@ -29,17 +29,11 @@ public sealed class YoutubeApiPlaybackProgressService(IYouTubeClientProvider cli
             var progress = await _clientProvider.GetClient().Videos
                 .GetPlaybackProgressAsync(parsedVideoId, cancellationToken)
                 .ConfigureAwait(false);
-            return YouTubePlaybackProgressMapper.Map(progress);
+            return YoutubeApiFeedHelpers.MapPlaybackProgress(progress);
         }
         catch (OperationCanceledException)
         {
             throw;
-        }
-        catch (YouTubeException ex) when (
-            ex is AuthenticationRequiredException or AuthenticationExpiredException or PermissionDeniedException)
-        {
-            Logger.Debug(ex, "YouTube playback progress is unavailable");
-            return null;
         }
         catch (YouTubeException ex)
         {

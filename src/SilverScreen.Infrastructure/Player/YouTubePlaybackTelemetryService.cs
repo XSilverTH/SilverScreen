@@ -104,7 +104,11 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         DisableConsentOnAllSessions();
     }
 
-    private void DisableConsentOnAllSessions()
+    private void DisableConsentOnAllSessions() => ForEachSession(static session => session.DisableConsent());
+
+    private void OnSessionChanged(object? sender, EventArgs e) => ForEachSession(static session => session.Cancel());
+
+    private void ForEachSession(Action<TelemetrySession> action)
     {
         TelemetrySession[] sessions;
         lock (_lock)
@@ -112,18 +116,8 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
             sessions = [.. _sessions];
         }
 
-        foreach (var session in sessions) session.DisableConsent();
-    }
-
-    private void OnSessionChanged(object? sender, EventArgs e)
-    {
-        TelemetrySession[] sessions;
-        lock (_lock)
-        {
-            sessions = [.. _sessions];
-        }
-
-        foreach (var session in sessions) session.Cancel();
+        foreach (var session in sessions)
+            action(session);
     }
 
     private void Remove(TelemetrySession session)

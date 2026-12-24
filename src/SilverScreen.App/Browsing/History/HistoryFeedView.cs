@@ -2,7 +2,10 @@ using Adw;
 using Giral;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
+using SilverScreen.Account.Auth;
 using SilverScreen.Browsing.Components;
+using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Browsing.History;
 using SilverScreen.Core.Common;
 
 namespace SilverScreen.Browsing.History;
@@ -19,12 +22,11 @@ public sealed partial class HistoryFeedView(
     {
         services.AddScoped<HistoryViewModel>(static sp =>
         {
-            var browsing = sp.GetRequiredService<BrowsingServices>();
-            var account = sp.GetRequiredService<AccountServices>();
+            var auth = sp.GetRequiredService<INativeAuthService>();
             return new HistoryViewModel(
-                browsing.History,
-                account.Session,
-                () => account.Auth.StartAuthAsync().FireAndForget(Logger));
+                sp.GetRequiredService<IAuthenticatedHistoryService>(),
+                sp.GetRequiredService<ISessionService>(),
+                () => auth.StartAuthAsync().FireAndForget(Logger));
         });
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<HistoryViewModel>());
     }

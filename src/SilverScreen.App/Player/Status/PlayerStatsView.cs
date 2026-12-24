@@ -1,8 +1,8 @@
-using Adw;
 using Giral;
 using GObject;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Player;
 using Object = GObject.Object;
 
@@ -134,7 +134,7 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
     {
         if (IsRetired || !viewModel.IsStatsOpen || !Root.GetVisible())
             return;
-        _refreshOp?.Trigger((_currentPage, GetAccentColorHex()));
+        _refreshOp?.Trigger((_currentPage, UiHelpers.GetAccentColorHex()));
     }
 
     private void StartTimer()
@@ -156,21 +156,5 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
     {
         _refreshTimer?.Dispose();
         _refreshTimer = null;
-    }
-
-    private static string GetAccentColorHex()
-    {
-        try
-        {
-            var rgba = StyleManager.GetDefault().AccentColorRgba;
-            var r = (int)Math.Round(Math.Clamp(rgba.Red, 0, 1) * 255);
-            var g = (int)Math.Round(Math.Clamp(rgba.Green, 0, 1) * 255);
-            var b = (int)Math.Round(Math.Clamp(rgba.Blue, 0, 1) * 255);
-            return $"#{r:X2}{g:X2}{b:X2}";
-        }
-        catch
-        {
-            return "#78aeed";
-        }
     }
 }

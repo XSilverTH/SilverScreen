@@ -1,27 +1,158 @@
-using System.Globalization;
+using Gdk;
+using Giral;
+using Gtk;
+using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Browsing.Posts;
+using SilverScreen.Core.Common;
+using SilverScreen.Core.Domain;
 using SilverScreen.Player.RichText;
+using AnimatedImage = Giral.Controls.AnimatedImage;
 
 namespace SilverScreen.Browsing.Posts;
+
+internal static class PostMediaLoader
+{
+    private static readonly ILogger Logger = Log.ForContext(typeof(PostMediaLoader));
+
+    public static async Task LoadIntoStackAsync(
+        IThumbnailService thumbnails,
+        string url,
+        string? fallbackUrl,
+        Stack stack,
+        Picture picture,
+        int decodeWidth,
+        int decodeHeight,
+        bool allowAnimation,
+        Func<bool> isAlive,
+        Action<Action> postToUi,
+        Action<Texture> trackTexture,
+        Action<AnimatedImage> trackAnimation,
+        CancellationToken ct)
+    {
+        try
+        {
+            var cached = await thumbnails.GetThumbnailAsync(url, ct).ConfigureAwait(false);
+            if (cached is null && !string.IsNullOrWhiteSpace(fallbackUrl) &&
+                !string.Equals(url, fallbackUrl, StringComparison.Ordinal))
+                cached = await thumbnails.GetThumbnailAsync(fallbackUrl, ct).ConfigureAwait(false);
+
+            if (ct.IsCancellationRequested || !isAlive())
+                return;
+
+            if (cached is null)
+            {
+                postToUi(() =>
+                {
+                    if (isAlive() && !ct.IsCancellationRequested)
+                        stack.VisibleChildName = MediaStackState.Fallback;
+                });
+                return;
+            }
+
+            if (allowAnimation &&
+                (PostFormatting.LooksLikeAnimatedImage(url) ||
+                 cached.LocalPath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)))
+            {
+                postToUi(() =>
+                    LoadAnimatedOrStaticAsync(cached.LocalPath, stack, picture, decodeWidth, decodeHeight,
+                        isAlive, postToUi, trackTexture, trackAnimation, ct).FireAndForget(Logger));
+                return;
+            }
+
+            await DecodeAndApplyStaticAsync(cached.LocalPath, stack, picture, decodeWidth, decodeHeight,
+                isAlive, postToUi, trackTexture, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Failed to load post image");
+            postToUi(() =>
+            {
+                if (isAlive() && !ct.IsCancellationRequested)
+                    stack.VisibleChildName = MediaStackState.Fallback;
+            });
+        }
+    }
+
+    private static async Task LoadAnimatedOrStaticAsync(
+        string localPath,
+        Stack stack,
+        Picture picture,
+        int decodeWidth,
+        int decodeHeight,
+        Func<bool> isAlive,
+        Action<Action> postToUi,
+        Action<Texture> trackTexture,
+        Action<AnimatedImage> trackAnimation,
+        CancellationToken ct)
+    {
+        if (!isAlive() || ct.IsCancellationRequested)
+            return;
+
+        try
+        {
+            var animation = new AnimatedImage(picture);
+            trackAnimation(animation);
+            await animation.LoadAsync(localPath, ct);
+            if (isAlive() && !ct.IsCancellationRequested)
+                stack.VisibleChildName = MediaStackState.Picture;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Animated post image failed; falling back to static decode");
+            await DecodeAndApplyStaticAsync(localPath, stack, picture, decodeWidth, decodeHeight,
+                isAlive, postToUi, trackTexture, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task DecodeAndApplyStaticAsync(
+        string localPath,
+        Stack stack,
+        Picture picture,
+        int decodeWidth,
+        int decodeHeight,
+        Func<bool> isAlive,
+        Action<Action> postToUi,
+        Action<Texture> trackTexture,
+        CancellationToken ct)
+    {
+        var texture = await ImagePixbufLoader
+            .DecodeTextureFromFileAsync(localPath, decodeWidth, decodeHeight, ct)
+            .ConfigureAwait(false);
+        postToUi(() =>
+        {
+            if (!isAlive() || ct.IsCancellationRequested)
+            {
+                texture?.Dispose();
+                return;
+            }
+
+            if (texture is null)
+            {
+                stack.VisibleChildName = MediaStackState.Fallback;
+                return;
+            }
+
+            trackTexture(texture);
+            picture.SetPaintable(texture);
+            stack.VisibleChildName = MediaStackState.Picture;
+        });
+    }
+}
 
 internal static class PostFormatting
 {
     public const int CollapseCharThreshold = 420;
     public const int CollapseLineThreshold = 7;
 
-    public static string FormatCompactCount(long? count)
-    {
-        if (count is not { } value || value <= 0)
-            return string.Empty;
-
-        return value switch
-        {
-            >= 1_000_000_000 => $"{FormatCompactDecimal(value, 1_000_000_000)}B",
-            >= 1_000_000 => $"{FormatCompactDecimal(value, 1_000_000)}M",
-            >= 1_000 => $"{FormatCompactDecimal(value, 1_000)}K",
-            _ => value.ToString("N0", CultureInfo.CurrentCulture)
-        };
-    }
+    public static string FormatCompactCount(long? count) =>
+        count is { } value and > 0 ? PresentationFormatting.FormatCompactNumber(value) : string.Empty;
 
     public static string FormatPublishedLine(YouTubePost post)
     {
@@ -135,11 +266,5 @@ internal static class PostFormatting
         var limit = Math.Min(maxLength, text.Length);
         var lastSpace = text.LastIndexOf(' ', limit - 1);
         return lastSpace > limit / 2 ? lastSpace : limit;
-    }
-
-    private static string FormatCompactDecimal(long value, long divisor)
-    {
-        var scaled = Math.Floor(value * 10.0 / divisor) / 10.0;
-        return scaled.ToString("0.#", CultureInfo.CurrentCulture);
     }
 }

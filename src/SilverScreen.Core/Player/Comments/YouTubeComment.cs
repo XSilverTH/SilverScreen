@@ -1,5 +1,11 @@
 namespace SilverScreen.Core.Player.Comments;
 
+public enum YouTubeCommentSort
+{
+    Top,
+    Newest
+}
+
 public sealed record YouTubeComment(
     string Id,
     string AuthorName,
@@ -19,3 +25,23 @@ public sealed record YouTubeComment(
 {
     public string? GifUrl { get; init; }
 }
+
+public sealed record YouTubeCommentsResult(
+    IReadOnlyList<YouTubeComment> Comments,
+    bool IsSuccess,
+    string StatusMessage,
+    bool HasMore = false);
+
+public sealed record YouTubeCommentActionResult(
+    bool IsSuccess,
+    string? ErrorMessage = null);
+
+public sealed record YouTubeCommentPostResult(
+    bool IsSuccess,
+    YouTubeComment? Comment = null,
+    string? ErrorMessage = null);
+
+public sealed record YouTubeCommentTranslationResult(
+    bool IsSuccess,
+    string? TranslatedText = null,
+    string? ErrorMessage = null);

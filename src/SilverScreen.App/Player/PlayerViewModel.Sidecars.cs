@@ -270,35 +270,26 @@ public sealed partial class PlayerViewModel
         FetchRatingAsync(video.Id, version, cts.Token).FireAndForget(Logger);
     }
 
-    private async Task FetchPlaybackProgressAsync(string videoId, long version, CancellationToken ct)
-    {
-        YouTubePlaybackProgress? progress;
-        try
-        {
-            progress = await _dependencies.PlaybackProgress.GetAsync(videoId, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Unable to load YouTube playback progress");
-            progress = null;
-        }
-
-        Dispatch(() =>
-        {
-            if (_disposed || ct.IsCancellationRequested || version != _sidecarVersion ||
-                !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
-                return;
-
-            _youtubePlaybackProgress = progress ?? _youtubePlaybackProgress;
-            _playbackProgressLoaded = true;
-            if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
-                EvaluateResume(PlaybackState);
-        });
-    }
+    private Task FetchPlaybackProgressAsync(string videoId, long version, CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.PlaybackProgress.GetAsync(videoId, ct),
+            progress =>
+            {
+                _youtubePlaybackProgress = progress ?? _youtubePlaybackProgress;
+                _playbackProgressLoaded = true;
+                if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
+                    EvaluateResume(PlaybackState);
+            },
+            "Unable to load YouTube playback progress",
+            onErrorOnUi: () =>
+            {
+                _playbackProgressLoaded = true;
+                if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
+                    EvaluateResume(PlaybackState);
+            });
 
     private void EvaluateResume(MpvState state)
     {
@@ -378,133 +369,140 @@ public sealed partial class PlayerViewModel
             DismissSponsorBlockPrompt();
     }
 
-    private async Task FetchSponsorBlockAsync(
+    private Task FetchSponsorBlockAsync(
         string videoId,
         IReadOnlyCollection<string> categories,
         long version,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.SponsorBlock.GetSegmentsAsync(videoId, categories, ct),
+            segments =>
+            {
+                if (segments.Count == 0 && SponsorBlockSegments.Count > 0 &&
+                    !string.IsNullOrWhiteSpace(CurrentVideo?.LocalFilePath))
+                    return;
+
+                SponsorBlockSegments = segments;
+                if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
+                    EvaluateSponsorBlock(PlaybackState, PlaybackState.Position);
+            },
+            "Failed to load SponsorBlock segments",
+            logWarning: true);
+
+    private Task FetchVideoDetailsAsync(string videoId, long version, bool forceRefresh, CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.MediaResolver.GetVideoDetailsAsync(videoId, forceRefresh, ct),
+            result => ApplyVideoDetailsResult(videoId, forceRefresh, result),
+            "Unable to load video details from YoutubeAPI",
+            onErrorOnUi: () => ApplyVideoDetailsResult(
+                videoId, forceRefresh, new YouTubeVideoDetailsResult(null, false, "Video details could not be loaded.")));
+
+    private void ApplyVideoDetailsResult(string videoId, bool forceRefresh, YouTubeVideoDetailsResult result)
     {
-        IReadOnlyList<SponsorBlockSegment> segments;
-        try
+        if (CurrentVideo is not { } current)
+            return;
+
+        if (!result.IsSuccess || result.Details is not { } details)
         {
-            segments = await _dependencies.SponsorBlock.GetSegmentsAsync(videoId, categories, ct)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
+            if (!forceRefresh)
+                VideoDetails = new PlayerVideoDetailsState(
+                    null,
+                    false,
+                    string.IsNullOrWhiteSpace(result.StatusMessage)
+                        ? "Video details could not be loaded."
+                        : result.StatusMessage);
             return;
         }
-        catch (Exception ex)
+
+        VideoDetails = new PlayerVideoDetailsState(details, false, null);
+        ReplayHeatmap = details.ReplayHeatmap ?? [];
+
+        var enriched = current.WithDetails(details);
+        if (!ReferenceEquals(enriched, current))
         {
-            Logger.Warning(ex, "Failed to load SponsorBlock segments");
-            return;
+            CurrentVideo = enriched;
+            if (Request is { } request &&
+                CurrentPlaylistIndex >= 0 &&
+                CurrentPlaylistIndex < request.Videos.Length &&
+                string.Equals(request.Videos[CurrentPlaylistIndex].Id, videoId, StringComparison.Ordinal))
+            {
+                UpdateActiveRequest(
+                    request with { Videos = request.Videos.SetItem(CurrentPlaylistIndex, enriched) },
+                    CurrentPlaylistIndex,
+                    syncDesktopMedia: true);
+            }
         }
 
-        Dispatch(() =>
-        {
-            if (_disposed || ct.IsCancellationRequested || version != _sidecarVersion ||
-                !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
-                return;
+        MergeEngagement(details.LikeCount, true, null, false);
 
-            if (segments.Count == 0 && SponsorBlockSegments.Count > 0 &&
-                !string.IsNullOrWhiteSpace(CurrentVideo?.LocalFilePath))
-                return;
+        var chapters = details.Chapters is { Count: > 0 } apiChapters
+            ? apiChapters.Select(static c => new MpvChapter(c.Start, c.Title)).ToArray()
+            : YouTubeChapterParser.ParseFromDescription(details.Description)
+                .Select(static c => new MpvChapter(c.Start, c.Title))
+                .ToArray();
 
-            SponsorBlockSegments = segments;
-            if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
-                EvaluateSponsorBlock(PlaybackState, PlaybackState.Position);
-        });
+        if (chapters.Length <= 0) return;
+        _apiChapters = chapters;
+        UpdateEffectiveChapters();
     }
 
-    private async Task FetchVideoDetailsAsync(string videoId, long version, bool forceRefresh, CancellationToken ct)
-    {
-        YouTubeVideoDetailsResult result;
-        try
-        {
-            result = await _dependencies.MediaResolver.GetVideoDetailsAsync(videoId, forceRefresh, ct)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Unable to load video details from YoutubeAPI");
-            result = new YouTubeVideoDetailsResult(null, false, "Video details could not be loaded.");
-        }
-
-        Dispatch(() =>
-        {
-            if (_disposed || ct.IsCancellationRequested || version != _sidecarVersion ||
-                CurrentVideo is not { } current ||
-                !string.Equals(current.Id, videoId, StringComparison.Ordinal))
-                return;
-
-            if (!result.IsSuccess || result.Details is not { } details)
-            {
-                if (!forceRefresh)
-                    VideoDetails = new PlayerVideoDetailsState(
-                        null,
-                        false,
-                        string.IsNullOrWhiteSpace(result.StatusMessage)
-                            ? "Video details could not be loaded."
-                            : result.StatusMessage);
-                return;
-            }
-
-            VideoDetails = new PlayerVideoDetailsState(details, false, null);
-            ReplayHeatmap = details.ReplayHeatmap ?? [];
-
-            var enriched = current.WithDetails(details);
-            if (!ReferenceEquals(enriched, current))
-            {
-                CurrentVideo = enriched;
-                if (Request is { } request &&
-                    CurrentPlaylistIndex >= 0 &&
-                    CurrentPlaylistIndex < request.Videos.Length &&
-                    string.Equals(request.Videos[CurrentPlaylistIndex].Id, videoId, StringComparison.Ordinal))
-                {
-                    var updatedRequest = request with
-                    {
-                        Videos = request.Videos.SetItem(CurrentPlaylistIndex, enriched)
-                    };
-                    Request = updatedRequest;
-                    _lastRequest = updatedRequest;
-                    if (_playbackId != 0)
-                        _dependencies.PlaybackCoordinator.UpdateActivePlaybackQueue(
-                            _playbackId, updatedRequest, CurrentPlaylistIndex);
-                    if (HasMedia)
-                        _desktopMedia?.UpdatePlayback(updatedRequest, CurrentPlaylistIndex, PlaybackState);
-                }
-            }
-
-            MergeEngagement(details.LikeCount, true, null, false);
-
-            var chapters = details.Chapters is { Count: > 0 } apiChapters
-                ? apiChapters.Select(static c => new MpvChapter(c.Start, c.Title)).ToArray()
-                : YouTubeChapterParser.ParseFromDescription(details.Description)
-                    .Select(static c => new MpvChapter(c.Start, c.Title))
-                    .ToArray();
-
-            if (chapters.Length <= 0) return;
-            _apiChapters = chapters;
-            UpdateEffectiveChapters();
-        });
-    }
-
-    private async Task FetchQualityTracksAsync(
+    private Task FetchQualityTracksAsync(
         string videoId,
         string targetQuality,
         LibraryEntry? localEntry,
         bool isPlayingLocal,
         long version,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.MediaResolver.GetQualityTracksAsync(videoId, ct),
+            tracks => ApplyQualityTracks(tracks, targetQuality, localEntry, isPlayingLocal),
+            "Failed to fetch quality tracks");
+
+    private Task FetchDislikesAsync(string videoId, long version, CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.VideoEngagement.GetEngagementAsync(videoId, ct),
+            engagement =>
+            {
+                if (Engagement.RydEnabled)
+                    MergeEngagement(null, false, engagement?.Dislikes, true);
+            },
+            "Unable to load dislike engagement");
+
+    private Task FetchRatingAsync(string videoId, long version, CancellationToken ct) =>
+        FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            () => _dependencies.YouTubeRating.GetRatingStateAsync(videoId, ct),
+            rating => Engagement = Engagement with { RatingState = rating, CanVote = CanVote },
+            "Unable to load rating");
+
+    private async Task FetchSidecarAsync<T>(
+        string videoId,
+        long version,
+        CancellationToken ct,
+        Func<Task<T>> fetchAsync,
+        Action<T> applyOnUi,
+        string errorLogMessage,
+        Action? onErrorOnUi = null,
+        bool logWarning = false)
     {
-        IReadOnlyList<string> tracks;
+        T value;
         try
         {
-            tracks = await _dependencies.MediaResolver.GetQualityTracksAsync(videoId, ct).ConfigureAwait(false);
+            value = await fetchAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -512,73 +510,30 @@ public sealed partial class PlayerViewModel
         }
         catch (Exception ex)
         {
-            Logger.Debug(ex, "Failed to fetch quality tracks");
+            if (logWarning)
+                Logger.Warning(ex, errorLogMessage);
+            else
+                Logger.Debug(ex, errorLogMessage);
+
+            if (onErrorOnUi is not null)
+                Dispatch(() =>
+                {
+                    if (IsSidecarCurrent(videoId, version, ct))
+                        onErrorOnUi();
+                });
             return;
         }
 
         Dispatch(() =>
         {
-            if (_disposed || ct.IsCancellationRequested || version != _sidecarVersion ||
-                !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
-                return;
-
-            ApplyQualityTracks(tracks, targetQuality, localEntry, isPlayingLocal);
+            if (IsSidecarCurrent(videoId, version, ct))
+                applyOnUi(value);
         });
     }
 
-    private async Task FetchDislikesAsync(string videoId, long version, CancellationToken ct)
-    {
-        VideoEngagement? engagement;
-        try
-        {
-            engagement = await _dependencies.VideoEngagement.GetEngagementAsync(videoId, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Unable to load dislike engagement");
-            return;
-        }
-
-        Dispatch(() =>
-        {
-            if (_disposed || ct.IsCancellationRequested || !Engagement.RydEnabled || version != _sidecarVersion ||
-                !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
-                return;
-
-            MergeEngagement(null, false, engagement?.Dislikes, true);
-        });
-    }
-
-    private async Task FetchRatingAsync(string videoId, long version, CancellationToken ct)
-    {
-        YouTubeRatingState rating;
-        try
-        {
-            rating = await _dependencies.YouTubeRating.GetRatingStateAsync(videoId, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Unable to load rating");
-            return;
-        }
-
-        Dispatch(() =>
-        {
-            if (_disposed || ct.IsCancellationRequested || version != _sidecarVersion ||
-                !string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal))
-                return;
-
-            Engagement = Engagement with { RatingState = rating, CanVote = CanVote };
-        });
-    }
+    private bool IsSidecarCurrent(string videoId, long version, CancellationToken ct) =>
+        !_disposed && !ct.IsCancellationRequested && version == _sidecarVersion &&
+        string.Equals(CurrentVideo?.Id, videoId, StringComparison.Ordinal);
 
     private void ApplyQualityTracks(
         IReadOnlyList<string> tracks,

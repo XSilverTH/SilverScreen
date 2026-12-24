@@ -35,10 +35,7 @@ public sealed partial class DownloadJobRowView(
             ? 1.0
             : Math.Clamp(job.ProgressFraction, 0, 1);
 
-        if (job.Status == DownloadJobStatus.Paused)
-            ProgressBar.AddCssClass("downloads-progress-paused");
-        else
-            ProgressBar.RemoveCssClass("downloads-progress-paused");
+        ProgressBar.SetCssClass("downloads-progress-paused", job.Status == DownloadJobStatus.Paused);
 
         StatusLabel.SetText(FormatStatusLine(job));
         StatusLabel.TooltipText = job.Status == DownloadJobStatus.Failed && !string.IsNullOrWhiteSpace(job.ErrorMessage)
@@ -63,7 +60,8 @@ public sealed partial class DownloadJobRowView(
 
         MediaStackState.Reset(ThumbStack, true);
         Bind(ThumbPicture, p => p.Paintable)
-            .FromAsync(ct => LoadThumbnailAsync(job.Video, ct))
+            .FromAsync(ct => ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
+                thumbnails, job.Video, ThumbWidth, ThumbHeight, cancellationToken: ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
@@ -108,29 +106,6 @@ public sealed partial class DownloadJobRowView(
                 StatusLabel.AddCssClass("dim-label");
                 StatusIcon.Visible = false;
                 break;
-        }
-    }
-
-    private async Task<Paintable?> LoadThumbnailAsync(VideoSummary video, CancellationToken ct)
-    {
-        try
-        {
-            var result = await thumbnails.GetThumbnailAsync(video, ct).ConfigureAwait(false);
-            if (result is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader
-                .DecodeAsync(result.LocalPath, ThumbWidth, ThumbHeight, ct)
-                .ConfigureAwait(false);
-            return pixbuf is not null ? Texture.NewForPixbuf(pixbuf) : null;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch
-        {
-            return null;
         }
     }
 
@@ -199,12 +174,6 @@ public sealed partial class DownloadJobRowView(
             : null;
     }
 
-    private void PopdownAncestorPopover()
-    {
-        if (Root.GetAncestor(Popover.GetGType()) is Popover popover)
-            popover.Popdown();
-    }
-
     private void OnPlayClicked()
     {
         if (!TryGetViewModel(out var job))
@@ -217,24 +186,11 @@ public sealed partial class DownloadJobRowView(
             return;
         }
 
-        PopdownAncestorPopover();
+        Root.PopdownAncestorPopover();
         var playable = entry.ToPlayableVideoSummary(library.LibraryDirectory);
-        PlayInternalAsync(playable).FireAndForget(Logger);
-    }
-
-    private async Task PlayInternalAsync(VideoSummary video)
-    {
-        try
-        {
-            var result = await playback.PlayAsync(new PlaybackRequest([video])).ConfigureAwait(false);
-            if (!PlaybackResult.IsSuccessStatus(result))
-                notifications.ShowToast(result);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to play completed download");
-            notifications.ShowToast($"Could not play “{video.Title}”.");
-        }
+        UiHelpers.PlayAndToastAsync(
+                playback, new PlaybackRequest([playable]), notifications, "Downloads", fallbackTitle: playable.Title)
+            .FireAndForget(Logger);
     }
 
     private void OnOpenFolderClicked()
@@ -246,7 +202,7 @@ public sealed partial class DownloadJobRowView(
         if (string.IsNullOrWhiteSpace(folder))
             return;
 
-        PopdownAncestorPopover();
+        Root.PopdownAncestorPopover();
         try
         {
             var uri = new Uri(folder.EndsWith(Path.DirectorySeparatorChar)

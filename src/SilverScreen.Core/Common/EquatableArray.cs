@@ -2,6 +2,7 @@ using System.Collections;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace SilverScreen.Core.Common;
 
@@ -127,6 +128,51 @@ public static class EquatableArray
     public static EquatableArray<T> Create<T>(ReadOnlySpan<T> items)
     {
         return new EquatableArray<T>(items);
+    }
+}
+
+/// <summary>
+///     Native AOT-compatible base JSON converter for <see cref="EquatableArray{T}" /> backed by a
+///     source-generated <see cref="JsonTypeInfo{T}" />.
+/// </summary>
+public abstract class EquatableArrayJsonConverter<T> : JsonConverter<EquatableArray<T>>
+{
+    protected abstract JsonTypeInfo<T> ElementTypeInfo { get; }
+
+    public override EquatableArray<T> Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+            return EquatableArray<T>.Empty;
+
+        if (reader.TokenType != JsonTokenType.StartArray)
+            throw new JsonException($"Expected StartArray token, got {reader.TokenType}");
+
+        var list = new List<T>();
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndArray)
+                return list.Count == 0 ? EquatableArray<T>.Empty : [.. list];
+
+            if (reader.TokenType == JsonTokenType.Null)
+                continue;
+
+            var item = JsonSerializer.Deserialize(ref reader, ElementTypeInfo);
+            if (item is not null)
+                list.Add(item);
+        }
+
+        throw new JsonException("Expected EndArray token, but reached end of input");
+    }
+
+    public override void Write(Utf8JsonWriter writer, EquatableArray<T> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var item in value.AsSpan())
+            JsonSerializer.Serialize(writer, item, ElementTypeInfo);
+        writer.WriteEndArray();
     }
 }
 

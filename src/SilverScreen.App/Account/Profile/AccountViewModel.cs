@@ -11,8 +11,20 @@ using YoutubeAPI;
 
 namespace SilverScreen.Account.Profile;
 
+public enum AccountProfilePresentationStatus
+{
+    SignedOut,
+    Checking,
+    Ready,
+    Rejected,
+    Unavailable
+}
+
 public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 {
+    private const string InvalidCookiesErrorMessage =
+        "That doesn't look like a cookies.txt file with valid YouTube login credentials — export Netscape-format cookies while logged into YouTube and paste the whole file contents.";
+
     private static readonly ILogger Logger = Log.ForContext<AccountViewModel>();
     private readonly IAccountProfileService _accountProfileService;
     private readonly Action<Action>? _mainThreadDispatch;
@@ -69,14 +81,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
     public AccountProfilePresentationStatus PresentationStatus =>
         !HasManualSession ? AccountProfilePresentationStatus.SignedOut : ProfileStatus;
 
-    public bool IsProfileChecking => ProfileStatus == AccountProfilePresentationStatus.Checking;
-
-    public bool IsProfileRejected => ProfileStatus == AccountProfilePresentationStatus.Rejected;
-
-    public bool IsProfileUnavailable => ProfileStatus == AccountProfilePresentationStatus.Unavailable;
-
     public bool HasManualSession => SessionGate.RequireSignedIn(_sessionService);
-
     public string? ManualSessionError { get; private set; }
 
     public string DisplayName => _profile?.DisplayName ?? (string.IsNullOrWhiteSpace(Session.DisplayName)
@@ -93,9 +98,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         get => _watchHistoryPause?.IsPaused ?? false;
         set
         {
-            if (_watchHistoryPause is null)
-                return;
-            if (value && !IsWatchHistoryTrackingEnabled)
+            if (_watchHistoryPause is null || (value && !IsWatchHistoryTrackingEnabled))
                 return;
             _watchHistoryPause.SetPaused(value);
         }
@@ -107,25 +110,21 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         && IsWatchHistoryTrackingEnabled
         && IsWatchHistoryPaused;
 
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event EventHandler? StateChanged;
+
     public void Dispose()
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         _disposed = true;
         _profileCancellation?.Cancel();
         _profileCancellation?.Dispose();
-        _sessionService.CancelValidation();
         _sessionService.SessionChanged -= OnSessionChanged;
         if (_preferencesService is not null)
             _preferencesService.PreferencesChanged -= OnPreferencesChanged;
         if (_watchHistoryPause is not null)
             _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public event EventHandler? StateChanged;
-
 
     public async Task<bool> SaveManualSessionAsync(string cookieContent)
     {
@@ -139,19 +138,16 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         var trimmed = cookieContent.Trim();
         try
         {
-            var auth = YouTubeCookieAuthentication.FromNetscape(trimmed);
-            if (!auth.HasAuthenticationCookies)
+            if (!YouTubeCookieAuthentication.FromNetscape(trimmed).HasAuthenticationCookies)
             {
-                SetManualSessionError(
-                    "That doesn't look like a cookies.txt file with valid YouTube login credentials — export Netscape-format cookies while logged into YouTube and paste the whole file contents.");
+                SetManualSessionError(InvalidCookiesErrorMessage);
                 return false;
             }
         }
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
             Logger.Warning(exception, "Manual session content was rejected");
-            SetManualSessionError(
-                "That doesn't look like a cookies.txt file with valid YouTube login credentials — export Netscape-format cookies while logged into YouTube and paste the whole file contents.");
+            SetManualSessionError(InvalidCookiesErrorMessage);
             return false;
         }
 
@@ -159,7 +155,6 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         SetManualSessionError(error);
         return succeeded;
     }
-
 
     private async Task<(bool Succeeded, string? Error)> PersistSessionAsync(string cookieContent)
     {
@@ -177,8 +172,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception exception) when (exception is ArgumentException or FormatException)
         {
             Logger.Warning(exception, "Manual session content was rejected");
-            return (false,
-                "That doesn't look like a cookies.txt file with valid YouTube login credentials — export Netscape-format cookies while logged into YouTube and paste the whole file contents.");
+            return (false, InvalidCookiesErrorMessage);
         }
     }
 
@@ -186,11 +180,9 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
     {
         if (string.Equals(ManualSessionError, error, StringComparison.Ordinal))
             return;
-
         ManualSessionError = error;
         OnPropertyChanged(nameof(ManualSessionError));
     }
-
 
     public async Task ClearSessionAsync()
     {
@@ -207,9 +199,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 
     private void OnSessionChanged(object? sender, EventArgs eventArgs)
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         DispatchToMainThread(() =>
         {
             if (!_disposed)
@@ -219,16 +209,13 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 
     private void OnPreferencesChanged(object? sender, AppPreferences preferences)
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         if (!preferences.YouTubePlaybackTelemetryEnabled)
             _watchHistoryPause?.SetPaused(false);
 
         DispatchToMainThread(() =>
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
             OnPropertyChanged(nameof(IsWatchHistoryTrackingEnabled));
             OnPropertyChanged(nameof(IsWatchHistoryPaused));
             OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
@@ -237,13 +224,10 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 
     private void OnWatchHistoryPauseChanged(object? sender, EventArgs eventArgs)
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         DispatchToMainThread(() =>
         {
-            if (_disposed)
-                return;
+            if (_disposed) return;
             OnPropertyChanged(nameof(IsWatchHistoryPaused));
             OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
         });
@@ -295,8 +279,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         }
         catch (Exception exception)
         {
-            Logger.Warning(
-                "Failed to load current YouTube account profile. Failure details: {FailureDetails}",
+            Logger.Warning("Failed to load current YouTube account profile. Failure details: {FailureDetails}",
                 DiagnosticSanitizer.Sanitize(exception.ToString()));
             result = new AccountProfileResult.TemporaryFailure();
         }
@@ -344,15 +327,10 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         ProfileStatus = status;
         OnPropertyChanged(nameof(ProfileStatus));
         OnPropertyChanged(nameof(PresentationStatus));
-        OnPropertyChanged(nameof(IsProfileChecking));
-        OnPropertyChanged(nameof(IsProfileRejected));
-        OnPropertyChanged(nameof(IsProfileUnavailable));
         OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-    }
 }

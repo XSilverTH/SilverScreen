@@ -781,11 +781,6 @@ public sealed class PlayerViewModelTests : IDisposable
         {
             return null;
         }
-
-        public CookieContainer? CreateCookieContainer()
-        {
-            return null;
-        }
     }
 
     private sealed class StubCommentService : IYouTubeCommentService

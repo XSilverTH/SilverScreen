@@ -214,20 +214,18 @@ public sealed partial class ChannelProfileCardView(
         notifications?.ShowToast("RSS feed URL copied");
     }
 
-    private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(avatarUrl))
-            return null;
+    private Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct) =>
+        LoadImageAsync(avatarUrl, AvatarSize, AvatarSize, "channel avatar", ct);
 
+    private Task<Paintable?> LoadBannerAsync(string? bannerUrl, CancellationToken ct) =>
+        LoadImageAsync(bannerUrl, BannerDecodeWidth, BannerDecodeHeight, "channel banner", ct);
+
+    private async Task<Paintable?> LoadImageAsync(
+        string? url, int width, int height, string label, CancellationToken ct)
+    {
         try
         {
-            var result = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (result is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(result.LocalPath, AvatarSize, AvatarSize, ct)
-                .ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
+            return await ImagePixbufLoader.LoadTextureAsync(thumbnails, url, width, height, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -235,34 +233,7 @@ public sealed partial class ChannelProfileCardView(
         }
         catch (Exception ex)
         {
-            Logger.Warning(ex, "Failed to load channel avatar");
-            return null;
-        }
-    }
-
-    private async Task<Paintable?> LoadBannerAsync(string? bannerUrl, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(bannerUrl))
-            return null;
-
-        try
-        {
-            var result = await thumbnails.GetThumbnailAsync(bannerUrl, ct).ConfigureAwait(false);
-            if (result is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(
-                    result.LocalPath, BannerDecodeWidth, BannerDecodeHeight, ct)
-                .ConfigureAwait(false);
-            return pixbuf is null ? null : Texture.NewForPixbuf(pixbuf);
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to load channel banner");
+            Logger.Warning(ex, "Failed to load {Label}", label);
             return null;
         }
     }

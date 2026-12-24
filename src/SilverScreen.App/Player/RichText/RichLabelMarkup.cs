@@ -74,6 +74,17 @@ internal static class RichLabelMarkup
         return builder.ToString();
     }
 
+    internal static string ResolveHref(YouTubeRichTextToken token) =>
+        token.Kind switch
+        {
+            YouTubeRichTextKind.Url => token.Value,
+            YouTubeRichTextKind.Timestamp =>
+                $"{SeekScheme}{(long)token.Timestamp.GetValueOrDefault().TotalSeconds}",
+            YouTubeRichTextKind.Hashtag => $"{HashtagScheme}{token.Value}",
+            YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + token.Value,
+            _ => token.Value
+        };
+
     private static void AppendSegments(StringBuilder builder, IReadOnlyList<YouTubeRichTextSegment> segments)
     {
         foreach (var segment in segments)
@@ -84,16 +95,7 @@ internal static class RichLabelMarkup
                 continue;
             }
 
-            var href = segment.Link.Kind switch
-            {
-                YouTubeRichTextKind.Url => segment.Link.Value,
-                YouTubeRichTextKind.Timestamp =>
-                    $"{SeekScheme}{(long)segment.Link.Timestamp.GetValueOrDefault().TotalSeconds}",
-                YouTubeRichTextKind.Hashtag => $"{HashtagScheme}{segment.Link.Value}",
-                YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + segment.Link.Value,
-                _ => segment.Link.Value
-            };
-
+            var href = ResolveHref(segment.Link);
             builder.Append("<a href=\"");
             AppendEscapedText(builder, href);
             builder.Append("\">");

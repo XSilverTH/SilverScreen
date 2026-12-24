@@ -1,12 +1,10 @@
+using System.Globalization;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
 
 namespace SilverScreen.Core.Preferences;
 
-/// <summary>
-///     Application color-scheme preference.
-///     Persisted as "System", "Light", or "Dark" (see <see cref="ThemeModes" />).
-/// </summary>
+/// <summary>Application color-scheme preference. Persisted as "System", "Light", or "Dark".</summary>
 public enum ThemeMode
 {
     System = 0,
@@ -14,11 +12,7 @@ public enum ThemeMode
     Dark = 2
 }
 
-/// <summary>
-///     Preferred video quality.
-///     Persisted as "Best", "4320p", "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", or "144p" (see
-///     <see cref="VideoQualities" />).
-/// </summary>
+/// <summary>Preferred video quality. Persisted as "Best", "4320p", ..., "144p".</summary>
 public enum VideoQuality
 {
     Best = 0,
@@ -33,10 +27,7 @@ public enum VideoQuality
     P144 = 9
 }
 
-/// <summary>
-///     Preferred video codec for playback.
-///     Persisted as "Any", "AV1", "VP9", or "H.264" (see <see cref="PreferredVideoCodecs" />).
-/// </summary>
+/// <summary>Preferred video codec for playback. Persisted as "Any", "AV1", "VP9", or "H.264".</summary>
 public enum PreferredVideoCodec
 {
     Any = 0,
@@ -45,50 +36,25 @@ public enum PreferredVideoCodec
     H264 = 3
 }
 
-/// <summary>
-///     Playback engine preference.
-///     Persisted as "Embedded Player" or "External MPV" (see <see cref="PlaybackBackends" />).
-/// </summary>
+/// <summary>Playback engine preference. Persisted as "Embedded Player" or "External MPV".</summary>
 public enum PlaybackBackendKind
 {
     Embedded = 0,
     ExternalMpv = 1
 }
 
-/// <summary>
-///     Persisted-string mapping for <see cref="ThemeMode" />.
-///     Reads are case-insensitive; unknown values fall back to <see cref="ThemeMode.System" />.
-/// </summary>
 public static class ThemeModes
 {
-    public static string ToPersistedString(this ThemeMode mode)
-    {
-        return mode switch
-        {
-            ThemeMode.Light => "Light",
-            ThemeMode.Dark => "Dark",
-            _ => "System"
-        };
-    }
+    public static string ToPersistedString(this ThemeMode mode) =>
+        Enum.IsDefined(mode) ? mode.ToString() : "System";
 
-    public static ThemeMode Parse(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return ThemeMode.System;
-
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("Light", StringComparison.OrdinalIgnoreCase))
-            return ThemeMode.Light;
-        return trimmed.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-            ? ThemeMode.Dark
+    public static ThemeMode Parse(string? value) =>
+        Enum.TryParse<ThemeMode>(value.AsSpan().Trim(), true, out var parsed) &&
+        Enum.IsDefined(parsed)
+            ? parsed
             : ThemeMode.System;
-    }
 }
 
-/// <summary>
-///     Persisted-string mapping for <see cref="VideoQuality" />.
-///     Reads are case-insensitive; unknown values fall back to <see cref="VideoQuality.Best" />.
-/// </summary>
 public static class VideoQualities
 {
     /// <summary>Quality options in display order.</summary>
@@ -97,39 +63,21 @@ public static class VideoQualities
     extension(VideoQuality quality)
     {
         /// <summary>Gets the maximum vertical resolution represented by a fixed quality, or null for Best.</summary>
-        public int? GetTargetHeight()
+        public int? GetTargetHeight() => quality switch
         {
-            return quality switch
-            {
-                VideoQuality.P4320 => 4320,
-                VideoQuality.P2160 => 2160,
-                VideoQuality.P1440 => 1440,
-                VideoQuality.P1080 => 1080,
-                VideoQuality.P720 => 720,
-                VideoQuality.P480 => 480,
-                VideoQuality.P360 => 360,
-                VideoQuality.P240 => 240,
-                VideoQuality.P144 => 144,
-                _ => null
-            };
-        }
+            VideoQuality.P4320 => 4320,
+            VideoQuality.P2160 => 2160,
+            VideoQuality.P1440 => 1440,
+            VideoQuality.P1080 => 1080,
+            VideoQuality.P720 => 720,
+            VideoQuality.P480 => 480,
+            VideoQuality.P360 => 360,
+            VideoQuality.P240 => 240,
+            VideoQuality.P144 => 144,
+            _ => null
+        };
 
-        public string ToPersistedString()
-        {
-            return quality switch
-            {
-                VideoQuality.P4320 => "4320p",
-                VideoQuality.P2160 => "2160p",
-                VideoQuality.P1440 => "1440p",
-                VideoQuality.P1080 => "1080p",
-                VideoQuality.P720 => "720p",
-                VideoQuality.P480 => "480p",
-                VideoQuality.P360 => "360p",
-                VideoQuality.P240 => "240p",
-                VideoQuality.P144 => "144p",
-                _ => "Best"
-            };
-        }
+        public string ToPersistedString() => quality.GetTargetHeight() is { } h ? $"{h}p" : "Best";
     }
 
     public static VideoQuality Parse(string? value)
@@ -137,72 +85,84 @@ public static class VideoQualities
         if (string.IsNullOrWhiteSpace(value))
             return VideoQuality.Best;
 
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("4320p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("4320", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("8K", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P4320;
-        if (trimmed.Equals("2160p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("2160", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("4K", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P2160;
-        if (trimmed.Equals("1440p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("1440", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("2K", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("QHD", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P1440;
-        if (trimmed.Equals("1080p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("1080", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("FHD", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P1080;
-        if (trimmed.Equals("720p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("720", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("HD", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P720;
-        if (trimmed.Equals("480p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("480", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P480;
-        if (trimmed.Equals("360p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("360", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P360;
-        if (trimmed.Equals("240p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("240", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P240;
-        if (trimmed.Equals("144p", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("144", StringComparison.OrdinalIgnoreCase))
-            return VideoQuality.P144;
+        return value.Trim().ToUpperInvariant() switch
+        {
+            "4320P" or "4320" or "8K" => VideoQuality.P4320,
+            "2160P" or "2160" or "4K" => VideoQuality.P2160,
+            "1440P" or "1440" or "2K" or "QHD" => VideoQuality.P1440,
+            "1080P" or "1080" or "FHD" => VideoQuality.P1080,
+            "720P" or "720" or "HD" => VideoQuality.P720,
+            "480P" or "480" => VideoQuality.P480,
+            "360P" or "360" => VideoQuality.P360,
+            "240P" or "240" => VideoQuality.P240,
+            "144P" or "144" => VideoQuality.P144,
+            _ => VideoQuality.Best
+        };
+    }
 
-        return VideoQuality.Best;
+    /// <summary>Parses a quality label (e.g. "1080p", "4K", "720p60") into a vertical height in pixels.</summary>
+    public static int? ParseTargetHeight(string? quality)
+    {
+        if (string.IsNullOrWhiteSpace(quality))
+            return null;
+
+        var trimmed = quality.Trim();
+        if (trimmed.Equals("best", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (Parse(trimmed).GetTargetHeight() is { } known)
+            return known;
+
+        var digits = new string([.. trimmed.TakeWhile(char.IsDigit)]);
+        if (int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+            return parsed;
+
+        if (trimmed.Contains("8K", StringComparison.OrdinalIgnoreCase)) return 4320;
+        if (trimmed.Contains("4K", StringComparison.OrdinalIgnoreCase)) return 2160;
+        if (trimmed.Contains("2K", StringComparison.OrdinalIgnoreCase)) return 1440;
+        return null;
     }
 }
 
-/// <summary>
-///     Persisted-string mapping for <see cref="PreferredVideoCodec" />.
-///     Reads are case-insensitive; unknown values fall back to <see cref="PreferredVideoCodec.Any" />.
-/// </summary>
 public static class PreferredVideoCodecs
 {
     extension(PreferredVideoCodec codec)
     {
-        public string ToPersistedString()
+        public string ToPersistedString() => codec switch
         {
-            return codec switch
-            {
-                PreferredVideoCodec.Av1 => "AV1",
-                PreferredVideoCodec.Vp9 => "VP9",
-                PreferredVideoCodec.H264 => "H.264",
-                _ => "Any"
-            };
-        }
+            PreferredVideoCodec.Av1 => "AV1",
+            PreferredVideoCodec.Vp9 => "VP9",
+            PreferredVideoCodec.H264 => "H.264",
+            _ => "Any"
+        };
 
-        public string ToDisplayString()
+        public string ToDisplayString() => codec switch
         {
+            PreferredVideoCodec.Av1 => "AV1",
+            PreferredVideoCodec.Vp9 => "VP9",
+            PreferredVideoCodec.H264 => "H.264 / AVC",
+            _ => "No preference"
+        };
+
+        public bool MatchesStreamCodec(string? codecName)
+        {
+            if (codec == PreferredVideoCodec.Any)
+                return true;
+
+            if (string.IsNullOrWhiteSpace(codecName))
+                return false;
+
+            var normalized = codecName.Trim();
             return codec switch
             {
-                PreferredVideoCodec.Av1 => "AV1",
-                PreferredVideoCodec.Vp9 => "VP9",
-                PreferredVideoCodec.H264 => "H.264 / AVC",
-                _ => "No preference"
+                PreferredVideoCodec.Av1 => normalized.Contains("av01", StringComparison.OrdinalIgnoreCase) ||
+                                           normalized.Contains("av1", StringComparison.OrdinalIgnoreCase),
+                PreferredVideoCodec.Vp9 => normalized.Contains("vp9", StringComparison.OrdinalIgnoreCase) ||
+                                           normalized.Contains("vp09", StringComparison.OrdinalIgnoreCase),
+                PreferredVideoCodec.H264 => normalized.Contains("avc1", StringComparison.OrdinalIgnoreCase) ||
+                                            normalized.Contains("h264", StringComparison.OrdinalIgnoreCase) ||
+                                            normalized.Contains("h.264", StringComparison.OrdinalIgnoreCase),
+                _ => true
             };
         }
     }
@@ -212,79 +172,40 @@ public static class PreferredVideoCodecs
         if (string.IsNullOrWhiteSpace(value))
             return PreferredVideoCodec.Any;
 
-        var trimmed = value.AsSpan().Trim();
-        if (trimmed.Equals("AV1", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("AV01", StringComparison.OrdinalIgnoreCase))
-            return PreferredVideoCodec.Av1;
-        if (trimmed.Equals("VP9", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("VP09", StringComparison.OrdinalIgnoreCase))
-            return PreferredVideoCodec.Vp9;
-        if (trimmed.Equals("H.264", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("H264", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("AVC", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("AVC1", StringComparison.OrdinalIgnoreCase))
-            return PreferredVideoCodec.H264;
-
-        return PreferredVideoCodec.Any;
+        return value.Trim().ToUpperInvariant() switch
+        {
+            "AV1" or "AV01" => PreferredVideoCodec.Av1,
+            "VP9" or "VP09" => PreferredVideoCodec.Vp9,
+            "H.264" or "H264" or "AVC" or "AVC1" => PreferredVideoCodec.H264,
+            _ => PreferredVideoCodec.Any
+        };
     }
 }
 
 public sealed class ThemeModeConverter : PersistedEnumJsonConverter<ThemeMode>
 {
     protected override ThemeMode DefaultValue => ThemeMode.System;
-
-    protected override ThemeMode ParseValue(string? value)
-    {
-        return ThemeModes.Parse(value);
-    }
-
-    protected override string FormatValue(ThemeMode value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override ThemeMode ParseValue(string? value) => ThemeModes.Parse(value);
+    protected override string FormatValue(ThemeMode value) => value.ToPersistedString();
 }
 
 public sealed class VideoQualityConverter : PersistedEnumJsonConverter<VideoQuality>
 {
     protected override VideoQuality DefaultValue => VideoQuality.Best;
-
-    protected override VideoQuality ParseValue(string? value)
-    {
-        return VideoQualities.Parse(value);
-    }
-
-    protected override string FormatValue(VideoQuality value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override VideoQuality ParseValue(string? value) => VideoQualities.Parse(value);
+    protected override string FormatValue(VideoQuality value) => value.ToPersistedString();
 }
 
 public sealed class PreferredVideoCodecConverter : PersistedEnumJsonConverter<PreferredVideoCodec>
 {
     protected override PreferredVideoCodec DefaultValue => PreferredVideoCodec.Any;
-
-    protected override PreferredVideoCodec ParseValue(string? value)
-    {
-        return PreferredVideoCodecs.Parse(value);
-    }
-
-    protected override string FormatValue(PreferredVideoCodec value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override PreferredVideoCodec ParseValue(string? value) => PreferredVideoCodecs.Parse(value);
+    protected override string FormatValue(PreferredVideoCodec value) => value.ToPersistedString();
 }
 
 public sealed class PlaybackBackendKindConverter : PersistedEnumJsonConverter<PlaybackBackendKind>
 {
     protected override PlaybackBackendKind DefaultValue => PlaybackBackendKind.Embedded;
-
-    protected override PlaybackBackendKind ParseValue(string? value)
-    {
-        return PlaybackBackends.Parse(value);
-    }
-
-    protected override string FormatValue(PlaybackBackendKind value)
-    {
-        return value.ToPersistedString();
-    }
+    protected override PlaybackBackendKind ParseValue(string? value) => PlaybackBackends.Parse(value);
+    protected override string FormatValue(PlaybackBackendKind value) => value.ToPersistedString();
 }

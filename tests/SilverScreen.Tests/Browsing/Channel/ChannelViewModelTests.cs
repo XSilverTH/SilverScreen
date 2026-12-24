@@ -383,10 +383,5 @@ public sealed class ChannelViewModelTests
         {
             return null;
         }
-
-        public CookieContainer? CreateCookieContainer()
-        {
-            return null;
-        }
     }
 }

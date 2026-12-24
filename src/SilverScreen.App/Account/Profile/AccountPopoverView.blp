@@ -1,6 +1,5 @@
 using Gtk 4.0;
 using Adw 1;
-using SilverScreen 1.0;
 
 Adw.Bin AccountPopoverView {
   margin-top: 12;
@@ -19,22 +18,324 @@ Adw.Bin AccountPopoverView {
 
     Gtk.StackPage {
       name: "status";
-      child: SilverScreen.AccountStatusPageView status_host {
-        lazy: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 8;
+        width-request: 320;
+
+        styles [
+          "account-sign-in-actions",
+        ]
+
+        Gtk.Box status_header_box {
+          orientation: horizontal;
+          spacing: 8;
+          visible: false;
+
+          Adw.Spinner status_spinner {
+            width-request: 16;
+            height-request: 16;
+            valign: center;
+            visible: false;
+          }
+
+          Gtk.Label status_title {
+            xalign: 0;
+            visible: false;
+
+            styles [
+              "heading",
+            ]
+          }
+        }
+
+        Gtk.Label status_description {
+          xalign: 0;
+          wrap: true;
+          max-width-chars: 40;
+          visible: false;
+
+          styles [
+            "dim-label",
+          ]
+        }
+
+        Gtk.Button retry_button {
+          clicked => $OnRetryClicked();
+          label: "Retry";
+          halign: fill;
+          visible: false;
+
+          styles [
+            "suggested-action",
+          ]
+        }
+
+        Gtk.Button google_button {
+          clicked => $OnGoogleSignInClicked();
+          label: "Sign in with Google";
+          halign: fill;
+          visible: true;
+
+          styles [
+            "suggested-action",
+          ]
+        }
+
+        Gtk.Button manual_button {
+          clicked => $OnManualCookiesClicked();
+          label: "Use cookies.txt";
+          halign: fill;
+          visible: true;
+        }
+
+        Gtk.Button sign_out_button {
+          clicked => $OnSignOutClicked();
+          label: "Sign out";
+          halign: end;
+          visible: false;
+        }
       };
     }
 
     Gtk.StackPage {
       name: "signed_in";
-      child: SilverScreen.AccountSignedInCardView signed_in_host {
-        lazy: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 12;
+        width-request: 248;
+
+        styles [
+          "account-card",
+        ]
+
+        Gtk.Box {
+          orientation: horizontal;
+          spacing: 12;
+
+          Gtk.Stack signed_in_avatar_stack {
+            width-request: 48;
+            height-request: 48;
+            halign: start;
+            valign: center;
+            overflow: hidden;
+            transition-type: crossfade;
+            transition-duration: 150;
+
+            styles [
+              "media-avatar-stack",
+              "account-avatar",
+            ]
+
+            Gtk.StackPage {
+              name: "loading";
+
+              child: Adw.Bin {
+                styles [
+                  "media-skeleton",
+                  "media-skeleton-circle",
+                ]
+              };
+            }
+
+            Gtk.StackPage {
+              name: "picture";
+
+              child: Adw.Avatar signed_in_avatar_picture {
+                size: 48;
+                show-initials: false;
+                accessible-role: presentation;
+              };
+            }
+
+            Gtk.StackPage {
+              name: "fallback";
+
+              child: Gtk.Image {
+                icon-name: "avatar-default-symbolic";
+                pixel-size: 24;
+                halign: center;
+                valign: center;
+                accessible-role: presentation;
+
+                styles [
+                  "media-fallback-icon",
+                ]
+              };
+            }
+          }
+
+          Adw.Bin {
+            hexpand: true;
+            valign: center;
+
+            Gtk.Label signed_in_display_name {
+              xalign: 0;
+              ellipsize: end;
+
+              styles [
+                "account-display-name",
+              ]
+            }
+          }
+
+          Gtk.Button signed_in_sign_out_button {
+            clicked => $OnSignOutClicked();
+            tooltip-text: "Sign out";
+            valign: center;
+
+            styles [
+              "circular",
+              "account-sign-out-button",
+            ]
+
+            child: Gtk.Image {
+              icon-name: "system-log-out-symbolic";
+              accessible-role: presentation;
+            };
+          }
+        }
+
+        Gtk.Box watch_history_section {
+          orientation: vertical;
+          spacing: 10;
+          visible: false;
+
+          Gtk.Separator {
+            orientation: horizontal;
+          }
+
+          Gtk.Box {
+            orientation: horizontal;
+            spacing: 12;
+
+            Gtk.Box {
+              orientation: vertical;
+              spacing: 2;
+              hexpand: true;
+              valign: center;
+
+              Gtk.Label {
+                label: "Pause watch history";
+                xalign: 0;
+              }
+
+              Gtk.Label {
+                label: "Until you restart";
+                xalign: 0;
+
+                styles [
+                  "caption",
+                  "dim-label",
+                ]
+              }
+            }
+
+            Gtk.Switch pause_watch_history_switch {
+              valign: center;
+              tooltip-text: "Temporarily stop sending playback activity to YouTube until you restart SilverScreen";
+            }
+          }
+        }
       };
     }
 
     Gtk.StackPage {
       name: "manual";
-      child: SilverScreen.AccountManualSessionEditorView manual_host {
-        lazy: true;
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 10;
+
+        Gtk.Label manual_heading {
+          xalign: 0;
+
+          styles [
+            "heading",
+          ]
+        }
+
+        Gtk.Label {
+          label: "Paste Netscape cookies.txt content exported from a browser. SilverScreen stores it in your desktop Secret Service keyring, writes temporary subprocess cookie files with user-only permissions, and removes them when practical.";
+          xalign: 0;
+          wrap: true;
+
+          styles [
+            "dim-label",
+          ]
+        }
+
+        Gtk.ScrolledWindow {
+          hexpand: true;
+          width-request: 440;
+          height-request: 180;
+
+          Gtk.TextView manual_editor {
+            monospace: true;
+            wrap-mode: char;
+            height-request: 180;
+          }
+        }
+
+        Gtk.Label manual_error_label {
+          visible: false;
+          xalign: 0;
+          wrap: true;
+
+          styles [
+            "error",
+          ]
+        }
+
+        Gtk.Box manual_editor_actions {
+          orientation: horizontal;
+          spacing: 6;
+          halign: end;
+
+          Gtk.Button manual_cancel_button {
+            clicked => $OnManualCancelClicked();
+            label: "Cancel";
+            halign: fill;
+
+            styles [
+              "flat",
+            ]
+          }
+
+          Gtk.Button manual_save_button {
+            clicked => $OnManualSaveClicked();
+
+            styles [
+              "suggested-action",
+            ]
+
+            child: Gtk.Stack manual_save_stack {
+              hhomogeneous: true;
+              vhomogeneous: true;
+
+              Gtk.StackPage {
+                name: "idle";
+
+                child: Gtk.Label {
+                  label: "Save session";
+                };
+              }
+
+              Gtk.StackPage {
+                name: "loading";
+
+                child: Adw.Spinner {
+                  width-request: 16;
+                  height-request: 16;
+                  halign: center;
+                  valign: center;
+                };
+              }
+            };
+          }
+        }
       };
     }
   }

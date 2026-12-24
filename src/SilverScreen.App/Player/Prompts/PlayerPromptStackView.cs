@@ -1,6 +1,7 @@
 using Giral;
 using GObject;
 using Gtk;
+using SilverScreen.Common;
 using SilverScreen.Core.Player;
 using Object = GObject.Object;
 
@@ -19,6 +20,7 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
     private static readonly TimeSpan SkipPromptDuration =
         TimeSpan.FromMilliseconds(PlayerSponsorBlockState.DefaultSkipPromptDurationMilliseconds);
 
+    private ResumePromptMode _activeResumeMode;
     private ScopedDelay? _resumeHideDelay;
     private string? _skipButtonColorClass;
     private ScopedDelay? _skipHideDelay;
@@ -26,29 +28,24 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
     protected override void OnInitialized()
     {
         HideRevealerImmediate(PlayerResumeRevealer);
-        HideRevealerImmediate(PlayerRestartRevealer);
         HideRevealerImmediate(PlayerSponsorblockRevealer);
         SyncStackVisibility();
 
         SignalHandler<Object, Object.NotifySignalArgs> onResumeNotify = (_, _) =>
             HideIfCollapsed(PlayerResumeRevealer);
-        SignalHandler<Object, Object.NotifySignalArgs> onRestartNotify = (_, _) =>
-            HideIfCollapsed(PlayerRestartRevealer);
         SignalHandler<Object, Object.NotifySignalArgs> onSkipNotify = (_, _) =>
             HideIfCollapsed(PlayerSponsorblockRevealer);
 
         Object.NotifySignal.Connect(PlayerResumeRevealer, onResumeNotify, detail: "child-revealed");
-        Object.NotifySignal.Connect(PlayerRestartRevealer, onRestartNotify, detail: "child-revealed");
         Object.NotifySignal.Connect(PlayerSponsorblockRevealer, onSkipNotify, detail: "child-revealed");
 
         ViewBindings.For(viewModel).Observe(static vm => vm.Prompt, ApplyPrompt);
 
         Lifetime.OnRetire(() =>
         {
-            CancelResumeHide();
-            CancelSkipHide();
+            CancelDelay(ref _resumeHideDelay);
+            CancelDelay(ref _skipHideDelay);
             Object.NotifySignal.Disconnect(PlayerResumeRevealer, onResumeNotify);
-            Object.NotifySignal.Disconnect(PlayerRestartRevealer, onRestartNotify);
             Object.NotifySignal.Disconnect(PlayerSponsorblockRevealer, onSkipNotify);
         });
     }
@@ -62,46 +59,36 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
 
     private void ApplyResumePrompt(ResumePromptMode mode, TimeSpan position)
     {
-        CancelResumeHide();
-        switch (mode)
+        CancelDelay(ref _resumeHideDelay);
+        _activeResumeMode = mode;
+
+        if (mode == ResumePromptMode.None)
         {
-            case ResumePromptMode.Resume:
-                var formatted = PlayerTimelineState.FormatTime(position);
-                PlayerResumeLabel.SetText($"Resume from {formatted}");
-                PlayerResumeButton.SetTooltipText($"Resume playback at {formatted} (Enter)");
-                PlayerResumeRevealer.SetVisible(true);
-                PlayerResumeRevealer.RevealChild = true;
-                PlayerRestartRevealer.RevealChild = false;
-                _resumeHideDelay = ViewAsync.Delay(ResumePromptDuration, () =>
-                {
-                    _resumeHideDelay = null;
-                    if (!IsRetired) viewModel.DismissResumePrompt();
-                });
-                break;
-
-            case ResumePromptMode.Restart:
-                PlayerRestartLabel.SetText("Restart from beginning");
-                PlayerRestartButton.SetTooltipText("Seek back to 0:00");
-                PlayerRestartRevealer.SetVisible(true);
-                PlayerRestartRevealer.RevealChild = true;
-                PlayerResumeRevealer.RevealChild = false;
-                _resumeHideDelay = ViewAsync.Delay(ResumePromptDuration, () =>
-                {
-                    _resumeHideDelay = null;
-                    if (!IsRetired) viewModel.DismissResumePrompt();
-                });
-                break;
-
-            default:
-                CollapseRevealer(PlayerResumeRevealer);
-                CollapseRevealer(PlayerRestartRevealer);
-                break;
+            CollapseRevealer(PlayerResumeRevealer);
+            return;
         }
+
+        var isRestart = mode == ResumePromptMode.Restart;
+        var formatted = isRestart ? null : PlayerTimelineState.FormatTime(position);
+
+        PlayerResumeIcon.IconName = isRestart ? "view-refresh-symbolic" : "media-playback-start-symbolic";
+        PlayerResumeLabel.SetText(isRestart ? "Restart from beginning" : $"Resume from {formatted}");
+        PlayerResumeButton.SetTooltipText(isRestart ? "Seek back to 0:00" : $"Resume playback at {formatted} (Enter)");
+        PlayerResumeButton.SetCssClass("player-resume-prompt-button", !isRestart);
+        PlayerResumeButton.SetCssClass("player-resume-restart-button", isRestart);
+
+        PlayerResumeRevealer.SetVisible(true);
+        PlayerResumeRevealer.RevealChild = true;
+        _resumeHideDelay = ViewAsync.Delay(ResumePromptDuration, () =>
+        {
+            _resumeHideDelay = null;
+            if (!IsRetired) viewModel.DismissResumePrompt();
+        });
     }
 
     private void ApplySponsorBlockPrompt(SponsorBlockSegment? segment)
     {
-        CancelSkipHide();
+        CancelDelay(ref _skipHideDelay);
         if (segment is null)
         {
             CollapseRevealer(PlayerSponsorblockRevealer);
@@ -125,9 +112,7 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
 
     private void SyncStackVisibility()
     {
-        var visible = PlayerSponsorblockRevealer.GetVisible() ||
-                      PlayerResumeRevealer.GetVisible() ||
-                      PlayerRestartRevealer.GetVisible();
+        var visible = PlayerSponsorblockRevealer.GetVisible() || PlayerResumeRevealer.GetVisible();
         Root.SetVisible(visible);
         if (Root.GetParent() is not ViewHost host) return;
         host.SetVisible(visible);
@@ -149,16 +134,10 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
         _skipButtonColorClass = null;
     }
 
-    private void CancelResumeHide()
+    private static void CancelDelay(ref ScopedDelay? delay)
     {
-        _resumeHideDelay?.Cancel();
-        _resumeHideDelay = null;
-    }
-
-    private void CancelSkipHide()
-    {
-        _skipHideDelay?.Cancel();
-        _skipHideDelay = null;
+        delay?.Cancel();
+        delay = null;
     }
 
     private static void HideRevealerImmediate(Revealer revealer)
@@ -180,23 +159,15 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
             revealer.SetVisible(false);
     }
 
-    private void OnSponsorBlockSkipButtonClicked()
-    {
-        viewModel.TrySkipManualSegment();
-    }
+    private void OnSponsorBlockSkipButtonClicked() => viewModel.TrySkipManualSegment();
 
     private void OnResumeButtonClicked()
     {
-        viewModel.TryResume();
+        if (_activeResumeMode == ResumePromptMode.Restart)
+            viewModel.TryRestart();
+        else
+            viewModel.TryResume();
     }
 
-    private void OnRestartButtonClicked()
-    {
-        viewModel.TryRestart();
-    }
-
-    private void OnRevealerVisibleChanged()
-    {
-        SyncStackVisibility();
-    }
+    private void OnRevealerVisibleChanged() => SyncStackVisibility();
 }

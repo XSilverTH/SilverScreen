@@ -323,10 +323,7 @@ public sealed partial class CommentsView(
         var shouldShow = nextTargetId is not null;
         CommentsStickyCollapseRevealer.SetCanTarget(shouldShow);
         CommentsStickyCollapseRevealer.SetRevealChild(shouldShow);
-        if (shouldShow)
-            CommentsStickyCollapseRevealer.AddCssClass("revealed");
-        else
-            CommentsStickyCollapseRevealer.RemoveCssClass("revealed");
+        CommentsStickyCollapseRevealer.SetCssClass("revealed", shouldShow);
     }
 
     private void OnSortDropdownSelected()
@@ -392,13 +389,7 @@ public sealed partial class CommentsView(
 
         try
         {
-            var thumbnail = await thumbnails.GetThumbnailAsync(avatarUrl, ct).ConfigureAwait(false);
-            if (thumbnail is null)
-                return null;
-
-            using var pixbuf = await ImagePixbufLoader.DecodeAsync(thumbnail.LocalPath, 32, 32, ct)
-                .ConfigureAwait(false);
-            return pixbuf is not null ? Texture.NewForPixbuf(pixbuf) : null;
+            return await ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, 32, 32, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

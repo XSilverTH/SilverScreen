@@ -2,6 +2,7 @@ using Adw;
 using Giral;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
+using SilverScreen.Account.Auth;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Core.Common;
 
@@ -17,9 +18,9 @@ public sealed partial class HomeFeedView(IShellRefreshCoordinator refreshCoordin
     {
         services.AddScoped<IVideoListSource>(static sp =>
         {
-            var browsing = sp.GetRequiredService<BrowsingServices>();
-            var account = sp.GetRequiredService<AccountServices>();
-            return browsing.HomeFeed.GetVideoListSource(() => account.Auth.StartAuthAsync().FireAndForget(Logger));
+            var homeFeed = sp.GetRequiredService<HomeFeedCoordinator>();
+            var auth = sp.GetRequiredService<INativeAuthService>();
+            return homeFeed.GetVideoListSource(() => auth.StartAuthAsync().FireAndForget(Logger));
         });
     }
 

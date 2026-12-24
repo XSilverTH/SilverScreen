@@ -455,10 +455,5 @@ public sealed class YouTubePlaybackTelemetryTests
         {
             return null;
         }
-
-        public CookieContainer? CreateCookieContainer()
-        {
-            return null;
-        }
     }
 }

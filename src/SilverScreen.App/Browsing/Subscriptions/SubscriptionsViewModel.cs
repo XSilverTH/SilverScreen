@@ -19,7 +19,7 @@ public sealed record SubscriptionsViewState(
     bool IsLoading,
     bool IsLoadingMore,
     bool HasMore,
-    AuthenticatedSubscriptionsStatus Status,
+    AuthenticatedFeedStatus Status,
     string Summary,
     bool IsSuccess,
     string? PaginationError = null)
@@ -31,7 +31,7 @@ public sealed record SubscriptionsViewState(
         false,
         false,
         false,
-        AuthenticatedSubscriptionsStatus.Success,
+        AuthenticatedFeedStatus.Success,
         string.Empty,
         true);
 }
@@ -54,7 +54,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
     private uint _channelGeneration;
     private bool _disposed;
     private string? _feedContinuationToken;
-    private AuthenticatedSubscriptionsStatus _feedStatus = AuthenticatedSubscriptionsStatus.Success;
+    private AuthenticatedFeedStatus _feedStatus = AuthenticatedFeedStatus.Success;
     private bool _feedSuccess = true;
     private string _feedSummary = string.Empty;
     private bool _hasMoreFeed;
@@ -80,8 +80,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         _engine = new PagedFeedEngine(
             FetchCurrentFeedPageAsync,
             (_, _, _) => MapState(State, _openWebLogin, _authService).Status,
-            defaultTitle: "Subscriptions",
-            clearOnRefresh: false);
+            defaultTitle: "Subscriptions");
 
         _engine.EngineStateChanged += OnEngineStateChanged;
 
@@ -93,7 +92,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
                 false,
                 false,
                 false,
-                AuthenticatedSubscriptionsStatus.AuthenticationRequired,
+                AuthenticatedFeedStatus.AuthenticationRequired,
                 SessionGate.SubscriptionsSignedOutMessage,
                 false);
     }
@@ -163,28 +162,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
 
         if (!IsSessionActive())
         {
-            lock (_lock)
-            {
-                _feedVideos.Clear();
-                _channels.Clear();
-                _channelVideos.Clear();
-                _selectedChannel = null;
-                _loadedAtLeastOnce = false;
-                _feedContinuationToken = null;
-                _hasMoreFeed = false;
-            }
-
-            _engine.Reset();
-            State = new SubscriptionsViewState(
-                [],
-                null,
-                [],
-                false,
-                false,
-                false,
-                AuthenticatedSubscriptionsStatus.AuthenticationRequired,
-                SessionGate.SubscriptionsSignedOutMessage,
-                false);
+            ResetSignedOutState(cancelInFlight: false);
             return;
         }
 
@@ -250,8 +228,8 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
                 _hasMoreFeed = !string.IsNullOrEmpty(_feedContinuationToken);
                 _feedStatus = feedResult.Status;
                 _feedSummary = feedResult.StatusMessage;
-                _feedSuccess = feedResult.Status is AuthenticatedSubscriptionsStatus.Success
-                    or AuthenticatedSubscriptionsStatus.Empty;
+                _feedSuccess = feedResult.Status is AuthenticatedFeedStatus.Success
+                    or AuthenticatedFeedStatus.Empty;
                 _loadedAtLeastOnce = true;
             }
 
@@ -295,7 +273,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             {
                 IsLoading = false,
                 HasMore = false,
-                Status = AuthenticatedSubscriptionsStatus.TemporaryBackendFailure,
+                Status = AuthenticatedFeedStatus.TemporaryBackendFailure,
                 Summary = SessionGate.SubscriptionsErrorMessage,
                 IsSuccess = false
             };
@@ -397,7 +375,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             IsLoading = inMemoryMatches.Count == 0,
             IsLoadingMore = inMemoryMatches.Count > 0,
             HasMore = true,
-            Status = AuthenticatedSubscriptionsStatus.Success,
+            Status = AuthenticatedFeedStatus.Success,
             Summary = inMemoryMatches.Count == 0 ? $"Loading {channel.Title} uploads…" : string.Empty,
             IsSuccess = true
         };
@@ -416,53 +394,11 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
 
         try
         {
-            var page = await _channelService.GetChannelAsync(
-                channel.Url,
-                channel.Title,
-                ChannelVideoSort.Newest,
-                null,
-                pageSize,
-                channelToken).ConfigureAwait(false);
-
-            if (_disposed || channelToken.IsCancellationRequested ||
-                !IsChannelGenerationCurrent(channelGeneration) || _selectedChannel != channel)
-                return;
-
-            if (page.IsSuccess)
-            {
-                List<VideoSummary> channelSnapshot;
-                lock (_lock)
-                {
-                    foreach (var video in page.Videos)
-                        if (_channelVideos.All(existing => existing.Id != video.Id))
-                            _channelVideos.Add(video);
-                    channelSnapshot = [.. _channelVideos];
-                }
-
-                _engine.SetVideos(
-                    channelSnapshot,
-                    page.NextContinuationToken,
-                    !string.IsNullOrEmpty(page.NextContinuationToken),
-                    statusMessage: string.Empty,
-                    isSuccess: true);
-            }
-            else
-            {
-                List<VideoSummary> channelSnapshot;
-                lock (_lock)
-                {
-                    channelSnapshot = [.. _channelVideos];
-                }
-
-                _engine.SetVideos(
-                    channelSnapshot,
-                    null,
-                    false,
-                    statusMessage: page.StatusMessage ?? "Could not load channel uploads.",
-                    isSuccess: channelSnapshot.Count > 0);
-            }
-
-            UpdateViewState();
+            await FetchAndApplyChannelUploadsAsync(
+                channel, pageSize, channelToken,
+                () => !_disposed && !channelToken.IsCancellationRequested &&
+                      IsChannelGenerationCurrent(channelGeneration) && _selectedChannel == channel)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (channelToken.IsCancellationRequested)
         {
@@ -482,12 +418,9 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             }
 
             _engine.SetVideos(
-                channelSnapshot,
-                null,
-                false,
+                channelSnapshot, null, false,
                 statusMessage: "Failed to load channel uploads.",
                 isSuccess: channelSnapshot.Count > 0);
-
             UpdateViewState();
         }
     }
@@ -568,16 +501,16 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
                 !IsSessionActive())
                 return new FeedPageResult(
                     res.FeedPage.Videos,
-                    res.Status is AuthenticatedSubscriptionsStatus.Success or AuthenticatedSubscriptionsStatus.Empty
+                    res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty
                         ? res.FeedPage.ContinuationToken
                         : null,
-                    res.Status is AuthenticatedSubscriptionsStatus.Success
-                        or AuthenticatedSubscriptionsStatus.Empty,
+                    res.Status is AuthenticatedFeedStatus.Success
+                        or AuthenticatedFeedStatus.Empty,
                     res.StatusMessage);
 
-            if (res.Status is AuthenticatedSubscriptionsStatus.Success or AuthenticatedSubscriptionsStatus.Empty)
+            if (res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty)
             {
-                if (res.Status == AuthenticatedSubscriptionsStatus.Success)
+                if (res.Status == AuthenticatedFeedStatus.Success)
                     foreach (var video in res.FeedPage.Videos
                                  .Where(v => !v.IsShort)
                                  .Where(video => _feedVideos.All(existing => existing.Id != video.Id)))
@@ -595,13 +528,13 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             _feedStatus = res.Status;
             _feedSummary = res.StatusMessage;
             _feedSuccess =
-                res.Status is AuthenticatedSubscriptionsStatus.Success or AuthenticatedSubscriptionsStatus.Empty;
+                res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty;
             feedSuccess = _feedSuccess;
         }
 
         return new FeedPageResult(
             res.FeedPage.Videos,
-            res.Status is AuthenticatedSubscriptionsStatus.Success or AuthenticatedSubscriptionsStatus.Empty
+            res.Status is AuthenticatedFeedStatus.Success or AuthenticatedFeedStatus.Empty
                 ? res.FeedPage.ContinuationToken
                 : null,
             feedSuccess,
@@ -620,50 +553,49 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             _channelVideos.AddRange(inMemoryMatches);
         }
 
-        var page = await _channelService.GetChannelAsync(
-            activeChannel.Url,
-            activeChannel.Title,
-            ChannelVideoSort.Newest,
-            null,
-            _lastRequestedCount,
-            cancellationToken).ConfigureAwait(false);
+        await FetchAndApplyChannelUploadsAsync(
+            activeChannel, _lastRequestedCount, cancellationToken,
+            () => IsRefreshCurrent(generation, cancellationToken) && _selectedChannel == activeChannel)
+            .ConfigureAwait(false);
+    }
 
-        if (!IsRefreshCurrent(generation, cancellationToken) || _selectedChannel != activeChannel)
+    private async Task FetchAndApplyChannelUploadsAsync(
+        SubscribedChannel channel,
+        int pageSize,
+        CancellationToken cancellationToken,
+        Func<bool> isStillCurrent)
+    {
+        var page = await _channelService.GetChannelAsync(
+            channel.Url, channel.Title, ChannelVideoSort.Newest, null, pageSize, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!isStillCurrent())
             return;
 
-        if (page.IsSuccess)
+        List<VideoSummary> channelSnapshot;
+        lock (_lock)
         {
-            List<VideoSummary> channelSnapshot;
-            lock (_lock)
-            {
+            if (page.IsSuccess)
                 foreach (var video in page.Videos)
                     if (_channelVideos.All(existing => existing.Id != video.Id))
                         _channelVideos.Add(video);
-                channelSnapshot = [.. _channelVideos];
-            }
+            channelSnapshot = [.. _channelVideos];
+        }
 
+        if (page.IsSuccess)
             _engine.SetVideos(
                 channelSnapshot,
                 page.NextContinuationToken,
                 !string.IsNullOrEmpty(page.NextContinuationToken),
                 statusMessage: string.Empty,
                 isSuccess: true);
-        }
         else
-        {
-            List<VideoSummary> channelSnapshot;
-            lock (_lock)
-            {
-                channelSnapshot = [.. _channelVideos];
-            }
-
             _engine.SetVideos(
                 channelSnapshot,
                 null,
                 false,
                 statusMessage: page.StatusMessage ?? "Could not load channel uploads.",
                 isSuccess: channelSnapshot.Count > 0);
-        }
 
         UpdateViewState();
     }
@@ -678,7 +610,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         var engineState = _engine.EngineState;
         List<SubscribedChannel> channelsSnapshot;
         SubscribedChannel? selectedChannel;
-        AuthenticatedSubscriptionsStatus feedStatus;
+        AuthenticatedFeedStatus feedStatus;
         lock (_lock)
         {
             channelsSnapshot = [.. _channels];
@@ -688,8 +620,8 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
 
         var status = selectedChannel != null
             ? engineState.IsSuccess
-                ? AuthenticatedSubscriptionsStatus.Success
-                : AuthenticatedSubscriptionsStatus.TemporaryBackendFailure
+                ? AuthenticatedFeedStatus.Success
+                : AuthenticatedFeedStatus.TemporaryBackendFailure
             : feedStatus;
         State = new SubscriptionsViewState(
             channelsSnapshot,
@@ -717,30 +649,35 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         }
         else
         {
-            lock (_lock)
+            ResetSignedOutState(cancelInFlight: true);
+        }
+    }
+
+    private void ResetSignedOutState(bool cancelInFlight)
+    {
+        lock (_lock)
+        {
+            if (cancelInFlight)
             {
-                // Signing out supersedes any in-flight refresh or channel upload fetch.
                 CancelRefreshLoadUnsafe();
                 CancelChannelLoadUnsafe();
-                _feedVideos.Clear();
-                _channels.Clear();
-                _channelVideos.Clear();
-                _selectedChannel = null;
-                _loadedAtLeastOnce = false;
             }
 
-            _engine.Reset();
-            State = new SubscriptionsViewState(
-                [],
-                null,
-                [],
-                false,
-                false,
-                false,
-                AuthenticatedSubscriptionsStatus.AuthenticationRequired,
-                SessionGate.SubscriptionsSignedOutMessage,
-                false);
+            _feedVideos.Clear();
+            _channels.Clear();
+            _channelVideos.Clear();
+            _selectedChannel = null;
+            _loadedAtLeastOnce = false;
+            _feedContinuationToken = null;
+            _hasMoreFeed = false;
         }
+
+        _engine.Reset();
+        State = new SubscriptionsViewState(
+            [], null, [], false, false, false,
+            AuthenticatedFeedStatus.AuthenticationRequired,
+            SessionGate.SubscriptionsSignedOutMessage,
+            false);
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
@@ -796,25 +733,25 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         VideoListStatus status;
         switch (state.Status)
         {
-            case AuthenticatedSubscriptionsStatus.AuthenticationRequired:
-            case AuthenticatedSubscriptionsStatus.AuthenticationRejected:
+            case AuthenticatedFeedStatus.AuthenticationRequired:
+            case AuthenticatedFeedStatus.AuthenticationRejected:
                 var action = authService != null
                     ? () => authService.StartAuthAsync().FireAndForget(Logger)
                     : openWebLogin;
                 status = new VideoListStatus(
                     SessionGate.SubscriptionsSignedOutTitle,
-                    state.Status == AuthenticatedSubscriptionsStatus.AuthenticationRejected
+                    state.Status == AuthenticatedFeedStatus.AuthenticationRejected
                         ? SessionGate.SessionNoLongerValidMessage
                         : SessionGate.SubscriptionsSignedOutMessage,
                     "avatar-default-symbolic",
                     false,
-                    state.Status == AuthenticatedSubscriptionsStatus.AuthenticationRejected
+                    state.Status == AuthenticatedFeedStatus.AuthenticationRejected
                         ? SessionGate.SignInAgainActionLabel
                         : SessionGate.SignInActionLabel,
                     action);
                 break;
 
-            case AuthenticatedSubscriptionsStatus.TemporaryBackendFailure:
+            case AuthenticatedFeedStatus.TemporaryBackendFailure:
                 status = new VideoListStatus(
                     SessionGate.SubscriptionsErrorTitle,
                     SessionGate.SubscriptionsErrorMessage,
@@ -822,8 +759,8 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
                     true);
                 break;
 
-            case AuthenticatedSubscriptionsStatus.Empty:
-            case AuthenticatedSubscriptionsStatus.Success:
+            case AuthenticatedFeedStatus.Empty:
+            case AuthenticatedFeedStatus.Success:
             default:
                 if (!state.IsSuccess)
                 {

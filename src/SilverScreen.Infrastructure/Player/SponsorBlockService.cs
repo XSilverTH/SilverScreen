@@ -1,8 +1,4 @@
-using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Serilog;
@@ -12,27 +8,22 @@ using SilverScreen.Infrastructure.Common;
 namespace SilverScreen.Infrastructure.Player;
 
 /// <summary>
-///     Fetches skip segments from sponsor.ajay.app. Results are cached per video+categories request,
-///     bounded to <see cref="MaxCachedRequests" /> LRU entries, with TTL-bounded negative caching for
-///     404/empty responses and per-request singleflight deduplication.
+///     Fetches skip segments from sponsor.ajay.app with LRU caching, TTL negative caching, and singleflight deduplication.
 /// </summary>
 public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
 {
-    /// <summary>Maximum cached video+categories requests; least-recently-used entry evicted past this bound.</summary>
     internal const int MaxCachedRequests = 100;
 
     private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(10);
-
     private static readonly ILogger Logger = Log.ForContext<SponsorBlockService>();
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
-    private static readonly Uri SkipSegmentsEndpoint = new("https://sponsor.ajay.app/api/skipSegments");
+    private const string SkipSegmentsEndpoint = "https://sponsor.ajay.app/api/skipSegments";
+
     private readonly BoundedLruCache<string, IReadOnlyList<SponsorBlockSegment>> _cache;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly bool _disposeHttpClient;
     private readonly HttpClient _httpClient;
-
-    private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>> _inFlight =
-        new(StringComparer.Ordinal);
+    private readonly SingleflightGroup<string, IReadOnlyList<SponsorBlockSegment>> _inFlight = new(StringComparer.Ordinal);
 
     public SponsorBlockService() : this(DefaultHttpClientFactory.Create(DefaultTimeout), true)
     {
@@ -44,9 +35,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         _httpClient = httpClient;
         _disposeHttpClient = disposeHttpClient;
         _cache = new BoundedLruCache<string, IReadOnlyList<SponsorBlockSegment>>(
-            MaxCachedRequests,
-            StringComparer.Ordinal,
-            timeProvider);
+            MaxCachedRequests, StringComparer.Ordinal, timeProvider);
     }
 
     public void Dispose()
@@ -76,35 +65,10 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
             return cached;
         }
 
-        var lazy = _inFlight.GetOrAdd(cacheKey, key =>
-        {
-            var entry = new System.Runtime.CompilerServices.StrongBox<Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>>();
-            var created = new Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>(
-                () => ExecuteSingleflightAsync(videoId, selectedCategories, key, entry.Value!),
-                LazyThreadSafetyMode.ExecutionAndPublication);
-            entry.Value = created;
-            return created;
-        });
-
-        return await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<IReadOnlyList<SponsorBlockSegment>> ExecuteSingleflightAsync(
-        string videoId,
-        string[] selectedCategories,
-        string cacheKey,
-        Lazy<Task<IReadOnlyList<SponsorBlockSegment>>> self)
-    {
-        try
-        {
-            return await FetchAndCacheAsync(videoId, selectedCategories, cacheKey, _disposeCts.Token)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            _inFlight.TryRemove(
-                new KeyValuePair<string, Lazy<Task<IReadOnlyList<SponsorBlockSegment>>>>(cacheKey, self));
-        }
+        return await _inFlight.RunAsync(
+            cacheKey,
+            () => FetchAndCacheAsync(videoId, selectedCategories, cacheKey, _disposeCts.Token),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<SponsorBlockSegment>> FetchAndCacheAsync(
@@ -114,30 +78,21 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         CancellationToken cancellationToken)
     {
         if (_cache.TryGetValue(cacheKey, out var cached))
-        {
-            Logger.Debug("SponsorBlock cache hit for video");
             return cached;
-        }
 
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(videoId));
-        var hashPrefix = Convert.ToHexStringLower(hashBytes)[..4];
-
+        var hashPrefix = PersistentCacheFile.ComputeSha256Hex(videoId, lowerCase: true)[..4];
         var query = "actionType=skip&" +
                     string.Join('&',
-                        selectedCategories.Select(category => $"category={Uri.EscapeDataString(category)}"));
-        var requestUri = new UriBuilder($"{SkipSegmentsEndpoint}/{hashPrefix}") { Query = query }.Uri;
+                        selectedCategories.Select(static category => $"category={Uri.EscapeDataString(category)}"));
+        var url = $"{SkipSegmentsEndpoint}/{hashPrefix}?{query}";
 
         try
         {
             Logger.Information("Fetching SponsorBlock segments with categories {Categories}", selectedCategories);
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
-            request.Version = _httpClient.DefaultRequestVersion;
-            request.VersionPolicy = _httpClient.DefaultVersionPolicy;
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            using var response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-            switch (response.StatusCode)
+            var (statusCode, payload) = await DefaultHttpClientFactory.GetJsonAsync(
+                _httpClient, url, SponsorBlockJsonContext.Default.SponsorBlockVideoResponseArray,
+                cancellationToken).ConfigureAwait(false);
+            switch (statusCode)
             {
                 case HttpStatusCode.NotFound:
                 {
@@ -146,15 +101,10 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
                     return empty;
                 }
                 case < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices:
-                    Logger.Warning("SponsorBlock request returned HTTP status {StatusCode}", response.StatusCode);
+                    Logger.Warning("SponsorBlock request returned HTTP status {StatusCode}", statusCode);
                     return [];
             }
 
-            await using var responseStream =
-                await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var payload = await JsonSerializer.DeserializeAsync(responseStream,
-                    SponsorBlockJsonContext.Default.SponsorBlockVideoResponseArray, cancellationToken)
-                .ConfigureAwait(false);
             if (payload is null) return [];
 
             var videoEntry = payload.FirstOrDefault(v => string.Equals(v.VideoId, videoId, StringComparison.Ordinal));
@@ -174,9 +124,10 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
                                       Segment: [var start, var end]
                                   } && selectedCategories.Contains(segment.Category, StringComparer.Ordinal) &&
                                   IsValidTimeRange(start, end))
-                .Select(segment => new SponsorBlockSegment(segment.Id!, TimeSpan.FromSeconds(segment.Segment![0]),
+                .Select(static segment => new SponsorBlockSegment(segment.Id!,
+                    TimeSpan.FromSeconds(segment.Segment![0]),
                     TimeSpan.FromSeconds(segment.Segment[1]), segment.Category!))
-                .OrderBy(segment => segment.Start)
+                .OrderBy(static segment => segment.Start)
                 .ToArray();
 
             _cache.Set(cacheKey, segments);
@@ -204,11 +155,9 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         return $"{videoId}\n{string.Join(',', sorted)}";
     }
 
-    private static bool IsValidTimeRange(double start, double end)
-    {
-        return start >= 0 && end > start && !double.IsNaN(start) && !double.IsInfinity(start) &&
-               !double.IsNaN(end) && !double.IsInfinity(end) && end <= TimeSpan.MaxValue.TotalSeconds;
-    }
+    private static bool IsValidTimeRange(double start, double end) =>
+        double.IsFinite(start) && double.IsFinite(end) &&
+        start >= 0 && end > start && end <= TimeSpan.MaxValue.TotalSeconds;
 }
 
 internal sealed record SponsorBlockVideoResponse(
@@ -217,12 +166,13 @@ internal sealed record SponsorBlockVideoResponse(
     [property: JsonPropertyName("segments")]
     SponsorBlockSkipSegment[]? Segments);
 
-internal sealed record SponsorBlockSkipSegment(double[]? Segment, string? Uuid, string? Category, string? ActionType)
-{
-    public string? Id => Uuid;
-}
+internal sealed record SponsorBlockSkipSegment(
+    double[]? Segment,
+    [property: JsonPropertyName("UUID")]
+    string? Id,
+    string? Category,
+    string? ActionType);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(SponsorBlockVideoResponse[]))]
-[JsonSerializable(typeof(SponsorBlockSkipSegment[]))]
 internal partial class SponsorBlockJsonContext : JsonSerializerContext;
