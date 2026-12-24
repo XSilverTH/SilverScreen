@@ -7,7 +7,13 @@ Gtk.Box CommentRowView {
   margin-start: 8;
   margin-end: 8;
 
-  Adw.Bin comment_card {
+  Gtk.Revealer comment_row_revealer {
+    hexpand: true;
+    reveal-child: true;
+    transition-type: slide_down;
+    transition-duration: 180;
+
+    child: Adw.Bin comment_card {
     hexpand: true;
     focusable: true;
     styles [
@@ -28,85 +34,90 @@ Gtk.Box CommentRowView {
           Gtk.DrawingArea comment_tree_gutter {
             visible: false;
             vexpand: true;
-            can-target: false;
+            tooltip-text: "Collapse replies";
+
+            styles [
+              "comment-thread-rail",
+            ]
           }
 
           Gtk.Box comment_content_box {
-          orientation: horizontal;
-          spacing: 12;
+          orientation: vertical;
+          spacing: 6;
           margin-top: 12;
           margin-bottom: 12;
           margin-start: 12;
           margin-end: 12;
           hexpand: true;
 
-          Gtk.Stack comment_avatar_stack {
-            width-request: 32;
-            height-request: 32;
-            halign: start;
-            valign: start;
-            hexpand: false;
-            vexpand: false;
-            overflow: hidden;
-            transition-type: crossfade;
-            transition-duration: 150;
-            accessible-role: presentation;
-
-            styles [
-              "media-avatar-stack",
-            ]
-
-            Gtk.StackPage {
-              name: "loading";
-
-              child: Adw.Bin {
-                styles [
-                  "media-skeleton",
-                  "media-skeleton-circle",
-                ]
-              };
-            }
-
-            Gtk.StackPage {
-              name: "picture";
-
-              child: Adw.Avatar comment_avatar_picture {
-                size: 32;
-                show-initials: false;
-                accessible-role: presentation;
-              };
-            }
-
-            Gtk.StackPage {
-              name: "fallback";
-
-              child: Gtk.Image {
-                icon-name: "avatar-default-symbolic";
-                pixel-size: 18;
-                halign: center;
-                valign: center;
-                accessible-role: presentation;
-
-                styles [
-                  "media-fallback-icon",
-                ]
-              };
-            }
-          }
-
           Gtk.Box {
-            orientation: vertical;
-            spacing: 4;
+            orientation: horizontal;
+            spacing: 8;
             hexpand: true;
 
+            Gtk.Stack comment_avatar_stack {
+              width-request: 28;
+              height-request: 28;
+              halign: start;
+              valign: center;
+              hexpand: false;
+              vexpand: false;
+              overflow: hidden;
+              transition-type: crossfade;
+              transition-duration: 150;
+              accessible-role: presentation;
+
+              styles [
+                "media-avatar-stack",
+              ]
+
+              Gtk.StackPage {
+                name: "loading";
+
+                child: Adw.Bin {
+                  styles [
+                    "media-skeleton",
+                    "media-skeleton-circle",
+                  ]
+                };
+              }
+
+              Gtk.StackPage {
+                name: "picture";
+
+                child: Adw.Avatar comment_avatar_picture {
+                  size: 28;
+                  show-initials: false;
+                  accessible-role: presentation;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "fallback";
+
+                child: Gtk.Image {
+                  icon-name: "avatar-default-symbolic";
+                  pixel-size: 16;
+                  halign: center;
+                  valign: center;
+                  accessible-role: presentation;
+
+                  styles [
+                    "media-fallback-icon",
+                  ]
+                };
+              }
+            }
+
             Gtk.Box {
-              orientation: horizontal;
-              spacing: 8;
+              orientation: vertical;
+              spacing: 1;
               hexpand: true;
+              valign: center;
 
               Gtk.Box {
-                orientation: vertical;
-                spacing: 2;
+                orientation: horizontal;
+                spacing: 6;
                 hexpand: true;
 
                 Gtk.Label comment_author_label {
@@ -118,8 +129,10 @@ Gtk.Box CommentRowView {
                   ]
                 }
 
-                Gtk.Label comment_published_time_label {
+                Gtk.Label comment_reply_to_label {
+                  visible: false;
                   xalign: 0;
+                  ellipsize: end;
 
                   styles [
                     "caption",
@@ -128,236 +141,62 @@ Gtk.Box CommentRowView {
                 }
               }
 
-              Gtk.Box {
-                orientation: horizontal;
-                spacing: 8;
-                valign: start;
-                halign: end;
-
-                Gtk.Button comment_reply_button {
-                  valign: center;
-                  visible: false;
-                  tooltip-text: "Reply to comment";
-                  clicked => $OnReplyButtonClicked();
-
-                  styles [
-                    "flat",
-                    "square",
-                  ]
-
-                  Gtk.Image {
-                    icon-name: "mail-reply-sender-symbolic";
-                    pixel-size: 16;
-                    accessible-role: presentation;
-                  }
-                }
-
-                Gtk.Button comment_translate_button {
-                  valign: center;
-                  visible: false;
-                  tooltip-text: "Translate comment";
-                  clicked => $OnTranslateButtonClicked();
-
-                  styles [
-                    "flat",
-                    "square",
-                  ]
-
-                  child: Gtk.Stack comment_translate_stack {
-                    hhomogeneous: true;
-                    vhomogeneous: true;
-
-                    Gtk.StackPage {
-                      name: "idle";
-
-                      child: Gtk.Image comment_translate_icon {
-                        resource: "/giral/SilverScreen/Assets/translate-symbolic.svg";
-                        pixel-size: 16;
-                        accessible-role: presentation;
-                      };
-                    }
-
-                    Gtk.StackPage {
-                      name: "loading";
-
-                      child: Adw.Spinner {
-                        width-request: 14;
-                        height-request: 14;
-                        halign: center;
-                        valign: center;
-                      };
-                    }
-                  };
-                }
-
-                Gtk.Button comment_like_button {
-                  valign: center;
-                  clicked => $OnLikeButtonClicked();
-                  tooltip-text: "Like comment";
-
-                  styles [
-                    "flat",
-                    "comment-like-button",
-                  ]
-
-                  Gtk.Box {
-                    orientation: horizontal;
-                    spacing: 6;
-
-                    Gtk.Image comment_like_icon {
-                      resource: "/giral/SilverScreen/Assets/like-symbolic.svg";
-                      pixel-size: 16;
-                      accessible-role: presentation;
-                    }
-
-                    Gtk.Label comment_header_likes_label {
-                      xalign: 0;
-
-                      styles [
-                        "caption",
-                        "dim-label",
-                      ]
-                    }
-                  }
-                }
-
-                Adw.Bin comment_more_slot {
-                  valign: center;
-                  visible: false;
-                }
-              }
-            }
-
-            Gtk.Overlay comment_body_overlay {
-              hexpand: true;
-
-              child: Gtk.ScrolledWindow comment_text_clip {
-                hexpand: true;
-                hscrollbar-policy: never;
-                vscrollbar-policy: never;
-                propagate-natural-height: true;
-
-                child: Gtk.Label comment_text_label {
-                  xalign: 0;
-                  yalign: 0;
-                  wrap: true;
-                  wrap-mode: word_char;
-                  selectable: true;
-                  use-markup: true;
-                  activate-link => $OnCommentTextActivateLink();
-                };
-              };
-
-              [overlay]
-              Gtk.Box comment_text_fade {
-                hexpand: true;
-                valign: end;
-                height-request: 44;
-                can-target: false;
-                visible: false;
+              Gtk.Label comment_published_time_label {
+                xalign: 0;
 
                 styles [
-                  "comment-text-fade",
+                  "caption",
+                  "dim-label",
                 ]
               }
             }
 
-            Adw.Bin comment_gif_slot {
-              visible: false;
-              halign: start;
-              valign: start;
-            }
-
-            Adw.Bin comment_edit_slot {
-              visible: false;
-            }
-
-            Adw.Bin comment_delete_confirm_slot {
-              visible: false;
-              margin-top: 4;
-            }
-
-            Gtk.Label comment_action_error_label {
-              visible: false;
-              wrap: true;
-              xalign: 0;
-
-              styles [
-                "caption",
-                "error",
-              ]
-            }
-
-            Gtk.Box comment_inline_actions_box {
+            Gtk.Box {
               orientation: horizontal;
-              spacing: 8;
-              margin-top: 2;
-              visible: false;
+              spacing: 4;
+              valign: center;
+              halign: end;
 
-              Gtk.Button comment_nested_replies_button {
-                halign: start;
+              Gtk.Button comment_reply_button {
+                valign: center;
                 visible: false;
-                clicked => $OnNestedRepliesButtonClicked();
+                tooltip-text: "Reply to comment";
+                clicked => $OnReplyButtonClicked();
+
                 styles [
                   "flat",
-                  "comment-replies-button",
+                  "square",
                 ]
 
-                Gtk.Box {
-                  orientation: horizontal;
-                  spacing: 6;
-
-                  Gtk.Stack comment_nested_replies_icon_stack {
-                    hhomogeneous: true;
-                    vhomogeneous: true;
-                    valign: center;
-
-                    Gtk.StackPage {
-                      name: "idle";
-
-                      child: Gtk.Image comment_nested_replies_chevron {
-                        icon-name: "pan-down-symbolic";
-                        pixel-size: 14;
-                        accessible-role: presentation;
-                      };
-                    }
-
-                    Gtk.StackPage {
-                      name: "loading";
-
-                      child: Adw.Spinner {
-                        width-request: 14;
-                        height-request: 14;
-                        halign: center;
-                        valign: center;
-                      };
-                    }
-                  }
-
-                  Gtk.Label comment_nested_replies_label {
-                    label: "";
-                  }
+                Gtk.Image {
+                  icon-name: "mail-reply-sender-symbolic";
+                  pixel-size: 16;
+                  accessible-role: presentation;
                 }
               }
 
-              Gtk.Button comment_load_more_replies_button {
-                halign: start;
+              Gtk.Button comment_translate_button {
+                valign: center;
                 visible: false;
-                clicked => $OnLoadMoreRepliesButtonClicked();
+                tooltip-text: "Translate comment";
+                clicked => $OnTranslateButtonClicked();
+
                 styles [
                   "flat",
-                  "comment-replies-button",
+                  "square",
                 ]
 
-                child: Gtk.Stack comment_load_more_replies_stack {
+                child: Gtk.Stack comment_translate_stack {
                   hhomogeneous: true;
                   vhomogeneous: true;
 
                   Gtk.StackPage {
                     name: "idle";
 
-                    child: Gtk.Label comment_load_more_replies_label {
-                      label: "Load more replies";
+                    child: Gtk.Image comment_translate_icon {
+                      resource: "/giral/SilverScreen/Assets/translate-symbolic.svg";
+                      pixel-size: 16;
+                      accessible-role: presentation;
                     };
                   }
 
@@ -373,13 +212,162 @@ Gtk.Box CommentRowView {
                   }
                 };
               }
-            }
 
-            Gtk.Revealer comment_reply_revealer {
-              reveal-child: false;
-              transition-type: slide_down;
-              transition-duration: 200;
+              Gtk.Button comment_like_button {
+                valign: center;
+                clicked => $OnLikeButtonClicked();
+                tooltip-text: "Like comment";
+
+                styles [
+                  "flat",
+                  "comment-like-button",
+                ]
+
+                Gtk.Box {
+                  orientation: horizontal;
+                  spacing: 6;
+
+                  Gtk.Image comment_like_icon {
+                    resource: "/giral/SilverScreen/Assets/like-symbolic.svg";
+                    pixel-size: 16;
+                    accessible-role: presentation;
+                  }
+
+                  Gtk.Label comment_header_likes_label {
+                    xalign: 0;
+
+                    styles [
+                      "caption",
+                      "dim-label",
+                    ]
+                  }
+                }
+              }
+
+              Adw.Bin comment_more_slot {
+                valign: center;
+                visible: false;
+              }
             }
+          }
+
+          Gtk.Overlay comment_body_overlay {
+            hexpand: true;
+
+            child: Gtk.ScrolledWindow comment_text_clip {
+              hexpand: true;
+              hscrollbar-policy: never;
+              vscrollbar-policy: never;
+              propagate-natural-height: true;
+
+              child: Gtk.Label comment_text_label {
+                xalign: 0;
+                yalign: 0;
+                wrap: true;
+                wrap-mode: word_char;
+                selectable: true;
+                use-markup: true;
+                activate-link => $OnCommentTextActivateLink();
+              };
+            };
+
+            [overlay]
+            Gtk.Box comment_text_fade {
+              hexpand: true;
+              valign: end;
+              height-request: 44;
+              can-target: false;
+              visible: false;
+
+              styles [
+                "comment-text-fade",
+              ]
+            }
+          }
+
+          Adw.Bin comment_gif_slot {
+            visible: false;
+            halign: start;
+            valign: start;
+          }
+
+          Adw.Bin comment_edit_slot {
+            visible: false;
+          }
+
+          Adw.Bin comment_delete_confirm_slot {
+            visible: false;
+            margin-top: 4;
+          }
+
+          Gtk.Label comment_action_error_label {
+            visible: false;
+            wrap: true;
+            xalign: 0;
+
+            styles [
+              "caption",
+              "error",
+            ]
+          }
+
+          Gtk.Box comment_inline_actions_box {
+            orientation: horizontal;
+            spacing: 8;
+            margin-top: 2;
+            visible: false;
+
+            Gtk.Button comment_nested_replies_button {
+              halign: start;
+              visible: false;
+              clicked => $OnNestedRepliesButtonClicked();
+              styles [
+                "flat",
+                "comment-replies-button",
+              ]
+
+              Gtk.Box {
+                orientation: horizontal;
+                spacing: 6;
+
+                Gtk.Stack comment_nested_replies_icon_stack {
+                  hhomogeneous: true;
+                  vhomogeneous: true;
+                  valign: center;
+
+                  Gtk.StackPage {
+                    name: "idle";
+
+                    child: Gtk.Image comment_nested_replies_chevron {
+                      icon-name: "pan-down-symbolic";
+                      pixel-size: 14;
+                      accessible-role: presentation;
+                    };
+                  }
+
+                  Gtk.StackPage {
+                    name: "loading";
+
+                    child: Adw.Spinner {
+                      width-request: 14;
+                      height-request: 14;
+                      halign: center;
+                      valign: center;
+                    };
+                  }
+                }
+
+              Gtk.Label comment_nested_replies_label {
+                label: "";
+              }
+            }
+          }
+        }
+
+          Gtk.Revealer comment_reply_revealer {
+            reveal-child: false;
+            transition-type: slide_down;
+            transition-duration: 200;
           }
         }
       };
@@ -477,6 +465,54 @@ Gtk.Box CommentRowView {
           }
         }
       }
+
+      Gtk.Button comment_load_more_replies_button {
+        hexpand: true;
+        visible: false;
+        clicked => $OnLoadMoreRepliesButtonClicked();
+        styles [
+          "flat",
+          "comment-replies-footer",
+        ]
+
+        Gtk.Box {
+          orientation: horizontal;
+          spacing: 6;
+          halign: center;
+
+          Gtk.Stack comment_load_more_replies_stack {
+            hhomogeneous: true;
+            vhomogeneous: true;
+            valign: center;
+
+            Gtk.StackPage {
+              name: "idle";
+
+              child: Gtk.Image {
+                icon-name: "pan-down-symbolic";
+                pixel-size: 14;
+                accessible-role: presentation;
+              };
+            }
+
+            Gtk.StackPage {
+              name: "loading";
+
+              child: Adw.Spinner {
+                width-request: 14;
+                height-request: 14;
+                halign: center;
+                valign: center;
+              };
+            }
+          }
+
+          Gtk.Label comment_load_more_replies_label {
+            label: "Load more replies";
+          }
+        }
+      }
     }
+  };
   }
 }

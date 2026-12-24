@@ -405,15 +405,27 @@ public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientPr
                     .FirstOrDefault(item => string.Equals(item.Id, commentId, StringComparison.Ordinal))
                     ?.ParentId;
 
+                var toRemove = new HashSet<string>(StringComparer.Ordinal) { commentId };
+                var expanded = true;
+                while (expanded)
+                {
+                    expanded = false;
+                    foreach (var item in _loadedComments)
+                    {
+                        if (item.ParentId is not null && toRemove.Contains(item.ParentId) && toRemove.Add(item.Id))
+                            expanded = true;
+                    }
+                }
+
                 for (var i = _loadedComments.Count - 1; i >= 0; i--)
                 {
                     var item = _loadedComments[i];
-                    if (!string.Equals(item.Id, commentId, StringComparison.Ordinal) &&
-                        !string.Equals(item.ParentId, commentId, StringComparison.Ordinal))
+                    if (!toRemove.Contains(item.Id))
                         continue;
 
                     _loadedCommentIds.Remove(item.Id);
                     _apiComments.Remove(item.Id);
+                    _replyContinuationsByParentId.Remove(item.Id);
                     _loadedComments.RemoveAt(i);
                 }
 
@@ -472,13 +484,9 @@ public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientPr
                 foreach (var thread in page.Items)
                 {
                     var parentId = thread.TopLevelComment.Id.Value;
-                    var replyCount = Math.Max(thread.ReplyCount ?? thread.Replies.Count, thread.Replies.Count);
-                    var hasMoreReplies = thread.NextReplies is not null;
-                    AddComment(thread.TopLevelComment, null, replyCount, hasMoreReplies);
+                    AddCommentTree(thread.TopLevelComment, null, thread.ReplyCount, thread.NextReplies);
                     foreach (var reply in thread.Replies)
-                        AddComment(reply, parentId);
-                    if (thread.NextReplies is not null)
-                        _replyContinuationsByParentId[parentId] = thread.NextReplies;
+                        AddCommentTree(reply, parentId);
                 }
 
                 _threadContinuation = page.Next;
@@ -522,7 +530,7 @@ public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientPr
             lock (_gate)
             {
                 foreach (var reply in page.Items)
-                    AddComment(reply, parentId);
+                    AddCommentTree(reply, parentId);
 
                 if (page.Next is not null)
                     _replyContinuationsByParentId[parentId] = page.Next;
@@ -583,6 +591,25 @@ public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientPr
             _loadedCommentIds.Clear();
             _apiComments.Clear();
         }
+    }
+
+    private void AddCommentTree(
+        Comment comment,
+        string? parentId,
+        int? explicitReplyCount = null,
+        CommentRepliesContinuation? explicitNextReplies = null)
+    {
+        var nextReplies = explicitNextReplies ?? comment.NextReplies;
+        var replyCount = Math.Max(
+            explicitReplyCount ?? comment.ReplyCount ?? comment.Replies.Count,
+            comment.Replies.Count);
+        var hasMoreReplies = nextReplies is not null;
+        AddComment(comment, parentId, replyCount, hasMoreReplies);
+        if (nextReplies is not null)
+            _replyContinuationsByParentId[comment.Id.Value] = nextReplies;
+
+        foreach (var nestedReply in comment.Replies)
+            AddCommentTree(nestedReply, comment.Id.Value);
     }
 
     private void AddComment(Comment comment, string? parentId, int replyCount = 0, bool hasMoreReplies = false)

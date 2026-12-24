@@ -375,6 +375,172 @@ public sealed class CommentsViewModelTests
         Assert.Equal(2, nestedRow.Depth);
         Assert.True(nestedRow.IsLastSibling);
         Assert.Equal([true], nestedRow.AncestorHasMoreSiblings);
+        Assert.Equal(["root", "reply1"], nestedRow.AncestorCommentIds);
+        Assert.Equal("reply1", nestedRow.ReplyToAuthorName);
+    }
+
+    [Fact]
+    public async Task CollapseReplies_CollapsesTargetSubtreeWithoutAffectingAncestors()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+
+        var request = Assert.Single(service.Requests);
+        var root = Comment("root");
+        var reply1 = Comment("reply1", "root");
+        var nested = Comment("nested", "reply1");
+        request.Completion.SetResult(new YouTubeCommentsResult([root, reply1, nested], true, "Comments loaded."));
+
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+        viewModel.ToggleReplies("root");
+        viewModel.ToggleReplies("reply1");
+        Assert.Equal(["root", "reply1", "nested"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+
+        viewModel.CollapseReplies("reply1");
+        Assert.Equal(["root", "reply1"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+        Assert.True(viewModel.State.VisibleComments[0].RepliesExpanded);
+        Assert.False(viewModel.State.VisibleComments[1].RepliesExpanded);
+
+        viewModel.CollapseReplies("root");
+        Assert.Equal(["root"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+        Assert.False(viewModel.State.VisibleComments[0].RepliesExpanded);
+    }
+
+    [Fact]
+    public async Task LoadMoreReplies_ComputesRemainingReplyCountAcrossBatches()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+
+        var root = new YouTubeComment("root", "Root", "Top", "1d ago", 10, null, 95, true);
+        Assert.Single(service.Requests).Completion.SetResult(new YouTubeCommentsResult([root], true, "Loaded"));
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+
+        viewModel.ToggleReplies("root");
+        var firstBatch = Enumerable.Range(1, 20).Select(i => Comment($"r{i}", "root")).ToList();
+        Assert.Single(service.ReplyRequests).Completion.SetResult(
+            new YouTubeCommentsResult([root, .. firstBatch], true, "Replies loaded."));
+
+        await WaitForStateAsync(viewModel, state => state.VisibleComments.Count == 21);
+        var lastFirstBatch = viewModel.State.VisibleComments[^1];
+        Assert.Equal("root", lastFirstBatch.LoadMoreRepliesParentId);
+        Assert.Equal(75, lastFirstBatch.LoadMoreRepliesRemainingCount);
+
+        var secondLoad = viewModel.LoadMoreRepliesAsync("root");
+        var secondBatch = Enumerable.Range(21, 20).Select(i => Comment($"r{i}", "root")).ToList();
+        service.ReplyRequests[1].Completion.SetResult(
+            new YouTubeCommentsResult([root, .. firstBatch, .. secondBatch], true, "Replies loaded."));
+        await secondLoad;
+
+        Assert.Equal(41, viewModel.State.VisibleComments.Count);
+        Assert.Equal(55, viewModel.State.VisibleComments[^1].LoadMoreRepliesRemainingCount);
+    }
+
+    [Fact]
+    public async Task ToggleReplies_WhenInitialReplyLoadFails_ResetsExpandedStateForRetry()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+
+        var root = new YouTubeComment("root", "Root", "Top", "1d ago", 10, null, 5, true);
+        Assert.Single(service.Requests).Completion.SetResult(new YouTubeCommentsResult([root], true, "Loaded"));
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+
+        viewModel.ToggleReplies("root");
+        Assert.Single(service.ReplyRequests).Completion.SetResult(
+            new YouTubeCommentsResult([], false, "Could not load replies."));
+
+        await WaitForStateAsync(viewModel, state => !state.VisibleComments[0].IsLoadingReplies);
+        Assert.False(viewModel.State.VisibleComments[0].RepliesExpanded);
+    }
+
+    [Fact]
+    public async Task FlatRepliesWithLeadingMentions_ReconstructNestedReplyThreads()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+
+        var root = new YouTubeComment("root", "@Sizukun1", "Top comment", "3y ago", 1200, null, 10, true);
+        Assert.Single(service.Requests).Completion.SetResult(new YouTubeCommentsResult([root], true, "Loaded"));
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+
+        viewModel.ToggleReplies("root");
+        var flatReplies = new[]
+        {
+            new YouTubeComment("r1", "@kolvis6626", "opportunity", "3y ago", 127, "root"),
+            new YouTubeComment("r2", "@triadwarfare", "OP may complain", "3y ago", 1, "root"),
+            new YouTubeComment("r3", "@GCY-q9b", "\u200b\u00a0@triadwarfare\u00a0of course", "3y ago", 57, "root"),
+            new YouTubeComment("r4", "@greeber18", "@kolvis6626 business motto", "3y ago", 8, "root"),
+            new YouTubeComment("r5", "@Muhluri", "@triadwarfare yeah thats fine", "3y ago", 0, "root"),
+            new YouTubeComment("r6", "@krise99391", "overestimated meme items", "3y ago", 5, "root"),
+            new YouTubeComment("r7", "@Bakashi", "@GCY-q9b They would definitely", "3y ago", 6, "root")
+        };
+        Assert.Single(service.ReplyRequests).Completion.SetResult(
+            new YouTubeCommentsResult([root, .. flatReplies], true, "Replies loaded."));
+
+        await WaitForStateAsync(viewModel, state => state.VisibleComments.Count == 8);
+
+        Assert.Equal(["root", "r1", "r4", "r2", "r3", "r7", "r5", "r6"],
+            viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+        Assert.Equal([0, 1, 2, 1, 2, 3, 2, 1],
+            viewModel.State.VisibleComments.Select(r => r.Depth));
+
+        var bakashi = viewModel.State.VisibleComments[5];
+        Assert.Equal(["root", "r2", "r3"], bakashi.AncestorCommentIds);
+        Assert.Equal("@GCY-q9b", bakashi.ReplyToAuthorName);
+
+        // Remaining count accounts for all 7 loaded replies across all depths (10 - 7 = 3)
+        var lastVisible = viewModel.State.VisibleComments[^1];
+        Assert.Equal("root", lastVisible.LoadMoreRepliesParentId);
+        Assert.Equal(3, lastVisible.LoadMoreRepliesRemainingCount);
+
+        // Collapsing @triadwarfare hides r3, r7, r5 and keeps its direct reply count (2)
+        viewModel.CollapseReplies("r2");
+        Assert.Equal(["root", "r1", "r4", "r2", "r6"],
+            viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+        Assert.Equal(2, viewModel.State.VisibleComments[3].ReplyCount);
+    }
+
+    [Fact]
+    public async Task BeginCollapseReplies_MarksOnlyTargetDescendantsCollapsingThenRemovesThem()
+    {
+        var service = new ControlledCommentService();
+        using var viewModel = new CommentsViewModel(service);
+        viewModel.SetVideo("aaaaaaaaaaa");
+
+        var root = Comment("root");
+        var reply1 = Comment("reply1", "root");
+        var nested = Comment("nested", "reply1");
+        var reply2 = Comment("reply2", "root");
+        Assert.Single(service.Requests).Completion.SetResult(
+            new YouTubeCommentsResult([root, reply1, nested, reply2], true, "Loaded"));
+        await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
+
+        viewModel.ToggleReplies("root");
+        viewModel.ToggleReplies("reply1");
+        Assert.Equal(["root", "reply1", "nested", "reply2"],
+            viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+
+        // Child collapse marks only nested as IsCollapsing, then removes it
+        viewModel.BeginCollapseReplies("reply1", animationDurationMs: 25);
+        Assert.Equal([false, false, true, false],
+            viewModel.State.VisibleComments.Select(r => r.IsCollapsing));
+
+        await WaitForStateAsync(viewModel, state => state.VisibleComments.Count == 3);
+        Assert.Equal(["root", "reply1", "reply2"],
+            viewModel.State.VisibleComments.Select(r => r.Comment.Id));
+
+        // Parent collapse marks reply1 and reply2 as IsCollapsing, then removes them
+        viewModel.BeginCollapseReplies("root", animationDurationMs: 25);
+        Assert.Equal([false, true, true],
+            viewModel.State.VisibleComments.Select(r => r.IsCollapsing));
+
+        await WaitForStateAsync(viewModel, state => state.VisibleComments.Count == 1);
+        Assert.Equal(["root"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
     }
 
     private static YouTubeComment Comment(string id, string? parentId = null)

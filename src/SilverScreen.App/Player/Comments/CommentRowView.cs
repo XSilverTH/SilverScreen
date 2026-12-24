@@ -26,26 +26,32 @@ public sealed partial class CommentRowView(
     : View<Box, CommentRowState>
 {
     private const int AvatarSize = 32;
+    private const int TopLevelAvatarSize = 28;
+    private const int ReplyAvatarSize = 22;
     private const int MaxGifWidth = 240;
     private const int MaxGifHeight = 160;
-    private const int FirstLevelIndent = 56;
-    private const int IndentPerDepth = 24;
-    private const int MaxVisualDepth = 4;
+    private const int RailLeadingMargin = 4;
+    private const int RailWidth = 12;
+    private const int MaxVisualDepth = 3;
     private const double CollapsedVisibleLines = 5.75;
     private const double LongCommentThresholdLines = 6.5;
     private const uint ExpandAnimationDurationMs = 220;
+    private const uint RowTransitionDurationMs = 180;
     private static readonly ILogger Logger = Log.ForContext<CommentRowView>();
 
     private CancellationTokenSource? _avatarCts;
     private bool _avatarLoaded;
     private Texture? _avatarTexture;
 
+    private IReadOnlyList<string> _boundAncestorCommentIds = [];
     private IReadOnlyList<bool> _boundAncestorHasMoreSiblings = [];
     private string? _boundAvatarUrl;
     private int _boundDepth;
     private string? _boundGifUrl;
+    private bool _boundIsCollapsing;
     private bool _boundIsEditing;
     private bool _boundIsFirstSibling = true;
+    private bool _boundIsLastInThread = true;
     private bool _boundIsLastSibling = true;
     private bool _boundIsPostingReply;
     private bool _boundIsReplying;
@@ -64,7 +70,9 @@ public sealed partial class CommentRowView(
     private bool _isHovered;
     private bool _isLongComment;
     private string? _lastBoundCommentId;
+    private string? _localHoveredRailTargetId;
     private MoreMenuControls? _moreMenuControls;
+    private bool _pendingEnterReveal;
     private bool _pendingOverlaySync;
     private string? _pendingResetCommentId;
     private ReplyControls? _replyControls;
@@ -88,6 +96,23 @@ public sealed partial class CommentRowView(
             Lifetime.OnRetire(() => textVadj.OnChanged -= onChanged);
         }
 
+        var railMotion = EventControllerMotion.New();
+        SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onRailEnter = (_, args) =>
+            UpdateHoveredRail(args.X);
+        SignalHandler<EventControllerMotion, EventControllerMotion.MotionSignalArgs> onRailMotion = (_, args) =>
+            UpdateHoveredRail(args.X);
+        SignalHandler<EventControllerMotion> onRailLeave = (_, _) => ClearHoveredRail();
+        railMotion.OnEnter += onRailEnter;
+        railMotion.OnMotion += onRailMotion;
+        railMotion.OnLeave += onRailLeave;
+        CommentTreeGutter.AddController(railMotion);
+
+        var railClick = GestureClick.New();
+        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onRailClick = (_, args) =>
+            OnRailClicked(args.X);
+        railClick.OnReleased += onRailClick;
+        CommentTreeGutter.AddController(railClick);
+
         var cardMotion = EventControllerMotion.New();
         cardMotion.SetPropagationPhase(PropagationPhase.Capture);
         SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onEnter = (_, _) =>
@@ -99,9 +124,16 @@ public sealed partial class CommentRowView(
 
         Lifetime.OnRetire(() =>
         {
+            ClearHoveredRail();
             rowContext.UnregisterRow(this);
             FlushUnbindReset();
             CancelExpandAnimation();
+            railMotion.OnEnter -= onRailEnter;
+            railMotion.OnMotion -= onRailMotion;
+            railMotion.OnLeave -= onRailLeave;
+            CommentTreeGutter.RemoveController(railMotion);
+            railClick.OnReleased -= onRailClick;
+            CommentTreeGutter.RemoveController(railClick);
             cardMotion.OnEnter -= onEnter;
             cardMotion.OnLeave -= onLeave;
             CommentCard.RemoveController(cardMotion);
@@ -134,6 +166,12 @@ public sealed partial class CommentRowView(
         {
             if (_boundIsReplying)
                 ApplyReplyAvatar(texture);
+        });
+
+        Bindings.Observe(rowContext, static ctx => ctx.HoveredCollapseTargetId, _ =>
+        {
+            if (_boundDepth > 0)
+                CommentTreeGutter.QueueDraw();
         });
 
         if (account is not null)
@@ -179,18 +217,28 @@ public sealed partial class CommentRowView(
         _boundDepth = Math.Max(0, rowState.Depth);
         _boundIsFirstSibling = rowState.IsFirstSibling;
         _boundIsLastSibling = rowState.IsLastSibling;
+        _boundIsLastInThread = rowState.IsLastInThread;
         _boundThreadRootCommentId = rowState.ThreadRootCommentId;
         _boundAncestorHasMoreSiblings = rowState.AncestorHasMoreSiblings ?? [];
+        _boundAncestorCommentIds = rowState.AncestorCommentIds ?? [];
 
         var isTopLevel = _boundDepth == 0;
+        var avatarSize = isTopLevel ? TopLevelAvatarSize : ReplyAvatarSize;
+        CommentAvatarStack.SetSizeRequest(avatarSize, avatarSize);
+        CommentAvatarPicture.SetSize(avatarSize);
+
+        var showReplyTo = _boundDepth > MaxVisualDepth && !string.IsNullOrWhiteSpace(rowState.ReplyToAuthorName);
+        CommentReplyToLabel.SetVisible(showReplyTo);
+        CommentReplyToLabel.SetText(showReplyTo ? $"↳ {rowState.ReplyToAuthorName}" : string.Empty);
+
         var effectiveDepth = Math.Min(_boundDepth, MaxVisualDepth);
         CommentTreeGutter.SetVisible(effectiveDepth > 0);
-        CommentContentBox.SetMarginStart(effectiveDepth > 0 ? 0 : 12);
-        CommentContentBox.SetMarginTop(effectiveDepth > 0 ? 10 : 12);
-        CommentContentBox.SetMarginBottom(effectiveDepth > 0 ? 10 : 12);
+        CommentContentBox.SetMarginStart(effectiveDepth > 0 ? 6 : 12);
+        CommentContentBox.SetMarginTop(effectiveDepth > 0 ? 8 : 12);
+        CommentContentBox.SetMarginBottom(effectiveDepth > 0 ? 8 : 12);
         if (effectiveDepth > 0)
         {
-            var gutterWidth = FirstLevelIndent + (effectiveDepth - 1) * IndentPerDepth;
+            var gutterWidth = RailLeadingMargin + effectiveDepth * RailWidth;
             CommentTreeGutter.SetContentWidth(gutterWidth);
             CommentTreeGutter.QueueDraw();
         }
@@ -228,24 +276,28 @@ public sealed partial class CommentRowView(
         CommentLoadMoreRepliesButton.SetVisible(showLoadMore);
         CommentLoadMoreRepliesButton.SetSensitive(!rowState.IsLoadingMoreReplies);
         CommentLoadMoreRepliesStack.VisibleChildName = rowState.IsLoadingMoreReplies ? "loading" : "idle";
+        if (showLoadMore)
+            CommentLoadMoreRepliesLabel.SetText(rowState.LoadMoreRepliesRemainingCount > 0
+                ? $"Load more replies ({rowState.LoadMoreRepliesRemainingCount:N0} remaining)"
+                : "Load more replies");
 
-        var showNestedToggle = !isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies);
+        var showNestedToggle = !isTopLevel &&
+                               (rowState.ReplyCount > 0 || rowState.HasMoreReplies) &&
+                               (!rowState.RepliesExpanded || rowState.IsLoadingReplies);
         var showFooterBar =
-            (isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread) ||
-            (!isTopLevel && rowState.IsLastInThread);
+            isTopLevel &&
+            (rowState.ReplyCount > 0 || rowState.HasMoreReplies) &&
+            rowState.IsLastInThread;
         CommentRepliesButton.SetVisible(showFooterBar);
         var footerLoading = isTopLevel && rowState.IsLoadingReplies;
         CommentRepliesButton.SetSensitive(!footerLoading);
         CommentRepliesIconStack.VisibleChildName = footerLoading ? "loading" : "idle";
         if (showFooterBar)
         {
-            var isExpandedBar = !isTopLevel || rowState.RepliesExpanded;
-            CommentRepliesChevron.SetFromIconName(isExpandedBar ? "pan-up-symbolic" : "pan-down-symbolic");
-            CommentRepliesLabel.SetText(isExpandedBar
-                ? "Hide replies"
-                : rowState.ReplyCount > 0
-                    ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
-                    : "Show replies");
+            CommentRepliesChevron.SetFromIconName("pan-down-symbolic");
+            CommentRepliesLabel.SetText(rowState.ReplyCount > 0
+                ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
+                : "Show replies");
         }
         else
         {
@@ -259,21 +311,48 @@ public sealed partial class CommentRowView(
         CommentNestedRepliesIconStack.VisibleChildName = rowState.IsLoadingReplies ? "loading" : "idle";
         if (showNestedToggle)
         {
-            CommentNestedRepliesChevron.SetFromIconName(rowState.RepliesExpanded
-                ? "pan-up-symbolic"
-                : "pan-down-symbolic");
-            CommentNestedRepliesLabel.SetText(rowState.RepliesExpanded
-                ? "Hide replies"
-                : rowState.ReplyCount > 0
-                    ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
-                    : "Show replies");
+            CommentNestedRepliesChevron.SetFromIconName("pan-down-symbolic");
+            CommentNestedRepliesLabel.SetText(rowState.ReplyCount > 0
+                ? $"Show {FormatReplyCount(rowState.ReplyCount)}"
+                : "Show replies");
         }
         else
         {
             CommentNestedRepliesLabel.SetText(string.Empty);
         }
 
-        CommentInlineActionsBox.SetVisible(showNestedToggle || showLoadMore);
+        CommentInlineActionsBox.SetVisible(showNestedToggle);
+
+        _boundIsCollapsing = rowState.IsCollapsing;
+        if (rowState.IsCollapsing)
+        {
+            _pendingEnterReveal = false;
+            CommentRowRevealer.SetTransitionDuration(RowTransitionDurationMs);
+            CommentRowRevealer.SetRevealChild(false);
+        }
+        else if (!sameId && rowContext.ConsumePendingEnter(comment.Id))
+        {
+            _pendingEnterReveal = true;
+            CommentRowRevealer.SetTransitionDuration(0);
+            CommentRowRevealer.SetRevealChild(false);
+            var enterCommentId = comment.Id;
+            ViewAsync.Idle(() =>
+            {
+                if (IsRetired || !_pendingEnterReveal || _boundIsCollapsing ||
+                    !string.Equals(BoundCommentId, enterCommentId, StringComparison.Ordinal))
+                    return;
+
+                _pendingEnterReveal = false;
+                CommentRowRevealer.SetTransitionDuration(RowTransitionDurationMs);
+                CommentRowRevealer.SetRevealChild(true);
+            });
+        }
+        else if (!_pendingEnterReveal)
+        {
+            CommentRowRevealer.SetTransitionDuration(0);
+            CommentRowRevealer.SetRevealChild(true);
+            CommentRowRevealer.SetTransitionDuration(RowTransitionDurationMs);
+        }
 
         UpdateReplyControls(
             sameId,
@@ -330,6 +409,11 @@ public sealed partial class CommentRowView(
         _boundLoadMoreRepliesParentId = null;
         _boundThreadRootCommentId = null;
         _boundDepth = 0;
+        _boundIsCollapsing = false;
+        _pendingEnterReveal = false;
+        CommentRowRevealer.SetTransitionDuration(0);
+        CommentRowRevealer.SetRevealChild(true);
+        CommentRowRevealer.SetTransitionDuration(RowTransitionDurationMs);
         _boundIsEditing = false;
         _boundIsPostingReply = false;
         _boundIsReplying = false;
@@ -348,13 +432,20 @@ public sealed partial class CommentRowView(
         CommentExpandRevealer.RemoveCssClass("revealed");
         CommentExpandRevealer.SetCanTarget(false);
         CommentBodyOverlay.SetVisible(true);
+        ClearHoveredRail();
         _boundIsFirstSibling = true;
         _boundIsLastSibling = true;
+        _boundIsLastInThread = true;
         _boundAncestorHasMoreSiblings = [];
+        _boundAncestorCommentIds = [];
         CommentCard.RemoveCssClass("comment-row-top");
         CommentCard.RemoveCssClass("comment-row-middle");
         CommentCard.RemoveCssClass("comment-row-bottom");
         CommentTreeGutter.SetVisible(false);
+        CommentAvatarStack.SetSizeRequest(TopLevelAvatarSize, TopLevelAvatarSize);
+        CommentAvatarPicture.SetSize(TopLevelAvatarSize);
+        CommentReplyToLabel.SetVisible(false);
+        CommentReplyToLabel.SetText(string.Empty);
         CommentContentBox.SetMarginStart(12);
         CommentContentBox.SetMarginTop(12);
         CommentContentBox.SetMarginBottom(12);
@@ -986,65 +1077,113 @@ public sealed partial class CommentRowView(
         }
     }
 
+    private string? ResolveRailTargetId(int visualColumn)
+    {
+        if (_boundAncestorCommentIds.Count == 0 || visualColumn < 0)
+            return null;
+
+        if (_boundAncestorCommentIds.Count <= MaxVisualDepth)
+            return visualColumn < _boundAncestorCommentIds.Count ? _boundAncestorCommentIds[visualColumn] : null;
+
+        if (visualColumn >= MaxVisualDepth - 1)
+            return _boundAncestorCommentIds[^1];
+
+        return _boundAncestorCommentIds[visualColumn];
+    }
+
+    private string? ResolveRailTargetIdAtX(double x)
+    {
+        var effectiveDepth = Math.Min(_boundDepth, MaxVisualDepth);
+        if (effectiveDepth <= 0)
+            return null;
+
+        var col = (int)Math.Floor((x - RailLeadingMargin) / RailWidth);
+        col = Math.Clamp(col, 0, effectiveDepth - 1);
+        return ResolveRailTargetId(col);
+    }
+
+    private void UpdateHoveredRail(double x)
+    {
+        if (IsRetired)
+            return;
+
+        var targetId = ResolveRailTargetIdAtX(x);
+        if (string.Equals(_localHoveredRailTargetId, targetId, StringComparison.Ordinal))
+            return;
+
+        _localHoveredRailTargetId = targetId;
+        rowContext.HoveredCollapseTargetId = targetId;
+    }
+
+    private void ClearHoveredRail()
+    {
+        var previous = _localHoveredRailTargetId;
+        _localHoveredRailTargetId = null;
+        if (previous is not null &&
+            string.Equals(rowContext.HoveredCollapseTargetId, previous, StringComparison.Ordinal))
+            rowContext.HoveredCollapseTargetId = null;
+    }
+
+    private void OnRailClicked(double x)
+    {
+        if (IsRetired)
+            return;
+
+        var targetId = ResolveRailTargetIdAtX(x);
+        if (string.IsNullOrEmpty(targetId))
+            return;
+
+        ClearHoveredRail();
+        rowContext.HoveredCollapseTargetId = null;
+        viewModel.BeginCollapseReplies(targetId);
+    }
+
     private void DrawTreeLines(DrawingArea area, Context cr, int width, int height)
     {
         var effectiveDepth = Math.Min(_boundDepth, MaxVisualDepth);
         if (width <= 0 || height <= 0 || effectiveDepth <= 0)
             return;
 
-        double alpha;
-        if (area.GetStyleContext().LookupColor("window_fg_color", out var fg))
-        {
-            cr.SetSourceRgb(fg.Red, fg.Green, fg.Blue);
-            alpha = 0.22;
-        }
-        else
-        {
-            cr.SetSourceRgb(0.5, 0.5, 0.5);
-            alpha = 0.35;
-        }
+        var styleContext = area.GetStyleContext();
+        var hasFg = styleContext.LookupColor("window_fg_color", out var fg);
+        var hasAccent = styleContext.LookupColor("accent_color", out var accent);
+        var hoveredTargetId = rowContext.HoveredCollapseTargetId;
 
-        cr.PushGroup();
-        cr.LineWidth = 1.5;
         cr.LineCap = LineCap.Round;
-        cr.LineJoin = LineJoin.Round;
 
-        var ancestorLimit = Math.Min(_boundAncestorHasMoreSiblings.Count, effectiveDepth - 1);
-        for (var level = 0; level < ancestorLimit; level++)
+        for (var col = 0; col < effectiveDepth; col++)
         {
-            if (!_boundAncestorHasMoreSiblings[level])
-                continue;
+            var targetId = ResolveRailTargetId(col);
+            var isHovered = !string.IsNullOrEmpty(hoveredTargetId) &&
+                            string.Equals(hoveredTargetId, targetId, StringComparison.Ordinal);
 
-            var ancestorX = level == 0
-                ? 28.0
-                : FirstLevelIndent + (level - 1) * IndentPerDepth + IndentPerDepth / 2.0;
-            cr.MoveTo(ancestorX, 0);
-            cr.LineTo(ancestorX, height);
+            if (isHovered)
+            {
+                if (hasAccent)
+                    cr.SetSourceRgba(accent.Red, accent.Green, accent.Blue, 0.85);
+                else if (hasFg)
+                    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.55);
+                else
+                    cr.SetSourceRgba(0.3, 0.6, 1.0, 0.85);
+                cr.LineWidth = 2.5;
+            }
+            else
+            {
+                if (hasFg)
+                    cr.SetSourceRgba(fg.Red, fg.Green, fg.Blue, 0.16);
+                else
+                    cr.SetSourceRgba(0.5, 0.5, 0.5, 0.25);
+                cr.LineWidth = 2.0;
+            }
+
+            var x = RailLeadingMargin + col * RailWidth + RailWidth / 2.0;
+            var yStart = col == 0 && _boundDepth == 1 && _boundIsFirstSibling ? 4.0 : 0.0;
+            var yEnd = _boundIsLastInThread ? Math.Max(yStart, height - 6.0) : height;
+
+            cr.MoveTo(x, yStart);
+            cr.LineTo(x, yEnd);
             cr.Stroke();
         }
-
-        var parentX = effectiveDepth == 1
-            ? 28.0
-            : FirstLevelIndent + (effectiveDepth - 2) * IndentPerDepth + IndentPerDepth / 2.0;
-        var startY = effectiveDepth == 1 && _boundIsFirstSibling ? 8.0 : 0.0;
-        var branchY = Math.Min(26.0, height / 2.0);
-        var radius = Math.Min(10.0, Math.Max(4.0, width - parentX - 6.0));
-
-        cr.MoveTo(parentX, startY);
-        cr.LineTo(parentX, Math.Max(startY, branchY - radius));
-        cr.ArcNegative(parentX + radius, branchY - radius, radius, Math.PI, Math.PI / 2.0);
-        cr.LineTo(Math.Max(parentX + radius, width - 4.0), branchY);
-        cr.Stroke();
-
-        if (!_boundIsLastSibling)
-        {
-            cr.MoveTo(parentX, Math.Max(startY, branchY - radius));
-            cr.LineTo(parentX, height);
-            cr.Stroke();
-        }
-
-        cr.PopGroupToSource();
-        cr.PaintWithAlpha(alpha);
     }
 
     private void OnExpandCollapseButtonClicked()

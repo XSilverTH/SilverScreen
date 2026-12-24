@@ -22,6 +22,7 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
 {
     private readonly HashSet<CommentRowView> _activeRows = [];
     private readonly ConcurrentDictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _pendingEnterIds = new(StringComparer.Ordinal);
     internal double? CachedLineHeight { get; set; }
 
     public Action? ScheduleStickyCollapseUpdate { get; set; }
@@ -35,6 +36,18 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
                 return;
             field = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ComposerAvatarTexture)));
+        }
+    }
+
+    public string? HoveredCollapseTargetId
+    {
+        get;
+        internal set
+        {
+            if (string.Equals(field, value, StringComparison.Ordinal))
+                return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoveredCollapseTargetId)));
         }
     }
 
@@ -74,9 +87,25 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
         }
     }
 
+    internal void MarkPendingEnter(string commentId)
+    {
+        _pendingEnterIds.Add(commentId);
+    }
+
+    internal bool ConsumePendingEnter(string commentId)
+    {
+        return _pendingEnterIds.Remove(commentId);
+    }
+
+    internal void ClearPendingEnters()
+    {
+        _pendingEnterIds.Clear();
+    }
+
     internal void ClearMarkupCache()
     {
         _markupCache.Clear();
+        _pendingEnterIds.Clear();
     }
 }
 
@@ -235,6 +264,7 @@ public sealed partial class CommentsView(
         if (IsRetired || !_isSidebarVisible)
             return;
 
+        rowContext.ClearPendingEnters();
         ScheduleStickyCollapseUpdate();
 
         var prefetchDistance = Math.Max(700.0, sender.PageSize);
@@ -464,8 +494,29 @@ public sealed partial class CommentsView(
         if (ReferenceEquals(_lastVisibleComments, _state.VisibleComments))
             return;
 
-        _lastVisibleComments = _state.VisibleComments;
-        _commentsModel?.SetItems(_state.VisibleComments);
+        var previous = _lastVisibleComments;
+        var next = _state.VisibleComments;
+        rowContext.ClearPendingEnters();
+
+        if (previous is { Count: > 0 } && next.Count > 0)
+        {
+            var previousIds = new HashSet<string>(previous.Count, StringComparer.Ordinal);
+            foreach (var row in previous)
+                previousIds.Add(row.Comment.Id);
+
+            foreach (var row in next)
+            {
+                if (row.Depth > 0 &&
+                    !row.IsCollapsing &&
+                    !previousIds.Contains(row.Comment.Id) &&
+                    row.AncestorCommentIds is { Count: > 0 } ancestors &&
+                    previousIds.Contains(ancestors[0]))
+                    rowContext.MarkPendingEnter(row.Comment.Id);
+            }
+        }
+
+        _lastVisibleComments = next;
+        _commentsModel?.SetItems(next);
         ScheduleStickyCollapseUpdate();
     }
 
