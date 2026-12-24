@@ -1,0 +1,221 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Revealer NowPlayingPillView {
+  reveal-child: false;
+  transition-type: slide_up;
+  transition-duration: 220;
+  halign: center;
+  valign: end;
+  visible: false;
+  can-target: false;
+
+  child: Gtk.Box pill_frame {
+    orientation: vertical;
+    halign: center;
+    valign: end;
+    margin-bottom: 16;
+    margin-start: 16;
+    margin-end: 16;
+    overflow: hidden;
+
+    styles [
+      "now-playing-pill",
+    ]
+
+    Gtk.Box content_row {
+      orientation: horizontal;
+      spacing: 6;
+      valign: center;
+
+      styles [
+        "now-playing-pill-content",
+      ]
+
+      Gtk.Button return_button {
+        hexpand: true;
+        tooltip-text: "Return to Player";
+        clicked => $OnReturnButtonClicked();
+
+        styles [
+          "flat",
+          "now-playing-pill-info",
+        ]
+
+        child: Gtk.Box {
+          orientation: horizontal;
+          spacing: 10;
+          valign: center;
+
+          Gtk.Overlay thumbnail_overlay {
+            width-request: 48;
+            height-request: 27;
+            valign: center;
+            overflow: hidden;
+
+            styles [
+              "now-playing-pill-thumb",
+            ]
+
+            child: Gtk.Stack thumbnail_stack {
+              transition-type: crossfade;
+              transition-duration: 150;
+
+              Gtk.StackPage {
+                name: "loading";
+
+                child: Adw.Bin {
+                  styles [
+                    "media-skeleton",
+                    "media-skeleton-rounded",
+                  ]
+                };
+              }
+
+              Gtk.StackPage {
+                name: "picture";
+
+                child: Gtk.Picture thumbnail_picture {
+                  content-fit: cover;
+                  width-request: 48;
+                  height-request: 27;
+                  hexpand: true;
+                  vexpand: true;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "fallback";
+
+                child: Gtk.Image {
+                  icon-name: "video-x-generic-symbolic";
+                  halign: center;
+                  valign: center;
+                  accessible-role: presentation;
+
+                  styles [
+                    "media-fallback-icon",
+                  ]
+                };
+              }
+            };
+
+            [overlay]
+            Adw.Bin buffering_scrim {
+              visible: false;
+              halign: fill;
+              valign: fill;
+
+              styles [
+                "now-playing-pill-buffering-scrim",
+              ]
+
+              child: Adw.Spinner buffering_spinner {
+                halign: center;
+                valign: center;
+                width-request: 16;
+                height-request: 16;
+              };
+            }
+          }
+
+          Gtk.Box metadata_box {
+            orientation: vertical;
+            spacing: 0;
+            valign: center;
+            hexpand: true;
+
+            Gtk.Label title_label {
+              label: "";
+              xalign: 0;
+              ellipsize: end;
+              single-line-mode: true;
+              width-chars: 14;
+              max-width-chars: 32;
+
+              styles [
+                "now-playing-pill-title",
+              ]
+            }
+
+            Gtk.Label subtitle_label {
+              label: "";
+              xalign: 0;
+              ellipsize: end;
+              single-line-mode: true;
+              width-chars: 14;
+              max-width-chars: 32;
+
+              styles [
+                "caption",
+                "dim-label",
+                "now-playing-pill-subtitle",
+              ]
+            }
+          }
+        };
+      }
+
+      Gtk.Box controls_box {
+        orientation: horizontal;
+        spacing: 2;
+        valign: center;
+
+        styles [
+          "now-playing-pill-controls",
+        ]
+
+        Gtk.Button toggle_button {
+          icon-name: "media-playback-pause-symbolic";
+          tooltip-text: "Pause";
+          valign: center;
+          clicked => $OnToggleButtonClicked();
+
+          styles [
+            "flat",
+            "circular",
+            "now-playing-pill-btn",
+          ]
+        }
+
+        Gtk.Button next_button {
+          icon-name: "media-skip-forward-symbolic";
+          tooltip-text: "Next Video";
+          valign: center;
+          visible: false;
+          clicked => $OnNextButtonClicked();
+
+          styles [
+            "flat",
+            "circular",
+            "now-playing-pill-btn",
+          ]
+        }
+
+        Gtk.Button close_button {
+          icon-name: "window-close-symbolic";
+          tooltip-text: "Stop Background Playback";
+          valign: center;
+          clicked => $OnCloseButtonClicked();
+
+          styles [
+            "flat",
+            "circular",
+            "now-playing-pill-btn",
+            "now-playing-pill-close",
+          ]
+        }
+      }
+    }
+
+    Gtk.ProgressBar progress_bar {
+      halign: fill;
+      show-text: false;
+      visible: false;
+
+      styles [
+        "now-playing-pill-progress",
+      ]
+    }
+  };
+}

@@ -18,6 +18,7 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
     public bool HasActiveSession => _attached?.HasActiveSession ?? false;
     public bool IsPaused => _attached?.IsPaused ?? true;
     public bool IsEnded => _attached?.IsEnded ?? false;
+    public NowPlayingSnapshot NowPlaying => _attached?.NowPlaying ?? NowPlayingSnapshot.Empty;
 
     public event EventHandler? PlaybackStateChanged
     {
@@ -67,6 +68,16 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
     public Task TogglePauseAsync()
     {
         return _attached is not null ? _attached.TogglePauseAsync() : Task.CompletedTask;
+    }
+
+    public Task NextAsync()
+    {
+        return _attached is not null ? _attached.NextAsync() : Task.CompletedTask;
+    }
+
+    public Task StopAsync()
+    {
+        return _attached is not null ? _attached.StopAsync() : Task.CompletedTask;
     }
 
     internal void Bind(Func<Task<EmbeddedPlayerView?>> ensurePlayer, IUiDispatcher dispatcher)

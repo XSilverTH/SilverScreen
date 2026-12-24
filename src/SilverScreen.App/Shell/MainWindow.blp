@@ -28,9 +28,19 @@ Adw.ApplicationWindow MainWindow {
             [top]
             SilverScreen.ShellHeaderBarView header_bar_host {}
 
-            content: Adw.NavigationView shell_navigation_view {
-              animate-transitions: true;
-              pop-on-escape: false;
+            content: Gtk.Overlay shell_content_overlay {
+              child: Adw.NavigationView shell_navigation_view {
+                animate-transitions: true;
+                pop-on-escape: false;
+              };
+
+              [overlay]
+              SilverScreen.NowPlayingPillView now_playing_pill_host {
+                halign: center;
+                valign: end;
+                visible: false;
+                can-target: false;
+              }
             };
 
             [bottom]

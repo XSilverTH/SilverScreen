@@ -18,6 +18,7 @@ internal sealed class PlaybackModeRoutingService(
     public bool HasMedia => embeddedPlayer.HasMedia;
     public bool IsPaused => embeddedPlayer.IsPaused;
     public bool IsEnded => embeddedPlayer.IsEnded;
+    public NowPlayingSnapshot NowPlaying => embeddedPlayer.NowPlaying;
 
     public Task<string> PlayAsync(PlaybackRequest request)
     {
@@ -38,6 +39,16 @@ internal sealed class PlaybackModeRoutingService(
     public Task TogglePauseAsync()
     {
         return embeddedPlayer.TogglePauseAsync();
+    }
+
+    public Task NextAsync()
+    {
+        return embeddedPlayer.NextAsync();
+    }
+
+    public Task StopAsync()
+    {
+        return embeddedPlayer.StopAsync();
     }
 
     /// <summary>

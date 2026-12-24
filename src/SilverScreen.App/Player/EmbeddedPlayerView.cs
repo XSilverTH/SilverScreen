@@ -25,9 +25,12 @@ internal interface IEmbeddedPlayerPresenter
     bool HasActiveSession { get; }
     bool IsPaused { get; }
     bool IsEnded { get; }
+    NowPlayingSnapshot NowPlaying { get; }
     Task<string> PresentAsync(PlaybackRequest request);
     event EventHandler? PlaybackStateChanged;
     Task TogglePauseAsync();
+    Task NextAsync();
+    Task StopAsync();
 }
 
 /// <summary>
@@ -71,6 +74,28 @@ public sealed partial class EmbeddedPlayerView(
     public bool IsPaused => viewModel.IsPaused;
     public bool IsEnded => viewModel.IsEnded;
 
+    public NowPlayingSnapshot NowPlaying
+    {
+        get
+        {
+            var video = viewModel.CurrentVideo;
+            var state = viewModel.PlaybackState;
+            var duration = state.Duration > TimeSpan.Zero
+                ? state.Duration
+                : video?.Duration ?? TimeSpan.Zero;
+            return new NowPlayingSnapshot(
+                video,
+                viewModel.HasMedia,
+                viewModel.IsPaused,
+                viewModel.IsEnded,
+                viewModel.Loading.IsBuffering || viewModel.Loading.IsLoading,
+                state.IsLive,
+                state.Position,
+                duration,
+                viewModel.Queue.CanGoNext);
+        }
+    }
+
     public event EventHandler? PlaybackStateChanged;
 
     public Task<string> PresentAsync(PlaybackRequest request)
@@ -81,6 +106,18 @@ public sealed partial class EmbeddedPlayerView(
     public Task TogglePauseAsync()
     {
         viewModel.TogglePause();
+        return Task.CompletedTask;
+    }
+
+    public Task NextAsync()
+    {
+        viewModel.NextVideo();
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync()
+    {
+        viewModel.Stop();
         return Task.CompletedTask;
     }
 
@@ -203,6 +240,7 @@ public sealed partial class EmbeddedPlayerView(
             queueViewModel.SetCurrentPlayingIndex(queue.CurrentIndex);
             if (PlayerQueueSidebarHost.MountedView is QueueView mountedQueue)
                 mountedQueue.IsQueuePlaybackActive = queue.IsQueuePlayback;
+            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
         });
         bindings.Observe(static vm => vm.IsCommentsOpen, open =>
         {
