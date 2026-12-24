@@ -96,6 +96,8 @@ public sealed partial class CommentRowView(
             Lifetime.OnRetire(() => textVadj.OnChanged -= onChanged);
         }
 
+        CommentTreeGutter.SetCursorFromName("pointer");
+
         var railMotion = EventControllerMotion.New();
         SignalHandler<EventControllerMotion, EventControllerMotion.EnterSignalArgs> onRailEnter = (_, args) =>
             UpdateHoveredRail(args.X);

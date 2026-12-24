@@ -52,10 +52,6 @@ listview > row:focus-visible > .comment-row {
     min-height: 28px;
 }
 
-.comment-thread-rail {
-    cursor: pointer;
-}
-
 .comment-like-button {
     padding: 4px 8px;
     min-height: 24px;
