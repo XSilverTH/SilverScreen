@@ -28,6 +28,7 @@ public sealed partial class MpvEngine : IMpvEngine
         SingleWriter = false
     });
 
+    private readonly bool _asyncDispose;
     private readonly List<(long VirtualId, MpvExternalSubtitle Subtitle)> _deferredSubtitles = [];
     private readonly Action<Action> _dispatch;
     private readonly Lock _gate = new();
@@ -42,6 +43,7 @@ public sealed partial class MpvEngine : IMpvEngine
     private string? _ffmpegVersion;
     private nint _handle;
     private bool _initialized;
+    private Task? _initTask;
     private bool _isAvailable = true;
     private long _lastCacheTimeEmitTimestamp;
     private TimeSpan _lastEmittedBufferedUntil;
@@ -76,21 +78,46 @@ public sealed partial class MpvEngine : IMpvEngine
     {
         _lazyNative = lazyNative ?? throw new ArgumentNullException(nameof(lazyNative));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
-        if (!lazy) EnsureInitialized();
+        _asyncDispose = lazy;
+        if (!lazy)
+            EnsureInitialized();
+        else
+            _ = EnsureInitializedAsync();
+    }
+
+    public static void Warmup()
+    {
+        _ = LibMpvNative.IsAvailable();
     }
 
     private ILibMpvNativeApi Native => _lazyNative.Value;
     private bool IsDisposing { get; set; }
 
+    public bool IsInitialized => Volatile.Read(ref _initialized);
+
     public bool IsAvailable =>
-        _initialized ? _isAvailable :
+        Volatile.Read(ref _initialized) ? _isAvailable :
         _lazyNative.IsValueCreated ? _lazyNative.Value.IsAvailable :
         LibMpvNative.IsAvailable();
 
     public string? AvailabilityError =>
-        _initialized ? _availabilityError :
+        Volatile.Read(ref _initialized) ? _availabilityError :
         _lazyNative.IsValueCreated ? _lazyNative.Value.AvailabilityError :
         null;
+
+    public Task EnsureInitializedAsync()
+    {
+        if (Volatile.Read(ref _initialized) || IsDisposing)
+            return Task.CompletedTask;
+
+        lock (_initLock)
+        {
+            if (_initialized || IsDisposing)
+                return Task.CompletedTask;
+
+            return _initTask ??= Task.Run(EnsureInitialized);
+        }
+    }
 
     public MpvState State
     {
@@ -114,16 +141,51 @@ public sealed partial class MpvEngine : IMpvEngine
         if (IsDisposing) return;
         IsDisposing = true;
 
+        nint renderContext;
         lock (_gate)
         {
             InvalidateLoadLocked();
             _pendingRendererResume = null;
+            renderContext = _renderContext;
+            _renderContext = 0;
         }
 
-        if (_initialized && _isAvailable && _handle != 0)
+        if (renderContext != 0)
+        {
+            Native.SetRenderUpdateCallback(renderContext, 0, 0);
+            Native.FreeRenderContext(renderContext);
+        }
+
+        if (_updateCallbackHandle.IsAllocated) _updateCallbackHandle.Free();
+
+        if (_asyncDispose)
+            _ = Task.Run(CompleteNativeTeardown);
+        else
+            CompleteNativeTeardown();
+    }
+
+    private void CompleteNativeTeardown()
+    {
+        Task? initTask;
+        lock (_initLock)
+        {
+            initTask = _initTask;
+        }
+
+        if (initTask is not null)
             try
             {
-                Native.Command(_handle, "stop");
+                initTask.GetAwaiter().GetResult();
+            }
+            catch
+            {
+            }
+
+        var handle = _handle;
+        if (Volatile.Read(ref _initialized) && _isAvailable && handle != 0)
+            try
+            {
+                Native.Command(handle, "stop");
             }
             catch
             {
@@ -138,7 +200,7 @@ public sealed partial class MpvEngine : IMpvEngine
         {
         }
 
-        if (_handle != 0) Native.Wakeup(_handle);
+        if (handle != 0) Native.Wakeup(handle);
         try
         {
             _eventPump?.GetAwaiter().GetResult();
@@ -147,21 +209,7 @@ public sealed partial class MpvEngine : IMpvEngine
         {
         }
 
-        nint renderContext;
-        lock (_gate)
-        {
-            renderContext = _renderContext;
-            _renderContext = 0;
-        }
-
-        if (renderContext != 0)
-        {
-            Native.SetRenderUpdateCallback(renderContext, 0, 0);
-            Native.FreeRenderContext(renderContext);
-        }
-
-        if (_updateCallbackHandle.IsAllocated) _updateCallbackHandle.Free();
-        if (_handle != 0) Native.Destroy(_handle);
+        if (handle != 0) Native.Destroy(handle);
         _handle = 0;
         if (_lazyNative.IsValueCreated) _lazyNative.Value.Dispose();
     }
@@ -554,17 +602,17 @@ public sealed partial class MpvEngine : IMpvEngine
 
     private void EnsureInitialized()
     {
-        if (_initialized || IsDisposing) return;
+        if (Volatile.Read(ref _initialized) || IsDisposing) return;
         lock (_initLock)
         {
             if (_initialized || IsDisposing) return;
-            _initialized = true;
             var native = _lazyNative.Value;
             _isAvailable = native.IsAvailable;
             _availabilityError = native.AvailabilityError;
             if (!_isAvailable)
             {
                 Logger.Warning("libmpv native library is not available: {Error}", _availabilityError);
+                Volatile.Write(ref _initialized, true);
                 return;
             }
 
@@ -615,6 +663,10 @@ public sealed partial class MpvEngine : IMpvEngine
                 _isAvailable = false;
                 if (_handle != 0) native.Destroy(_handle);
                 _handle = 0;
+            }
+            finally
+            {
+                Volatile.Write(ref _initialized, true);
             }
         }
     }

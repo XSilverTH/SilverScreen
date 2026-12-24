@@ -14,6 +14,7 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Domain;
+using SilverScreen.Infrastructure.Player;
 using SilverScreen.Infrastructure.Preferences;
 using SilverScreen.Infrastructure.YouTube;
 using ApplicationMetadata = SilverScreen.Shell.ApplicationMetadata;
@@ -138,6 +139,8 @@ try
             {
                 ApplicationComposition.SweepStaleTemporaryFiles();
                 LogExternalDependencyVersions(initialPreferences);
+                if (PlaybackBackends.IsEmbedded(initialPreferences.PlaybackBackendKind))
+                    MpvEngine.Warmup();
                 clientProvider?.WarmupAsync(ct).FireAndForget(Log.Logger);
             }, ct);
 

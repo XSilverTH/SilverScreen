@@ -44,15 +44,20 @@ public sealed partial class EmbeddedPlayerView(
     : View<OverlaySplitView>, IFeatureScope, IEmbeddedPlayerPresenter
 {
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
+    private static readonly TimeSpan CommentsPrewarmDelay = TimeSpan.FromMilliseconds(450);
     private PlayerChromeController? _chrome;
+    private Task<CommentsView?>? _commentsLoadTask;
+    private ScopedDelay? _commentsPrewarmDelay;
+    private Task<PlayerErrorView?>? _errorLoadTask;
     private Func<Window?>? _hostWindowProvider;
     private bool _playerQueueWired;
+    private Task<PlayerStatsView?>? _statsLoadTask;
 
     private PlayerSurfaceView Surface => (PlayerSurfaceView)SurfaceHost.MountedView!;
     private PlayerHeaderBarView HeaderBar => (PlayerHeaderBarView)HeaderBarHost.MountedView!;
     private PlayerControlsBarView ControlsBar => (PlayerControlsBarView)ControlsBarHost.MountedView!;
     private PlayerTimelineView Timeline => ControlsBar.Timeline!;
-    private PlayerStatsView Stats => (PlayerStatsView)StatsHost.MountedView!;
+    private PlayerStatsView? Stats => StatsHost.MountedView as PlayerStatsView;
     private PlayerInfoPanelView InfoPanel => (PlayerInfoPanelView)InfoPanelHost.MountedView!;
     private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
 
@@ -187,7 +192,12 @@ public sealed partial class EmbeddedPlayerView(
 
         // Reactive bindings between PlayerViewModel and shell/sidebar widgets
         var bindings = ViewBindings.For(viewModel);
-        bindings.Observe(static vm => vm.Error, error => _chrome.SetPlaybackControlsSuppressed(error is not null));
+        bindings.Observe(static vm => vm.Error, error =>
+        {
+            _chrome.SetPlaybackControlsSuppressed(error is not null);
+            if (error is not null)
+                EnsureErrorViewLoadedAsync().FireAndForget(Logger);
+        });
         bindings.Observe(static vm => vm.Queue, queue =>
         {
             queueViewModel.SetCurrentPlayingIndex(queue.CurrentIndex);
@@ -196,8 +206,15 @@ public sealed partial class EmbeddedPlayerView(
         });
         bindings.Observe(static vm => vm.IsCommentsOpen, open =>
         {
+            if (open)
+                EnsureCommentsLoadedAsync().FireAndForget(Logger);
             if (Root.ShowSidebar != open)
                 Root.ShowSidebar = open;
+        });
+        bindings.Observe(static vm => vm.IsStatsOpen, open =>
+        {
+            if (open)
+                EnsureStatsLoadedAsync().FireAndForget(Logger);
         });
         bindings.Observe(static vm => vm.IsQueueOpen, open =>
         {
@@ -205,6 +222,15 @@ public sealed partial class EmbeddedPlayerView(
                 EnsurePlayerQueueLoadedAsync().FireAndForget(Logger);
             if (PlayerQueueSplitView.ShowSidebar != open)
                 PlayerQueueSplitView.ShowSidebar = open;
+        });
+
+        // Pre-warm the comments sidebar after initial player presentation settles so opening
+        // comments later is immediate without adding work to first-time player open.
+        _commentsPrewarmDelay = ViewAsync.Delay(CommentsPrewarmDelay, () =>
+        {
+            _commentsPrewarmDelay = null;
+            if (!IsRetired && HasActiveSession)
+                EnsureCommentsLoadedAsync().FireAndForget(Logger);
         });
 
         viewModel.PlaybackStateChanged += OnViewModelPlaybackStateChanged;
@@ -216,6 +242,8 @@ public sealed partial class EmbeddedPlayerView(
 
         Lifetime.OnRetire(() =>
         {
+            _commentsPrewarmDelay?.Cancel();
+            _commentsPrewarmDelay = null;
             digitKeyController.OnKeyPressed -= onDigitKey;
             Root.RemoveController(digitKeyController);
             surface.DoubleClicked -= OnSurfaceDoubleClicked;
@@ -517,7 +545,15 @@ public sealed partial class EmbeddedPlayerView(
         ContextGroup = "player")]
     private void ExecuteToggleStats()
     {
-        Stats.CycleOrOpen();
+        ToggleStatsAsync().FireAndForget(Logger);
+    }
+
+    private async Task ToggleStatsAsync()
+    {
+        var stats = await EnsureStatsLoadedAsync();
+        if (IsRetired || stats is null)
+            return;
+        stats.CycleOrOpen();
     }
 
     [Action("view.return-to-shell",
@@ -533,7 +569,7 @@ public sealed partial class EmbeddedPlayerView(
         ContextGroup = "player")]
     private void ExecuteReturnToShell()
     {
-        if (Stats.IsOpen) viewModel.SetStatsOpen(false);
+        if (Stats is { IsOpen: true }) viewModel.SetStatsOpen(false);
         else if (Timeline.IsScrubbing) Timeline.CancelScrubbing();
         else if (viewModel.IsQueueOpen) viewModel.SetQueueOpen(false);
         else if (viewModel.IsCommentsOpen) viewModel.SetCommentsOpen(false);
@@ -561,8 +597,8 @@ public sealed partial class EmbeddedPlayerView(
 
     private bool OnDigitKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
     {
-        if (Stats.IsOpen)
-            return Stats.HandleKeyPress(args.Keyval);
+        if (Stats is { IsOpen: true } stats)
+            return stats.HandleKeyPress(args.Keyval);
 
         if (!viewModel.HasMedia || IsTextInputFocused())
             return false;
@@ -651,7 +687,60 @@ public sealed partial class EmbeddedPlayerView(
 
     private void OnCommentsSidebarToggled()
     {
+        if (Root.ShowSidebar)
+            EnsureCommentsLoadedAsync().FireAndForget(Logger);
         viewModel.SetCommentsOpen(Root.ShowSidebar);
+    }
+
+    private Task<CommentsView?> EnsureCommentsLoadedAsync()
+    {
+        if (IsRetired)
+            return Task.FromResult<CommentsView?>(null);
+
+        if (CommentsSidebarHost.MountedView is CommentsView mounted)
+            return Task.FromResult<CommentsView?>(mounted);
+
+        return _commentsLoadTask ??= LoadCommentsAsync();
+
+        async Task<CommentsView?> LoadCommentsAsync()
+        {
+            var loaded = await CommentsSidebarHost.LoadAsync();
+            return IsRetired ? null : loaded;
+        }
+    }
+
+    private Task<PlayerStatsView?> EnsureStatsLoadedAsync()
+    {
+        if (IsRetired)
+            return Task.FromResult<PlayerStatsView?>(null);
+
+        if (StatsHost.MountedView is PlayerStatsView mounted)
+            return Task.FromResult<PlayerStatsView?>(mounted);
+
+        return _statsLoadTask ??= LoadStatsAsync();
+
+        async Task<PlayerStatsView?> LoadStatsAsync()
+        {
+            var loaded = await StatsHost.LoadAsync();
+            return IsRetired ? null : loaded;
+        }
+    }
+
+    private Task<PlayerErrorView?> EnsureErrorViewLoadedAsync()
+    {
+        if (IsRetired)
+            return Task.FromResult<PlayerErrorView?>(null);
+
+        if (ErrorHost.MountedView is PlayerErrorView mounted)
+            return Task.FromResult<PlayerErrorView?>(mounted);
+
+        return _errorLoadTask ??= LoadErrorAsync();
+
+        async Task<PlayerErrorView?> LoadErrorAsync()
+        {
+            var loaded = await ErrorHost.LoadAsync();
+            return IsRetired ? null : loaded;
+        }
     }
 
     private void OnQueueSidebarToggled()

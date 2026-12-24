@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using Gdk;
 using Giral;
@@ -20,7 +21,8 @@ namespace SilverScreen.Player.Comments;
 public sealed class CommentsRowContext : INotifyPropertyChanged
 {
     private readonly HashSet<CommentRowView> _activeRows = [];
-    private readonly Dictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
+    internal double? CachedLineHeight { get; set; }
 
     public Action? ScheduleStickyCollapseUpdate { get; set; }
 
@@ -59,6 +61,17 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
         var markup = RichLabelMarkup.Build(text);
         _markupCache[commentId] = (text, markup);
         return markup;
+    }
+
+    internal void PrebuildMarkup(IReadOnlyList<CommentRowState> rows)
+    {
+        foreach (var row in rows)
+        {
+            var text = row.IsTranslated && !string.IsNullOrEmpty(row.TranslatedText)
+                ? row.TranslatedText
+                : row.Comment.Text;
+            _ = GetOrBuildMarkup(row.Comment.Id, text);
+        }
     }
 
     internal void ClearMarkupCache()
@@ -391,6 +404,11 @@ public sealed partial class CommentsView(
         else if (state.VisibleComments.Count == 0 && _lastVisibleComments is { Count: > 0 })
         {
             ClearMountedRows();
+        }
+        else if (state.Status == CommentsViewStatus.List && state.VisibleComments.Count > 0)
+        {
+            var snapshot = state.VisibleComments;
+            _ = Task.Run(() => rowContext.PrebuildMarkup(snapshot));
         }
 
         CommentsComposerText.Sensitive = !state.IsPostingComment;

@@ -2,6 +2,8 @@ using Gdk;
 using Giral;
 using GObject;
 using Gtk;
+using Serilog;
+using SilverScreen.Core.Common;
 using Constants = GLib.Constants;
 using Functions = GLib.Functions;
 
@@ -17,6 +19,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
 {
     private const long DefaultRefreshIntervalUs = 16_667;
     private const long PostVsyncWakeBiasUs = 500;
+    private static readonly ILogger Logger = Log.ForContext<PlayerSurfaceView>();
 
     private uint _renderTickId;
     private uint _renderTimeoutId;
@@ -280,6 +283,32 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
     }
 
     private void OnSurfaceRealize()
+    {
+        if (viewModel.Engine.IsInitialized)
+        {
+            InitializeSurfaceRenderer();
+            return;
+        }
+
+        InitializeSurfaceRendererAsync().FireAndForget(Logger);
+    }
+
+    private async Task InitializeSurfaceRendererAsync()
+    {
+        await viewModel.Engine.EnsureInitializedAsync().ConfigureAwait(false);
+        if (IsRetired)
+            return;
+
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired || IsRendererReady || !PlayerSurface.GetRealized())
+                return;
+
+            InitializeSurfaceRenderer();
+        });
+    }
+
+    private void InitializeSurfaceRenderer()
     {
         PlayerSurface.MakeCurrent();
         if (PlayerSurface.GetError() is not null)

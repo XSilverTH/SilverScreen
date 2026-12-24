@@ -433,35 +433,4 @@ Gtk.Box CommentsView {
       };
     }
   }
-
-  Gtk.Box {
-    orientation: horizontal;
-    visible: false;
-    spacing: 8;
-    margin-start: 16;
-    margin-end: 16;
-    margin-top: 12;
-    margin-bottom: 16;
-
-    Gtk.ScrolledWindow {
-      hexpand: true;
-      hscrollbar-policy: never;
-      vscrollbar-policy: automatic;
-
-      Gtk.TextView comments_draft_text {
-        wrap-mode: word;
-        top-margin: 8;
-        bottom-margin: 8;
-        left-margin: 8;
-        right-margin: 8;
-      }
-    }
-
-    Gtk.Button {
-      label: "Post";
-      sensitive: false;
-      tooltip-text: "Posting comments is not available yet.";
-      valign: end;
-    }
-  }
 }

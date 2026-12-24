@@ -29,8 +29,10 @@ public sealed partial class MainWindow(
     : Window<ApplicationWindow>
 {
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
+    private static readonly System.TimeSpan IdlePlayerUnloadDelay = System.TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _playerLifecycleGate = new(1, 1);
     private EmbeddedPlayerView? _embeddedPlayer;
+    private ScopedDelay? _idlePlayerUnloadDelay;
     private NavigationController? _navigationController;
     private bool _playerSessionWasActive;
     private bool _queueSidebarOpen;
@@ -87,6 +89,7 @@ public sealed partial class MainWindow(
         playerPresenter.PlaybackStateChanged += OnPlayerPlaybackStateChanged;
         Lifetime.OnRetire(() =>
         {
+            CancelIdlePlayerUnload();
             playerPresenter.PlaybackStateChanged -= OnPlayerPlaybackStateChanged;
             playerPresenter.Detach();
         });
@@ -299,6 +302,7 @@ public sealed partial class MainWindow(
         if (IsRetired)
             return null;
 
+        CancelIdlePlayerUnload();
         await _playerLifecycleGate.WaitAsync();
         try
         {
@@ -317,6 +321,26 @@ public sealed partial class MainWindow(
         {
             _playerLifecycleGate.Release();
         }
+    }
+
+    private void CancelIdlePlayerUnload()
+    {
+        _idlePlayerUnloadDelay?.Cancel();
+        _idlePlayerUnloadDelay = null;
+    }
+
+    private void ScheduleIdlePlayerUnload()
+    {
+        if (IsRetired || !_playerSessionWasActive || navigator.IsInPlayer ||
+            _embeddedPlayer is null or { HasActiveSession: true })
+            return;
+
+        CancelIdlePlayerUnload();
+        _idlePlayerUnloadDelay = ViewAsync.Delay(IdlePlayerUnloadDelay, () =>
+        {
+            _idlePlayerUnloadDelay = null;
+            UnloadIdleEmbeddedPlayerAsync().FireAndForget(Logger);
+        });
     }
 
     private async Task UnloadIdleEmbeddedPlayerAsync()
@@ -351,6 +375,7 @@ public sealed partial class MainWindow(
 
         if (_embeddedPlayer.HasActiveSession)
         {
+            CancelIdlePlayerUnload();
             _playerSessionWasActive = true;
             return;
         }
@@ -358,7 +383,7 @@ public sealed partial class MainWindow(
         if (!_playerSessionWasActive || navigator.IsInPlayer)
             return;
 
-        ViewAsync.Post(() => UnloadIdleEmbeddedPlayerAsync().FireAndForget(Logger));
+        ScheduleIdlePlayerUnload();
     }
 
     private async Task SetPlayerVisibleAsync(bool visible)
@@ -368,6 +393,7 @@ public sealed partial class MainWindow(
 
         if (visible)
         {
+            CancelIdlePlayerUnload();
             _playerSessionWasActive = true;
             ViewShortcuts.Remove("shell-escape-back");
             var player = await EnsureEmbeddedPlayerAsync();
@@ -383,7 +409,7 @@ public sealed partial class MainWindow(
             Root.Unfullscreen();
             EnableShellEscapeShortcut();
             if (_embeddedPlayer is { HasActiveSession: false })
-                await UnloadIdleEmbeddedPlayerAsync();
+                ScheduleIdlePlayerUnload();
         }
     }
 

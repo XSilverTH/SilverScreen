@@ -54,15 +54,20 @@ public sealed partial class CommentRowView(
     private string? _boundText;
     private string? _boundThreadRootCommentId;
     private AnimatedImage? _commentGif;
+    private DeleteConfirmControls? _deleteConfirmControls;
+    private EditControls? _editControls;
     private TimedAnimation? _expandAnimation;
     private double _expandProgress;
     private int _fullTextHeight;
+    private GifControls? _gifControls;
     private bool _gifLoaded;
     private bool _isHovered;
     private bool _isLongComment;
     private string? _lastBoundCommentId;
+    private MoreMenuControls? _moreMenuControls;
     private bool _pendingOverlaySync;
     private string? _pendingResetCommentId;
+    private ReplyControls? _replyControls;
     private bool _resetScheduled;
     private bool _suppressReplyBufferChanged;
 
@@ -91,20 +96,6 @@ public sealed partial class CommentRowView(
         cardMotion.OnEnter += onEnter;
         cardMotion.OnLeave += onLeave;
         CommentCard.AddController(cardMotion);
-
-        if (CommentEditText.Buffer is { } editBuffer)
-        {
-            SignalHandler<TextBuffer> onEditChanged = OnEditBufferChanged;
-            editBuffer.OnChanged += onEditChanged;
-            Lifetime.OnRetire(() => editBuffer.OnChanged -= onEditChanged);
-        }
-
-        if (CommentReplyText.Buffer is { } replyBuffer)
-        {
-            SignalHandler<TextBuffer> onReplyChanged = OnReplyBufferChanged;
-            replyBuffer.OnChanged += onReplyChanged;
-            Lifetime.OnRetire(() => replyBuffer.OnChanged -= onReplyChanged);
-        }
 
         Lifetime.OnRetire(() =>
         {
@@ -393,46 +384,61 @@ public sealed partial class CommentRowView(
         CommentLoadMoreRepliesButton.SetSensitive(true);
         CommentLoadMoreRepliesStack.VisibleChildName = "idle";
         CommentInlineActionsBox.SetVisible(false);
-        CommentMoreButton.SetVisible(false);
-        CommentMoreButton.SetSensitive(true);
-        CommentEditButton.SetVisible(false);
-        CommentDeleteButton.SetVisible(false);
-        CommentEditBox.SetVisible(false);
-        CommentEditText.SetSensitive(true);
-        CommentEditText.Buffer?.SetText(string.Empty, 0);
-        CommentEditErrorLabel.SetVisible(false);
-        CommentEditErrorLabel.SetText(string.Empty);
-        CommentEditSaveStack.VisibleChildName = "idle";
-        CommentEditSaveButton.SetSensitive(false);
-        CommentEditCancelButton.SetSensitive(true);
-        CommentDeleteConfirmBox.SetVisible(false);
-        CommentDeleteConfirmStack.VisibleChildName = "idle";
-        CommentDeleteConfirmButton.SetSensitive(true);
-        CommentDeleteCancelButton.SetSensitive(true);
+        CommentMoreSlot.SetVisible(false);
+        if (_moreMenuControls is { } moreMenu)
+        {
+            moreMenu.MoreButton.SetSensitive(true);
+            moreMenu.EditButton.SetVisible(false);
+            moreMenu.DeleteButton.SetVisible(false);
+        }
+
+        CommentEditSlot.SetVisible(false);
+        if (_editControls is { } editControls)
+        {
+            editControls.TextView.SetSensitive(true);
+            editControls.TextView.Buffer?.SetText(string.Empty, 0);
+            editControls.ErrorLabel.SetVisible(false);
+            editControls.ErrorLabel.SetText(string.Empty);
+            editControls.SaveStack.VisibleChildName = "idle";
+            editControls.SaveButton.SetSensitive(false);
+            editControls.CancelButton.SetSensitive(true);
+        }
+
+        CommentDeleteConfirmSlot.SetVisible(false);
+        if (_deleteConfirmControls is { } deleteControls)
+        {
+            deleteControls.ConfirmStack.VisibleChildName = "idle";
+            deleteControls.ConfirmButton.SetSensitive(true);
+            deleteControls.CancelButton.SetSensitive(true);
+        }
+
         CommentActionErrorLabel.SetVisible(false);
         CommentActionErrorLabel.SetText(string.Empty);
         CommentReplyButton.SetVisible(false);
         CommentReplyButton.SetSensitive(true);
         CommentReplyButton.RemoveCssClass("accent");
         CommentReplyRevealer.SetRevealChild(false);
-        ApplyReplyAvatar(null);
-        _suppressReplyBufferChanged = true;
-        try
+        if (_replyControls is { } replyControls)
         {
-            CommentReplyText.Buffer?.SetText(string.Empty, 0);
-        }
-        finally
-        {
-            _suppressReplyBufferChanged = false;
-        }
+            ApplyReplyAvatar(null);
+            _suppressReplyBufferChanged = true;
+            try
+            {
+                replyControls.TextView.Buffer?.SetText(string.Empty, 0);
+            }
+            finally
+            {
+                _suppressReplyBufferChanged = false;
+            }
 
-        CommentReplyText.SetSensitive(true);
-        CommentReplyPlaceholder.SetVisible(true);
-        CommentReplyErrorLabel.SetVisible(false);
-        CommentReplyErrorLabel.SetText(string.Empty);
-        CommentReplyCancelButton.SetSensitive(true);
-        CommentReplySubmitStack.VisibleChildName = "idle";
-        CommentReplySubmitButton.SetSensitive(false);
+            replyControls.TextView.SetSensitive(true);
+            replyControls.PlaceholderLabel.SetVisible(true);
+            replyControls.ErrorLabel.SetVisible(false);
+            replyControls.ErrorLabel.SetText(string.Empty);
+            replyControls.CancelButton.SetSensitive(true);
+            replyControls.SubmitStack.VisibleChildName = "idle";
+            replyControls.SubmitButton.SetSensitive(false);
+        }
     }
 
     private void DisposeGifNow()
@@ -441,10 +447,13 @@ public sealed partial class CommentRowView(
         _gifLoaded = false;
         _commentGif?.Dispose();
         _commentGif = null;
-        CommentGifSizer.SetSizeRequest(-1, -1);
-        CommentGifPicture.SetPaintable(null);
-        CommentGifClamp.SetVisible(false);
-        CommentGifStack.VisibleChildName = MediaStackState.Loading;
+        CommentGifSlot.SetVisible(false);
+        if (_gifControls is { } gifControls)
+        {
+            gifControls.Sizer.SetSizeRequest(-1, -1);
+            gifControls.Picture.SetPaintable(null);
+            gifControls.Stack.VisibleChildName = MediaStackState.Loading;
+        }
     }
 
     private void ClearCommentAvatar()
@@ -523,10 +532,11 @@ public sealed partial class CommentRowView(
 
     private void BindCommentGif(string url)
     {
+        var gifControls = EnsureGifControls();
         _boundGifUrl = url;
         _gifLoaded = false;
-        CommentGifStack.VisibleChildName = MediaStackState.Loading;
-        CommentGifClamp.SetVisible(true);
+        gifControls.Stack.VisibleChildName = MediaStackState.Loading;
+        CommentGifSlot.SetVisible(true);
         if (thumbnails is null)
         {
             ShowCommentGifUnavailable();
@@ -545,14 +555,14 @@ public sealed partial class CommentRowView(
                     return;
                 }
 
-                var animation = new AnimatedImage(CommentGifPicture);
+                var animation = new AnimatedImage(gifControls.Picture);
                 _commentGif = animation;
                 animation.PlaybackFailed += OnCommentGifPlaybackFailed;
                 await animation.LoadAsync(image.LocalPath, ct);
                 ct.ThrowIfCancellationRequested();
                 _gifLoaded = true;
-                ApplyGifDisplaySize(CommentGifPicture.Paintable);
-                CommentGifStack.VisibleChildName = MediaStackState.Picture;
+                ApplyGifDisplaySize(gifControls.Picture.Paintable);
+                gifControls.Stack.VisibleChildName = MediaStackState.Picture;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -569,8 +579,9 @@ public sealed partial class CommentRowView(
 
     private void ShowCommentGifUnavailable()
     {
-        CommentGifClamp.SetVisible(true);
-        CommentGifStack.VisibleChildName = MediaStackState.Fallback;
+        var gifControls = EnsureGifControls();
+        CommentGifSlot.SetVisible(true);
+        gifControls.Stack.VisibleChildName = MediaStackState.Fallback;
     }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
@@ -640,20 +651,33 @@ public sealed partial class CommentRowView(
         bool isDeleting,
         string? deleteError)
     {
-        CommentEditButton.SetVisible(canEdit);
-        CommentDeleteButton.SetVisible(canDelete);
-        CommentMoreButton.SetVisible(canEdit || canDelete);
-        CommentMoreButton.SetSensitive(!isEditing && !isDeleting);
+        var showMore = canEdit || canDelete;
+        CommentMoreSlot.SetVisible(showMore);
+        if (showMore)
+        {
+            var moreMenu = EnsureMoreMenu();
+            moreMenu.EditButton.SetVisible(canEdit);
+            moreMenu.DeleteButton.SetVisible(canDelete);
+            moreMenu.MoreButton.SetSensitive(!isEditing && !isDeleting);
+        }
 
         if (!sameId)
-            CommentDeleteConfirmBox.SetVisible(false);
+            CommentDeleteConfirmSlot.SetVisible(false);
 
         if (isDeleting)
-            CommentDeleteConfirmBox.SetVisible(true);
-
-        CommentDeleteConfirmStack.VisibleChildName = isDeleting ? "loading" : "idle";
-        CommentDeleteConfirmButton.SetSensitive(!isDeleting);
-        CommentDeleteCancelButton.SetSensitive(!isDeleting);
+        {
+            var deleteControls = EnsureDeleteConfirmControls();
+            CommentDeleteConfirmSlot.SetVisible(true);
+            deleteControls.ConfirmStack.VisibleChildName = "loading";
+            deleteControls.ConfirmButton.SetSensitive(false);
+            deleteControls.CancelButton.SetSensitive(false);
+        }
+        else if (_deleteConfirmControls is { } deleteControls)
+        {
+            deleteControls.ConfirmStack.VisibleChildName = "idle";
+            deleteControls.ConfirmButton.SetSensitive(true);
+            deleteControls.CancelButton.SetSensitive(true);
+        }
 
         var hasDeleteError = !string.IsNullOrWhiteSpace(deleteError);
         CommentActionErrorLabel.SetVisible(hasDeleteError);
@@ -662,56 +686,61 @@ public sealed partial class CommentRowView(
         var wasEditing = _boundIsEditing;
         _boundIsEditing = isEditing;
 
-        CommentEditBox.SetVisible(isEditing);
+        CommentEditSlot.SetVisible(isEditing);
         if (isEditing)
             UpdatePillVisibility();
 
         if (isEditing)
         {
+            var editControls = EnsureEditControls();
             if (!sameId || !wasEditing)
             {
-                CommentEditText.Buffer?.SetText(comment.Text, -1);
-                CommentEditText.GrabFocus();
+                editControls.TextView.Buffer?.SetText(comment.Text, -1);
+                editControls.TextView.GrabFocus();
             }
 
-            CommentEditText.SetSensitive(!isSavingEdit);
-            CommentEditCancelButton.SetSensitive(!isSavingEdit);
-            CommentEditSaveStack.VisibleChildName = isSavingEdit ? "loading" : "idle";
+            editControls.TextView.SetSensitive(!isSavingEdit);
+            editControls.CancelButton.SetSensitive(!isSavingEdit);
+            editControls.SaveStack.VisibleChildName = isSavingEdit ? "loading" : "idle";
             UpdateEditSaveSensitivity(isSavingEdit);
 
             var hasEditError = !string.IsNullOrWhiteSpace(editError);
-            CommentEditErrorLabel.SetVisible(hasEditError);
-            CommentEditErrorLabel.SetText(editError ?? string.Empty);
+            editControls.ErrorLabel.SetVisible(hasEditError);
+            editControls.ErrorLabel.SetText(editError ?? string.Empty);
         }
-        else
+        else if (_editControls is { } editControls)
         {
-            CommentEditErrorLabel.SetVisible(false);
-            CommentEditErrorLabel.SetText(string.Empty);
+            editControls.ErrorLabel.SetVisible(false);
+            editControls.ErrorLabel.SetText(string.Empty);
         }
     }
 
     private void OnEditBufferChanged(TextBuffer sender, EventArgs args)
     {
-        UpdateEditSaveSensitivity(!CommentEditText.Sensitive);
+        if (_editControls is { } editControls)
+            UpdateEditSaveSensitivity(!editControls.TextView.Sensitive);
     }
 
     private void UpdateEditSaveSensitivity(bool isSaving)
     {
-        var buffer = CommentEditText.Buffer;
+        if (_editControls is not { } editControls)
+            return;
+
+        var buffer = editControls.TextView.Buffer;
         if (buffer is null)
         {
-            CommentEditSaveButton.SetSensitive(false);
+            editControls.SaveButton.SetSensitive(false);
             return;
         }
 
         buffer.GetBounds(out var start, out var end);
         var text = buffer.GetText(start, end, false);
-        CommentEditSaveButton.SetSensitive(!isSaving && !string.IsNullOrWhiteSpace(text));
+        editControls.SaveButton.SetSensitive(!isSaving && !string.IsNullOrWhiteSpace(text));
     }
 
     private void OnEditButtonClicked()
     {
-        CommentMorePopover.Popdown();
+        _moreMenuControls?.Popover.Popdown();
         if (!string.IsNullOrEmpty(BoundCommentId))
             viewModel.BeginEdit(BoundCommentId);
     }
@@ -724,7 +753,7 @@ public sealed partial class CommentRowView(
 
     private void OnEditSaveClicked()
     {
-        if (string.IsNullOrEmpty(BoundCommentId) || CommentEditText.Buffer is not { } buffer)
+        if (string.IsNullOrEmpty(BoundCommentId) || _editControls?.TextView.Buffer is not { } buffer)
             return;
 
         buffer.GetBounds(out var start, out var end);
@@ -735,14 +764,15 @@ public sealed partial class CommentRowView(
 
     private void OnDeleteButtonClicked()
     {
-        CommentMorePopover.Popdown();
+        _moreMenuControls?.Popover.Popdown();
         CommentActionErrorLabel.SetVisible(false);
-        CommentDeleteConfirmBox.SetVisible(true);
+        _ = EnsureDeleteConfirmControls();
+        CommentDeleteConfirmSlot.SetVisible(true);
     }
 
     private void OnDeleteCancelClicked()
     {
-        CommentDeleteConfirmBox.SetVisible(false);
+        CommentDeleteConfirmSlot.SetVisible(false);
     }
 
     private void OnDeleteConfirmClicked()
@@ -771,20 +801,26 @@ public sealed partial class CommentRowView(
         _boundIsReplying = isReplying;
         _boundIsPostingReply = isPostingReply;
 
-        CommentReplyRevealer.SetRevealChild(isReplying);
         if (!isReplying)
         {
-            CommentReplyErrorLabel.SetVisible(false);
-            CommentReplyErrorLabel.SetText(string.Empty);
+            CommentReplyRevealer.SetRevealChild(false);
+            if (_replyControls is { } existingReply)
+            {
+                existingReply.ErrorLabel.SetVisible(false);
+                existingReply.ErrorLabel.SetText(string.Empty);
+            }
+
             return;
         }
 
+        var replyControls = EnsureReplyControls();
+        CommentReplyRevealer.SetRevealChild(true);
         ApplyReplyAvatar(replyAvatarTexture);
 
         if (!sameId || !wasReplying)
         {
             var initialText = replyDraft ?? string.Empty;
-            var buffer = CommentReplyText.Buffer;
+            var buffer = replyControls.TextView.Buffer;
             if (buffer is not null)
             {
                 _suppressReplyBufferChanged = true;
@@ -800,17 +836,17 @@ public sealed partial class CommentRowView(
                 }
             }
 
-            CommentReplyText.GrabFocus();
+            replyControls.TextView.GrabFocus();
         }
 
-        CommentReplyText.SetSensitive(!isPostingReply);
-        CommentReplyCancelButton.SetSensitive(!isPostingReply);
-        CommentReplySubmitStack.VisibleChildName = isPostingReply ? "loading" : "idle";
+        replyControls.TextView.SetSensitive(!isPostingReply);
+        replyControls.CancelButton.SetSensitive(!isPostingReply);
+        replyControls.SubmitStack.VisibleChildName = isPostingReply ? "loading" : "idle";
         UpdateReplyInputState(isPostingReply);
 
         var hasReplyError = !string.IsNullOrWhiteSpace(replyError);
-        CommentReplyErrorLabel.SetVisible(hasReplyError);
-        CommentReplyErrorLabel.SetText(replyError ?? string.Empty);
+        replyControls.ErrorLabel.SetVisible(hasReplyError);
+        replyControls.ErrorLabel.SetText(replyError ?? string.Empty);
     }
 
     private void OnReplyBufferChanged(TextBuffer sender, EventArgs args)
@@ -825,26 +861,32 @@ public sealed partial class CommentRowView(
 
     private string UpdateReplyInputState(bool isPosting)
     {
-        var buffer = CommentReplyText.Buffer;
+        if (_replyControls is not { } replyControls)
+            return string.Empty;
+
+        var buffer = replyControls.TextView.Buffer;
         if (buffer is null)
         {
-            CommentReplyPlaceholder.SetVisible(true);
-            CommentReplySubmitButton.SetSensitive(false);
+            replyControls.PlaceholderLabel.SetVisible(true);
+            replyControls.SubmitButton.SetSensitive(false);
             return string.Empty;
         }
 
         buffer.GetBounds(out var start, out var end);
         var text = buffer.GetText(start, end, false);
-        CommentReplyPlaceholder.SetVisible(string.IsNullOrEmpty(text));
-        CommentReplySubmitButton.SetSensitive(!isPosting && !string.IsNullOrWhiteSpace(text));
+        replyControls.PlaceholderLabel.SetVisible(string.IsNullOrEmpty(text));
+        replyControls.SubmitButton.SetSensitive(!isPosting && !string.IsNullOrWhiteSpace(text));
         return text;
     }
 
     private void ApplyGifDisplaySize(Paintable? paintable)
     {
+        if (_gifControls is not { } gifControls)
+            return;
+
         if (paintable is null)
         {
-            CommentGifSizer.SetSizeRequest(180, 120);
+            gifControls.Sizer.SetSizeRequest(180, 120);
             return;
         }
 
@@ -852,7 +894,7 @@ public sealed partial class CommentRowView(
         var intrinsicHeight = paintable.GetIntrinsicHeight();
         if (intrinsicWidth <= 0 || intrinsicHeight <= 0)
         {
-            CommentGifSizer.SetSizeRequest(180, 120);
+            gifControls.Sizer.SetSizeRequest(180, 120);
             return;
         }
 
@@ -860,13 +902,16 @@ public sealed partial class CommentRowView(
             Math.Min((double)MaxGifWidth / intrinsicWidth, (double)MaxGifHeight / intrinsicHeight));
         var fittedWidth = Math.Max(1, (int)Math.Round(intrinsicWidth * scale));
         var fittedHeight = Math.Max(1, (int)Math.Round(intrinsicHeight * scale));
-        CommentGifSizer.SetSizeRequest(fittedWidth, fittedHeight);
+        gifControls.Sizer.SetSizeRequest(fittedWidth, fittedHeight);
     }
 
     private void ApplyReplyAvatar(Texture? texture)
     {
-        CommentReplyAvatarPicture.CustomImage = texture!;
-        CommentReplyAvatarStack.VisibleChildName = texture is not null
+        if (_replyControls is not { } replyControls)
+            return;
+
+        replyControls.AvatarPicture.CustomImage = texture!;
+        replyControls.AvatarStack.VisibleChildName = texture is not null
             ? MediaStackState.Picture
             : MediaStackState.Fallback;
     }
@@ -890,7 +935,7 @@ public sealed partial class CommentRowView(
 
     private void OnReplySubmitClicked()
     {
-        if (string.IsNullOrEmpty(BoundCommentId) || CommentReplyText.Buffer is not { } buffer)
+        if (string.IsNullOrEmpty(BoundCommentId) || _replyControls?.TextView.Buffer is not { } buffer)
             return;
 
         buffer.GetBounds(out var start, out var end);
@@ -1080,13 +1125,18 @@ public sealed partial class CommentRowView(
 
     private double GetLineHeight()
     {
+        if (rowContext.CachedLineHeight is { } cached)
+            return cached;
+
         var metrics = CommentTextLabel.GetPangoContext().GetMetrics(null, null);
         var height = metrics.GetHeight();
         if (height <= 0)
             height = metrics.GetAscent() + metrics.GetDescent();
 
         var lineHeight = height / (double)Constants.SCALE;
-        return lineHeight > 1.0 ? lineHeight : 19.0;
+        var resolved = lineHeight > 1.0 ? lineHeight : 19.0;
+        rowContext.CachedLineHeight = resolved;
+        return resolved;
     }
 
     private void UpdateTextExpansionState(bool sameId, bool isTextExpanded)
@@ -1240,4 +1290,430 @@ public sealed partial class CommentRowView(
     {
         return replyCount == 1 ? "1 reply" : $"{replyCount:N0} replies";
     }
+
+    private MoreMenuControls EnsureMoreMenu()
+    {
+        if (_moreMenuControls is not null)
+            return _moreMenuControls;
+
+        var menuBox = Box.New(Orientation.Vertical, 4);
+        menuBox.SetMarginTop(4);
+        menuBox.SetMarginBottom(4);
+        menuBox.SetMarginStart(4);
+        menuBox.SetMarginEnd(4);
+
+        var editButton = Button.New();
+        editButton.SetVisible(false);
+        editButton.AddCssClass("flat");
+        var editRow = Box.New(Orientation.Horizontal, 8);
+        var editIcon = Image.NewFromIconName("document-edit-symbolic");
+        editIcon.SetPixelSize(16);
+        editIcon.AccessibleRole = AccessibleRole.Presentation;
+        var editLabel = Label.New("Edit");
+        editLabel.SetXalign(0);
+        editRow.Append(editIcon);
+        editRow.Append(editLabel);
+        editButton.SetChild(editRow);
+        SignalHandler<Button> onEdit = (_, _) => OnEditButtonClicked();
+        editButton.OnClicked += onEdit;
+
+        var deleteButton = Button.New();
+        deleteButton.SetVisible(false);
+        deleteButton.AddCssClass("flat");
+        deleteButton.AddCssClass("error");
+        var deleteRow = Box.New(Orientation.Horizontal, 8);
+        var deleteIcon = Image.NewFromIconName("user-trash-symbolic");
+        deleteIcon.SetPixelSize(16);
+        deleteIcon.AccessibleRole = AccessibleRole.Presentation;
+        var deleteLabel = Label.New("Delete");
+        deleteLabel.SetXalign(0);
+        deleteRow.Append(deleteIcon);
+        deleteRow.Append(deleteLabel);
+        deleteButton.SetChild(deleteRow);
+        SignalHandler<Button> onDelete = (_, _) => OnDeleteButtonClicked();
+        deleteButton.OnClicked += onDelete;
+
+        menuBox.Append(editButton);
+        menuBox.Append(deleteButton);
+
+        var popover = Popover.New();
+        popover.SetChild(menuBox);
+
+        var moreButton = MenuButton.New();
+        moreButton.SetValign(Align.Center);
+        moreButton.SetIconName("view-more-symbolic");
+        moreButton.SetTooltipText("Comment actions");
+        moreButton.AddCssClass("flat");
+        moreButton.AddCssClass("square");
+        moreButton.SetPopover(popover);
+
+        CommentMoreSlot.SetChild(moreButton);
+        Lifetime.OnRetire(() =>
+        {
+            editButton.OnClicked -= onEdit;
+            deleteButton.OnClicked -= onDelete;
+        });
+
+        _moreMenuControls = new MoreMenuControls(moreButton, popover, editButton, deleteButton);
+        return _moreMenuControls;
+    }
+
+    private GifControls EnsureGifControls()
+    {
+        if (_gifControls is not null)
+            return _gifControls;
+
+        var clamp = Clamp.New();
+        clamp.SetHalign(Align.Start);
+        clamp.SetValign(Align.Start);
+        clamp.SetMaximumSize(MaxGifWidth);
+        clamp.SetTighteningThreshold(MaxGifWidth);
+
+        var stack = Stack.New();
+        stack.SetHalign(Align.Start);
+        stack.SetValign(Align.Start);
+        stack.SetHhomogeneous(false);
+        stack.SetVhomogeneous(false);
+        stack.SetOverflow(Overflow.Hidden);
+        stack.SetTransitionType(StackTransitionType.Crossfade);
+        stack.SetTransitionDuration(150);
+
+        var loadingBin = Bin.New();
+        loadingBin.SetSizeRequest(180, 120);
+        loadingBin.SetHalign(Align.Start);
+        loadingBin.SetValign(Align.Start);
+        loadingBin.AddCssClass("media-skeleton");
+        loadingBin.AddCssClass("media-skeleton-rounded");
+        stack.AddNamed(loadingBin, MediaStackState.Loading);
+
+        var gifFrame = Overlay.New();
+        gifFrame.SetHalign(Align.Start);
+        gifFrame.SetValign(Align.Start);
+        gifFrame.SetOverflow(Overflow.Hidden);
+        gifFrame.AddCssClass("media-gif-frame");
+        var sizer = Bin.New();
+        gifFrame.SetChild(sizer);
+        var picture = Picture.New();
+        picture.SetAlternativeText("Comment GIF");
+        picture.SetContentFit(ContentFit.Cover);
+        picture.SetCanShrink(true);
+        picture.SetHalign(Align.Fill);
+        picture.SetValign(Align.Fill);
+        gifFrame.AddOverlay(picture);
+        stack.AddNamed(gifFrame, MediaStackState.Picture);
+
+        var fallbackBin = Bin.New();
+        fallbackBin.SetSizeRequest(180, 120);
+        fallbackBin.SetHalign(Align.Start);
+        fallbackBin.SetValign(Align.Start);
+        fallbackBin.AddCssClass("media-gif-surface");
+        var fallbackLabel = Label.New("GIF unavailable");
+        fallbackLabel.SetHalign(Align.Center);
+        fallbackLabel.SetValign(Align.Center);
+        fallbackLabel.AddCssClass("caption");
+        fallbackLabel.AddCssClass("dim-label");
+        fallbackBin.SetChild(fallbackLabel);
+        stack.AddNamed(fallbackBin, MediaStackState.Fallback);
+
+        clamp.SetChild(stack);
+        CommentGifSlot.SetChild(clamp);
+
+        _gifControls = new GifControls(stack, sizer, picture);
+        return _gifControls;
+    }
+
+    private EditControls EnsureEditControls()
+    {
+        if (_editControls is not null)
+            return _editControls;
+
+        var box = Box.New(Orientation.Vertical, 8);
+
+        var scroller = ScrolledWindow.New();
+        scroller.SetHexpand(true);
+        scroller.SetPolicy(PolicyType.Never, PolicyType.Automatic);
+        scroller.SetPropagateNaturalHeight(true);
+        scroller.SetMinContentHeight(54);
+        scroller.SetMaxContentHeight(140);
+
+        var textView = TextView.New();
+        textView.SetWrapMode(WrapMode.Word);
+        textView.SetAcceptsTab(false);
+        textView.SetHexpand(true);
+        textView.AddCssClass("comment-composer-text");
+        scroller.SetChild(textView);
+
+        var errorLabel = Label.New(string.Empty);
+        errorLabel.SetVisible(false);
+        errorLabel.SetWrap(true);
+        errorLabel.SetXalign(0);
+        errorLabel.AddCssClass("caption");
+        errorLabel.AddCssClass("error");
+
+        var actionsBox = Box.New(Orientation.Horizontal, 8);
+        actionsBox.SetHalign(Align.End);
+
+        var cancelButton = Button.NewWithLabel("Cancel");
+        cancelButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onCancel = (_, _) => OnEditCancelClicked();
+        cancelButton.OnClicked += onCancel;
+
+        var saveButton = Button.New();
+        saveButton.AddCssClass("suggested-action");
+        saveButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onSave = (_, _) => OnEditSaveClicked();
+        saveButton.OnClicked += onSave;
+
+        var saveStack = Stack.New();
+        saveStack.SetHhomogeneous(true);
+        saveStack.SetVhomogeneous(true);
+        saveStack.AddNamed(Label.New("Save"), "idle");
+        var saveSpinner = Adw.Spinner.New();
+        saveSpinner.SetSizeRequest(14, 14);
+        saveSpinner.SetHalign(Align.Center);
+        saveSpinner.SetValign(Align.Center);
+        saveStack.AddNamed(saveSpinner, "loading");
+        saveButton.SetChild(saveStack);
+
+        actionsBox.Append(cancelButton);
+        actionsBox.Append(saveButton);
+
+        box.Append(scroller);
+        box.Append(errorLabel);
+        box.Append(actionsBox);
+        CommentEditSlot.SetChild(box);
+
+        if (textView.Buffer is { } editBuffer)
+        {
+            SignalHandler<TextBuffer> onEditChanged = OnEditBufferChanged;
+            editBuffer.OnChanged += onEditChanged;
+            Lifetime.OnRetire(() => editBuffer.OnChanged -= onEditChanged);
+        }
+
+        Lifetime.OnRetire(() =>
+        {
+            cancelButton.OnClicked -= onCancel;
+            saveButton.OnClicked -= onSave;
+        });
+
+        _editControls = new EditControls(textView, errorLabel, cancelButton, saveButton, saveStack);
+        return _editControls;
+    }
+
+    private DeleteConfirmControls EnsureDeleteConfirmControls()
+    {
+        if (_deleteConfirmControls is not null)
+            return _deleteConfirmControls;
+
+        var box = Box.New(Orientation.Horizontal, 8);
+
+        var promptLabel = Label.New("Delete this comment?");
+        promptLabel.SetXalign(0);
+        promptLabel.SetHexpand(true);
+        promptLabel.AddCssClass("caption");
+        promptLabel.AddCssClass("dim-label");
+
+        var cancelButton = Button.NewWithLabel("Cancel");
+        cancelButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onCancel = (_, _) => OnDeleteCancelClicked();
+        cancelButton.OnClicked += onCancel;
+
+        var confirmButton = Button.New();
+        confirmButton.AddCssClass("destructive-action");
+        confirmButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onConfirm = (_, _) => OnDeleteConfirmClicked();
+        confirmButton.OnClicked += onConfirm;
+
+        var confirmStack = Stack.New();
+        confirmStack.SetHhomogeneous(true);
+        confirmStack.SetVhomogeneous(true);
+        confirmStack.AddNamed(Label.New("Delete"), "idle");
+        var spinner = Adw.Spinner.New();
+        spinner.SetSizeRequest(14, 14);
+        spinner.SetHalign(Align.Center);
+        spinner.SetValign(Align.Center);
+        confirmStack.AddNamed(spinner, "loading");
+        confirmButton.SetChild(confirmStack);
+
+        box.Append(promptLabel);
+        box.Append(cancelButton);
+        box.Append(confirmButton);
+        CommentDeleteConfirmSlot.SetChild(box);
+
+        Lifetime.OnRetire(() =>
+        {
+            cancelButton.OnClicked -= onCancel;
+            confirmButton.OnClicked -= onConfirm;
+        });
+
+        _deleteConfirmControls = new DeleteConfirmControls(cancelButton, confirmButton, confirmStack);
+        return _deleteConfirmControls;
+    }
+
+    private ReplyControls EnsureReplyControls()
+    {
+        if (_replyControls is not null)
+            return _replyControls;
+
+        var replyBox = Box.New(Orientation.Vertical, 8);
+        replyBox.AddCssClass("comment-reply-box");
+
+        var inputRow = Box.New(Orientation.Horizontal, 10);
+        inputRow.SetHexpand(true);
+
+        var avatarStack = Stack.New();
+        avatarStack.SetSizeRequest(24, 24);
+        avatarStack.SetHalign(Align.Start);
+        avatarStack.SetValign(Align.Start);
+        avatarStack.SetHexpand(false);
+        avatarStack.SetVexpand(false);
+        avatarStack.SetOverflow(Overflow.Hidden);
+        avatarStack.SetTransitionType(StackTransitionType.Crossfade);
+        avatarStack.SetTransitionDuration(150);
+        avatarStack.AccessibleRole = AccessibleRole.Presentation;
+        avatarStack.AddCssClass("media-avatar-stack");
+
+        var avatarLoading = Bin.New();
+        avatarLoading.AddCssClass("media-skeleton");
+        avatarLoading.AddCssClass("media-skeleton-circle");
+        avatarStack.AddNamed(avatarLoading, MediaStackState.Loading);
+
+        var avatarPicture = Avatar.New(24, null, false);
+        avatarPicture.AccessibleRole = AccessibleRole.Presentation;
+        avatarStack.AddNamed(avatarPicture, MediaStackState.Picture);
+
+        var avatarFallback = Image.NewFromIconName("avatar-default-symbolic");
+        avatarFallback.SetPixelSize(14);
+        avatarFallback.SetHalign(Align.Center);
+        avatarFallback.SetValign(Align.Center);
+        avatarFallback.AccessibleRole = AccessibleRole.Presentation;
+        avatarFallback.AddCssClass("media-fallback-icon");
+        avatarStack.AddNamed(avatarFallback, MediaStackState.Fallback);
+
+        var textOverlay = Overlay.New();
+        textOverlay.SetHexpand(true);
+
+        var scroller = ScrolledWindow.New();
+        scroller.SetHexpand(true);
+        scroller.SetPolicy(PolicyType.Never, PolicyType.Automatic);
+        scroller.SetPropagateNaturalHeight(true);
+        scroller.SetMinContentHeight(44);
+        scroller.SetMaxContentHeight(120);
+
+        var textView = TextView.New();
+        textView.SetWrapMode(WrapMode.Word);
+        textView.SetAcceptsTab(false);
+        textView.SetHexpand(true);
+        textView.AddCssClass("comment-composer-text");
+        scroller.SetChild(textView);
+        textOverlay.SetChild(scroller);
+
+        var placeholder = Label.New("Add a reply…");
+        placeholder.SetHalign(Align.Start);
+        placeholder.SetValign(Align.Start);
+        placeholder.SetCanTarget(false);
+        placeholder.AddCssClass("dim-label");
+        textOverlay.AddOverlay(placeholder);
+
+        inputRow.Append(avatarStack);
+        inputRow.Append(textOverlay);
+
+        var errorLabel = Label.New(string.Empty);
+        errorLabel.SetVisible(false);
+        errorLabel.SetWrap(true);
+        errorLabel.SetXalign(0);
+        errorLabel.AddCssClass("caption");
+        errorLabel.AddCssClass("error");
+
+        var actionsBox = Box.New(Orientation.Horizontal, 8);
+        actionsBox.SetHalign(Align.End);
+
+        var cancelButton = Button.NewWithLabel("Cancel");
+        cancelButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onCancel = (_, _) => OnReplyCancelClicked();
+        cancelButton.OnClicked += onCancel;
+
+        var submitButton = Button.New();
+        submitButton.SetSensitive(false);
+        submitButton.AddCssClass("suggested-action");
+        submitButton.AddCssClass("comment-composer-button");
+        SignalHandler<Button> onSubmit = (_, _) => OnReplySubmitClicked();
+        submitButton.OnClicked += onSubmit;
+
+        var submitStack = Stack.New();
+        submitStack.SetHhomogeneous(true);
+        submitStack.SetVhomogeneous(true);
+        submitStack.AddNamed(Label.New("Reply"), "idle");
+        var submitSpinner = Adw.Spinner.New();
+        submitSpinner.SetSizeRequest(14, 14);
+        submitSpinner.SetHalign(Align.Center);
+        submitSpinner.SetValign(Align.Center);
+        submitStack.AddNamed(submitSpinner, "loading");
+        submitButton.SetChild(submitStack);
+
+        actionsBox.Append(cancelButton);
+        actionsBox.Append(submitButton);
+
+        replyBox.Append(inputRow);
+        replyBox.Append(errorLabel);
+        replyBox.Append(actionsBox);
+        CommentReplyRevealer.SetChild(replyBox);
+
+        if (textView.Buffer is { } replyBuffer)
+        {
+            SignalHandler<TextBuffer> onReplyChanged = OnReplyBufferChanged;
+            replyBuffer.OnChanged += onReplyChanged;
+            Lifetime.OnRetire(() => replyBuffer.OnChanged -= onReplyChanged);
+        }
+
+        Lifetime.OnRetire(() =>
+        {
+            cancelButton.OnClicked -= onCancel;
+            submitButton.OnClicked -= onSubmit;
+        });
+
+        _replyControls = new ReplyControls(
+            avatarStack,
+            avatarPicture,
+            textView,
+            placeholder,
+            errorLabel,
+            cancelButton,
+            submitButton,
+            submitStack);
+        return _replyControls;
+    }
+
+    private sealed record MoreMenuControls(
+        MenuButton MoreButton,
+        Popover Popover,
+        Button EditButton,
+        Button DeleteButton);
+
+    private sealed record GifControls(
+        Stack Stack,
+        Bin Sizer,
+        Picture Picture);
+
+    private sealed record EditControls(
+        TextView TextView,
+        Label ErrorLabel,
+        Button CancelButton,
+        Button SaveButton,
+        Stack SaveStack);
+
+    private sealed record DeleteConfirmControls(
+        Button CancelButton,
+        Button ConfirmButton,
+        Stack ConfirmStack);
+
+    private sealed record ReplyControls(
+        Stack AvatarStack,
+        Avatar AvatarPicture,
+        TextView TextView,
+        Label PlaceholderLabel,
+        Label ErrorLabel,
+        Button CancelButton,
+        Button SubmitButton,
+        Stack SubmitStack);
 }

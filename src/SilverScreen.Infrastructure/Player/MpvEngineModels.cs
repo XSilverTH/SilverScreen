@@ -61,6 +61,7 @@ public sealed record MpvMediaEndedEventArgs(MpvEndReason Reason, string? ErrorDe
 public interface IMpvEngine : IDisposable
 {
     bool IsAvailable { get; }
+    bool IsInitialized => true;
     string? AvailabilityError { get; }
     MpvState State { get; }
 
@@ -70,6 +71,7 @@ public interface IMpvEngine : IDisposable
     event EventHandler<string>? EngineError;
     event EventHandler<TimeSpan>? StreamDelayDetected;
 
+    Task EnsureInitializedAsync() => Task.CompletedTask;
     void InitializeRenderer();
     long? GetNextFrameDelayMicroseconds();
     void Render(int width, int height);

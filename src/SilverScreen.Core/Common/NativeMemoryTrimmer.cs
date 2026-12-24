@@ -82,14 +82,22 @@ public static partial class NativeMemoryTrimmer
     }
 
     /// <summary>
-    ///     Synchronously trims native heap pages and optionally compacts the managed GC heap.
+    ///     Synchronously trims native heap pages and optionally collects the managed GC heap.
+    ///     Uses non-blocking background GC by default to avoid UI-thread stalls.
     /// </summary>
-    public static void TrimNow(bool collectManaged = false)
+    public static void TrimNow(bool collectManaged = false, bool blocking = false)
     {
         if (collectManaged)
         {
-            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+            if (blocking)
+            {
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+            }
+            else
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+            }
         }
 
         if (!OperatingSystem.IsLinux())
