@@ -16,6 +16,24 @@ public class VideoCardFormattingTests
         Assert.Equal(expected, result);
     }
 
+    [Theory]
+    [InlineData(VideoBroadcastState.Live, 0, "Live")]
+    [InlineData(VideoBroadcastState.Upcoming, 75, "Upcoming")]
+    [InlineData(VideoBroadcastState.Replay, 0, "Replay")]
+    [InlineData(VideoBroadcastState.Replay, 75, "Replay · 1:15")]
+    [InlineData(VideoBroadcastState.None, 0, "")]
+    [InlineData(VideoBroadcastState.None, 75, "1:15")]
+    public void FormatThumbnailBadge_LabelsStreamsWithoutInventingDurations(
+        VideoBroadcastState state, int seconds, string expected)
+    {
+        var video = new VideoSummary("v1", "Video", "Channel", TimeSpan.FromSeconds(seconds), "", false)
+        {
+            BroadcastState = state
+        };
+
+        Assert.Equal(expected, VideoCardFormatting.FormatThumbnailBadge(video));
+    }
+
     [Fact]
     public void FormatUploadAge_DateOnly_CalculatesDaysWeeksMonthsYears()
     {

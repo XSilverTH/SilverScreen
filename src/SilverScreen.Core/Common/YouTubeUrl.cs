@@ -228,21 +228,31 @@ public static class YouTubeUrlParser
                && trimmed.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
     }
 
-    public static bool IsChannelPostsPath(string? channelUrlOrPath)
+    public static string? GetChannelTabSegment(string? channelUrlOrPath)
     {
         if (string.IsNullOrWhiteSpace(channelUrlOrPath))
-            return false;
+            return null;
 
-        var trimmed = channelUrlOrPath.Trim();
-        var path = Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-            ? uri.AbsolutePath
-            : trimmed;
+        var path = channelUrlOrPath.Trim();
+        if (TryCreateHttpUri(path, out var uri))
+        {
+            if (!IsYouTubeHost(uri.Host) || uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
+                return null;
+            path = uri.AbsolutePath;
+        }
+        else if (path.AsSpan().IndexOfAny('?', '#') is var end && end >= 0)
+        {
+            path = path[..end];
+        }
+
         var segments = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0)
-            return false;
-
-        var last = segments[^1];
-        return last.Equals("posts", StringComparison.OrdinalIgnoreCase) ||
-               last.Equals("community", StringComparison.OrdinalIgnoreCase);
+        return segments switch
+        {
+            [var handle, var tab] when handle.Length > 1 && handle[0] == '@' =>
+                SafeUnescape(tab).ToLowerInvariant(),
+            [var kind, _, var tab] when kind.ToLowerInvariant() is "channel" or "c" or "user" or "u" or "handle" =>
+                SafeUnescape(tab).ToLowerInvariant(),
+            _ => null
+        };
     }
 }

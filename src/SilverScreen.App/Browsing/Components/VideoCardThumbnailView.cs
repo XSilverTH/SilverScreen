@@ -30,7 +30,9 @@ public sealed partial class VideoCardThumbnailView(
     protected override void OnViewModelBound()
     {
         var video = ViewModel;
-        Duration.SetText(VideoCardFormatting.FormatDuration(video.Duration));
+        var badge = VideoCardFormatting.FormatThumbnailBadge(video);
+        Duration.SetText(badge);
+        Duration.Visible = badge.Length > 0;
         ThumbnailPicture.AlternativeText = $"{video.Title} thumbnail";
 
         var fraction = video.PlaybackProgress?.WatchedFraction;
@@ -60,6 +62,7 @@ public sealed partial class VideoCardThumbnailView(
             _texturePressure.Release();
             ThumbnailStack.VisibleChildName = MediaStackState.Loading;
             Duration.SetText(string.Empty);
+            Duration.Visible = false;
             WatchedProgress.SetVisible(false);
             DownloadedPill.SetVisible(false);
         });

@@ -2,7 +2,6 @@ using Giral;
 using GObject;
 using Gtk;
 using SilverScreen.Browsing.Components;
-using SilverScreen.Browsing.Posts;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -15,8 +14,7 @@ public sealed partial class ChannelHeaderView : View<Revealer>
     private long _lastHeaderStateChangeTicks, _lastScrollDownTicks, _lastUserScrollTicks;
     private double _lastScrollY;
     private Adjustment? _activeVadjustment;
-    private Adjustment? _videosVadjustment;
-    private Adjustment? _postsVadjustment;
+    private readonly Dictionary<ChannelSection, Adjustment> _adjustments = [];
 
     public void AttachVideoList(VideoListView videoList)
     {
@@ -25,27 +23,20 @@ public sealed partial class ChannelHeaderView : View<Revealer>
         if (ControlsHost.MountedView is ChannelControlsBarView controlsBar)
             controlsBar.SetBatchSizeProvider(videoList.GetBatchSize);
 
-        _videosVadjustment = videoList.Vadjustment;
-        _activeVadjustment ??= _videosVadjustment;
-        AttachScrollTracking(videoList.ScrolledWindow, videoList.Vadjustment);
+        AttachSectionScroller(ChannelSection.Videos, videoList.ScrolledWindow);
     }
 
-    public void AttachPostsList(ChannelPostsListView postsList)
+    internal void AttachSectionScroller(ChannelSection section, ScrolledWindow scrolledWindow)
     {
-        ArgumentNullException.ThrowIfNull(postsList);
-
-        _postsVadjustment = postsList.Vadjustment;
-        AttachScrollTracking(postsList.ScrolledWindow, postsList.Vadjustment);
+        var adjustment = scrolledWindow.Vadjustment;
+        if (adjustment is not null)
+            _adjustments.Add(section, adjustment);
+        AttachScrollTracking(scrolledWindow, adjustment);
     }
 
     public void SetActiveSection(ChannelSection section)
     {
-        _activeVadjustment = section switch
-        {
-            ChannelSection.Posts => _postsVadjustment,
-            ChannelSection.Videos => _videosVadjustment,
-            _ => null
-        };
+        _activeVadjustment = _adjustments.GetValueOrDefault(section);
         SetHeaderCollapsed(false);
     }
 

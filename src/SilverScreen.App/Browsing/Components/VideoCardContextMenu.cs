@@ -3,6 +3,7 @@ using Gio;
 using Giral;
 using Gtk;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -37,6 +38,7 @@ public sealed class VideoCardContextMenu : IDisposable
     private LifetimeScope? _dynamicChannelLifetime;
     private LifetimeScope? _dynamicDownloadLifetime;
     private bool _hasMultiChannelMenu;
+    private bool _hasUpcomingMenu;
     private MenuButton? _menuButton;
     private Widget? _parentWidget;
     private PopoverMenu? _popoverMenu;
@@ -136,7 +138,7 @@ public sealed class VideoCardContextMenu : IDisposable
 
         var isMulti = video.IsMultiChannel;
         if (_actions is not null && !_disposed && _context.Lifetime.IsActive &&
-            (isMulti || _hasMultiChannelMenu ||
+            (isMulti || _hasMultiChannelMenu || _hasUpcomingMenu != IsUpcoming(video) ||
              (previous is { IsMultiChannel: true } && !previous.Channels.Equals(video.Channels))))
             RebuildMenuModel();
     }
@@ -167,11 +169,24 @@ public sealed class VideoCardContextMenu : IDisposable
 
     public void Play(VideoSummary video)
     {
+        if (IsUpcoming(video))
+        {
+            if (GetWatchUrl(video) is { } url)
+                UiHelpers.OpenExternalUrlAsync(_parentWidget, url, _notifications).FireAndForget(Logger);
+            return;
+        }
+
         PlayInternalAsync(video, false).FireAndForget(Logger);
     }
 
     public void AddToQueue(VideoSummary video)
     {
+        if (IsUpcoming(video))
+        {
+            _notifications.ShowToast("This stream is not available to play yet.");
+            return;
+        }
+
         _queue.Add(video);
         _notifications.ShowToast($"Added “{video.Title}” to queue");
     }
@@ -219,14 +234,18 @@ public sealed class VideoCardContextMenu : IDisposable
 
         var multiChannels = _video is { IsMultiChannel: true } multiVideo ? multiVideo.Channels : default;
         _hasMultiChannelMenu = multiChannels.Count > 1;
+        _hasUpcomingMenu = _video is { } video && IsUpcoming(video);
 
         NativeMenu.Rebuild(_menuModel, menu =>
         {
-            menu.Item("Play", "video.play")
-                .Item("Open in other player", "video.play-alternate")
-                .Item("Add to queue", "video.add-to-queue");
+            if (_hasUpcomingMenu)
+                menu.Item("Open on YouTube", "video.play");
+            else
+                menu.Item("Play", "video.play")
+                    .Item("Open in other player", "video.play-alternate")
+                    .Item("Add to queue", "video.add-to-queue");
 
-            if (_downloads is not null && _preferences is not null)
+            if (!_hasUpcomingMenu && _downloads is not null && _preferences is not null)
             {
                 var prefs = _preferences.GetPreferences();
                 var behavior = DownloadActionHelper.GetBehavior(prefs);
@@ -287,9 +306,14 @@ public sealed class VideoCardContextMenu : IDisposable
         PlayInternalAsync(video, true).FireAndForget(Logger);
     }
 
+    private static bool IsUpcoming(VideoSummary video) => video.BroadcastState == VideoBroadcastState.Upcoming;
+
+    private static string? GetWatchUrl(VideoSummary video) =>
+        string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+
     private void CopyLink(VideoSummary video)
     {
-        var link = string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+        var link = GetWatchUrl(video);
         if (!string.IsNullOrWhiteSpace(link))
             _clipboard.SetText(link);
     }

@@ -1,0 +1,38 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog ChannelPlaylistDialog {
+  title: "Playlist";
+  content-width: 580;
+  content-height: 540;
+  follows-content-size: false;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: true;
+
+      title-widget: Adw.WindowTitle playlist_header {};
+    }
+
+    content: Gtk.Stack playlist_stack {
+      hexpand: true;
+      vexpand: true;
+
+      Gtk.StackPage {
+        name: "items";
+        child: Adw.Bin playlist_items_host {};
+      }
+
+      Gtk.StackPage {
+        name: "unavailable";
+        child: Adw.StatusPage {
+          icon-name: "video-x-generic-symbolic";
+          title: "Playlist unavailable";
+          description: "This playlist may be private, restricted, or removed.";
+        };
+      }
+    };
+  };
+}

@@ -12,6 +12,26 @@ internal static class VideoCardFormatting
         return TimeFormatting.FormatClockDuration(duration);
     }
 
+    public static string FormatThumbnailBadge(VideoSummary video)
+    {
+        switch (video.BroadcastState)
+        {
+            case VideoBroadcastState.Live:
+                return "Live";
+            case VideoBroadcastState.Upcoming:
+                return "Upcoming";
+        }
+
+        var duration = video.Duration >= TimeSpan.FromSeconds(1) ? FormatDuration(video.Duration) : string.Empty;
+        if (video.BroadcastState != VideoBroadcastState.Replay)
+            return duration;
+
+        return duration.Length == 0 ? "Replay" : $"Replay · {duration}";
+    }
+
+    public static string FormatScheduledStart(DateTimeOffset start) =>
+        $"Scheduled for {start.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}";
+
     public static string FormatUploadAge(DateOnly uploadDate, DateOnly today)
     {
         var elapsedDays = Math.Max(0, today.DayNumber - uploadDate.DayNumber);
@@ -65,6 +85,20 @@ internal static class VideoCardFormatting
             video.Title,
             video.DisplayChannelName
         };
+
+        switch (video.BroadcastState)
+        {
+            case VideoBroadcastState.Upcoming:
+                lines.Add(video.ScheduledStartTime is { } start ? FormatScheduledStart(start) : "Upcoming");
+                lines.Add("Open on YouTube to view the scheduled stream");
+                return string.Join("\n", lines);
+            case VideoBroadcastState.Live:
+                lines.Add("Live");
+                return string.Join("\n", lines);
+            case VideoBroadcastState.Replay:
+                lines.Add("Replay");
+                break;
+        }
 
         if (video.ViewCount is { } views and >= 0)
             lines.Add(FormatExactViewCount(views));

@@ -139,9 +139,14 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
         var trimmed = channelUrl.Trim();
-        var initialSection = YouTubeUrlParser.IsChannelPostsPath(trimmed)
-            ? ChannelSection.Posts
-            : ChannelSection.Videos;
+        var initialSection = YouTubeUrlParser.GetChannelTabSegment(trimmed) switch
+        {
+            "playlists" => ChannelSection.Playlists,
+            "streams" or "live" => ChannelSection.Live,
+            "community" or "posts" => ChannelSection.Posts,
+            "channels" => ChannelSection.Channels,
+            _ => ChannelSection.Videos
+        };
         return NavigateTo(NavigationPage.Channel, new ChannelNavigationArgs(trimmed, channelName, initialSection));
     }
 

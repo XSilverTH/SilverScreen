@@ -45,20 +45,18 @@ Adw.OverlaySplitView ChannelView {
       Gtk.StackPage {
         name: "playlists";
 
-        child: Adw.StatusPage {
-          icon-name: "view-list-symbolic";
-          title: "Playlists";
-          description: "Channel playlists are not yet supported.";
+        child: SilverScreen.ChannelPlaylistsView channel_playlists_host {
+          hexpand: true;
+          vexpand: true;
         };
       }
 
       Gtk.StackPage {
         name: "live";
 
-        child: Adw.StatusPage {
-          icon-name: "network-wireless-symbolic";
-          title: "Live";
-          description: "Live streams and past broadcasts are not yet supported.";
+        child: SilverScreen.ChannelLiveView channel_live_host {
+          hexpand: true;
+          vexpand: true;
         };
       }
 
@@ -74,10 +72,9 @@ Adw.OverlaySplitView ChannelView {
       Gtk.StackPage {
         name: "channels";
 
-        child: Adw.StatusPage {
-          icon-name: "system-users-symbolic";
-          title: "Channels";
-          description: "Featured and related channels are not yet supported.";
+        child: SilverScreen.ChannelFeaturedChannelsView channel_featured_channels_host {
+          hexpand: true;
+          vexpand: true;
         };
       }
     }

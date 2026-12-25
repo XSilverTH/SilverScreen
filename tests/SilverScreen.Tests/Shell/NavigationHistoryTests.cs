@@ -242,6 +242,22 @@ public sealed class NavigationHistoryTests
     }
 
     [Theory]
+    [InlineData("https://www.youtube.com/@creator/playlists", ChannelSection.Playlists)]
+    [InlineData("https://www.youtube.com/@creator/streams", ChannelSection.Live)]
+    [InlineData("https://www.youtube.com/@creator/live", ChannelSection.Live)]
+    [InlineData("https://www.youtube.com/@creator/channels", ChannelSection.Channels)]
+    [InlineData("https://www.youtube.com/@creator/community", ChannelSection.Posts)]
+    [InlineData("https://www.youtube.com/@creator/featured", ChannelSection.Videos)]
+    public void NavigateToChannel_OpensLinkedTab(string url, ChannelSection expected)
+    {
+        using var nav = new ShellNavigator();
+
+        Assert.True(nav.NavigateToChannel(url));
+
+        Assert.Equal(expected, Assert.IsType<ChannelNavigationArgs>(nav.CurrentParameter).InitialSection);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

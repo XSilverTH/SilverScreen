@@ -2,6 +2,14 @@ using SilverScreen.Core.Common;
 
 namespace SilverScreen.Core.Domain;
 
+public enum VideoBroadcastState
+{
+    None,
+    Upcoming,
+    Live,
+    Replay
+}
+
 public sealed record VideoSummary(
     string Id,
     string Title,
@@ -19,6 +27,9 @@ public sealed record VideoSummary(
     long? ViewCount = null)
 {
     public const string PlaceholderChannelName = "YouTube";
+
+    public VideoBroadcastState BroadcastState { get; init; }
+    public DateTimeOffset? ScheduledStartTime { get; init; }
 
     public bool HasPlaceholderTitle =>
         string.IsNullOrWhiteSpace(Title) ||

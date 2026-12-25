@@ -85,6 +85,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<ISearchService, YoutubeApiSearchService>();
         services.AddSingleton<ISearchSuggestionService, YoutubeApiSearchSuggestionService>();
         services.AddSingleton<IChannelService, YoutubeApiChannelService>();
+        services.AddSingleton<IChannelPlaylistsService, YoutubeApiChannelPlaylistsService>();
+        services.AddSingleton<IChannelLiveService, YoutubeApiChannelLiveService>();
+        services.AddSingleton<IChannelFeaturedChannelsService, YoutubeApiChannelFeaturedChannelsService>();
         services.AddSingleton<IPostService, YoutubeApiPostService>();
         services.AddSingleton<IVideoEngagementService, ReturnYouTubeDislikeService>();
         services.AddSingleton<IYouTubeRatingService, YoutubeApiRatingService>();

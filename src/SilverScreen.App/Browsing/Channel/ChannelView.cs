@@ -17,8 +17,7 @@ using SilverScreen.Shell.Navigation;
 namespace SilverScreen.Browsing.Channel;
 
 /// <summary>
-///     Pushed navigation destination displaying a channel header, video uploads, community posts,
-///     and an in-place left comments sidebar for posts.
+///     Displays a channel profile and its browsing tabs, with a comments sidebar for community posts.
 ///     Provides feature-scoped view models and services to its declaratively composed child views
 ///     via <see cref="IFeatureScope" />.
 /// </summary>
@@ -35,9 +34,12 @@ public sealed partial class ChannelView(
     private bool _loaded;
     private bool _syncingSidebar;
 
-    private bool IsLoading => viewModel.State.ActiveSection == ChannelSection.Posts
-        ? postsViewModel.IsBusy
-        : (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false;
+    private bool IsLoading => viewModel.State.ActiveSection switch
+    {
+        ChannelSection.Videos => (ChannelVideoListHost.MountedView as VideoListView)?.IsLoading ?? false,
+        ChannelSection.Posts => postsViewModel.IsBusy,
+        var section => GetSectionView(section)?.IsLoading ?? false
+    };
 
     public static void ConfigureServices(IServiceCollection services)
     {
@@ -72,7 +74,10 @@ public sealed partial class ChannelView(
             viewModel.CaptureNavigationState(),
             (ChannelVideoListHost.MountedView as VideoListView)?.Vadjustment?.Value ?? 0,
             postsViewModel.CaptureSnapshot(),
-            (ChannelPostsListHost.MountedView as ChannelPostsListView)?.Vadjustment?.Value ?? 0);
+            (ChannelPostsListHost.MountedView as ChannelPostsListView)?.Vadjustment?.Value ?? 0,
+            GetSectionView(ChannelSection.Playlists)?.CaptureState(),
+            GetSectionView(ChannelSection.Live)?.CaptureState(),
+            GetSectionView(ChannelSection.Channels)?.CaptureState());
     }
 
     public void RestoreState(object? state)
@@ -81,14 +86,18 @@ public sealed partial class ChannelView(
             return;
 
         _loaded = true;
-        viewModel.RestoreNavigationState(saved.ViewModel);
-        if (ChannelVideoListHost.MountedView is VideoListView videoList)
-            videoList.RestoreScrollValue(saved.ScrollValue);
+        GetSectionView(ChannelSection.Playlists)?.RestoreState(saved.Playlists);
+        GetSectionView(ChannelSection.Live)?.RestoreState(saved.Live);
+        GetSectionView(ChannelSection.Channels)?.RestoreState(saved.Channels);
 
         if (saved.Posts is not null)
             postsViewModel.RestoreSnapshot(saved.Posts);
         if (ChannelPostsListHost.MountedView is ChannelPostsListView postsList)
             postsList.RestoreScrollValue(saved.PostsScrollValue);
+
+        viewModel.RestoreNavigationState(saved.ViewModel);
+        if (ChannelVideoListHost.MountedView is VideoListView videoList)
+            videoList.RestoreScrollValue(saved.ScrollValue);
     }
 
     protected override void OnInitialized()
@@ -96,23 +105,25 @@ public sealed partial class ChannelView(
         postsViewModel.OpenExternalLinkRequested = OpenExternalLink;
         Lifetime.OnRetire(() => postsViewModel.OpenExternalLinkRequested = null);
 
+        var header = ChannelHeaderHost.MountedView as ChannelHeaderView;
         if (ChannelVideoListHost.MountedView is VideoListView videoList)
         {
-            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
-                header.AttachVideoList(videoList);
-
+            header?.AttachVideoList(videoList);
             videoList.RefreshLoadingChanged += OnLoadingChanged;
             Lifetime.OnRetire(() => videoList.RefreshLoadingChanged -= OnLoadingChanged);
         }
 
         if (ChannelPostsListHost.MountedView is ChannelPostsListView postsList)
         {
-            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
-                header.AttachPostsList(postsList);
-
+            header?.AttachSectionScroller(ChannelSection.Posts, postsList.ScrolledWindow);
             postsList.RefreshLoadingChanged += OnLoadingChanged;
             Lifetime.OnRetire(() => postsList.RefreshLoadingChanged -= OnLoadingChanged);
         }
+
+        AttachSection(ChannelSection.Playlists, header);
+        AttachSection(ChannelSection.Live, header);
+        AttachSection(ChannelSection.Channels, header);
+        header?.SetActiveSection(viewModel.State.ActiveSection);
 
         if (ChannelCommentsSidebarHost.MountedView is CommentsView commentsView)
         {
@@ -144,24 +155,21 @@ public sealed partial class ChannelView(
                         ?? VideoFeedConstants.DefaultPageSize;
         viewModel.OpenChannelAsync(args.Url, args.Name ?? string.Empty, batchSize, args.InitialSection)
             .FireAndForget(Logger);
-
-        if (args.InitialSection == ChannelSection.Posts)
-            postsViewModel.EnsureLoadedAsync(args.Url).FireAndForget(Logger);
+        ShowSection(viewModel.State);
     }
 
     private async Task RefreshAsync()
     {
         try
         {
-            if (viewModel.State.ActiveSection == ChannelSection.Posts)
+            var refresh = viewModel.State.ActiveSection switch
             {
-                if (ChannelPostsListHost.MountedView is ChannelPostsListView postsList)
-                    await postsList.RefreshAsync().ConfigureAwait(false);
-            }
-            else if (ChannelVideoListHost.MountedView is VideoListView videoList)
-            {
-                await videoList.RefreshAsync().ConfigureAwait(false);
-            }
+                ChannelSection.Videos => (ChannelVideoListHost.MountedView as VideoListView)?.RefreshAsync(),
+                ChannelSection.Posts => (ChannelPostsListHost.MountedView as ChannelPostsListView)?.RefreshAsync(),
+                var section => GetSectionView(section)?.RefreshAsync()
+            };
+            if (refresh is not null)
+                await refresh.ConfigureAwait(false);
         }
         finally
         {
@@ -175,27 +183,43 @@ public sealed partial class ChannelView(
 
     private void OnViewModelStateChanged(object? sender, ChannelViewState state)
     {
-        ViewAsync.Post(() =>
-        {
-            if (IsRetired)
-                return;
+        ViewAsync.Post(() => ShowSection(viewModel.State));
+    }
 
-            UpdateActiveSection(state.ActiveSection);
-            if (state.ActiveSection == ChannelSection.Posts)
-            {
-                var target = !string.IsNullOrWhiteSpace(postsViewModel.State.ChannelUrl)
-                    ? postsViewModel.State.ChannelUrl
-                    : !string.IsNullOrWhiteSpace(state.ChannelId)
-                        ? $"https://www.youtube.com/channel/{state.ChannelId}"
-                        : state.Url ?? args.Url;
-                if (!string.IsNullOrWhiteSpace(target))
-                    postsViewModel.EnsureLoadedAsync(target).FireAndForget(Logger);
-            }
-            else
-            {
-                postsViewModel.CloseComments();
-            }
-        });
+    private void ShowSection(ChannelViewState state)
+    {
+        UpdateActiveSection(state.ActiveSection);
+        if (!_loaded || state.Url is null)
+            return;
+
+        if (state.ActiveSection == ChannelSection.Posts)
+        {
+            var target = postsViewModel.State.ChannelUrl ?? state.Url;
+            postsViewModel.EnsureLoadedAsync(target).FireAndForget(Logger);
+            return;
+        }
+
+        postsViewModel.CloseComments();
+        // The profile may replace its URL with a canonical one after this tab starts loading.
+        GetSectionView(state.ActiveSection)?.SetChannel(args.Url, state.Name);
+    }
+
+    private IChannelSectionView? GetSectionView(ChannelSection section) => section switch
+    {
+        ChannelSection.Playlists => ChannelPlaylistsHost.MountedView as IChannelSectionView,
+        ChannelSection.Live => ChannelLiveHost.MountedView as IChannelSectionView,
+        ChannelSection.Channels => ChannelFeaturedChannelsHost.MountedView as IChannelSectionView,
+        _ => null
+    };
+
+    private void AttachSection(ChannelSection section, ChannelHeaderView? header)
+    {
+        if (GetSectionView(section) is not { } view)
+            return;
+
+        header?.AttachSectionScroller(section, view.ScrolledWindow);
+        view.RefreshLoadingChanged += OnLoadingChanged;
+        Lifetime.OnRetire(() => view.RefreshLoadingChanged -= OnLoadingChanged);
     }
 
     private void OnPostsViewModelStateChanged(object? sender, ChannelPostsViewState state)
@@ -284,6 +308,9 @@ public sealed partial class ChannelView(
     private sealed record ChannelPageState(
         ChannelNavigationState ViewModel,
         double ScrollValue,
-        ChannelPostsSnapshot? Posts = null,
-        double PostsScrollValue = 0);
+        ChannelPostsSnapshot? Posts,
+        double PostsScrollValue,
+        object? Playlists,
+        object? Live,
+        object? Channels);
 }

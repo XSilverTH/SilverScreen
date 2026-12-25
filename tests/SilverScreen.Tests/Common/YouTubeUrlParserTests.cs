@@ -76,13 +76,19 @@ public sealed class YouTubeUrlParserTests
     }
 
     [Theory]
-    [InlineData("https://www.youtube.com/@creator/posts", true)]
-    [InlineData("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/community", true)]
-    [InlineData("@creator/posts", true)]
-    [InlineData("https://www.youtube.com/@creator/videos", false)]
-    [InlineData("https://www.youtube.com/@creator", false)]
-    public void IsChannelPostsPath_DetectsPostsAndCommunityTabs(string input, bool expected)
+    [InlineData("https://www.youtube.com/@creator/posts", "posts")]
+    [InlineData("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/community", "community")]
+    [InlineData("@creator/posts", "posts")]
+    [InlineData("https://www.youtube.com/@creator/videos", "videos")]
+    [InlineData("https://www.youtube.com/@creator", null)]
+    [InlineData("https://m.youtube.com/user/creator/Playlists/?si=share", "playlists")]
+    [InlineData("/@creator/%73treams?si=share", "streams")]
+    [InlineData("https://www.youtube.com/channel/channels", null)]
+    [InlineData("https://www.youtube.com/@creator/other/channels", null)]
+    [InlineData("https://youtu.be/@creator/channels", null)]
+    [InlineData("https://example.com/@creator/posts", null)]
+    public void GetChannelTabSegment_DetectsTabsOnlyUnderChannelPaths(string input, string? expected)
     {
-        Assert.Equal(expected, YouTubeUrlParser.IsChannelPostsPath(input));
+        Assert.Equal(expected, YouTubeUrlParser.GetChannelTabSegment(input));
     }
 }

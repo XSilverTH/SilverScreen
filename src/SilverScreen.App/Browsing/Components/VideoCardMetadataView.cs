@@ -57,8 +57,9 @@ public sealed partial class VideoCardMetadataView(
         ChannelChevron.Visible = video.IsMultiChannel;
         ChannelTrigger.TooltipText = video.IsMultiChannel ? "Show channels" : null;
 
+        var isReplayOrUpload = video.BroadcastState is VideoBroadcastState.None or VideoBroadcastState.Replay;
         var hasViewCount = false;
-        if (video.ViewCount is { } views and >= 0)
+        if (isReplayOrUpload && video.ViewCount is { } views and >= 0)
         {
             ViewCount.SetText(VideoCardFormatting.FormatViewCount(views));
             ViewCount.TooltipText = VideoCardFormatting.FormatExactViewCount(views);
@@ -73,7 +74,15 @@ public sealed partial class VideoCardMetadataView(
         }
 
         var hasUploadDate = false;
-        if (video.PublishedAt is { } publishedAt)
+        if (video.BroadcastState == VideoBroadcastState.Upcoming && video.ScheduledStartTime is { } start)
+        {
+            var schedule = VideoCardFormatting.FormatScheduledStart(start);
+            UploadDate.SetText(schedule);
+            UploadDate.TooltipText = schedule;
+            UploadDate.Visible = true;
+            hasUploadDate = true;
+        }
+        else if (isReplayOrUpload && video.PublishedAt is { } publishedAt)
         {
             UploadDate.SetText(VideoCardFormatting.FormatUploadAge(publishedAt, DateTimeOffset.Now));
             UploadDate.TooltipText =
@@ -81,7 +90,7 @@ public sealed partial class VideoCardMetadataView(
             UploadDate.Visible = true;
             hasUploadDate = true;
         }
-        else if (video.ApproximateUploadDate is { } uploadDate)
+        else if (isReplayOrUpload && video.ApproximateUploadDate is { } uploadDate)
         {
             UploadDate.SetText(VideoCardFormatting.FormatUploadAge(uploadDate, DateOnly.FromDateTime(DateTime.Now)));
             UploadDate.TooltipText = $"Published: {uploadDate.ToString("MMM d, yyyy", CultureInfo.CurrentCulture)}";
