@@ -33,8 +33,7 @@ public sealed partial class ChannelFeaturedChannelsView(
         _list = new ChannelSectionList<FeaturedChannel>(ViewAsync,
             new("No featured channels", "This creator has not featured any channels.",
                 "Could not load featured channels", "system-users-symbolic"),
-            async (channel, _, ct) => new(await service.GetAsync(channel, ct).ConfigureAwait(false)),
-            CreateRow);
+            service.GetPageAsync, CreateRow, static channel => channel.Url);
         Root.Child = _list.Widget;
         Lifetime.OnRetire(_list.Dispose);
     }
@@ -66,9 +65,10 @@ public sealed partial class ChannelFeaturedChannelsView(
 
     private static string FormatSubtitle(FeaturedChannel channel)
     {
-        if (channel.SubscriberCountText is not { } subscribers)
+        if (channel.SubscriberCount is not { } count)
             return channel.Handle ?? string.Empty;
 
+        var subscribers = ChannelFormatter.FormatSubscribers(count);
         return channel.Handle is { } handle ? $"{handle} · {subscribers}" : subscribers;
     }
 
