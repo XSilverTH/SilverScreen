@@ -182,9 +182,18 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
 
         try
         {
-            var translated = await ClientProvider.GetClient().Videos.Comments
-                .TranslateAsync(parsedCommentId, text, targetLanguage, cancellationToken)
-                .ConfigureAwait(false);
+            Comment? cachedComment;
+            lock (_gate)
+            {
+                _apiComments.TryGetValue(commentId, out cachedComment);
+            }
+
+            var commentsClient = ClientProvider.GetClient().Videos.Comments;
+            var translated = cachedComment is not null
+                ? await commentsClient.TranslateAsync(cachedComment, targetLanguage, cancellationToken)
+                    .ConfigureAwait(false)
+                : await commentsClient.TranslateAsync(parsedCommentId, text, targetLanguage, cancellationToken)
+                    .ConfigureAwait(false);
             return new YouTubeCommentTranslationResult(true, translated);
         }
         catch (OperationCanceledException)
@@ -640,7 +649,8 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
             comment.CanEdit,
             comment.CanDelete,
             comment.CanReply,
-            comment.IsEdited)
+            comment.IsEdited,
+            comment.CanTranslate)
         {
             GifUrl = comment.Gif?.Url.AbsoluteUri
         };

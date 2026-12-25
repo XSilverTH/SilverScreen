@@ -1258,8 +1258,6 @@ public sealed class CommentsViewModel(
                 ancestors, null);
         }
 
-        var targetLanguage = preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
-                             ?? AppPreferences.DefaultYouTubeLanguage;
         var visibleComments = new CommentRowState[visibleNodes.Count];
         var nextCache = new Dictionary<string, CommentRowState>(visibleNodes.Count, StringComparer.Ordinal);
         var previousVisible = State.VisibleComments;
@@ -1281,7 +1279,7 @@ public sealed class CommentsViewModel(
             var isTranslating = state?.IsTranslating == true;
             var canTranslate = hasTranslated ||
                                isTranslating ||
-                               CommentTranslationDetector.NeedsTranslation(comment.Text, targetLanguage);
+                               comment.CanTranslate;
 
             var loadedReplyCount = _repliesByParentId.TryGetValue(commentId, out var replies) ? replies.Count : 0;
             var effectiveReplyCount = Math.Max(comment.ReplyCount, loadedReplyCount);

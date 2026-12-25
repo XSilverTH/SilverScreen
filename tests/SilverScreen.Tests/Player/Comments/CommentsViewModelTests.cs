@@ -247,13 +247,19 @@ public sealed class CommentsViewModelTests
         viewModel.SetVideo("dQw4w9WgXcQ");
         var request = Assert.Single(service.Requests);
         request.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Author", "This is a great video and I love it", "1d ago", 5)],
+            [
+                new YouTubeComment("c1", "Author", "This is a great video and I love it", "1d ago", 5,
+                    CanTranslate: true),
+                new YouTubeComment("c2", "Author2", "Esta canción es muy buena", "1d ago", 2,
+                    CanTranslate: false)
+            ],
             true,
             "Loaded"));
 
         await WaitForStateAsync(viewModel, state => state.Status == CommentsViewStatus.List);
         Assert.True(viewModel.State.VisibleComments[0].CanTranslate);
         Assert.False(viewModel.State.VisibleComments[0].IsTranslated);
+        Assert.False(viewModel.State.VisibleComments[1].CanTranslate);
 
         await viewModel.ToggleTranslationAsync("c1");
 
@@ -282,7 +288,7 @@ public sealed class CommentsViewModelTests
         viewModel.SetVideo("dQw4w9WgXcQ");
         var request = Assert.Single(service.Requests);
         request.Completion.SetResult(new YouTubeCommentsResult(
-            [new YouTubeComment("c1", "Author", "Hola amigos, gracias", "1d ago", 5)],
+            [new YouTubeComment("c1", "Author", "Hola amigos, gracias", "1d ago", 5, CanTranslate: true)],
             true,
             "Loaded"));
 
