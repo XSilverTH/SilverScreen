@@ -23,8 +23,11 @@ public sealed record DownloadJob(
     string? ErrorMessage,
     string? ResolvedFilePath,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? CompletedAt = null)
+    DateTimeOffset? CompletedAt = null,
+    string? PlaylistId = null)
 {
+    [JsonIgnore] public bool IsPlaylist => !string.IsNullOrWhiteSpace(PlaylistId);
+
     [JsonIgnore]
     public bool IsActive =>
         Status is DownloadJobStatus.Queued or DownloadJobStatus.Downloading or DownloadJobStatus.PostProcessing;
@@ -46,6 +49,14 @@ public sealed record DownloadJob(
 
 public sealed record DownloadEnqueueRequest(
     IReadOnlyList<VideoSummary> Videos,
+    DownloadOptions Options,
+    string? PresetName = null);
+
+public sealed record PlaylistDownloadEnqueueRequest(
+    string PlaylistId,
+    string Title,
+    string? ThumbnailUrl,
+    int? ItemCount,
     DownloadOptions Options,
     string? PresetName = null);
 

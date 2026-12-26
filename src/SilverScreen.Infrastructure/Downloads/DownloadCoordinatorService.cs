@@ -40,6 +40,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private readonly Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
         Task<ApiDownloadResult>> _executeDownloadAsync;
+    private readonly Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
+        CancellationToken, Task<DownloadBatchResult>>? _executePlaylistDownloadAsync;
 
     private readonly List<CoreDownloadJob> _jobs = [];
     private readonly ILibraryService _libraryService;
@@ -65,7 +67,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             CreateClientExecutor(clientProvider ?? throw new ArgumentNullException(nameof(clientProvider))),
             thumbnailService,
             sponsorBlockService,
-            enablePostProcessing: true)
+            enablePostProcessing: true,
+            executePlaylistDownloadAsync: CreatePlaylistClientExecutor(clientProvider))
     {
     }
 
@@ -77,7 +80,9 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             Task<ApiDownloadResult>> executeDownloadAsync,
         IThumbnailService? thumbnailService = null,
         ISponsorBlockService? sponsorBlockService = null,
-        bool enablePostProcessing = false)
+        bool enablePostProcessing = false,
+        Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
+            CancellationToken, Task<DownloadBatchResult>>? executePlaylistDownloadAsync = null)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _libraryService = libraryService ?? throw new ArgumentNullException(nameof(libraryService));
@@ -85,6 +90,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             ? throw new ArgumentException("Queue file path is required.", nameof(queueFilePath))
             : queueFilePath;
         _executeDownloadAsync = executeDownloadAsync ?? throw new ArgumentNullException(nameof(executeDownloadAsync));
+        _executePlaylistDownloadAsync = executePlaylistDownloadAsync;
         _thumbnailService = thumbnailService;
         _sponsorBlockService = sponsorBlockService;
         _enablePostProcessing = enablePostProcessing;
@@ -201,6 +207,67 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         };
 
         return Task.FromResult(new DownloadEnqueueResult(enqueued, skipped, message));
+    }
+
+    public Task<DownloadEnqueueResult> EnqueuePlaylistAsync(
+        PlaylistDownloadEnqueueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(request.PlaylistId))
+            return Task.FromResult(new DownloadEnqueueResult(0, 1, "Playlist cannot be downloaded."));
+
+        var prefs = _preferencesService.GetPreferences();
+        var options = request.Options.Normalized();
+        var title = string.IsNullOrWhiteSpace(request.Title) ? "Playlist" : request.Title.Trim();
+        var baseDir = options.ResolveTargetDirectory(prefs.LibraryDirectory);
+        var targetDirectory = Path.Combine(baseDir, SanitizeFolderName(title));
+
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var duplicate = _jobs.Any(j =>
+                string.Equals(j.PlaylistId, request.PlaylistId, StringComparison.Ordinal) &&
+                string.Equals(j.TargetDirectory, targetDirectory, StringComparison.Ordinal) &&
+                (j.IsActive || j.Status == DownloadJobStatus.Paused));
+            if (duplicate)
+                return Task.FromResult(new DownloadEnqueueResult(0, 1, $"Playlist “{title}” is already queued."));
+
+            var placeholder = new VideoSummary(
+                request.PlaylistId,
+                title,
+                string.Empty,
+                TimeSpan.Zero,
+                request.ThumbnailUrl ?? string.Empty,
+                IsShort: false);
+
+            _jobs.Insert(0, new CoreDownloadJob(
+                Guid.NewGuid(),
+                placeholder,
+                options,
+                targetDirectory,
+                request.PresetName,
+                DownloadJobStatus.Queued,
+                0,
+                null,
+                null,
+                null,
+                null,
+                "Queued playlist",
+                null,
+                null,
+                DateTimeOffset.UtcNow,
+                PlaylistId: request.PlaylistId));
+            PersistQueueLocked(true);
+        }
+
+        ScheduleProcessing();
+        JobsChanged?.Invoke(this, EventArgs.Empty);
+
+        return Task.FromResult(new DownloadEnqueueResult(1, 0, $"Queued playlist “{title}” for download."));
     }
 
     public Task PauseAsync(Guid jobId)
@@ -371,6 +438,12 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private async Task RunJobAsync(CoreDownloadJob initialJob, CancellationToken cancellationToken)
     {
+        if (initialJob.IsPlaylist)
+        {
+            await RunPlaylistJobAsync(initialJob, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var jobId = initialJob.Id;
         Task<IReadOnlyList<SponsorBlockSegment>>? sponsorBlockTask = null;
 
@@ -519,6 +592,194 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 ytJob.ProgressChanged -= onProgress;
             }
         };
+
+    private static Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
+        CancellationToken, Task<DownloadBatchResult>> CreatePlaylistClientExecutor(IYouTubeClientProvider clientProvider) =>
+        async (job, options, batchOptions, onProgress, ct) =>
+        {
+            var batch = clientProvider.GetClient().Downloads.CreatePlaylist(job.PlaylistId!, options, batchOptions);
+            batch.ProgressChanged += onProgress;
+            try
+            {
+                await batch.StartAsync(ct).ConfigureAwait(false);
+                return await batch.Completion.ConfigureAwait(false);
+            }
+            finally
+            {
+                batch.ProgressChanged -= onProgress;
+            }
+        };
+
+    private async Task RunPlaylistJobAsync(CoreDownloadJob initialJob, CancellationToken cancellationToken)
+    {
+        var jobId = initialJob.Id;
+        try
+        {
+            if (_executePlaylistDownloadAsync is null)
+            {
+                FailJob(jobId, "Playlist downloads are not configured.");
+                return;
+            }
+
+            var prefs = _preferencesService.GetPreferences();
+            Directory.CreateDirectory(initialJob.TargetDirectory);
+
+            var apiOptions = YoutubeApiDownloadOptionsMapper.Build(initialJob);
+            var batchOptions = new DownloadBatchOptions
+            {
+                Concurrency = Math.Clamp(
+                    prefs.MaxConcurrentDownloads,
+                    AppPreferences.MinConcurrentDownloads,
+                    AppPreferences.MaxConcurrentDownloadsLimit)
+            };
+
+            var result = await _executePlaylistDownloadAsync(
+                    initialJob,
+                    apiOptions,
+                    batchOptions,
+                    progress => ApplyPlaylistProgress(jobId, progress),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (cancellationToken.IsCancellationRequested)
+                throw new OperationCanceledException(cancellationToken);
+
+            if (result.SourceError is not null && result.Completed == 0)
+            {
+                FailJob(jobId, DiagnosticSanitizer.Sanitize(result.SourceError.Message));
+                return;
+            }
+
+            if (result.Failed > 0 && result.Completed == 0)
+            {
+                var firstError = result.Items.FirstOrDefault(static i => i.Error is not null)?.Error?.Message
+                                 ?? "Failed to download playlist videos.";
+                FailJob(jobId, DiagnosticSanitizer.Sanitize(firstError));
+                return;
+            }
+
+            var summary = result.Failed > 0
+                ? $"Completed ({result.Completed} downloaded, {result.Failed} failed)"
+                : result.Completed == 1
+                    ? "Completed (1 video)"
+                    : $"Completed ({result.Completed} videos)";
+
+            if (TryMutateJob(jobId, job => WithIdleStatus(job, DownloadJobStatus.Completed, summary) with
+                {
+                    ProgressFraction = 1.0,
+                    ErrorMessage = null,
+                    ResolvedFilePath = initialJob.TargetDirectory,
+                    CompletedAt = DateTimeOffset.UtcNow
+                }, out var completed) && completed is not null)
+                JobCompleted?.Invoke(this, new DownloadJobEventArgs(completed));
+        }
+        catch (OperationCanceledException)
+        {
+            TryMutateJob(jobId, job =>
+            {
+                var shouldCancel = _cancelRequested.Contains(jobId);
+                return shouldCancel
+                    ? WithIdleStatus(job, DownloadJobStatus.Canceled, "Canceled")
+                    : WithIdleStatus(job, DownloadJobStatus.Paused, "Paused");
+            }, out _);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Playlist download job {JobId} failed", jobId);
+            FailJob(jobId, DiagnosticSanitizer.Sanitize(ex.Message));
+        }
+        finally
+        {
+            CancellationTokenSource? cts;
+            lock (_lock)
+            {
+                _activeTasks.Remove(jobId);
+                _activeCts.Remove(jobId, out cts);
+                _cancelRequested.Remove(jobId);
+            }
+
+            cts?.Dispose();
+            ScheduleProcessing();
+        }
+    }
+
+    private void ApplyPlaylistProgress(Guid jobId, DownloadBatchProgress progress)
+    {
+        var shouldNotify = false;
+        lock (_lock)
+        {
+            if (_disposed) return;
+            var index = FindJobIndexLocked(jobId);
+            if (index < 0) return;
+
+            var current = _jobs[index];
+            if (current.Status is DownloadJobStatus.Canceled or DownloadJobStatus.Paused or DownloadJobStatus.Completed
+                or DownloadJobStatus.Failed)
+                return;
+
+            double fraction = 0;
+            if (progress.Total is > 0)
+            {
+                double itemSum = 0;
+                foreach (var item in progress.Items)
+                {
+                    itemSum += item.State == DownloadState.Completed
+                        ? 1.0
+                        : item.TotalBytes is > 0
+                            ? Math.Clamp((double)item.BytesDownloaded / item.TotalBytes.Value, 0, 1)
+                            : 0;
+                }
+
+                fraction = Math.Clamp(itemSum / progress.Total.Value, 0, 1);
+            }
+            else if (progress.TotalBytes is > 0)
+            {
+                fraction = Math.Clamp((double)progress.BytesDownloaded / progress.TotalBytes.Value, 0, 1);
+            }
+
+            double speed = 0;
+            foreach (var item in progress.Items)
+                if (item.State == DownloadState.Downloading && item.BytesPerSecond > 0)
+                    speed += item.BytesPerSecond;
+
+            var statusText = progress.Total is > 0
+                ? $"{progress.Completed} / {progress.Total.Value} videos"
+                : progress.Completed > 0
+                    ? $"{progress.Completed} videos downloaded…"
+                    : "Fetching playlist…";
+
+            _jobs[index] = current with
+            {
+                Status = DownloadJobStatus.Downloading,
+                ProgressFraction = fraction,
+                DownloadedBytes = progress.BytesDownloaded > 0 ? progress.BytesDownloaded : current.DownloadedBytes,
+                TotalBytes = progress.TotalBytes,
+                SpeedBytesPerSecond = speed > 0 ? speed : null,
+                Eta = null,
+                StatusText = statusText
+            };
+
+            var now = Stopwatch.GetTimestamp();
+            if (Stopwatch.GetElapsedTime(_lastProgressNotifyTick, now) >= ProgressNotifyInterval)
+            {
+                _lastProgressNotifyTick = now;
+                shouldNotify = true;
+            }
+
+            if (Stopwatch.GetElapsedTime(_lastPersistTick, now) >= QueuePersistInterval)
+                PersistQueueLocked(false);
+        }
+
+        if (shouldNotify)
+            JobsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static string SanitizeFolderName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray()).Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "Playlist" : cleaned;
+    }
 
     private async Task FinalizeLibraryEntryAsync(
         CoreDownloadJob job,

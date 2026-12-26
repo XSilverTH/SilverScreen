@@ -3,8 +3,8 @@ using Adw 1;
 
 Adw.Dialog ChannelPlaylistDialog {
   title: "Playlist";
-  content-width: 580;
-  content-height: 540;
+  content-width: 820;
+  content-height: 640;
   follows-content-size: false;
 
   child: Adw.ToolbarView {
@@ -19,14 +19,275 @@ Adw.Dialog ChannelPlaylistDialog {
     content: Gtk.Stack playlist_stack {
       hexpand: true;
       vexpand: true;
+      transition-type: crossfade;
+      transition-duration: 150;
 
       Gtk.StackPage {
-        name: "items";
-        child: Adw.Bin playlist_items_host {};
+        name: "loading";
+
+        child: Adw.Spinner {
+          width-request: 32;
+          height-request: 32;
+          halign: center;
+          valign: center;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "content";
+
+        child: Gtk.Box {
+          orientation: vertical;
+          spacing: 0;
+          hexpand: true;
+          vexpand: true;
+
+          Gtk.Box hero_card {
+            orientation: horizontal;
+            spacing: 16;
+            margin-start: 20;
+            margin-end: 20;
+            margin-top: 12;
+            margin-bottom: 10;
+
+            styles [
+              "playlist-dialog-hero",
+            ]
+
+            Gtk.Stack cover_stack {
+              width-request: 144;
+              height-request: 81;
+              hexpand: false;
+              vexpand: false;
+              valign: center;
+              overflow: hidden;
+              transition-type: crossfade;
+              transition-duration: 150;
+
+              styles [
+                "playlist-dialog-cover",
+              ]
+
+              Gtk.StackPage {
+                name: "loading";
+
+                child: Adw.Bin {
+                  width-request: 144;
+                  height-request: 81;
+
+                  styles [
+                    "media-skeleton",
+                    "media-skeleton-row-thumb",
+                  ]
+                };
+              }
+
+              Gtk.StackPage {
+                name: "picture";
+
+                child: Gtk.Picture cover_picture {
+                  content-fit: cover;
+                  width-request: 144;
+                  height-request: 81;
+                  can-shrink: true;
+                };
+              }
+
+              Gtk.StackPage {
+                name: "fallback";
+
+                child: Gtk.Image {
+                  icon-name: "view-list-symbolic";
+                  pixel-size: 28;
+                  halign: center;
+                  valign: center;
+                  accessible-role: presentation;
+
+                  styles [
+                    "media-fallback-icon",
+                  ]
+                };
+              }
+            }
+
+            Gtk.Box {
+              orientation: vertical;
+              spacing: 4;
+              valign: center;
+              hexpand: true;
+
+              Gtk.Label hero_title {
+                xalign: 0;
+                wrap: true;
+                lines: 2;
+                ellipsize: end;
+
+                styles [
+                  "playlist-dialog-title",
+                ]
+              }
+
+              Gtk.Label hero_subtitle {
+                xalign: 0;
+                ellipsize: end;
+                visible: false;
+
+                styles [
+                  "dim-label",
+                  "caption",
+                ]
+              }
+            }
+
+            Gtk.Button play_all_button {
+              valign: center;
+              halign: end;
+              tooltip-text: "Play all videos in this playlist";
+              clicked => $OnPlayAllClicked();
+
+              styles [
+                "suggested-action",
+                "pill",
+              ]
+
+              child: Gtk.Box {
+                orientation: horizontal;
+                spacing: 6;
+
+                Gtk.Image play_all_icon {
+                  icon-name: "media-playback-start-symbolic";
+                  pixel-size: 16;
+                  valign: center;
+                }
+
+                Adw.Spinner play_all_spinner {
+                  width-request: 16;
+                  height-request: 16;
+                  valign: center;
+                  visible: false;
+                }
+
+                Gtk.Label play_all_label {
+                  label: "Play All";
+                }
+              };
+            }
+          }
+
+          Gtk.Overlay {
+            hexpand: true;
+            vexpand: true;
+
+            child: Gtk.ScrolledWindow playlist_scrolled {
+              hexpand: true;
+              vexpand: true;
+              hscrollbar-policy: never;
+
+              child: Gtk.ListView playlist_list_view {
+                single-click-activate: false;
+                margin-start: 16;
+                margin-end: 16;
+                margin-top: 2;
+                margin-bottom: 16;
+
+                styles [
+                  "playlist-dialog-list",
+                ]
+              };
+            };
+
+            [overlay]
+            Gtk.Revealer loading_more_revealer {
+              halign: center;
+              valign: end;
+              reveal-child: false;
+              transition-type: crossfade;
+              transition-duration: 200;
+              margin-bottom: 20;
+
+              child: Gtk.Box {
+                orientation: horizontal;
+                spacing: 10;
+                halign: center;
+                can-focus: false;
+
+                styles [
+                  "pagination-loading-pill",
+                ]
+
+                Adw.Spinner {
+                  width-request: 16;
+                  height-request: 16;
+                  valign: center;
+                }
+
+                Gtk.Label {
+                  label: "Loading more videos…";
+
+                  styles [
+                    "caption",
+                    "dim-label",
+                  ]
+                }
+              };
+            }
+
+            [overlay]
+            Gtk.Revealer error_more_revealer {
+              halign: center;
+              valign: end;
+              reveal-child: false;
+              transition-type: crossfade;
+              transition-duration: 200;
+              margin-bottom: 20;
+
+              child: Gtk.Box {
+                orientation: horizontal;
+                spacing: 10;
+                halign: center;
+                valign: center;
+
+                styles [
+                  "pagination-loading-pill",
+                ]
+
+                Gtk.Label {
+                  label: "Could not load more videos";
+                  xalign: 0;
+                }
+
+                Gtk.Button {
+                  label: "Retry";
+                  clicked => $OnRetryMoreClicked();
+                }
+              };
+            }
+          }
+        };
+      }
+
+      Gtk.StackPage {
+        name: "status";
+
+        child: Adw.StatusPage status_page {
+          hexpand: true;
+          vexpand: true;
+
+          child: Gtk.Button retry_button {
+            label: "Retry";
+            halign: center;
+            clicked => $OnRetryClicked();
+
+            styles [
+              "suggested-action",
+            ]
+          };
+        };
       }
 
       Gtk.StackPage {
         name: "unavailable";
+
         child: Adw.StatusPage {
           icon-name: "video-x-generic-symbolic";
           title: "Playlist unavailable";

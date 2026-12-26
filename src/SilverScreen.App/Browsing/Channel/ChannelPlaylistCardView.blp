@@ -1,0 +1,167 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin ChannelPlaylistCardView {
+  width-request: 260;
+  halign: fill;
+  valign: start;
+  hexpand: true;
+  margin-start: 8;
+  margin-end: 8;
+  margin-top: 8;
+  margin-bottom: 10;
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 0;
+    hexpand: true;
+    valign: start;
+
+    Adw.Bin {
+      height-request: 4;
+      margin-start: 20;
+      margin-end: 20;
+
+      styles [
+        "playlist-card-stack-back",
+      ]
+    }
+
+    Adw.Bin {
+      height-request: 5;
+      margin-start: 11;
+      margin-end: 11;
+
+      styles [
+        "playlist-card-stack-mid",
+      ]
+    }
+
+    Gtk.Box card {
+      orientation: vertical;
+      hexpand: true;
+      valign: start;
+      focusable: true;
+      overflow: hidden;
+
+      styles [
+        "channel-playlist-card",
+      ]
+
+      Gtk.Overlay {
+        height-request: 156;
+        hexpand: true;
+        overflow: hidden;
+
+        styles [
+          "video-thumbnail",
+        ]
+
+        child: Gtk.Stack thumbnail_stack {
+          transition-type: crossfade;
+          transition-duration: 150;
+
+          Gtk.StackPage {
+            name: "loading";
+
+            child: Adw.Bin {
+              styles [
+                "media-skeleton",
+                "media-skeleton-thumb",
+              ]
+            };
+          }
+
+          Gtk.StackPage {
+            name: "picture";
+
+            child: Gtk.Picture thumbnail_picture {
+              content-fit: cover;
+              height-request: 156;
+              hexpand: true;
+              vexpand: true;
+            };
+          }
+
+          Gtk.StackPage {
+            name: "fallback";
+
+            child: Gtk.Image {
+              icon-name: "view-list-symbolic";
+              pixel-size: 40;
+              halign: center;
+              valign: center;
+              accessible-role: presentation;
+
+              styles [
+                "media-fallback-icon",
+              ]
+            };
+          }
+        };
+
+        [overlay]
+        Gtk.Box count_pill {
+          orientation: horizontal;
+          spacing: 5;
+          halign: end;
+          valign: end;
+          margin-end: 10;
+          margin-bottom: 9;
+          visible: false;
+
+          styles [
+            "caption",
+            "duration-pill",
+          ]
+
+          Gtk.Image {
+            icon-name: "view-list-symbolic";
+            pixel-size: 12;
+            valign: center;
+            accessible-role: presentation;
+          }
+
+          Gtk.Label count_label {
+            valign: center;
+          }
+        }
+      }
+
+      Gtk.Box {
+        orientation: horizontal;
+        spacing: 8;
+        margin-start: 14;
+        margin-end: 12;
+        margin-top: 10;
+        margin-bottom: 12;
+
+        Gtk.Label title_label {
+          xalign: 0;
+          yalign: 0;
+          wrap: true;
+          lines: 2;
+          ellipsize: end;
+          hexpand: true;
+          height-request: 38;
+
+          styles [
+            "video-title",
+          ]
+        }
+
+        Gtk.Image {
+          icon-name: "go-next-symbolic";
+          pixel-size: 16;
+          valign: start;
+          margin-top: 2;
+          accessible-role: presentation;
+
+          styles [
+            "channel-card-chevron",
+          ]
+        }
+      }
+    }
+  }
+}

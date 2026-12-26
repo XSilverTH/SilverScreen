@@ -1,0 +1,125 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin ChannelFeaturedCardView {
+  width-request: 280;
+  halign: fill;
+  valign: start;
+  hexpand: true;
+  margin-start: 8;
+  margin-end: 8;
+  margin-top: 8;
+  margin-bottom: 8;
+
+  Gtk.Box card {
+    orientation: horizontal;
+    spacing: 14;
+    hexpand: true;
+    valign: center;
+    focusable: true;
+
+    styles [
+      "channel-featured-card",
+    ]
+
+    Gtk.Stack avatar_stack {
+      width-request: 56;
+      height-request: 56;
+      hexpand: false;
+      vexpand: false;
+      halign: start;
+      valign: center;
+      overflow: hidden;
+      transition-type: crossfade;
+      transition-duration: 150;
+
+      styles [
+        "channel-featured-avatar",
+      ]
+
+      Gtk.StackPage {
+        name: "loading";
+
+        child: Adw.Bin {
+          width-request: 56;
+          height-request: 56;
+
+          styles [
+            "media-skeleton",
+            "media-skeleton-circle",
+          ]
+        };
+      }
+
+      Gtk.StackPage {
+        name: "picture";
+
+        child: Gtk.Picture avatar_picture {
+          content-fit: cover;
+          width-request: 56;
+          height-request: 56;
+          can-shrink: true;
+        };
+      }
+
+      Gtk.StackPage {
+        name: "fallback";
+
+        child: Adw.Avatar avatar_fallback {
+          size: 56;
+          show-initials: true;
+        };
+      }
+    }
+
+    Gtk.Box {
+      orientation: vertical;
+      spacing: 2;
+      valign: center;
+      hexpand: true;
+
+      Gtk.Label name_label {
+        xalign: 0;
+        ellipsize: end;
+
+        styles [
+          "channel-featured-name",
+        ]
+      }
+
+      Gtk.Label handle_label {
+        xalign: 0;
+        ellipsize: end;
+        visible: false;
+
+        styles [
+          "dim-label",
+          "caption",
+        ]
+      }
+
+      Gtk.Label subscribers_label {
+        xalign: 0;
+        ellipsize: end;
+        visible: false;
+
+        styles [
+          "dim-label",
+          "caption",
+          "numeric",
+        ]
+      }
+    }
+
+    Gtk.Image {
+      icon-name: "go-next-symbolic";
+      pixel-size: 16;
+      valign: center;
+      accessible-role: presentation;
+
+      styles [
+        "channel-card-chevron",
+      ]
+    }
+  }
+}

@@ -64,6 +64,23 @@ public sealed partial class DownloadOptionsDialog(
             SavePresetFooter.Visible = false;
             TargetSummaryLabel.Visible = false;
         }
+        else if (request.Playlist is { } playlist)
+        {
+            Root.Title = "Download Playlist";
+            ConfirmButton.Label = "Download Playlist";
+            PresetNameGroup.Visible = false;
+            SavePresetFooter.Visible = true;
+            TargetSummaryLabel.Visible = true;
+            var countLabel = playlist.ItemCount switch
+            {
+                null => null,
+                1 => "1 video",
+                var n => $"{n:N0} videos"
+            };
+            TargetSummaryLabel.SetText(countLabel is null
+                ? playlist.Title
+                : $"{playlist.Title} · {countLabel}");
+        }
         else
         {
             var count = request.Videos.Count;

@@ -46,6 +46,7 @@ public sealed partial class DownloadJobRowView(
 
         var isCompleted = job.Status == DownloadJobStatus.Completed;
         var canPlay = isCompleted &&
+                      !job.IsPlaylist &&
                       job.Options.DestinationKind == DownloadDestinationKind.Library &&
                       library.ContainsPlayable(job.Video.Id);
         var canOpenFolder = isCompleted && !canPlay && !string.IsNullOrWhiteSpace(ResolveFolderPath(job));
@@ -122,6 +123,8 @@ public sealed partial class DownloadJobRowView(
             case DownloadJobStatus.PostProcessing:
                 return "Processing…";
             case DownloadJobStatus.Completed:
+                if (job.IsPlaylist && !string.IsNullOrWhiteSpace(job.StatusText))
+                    return job.StatusText;
                 if (job.Options.DestinationKind == DownloadDestinationKind.Library)
                     return job.TotalBytes is > 0
                         ? $"Saved to Library · {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}"
@@ -135,6 +138,15 @@ public sealed partial class DownloadJobRowView(
             case DownloadJobStatus.Canceled:
                 return "Canceled";
             default:
+                if (job.IsPlaylist)
+                {
+                    var playlistParts = new List<string>(3);
+                    playlistParts.Add(job.StatusText ?? "Downloading playlist…");
+                    if (job.SpeedBytesPerSecond is > 0)
+                        playlistParts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
+                    return string.Join(" · ", playlistParts);
+                }
+
                 var parts = new List<string>(4);
                 if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
                 {
@@ -164,6 +176,9 @@ public sealed partial class DownloadJobRowView(
     {
         if (!string.IsNullOrWhiteSpace(job.ResolvedFilePath))
         {
+            if (Directory.Exists(job.ResolvedFilePath))
+                return job.ResolvedFilePath;
+
             var dir = Path.GetDirectoryName(job.ResolvedFilePath);
             if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
                 return dir;

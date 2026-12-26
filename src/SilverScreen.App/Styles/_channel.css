@@ -103,3 +103,171 @@
 .channel-about-description-card {
     padding: 14px 16px;
 }
+
+/* Channel Playlists & Featured Channels Cards */
+
+.playlist-card-stack-back {
+    background-color: alpha(@window_fg_color, 0.08);
+    border: 1px solid alpha(@borders, 0.45);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+}
+
+.playlist-card-stack-mid {
+    background-color: alpha(@window_fg_color, 0.13);
+    border: 1px solid alpha(@borders, 0.6);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+}
+
+.channel-playlist-card,
+.channel-featured-card {
+    background-color: @card_bg_color;
+    border: 1px solid alpha(@borders, 0.72);
+    border-radius: 16px;
+    box-shadow: 0 2px 8px 1px alpha(@shade_color, 0.16);
+    transition: background-color 200ms ease-in-out, border-color 200ms ease-in-out;
+}
+
+.channel-featured-card {
+    padding: 14px 16px;
+}
+
+.channel-playlist-card:hover,
+.channel-featured-card:hover {
+    background-color: mix(@card_bg_color, @window_fg_color, 0.05);
+    border-color: alpha(@borders, 0.9);
+}
+
+.channel-playlist-card:active,
+.channel-featured-card:active {
+    background-color: mix(@card_bg_color, @window_fg_color, 0.09);
+}
+
+.channel-playlist-card:focus,
+.channel-playlist-card:focus-visible,
+.channel-featured-card:focus,
+.channel-featured-card:focus-visible,
+gridview > child:focus .channel-playlist-card,
+gridview > child:focus .channel-featured-card {
+    outline: 2px solid @accent_color;
+    outline-offset: 2px;
+}
+
+.channel-featured-avatar {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 50%;
+    border: 1px solid alpha(@borders, 0.5);
+}
+
+.channel-featured-avatar > picture,
+.channel-featured-avatar > image {
+    border-radius: 50%;
+}
+
+.channel-featured-name {
+    font-weight: 700;
+    font-size: 0.98rem;
+}
+
+.channel-card-chevron {
+    opacity: 0.42;
+    transition: opacity 160ms ease-in-out;
+}
+
+.channel-playlist-card:hover .channel-card-chevron,
+.channel-featured-card:hover .channel-card-chevron {
+    opacity: 0.9;
+}
+
+.playlist-dialog-thumb {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 6px;
+}
+
+.playlist-dialog-thumb > picture,
+.playlist-dialog-thumb > image {
+    border-radius: 6px;
+}
+
+/* Playlist Dialog Hero & Tracklist */
+
+.playlist-dialog-hero {
+    background-color: @card_bg_color;
+    border: 1px solid alpha(@borders, 0.65);
+    border-radius: 14px;
+    padding: 14px 16px;
+}
+
+.playlist-dialog-cover {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 10px;
+}
+
+.playlist-dialog-cover > picture,
+.playlist-dialog-cover > image {
+    border-radius: 10px;
+}
+
+.playlist-dialog-title {
+    font-weight: 800;
+    font-size: 1.15rem;
+}
+
+listview.playlist-dialog-list {
+    background-color: transparent;
+}
+
+listview.playlist-dialog-list > row {
+    background-color: transparent;
+    padding: 0;
+    outline: none;
+}
+
+listview.playlist-dialog-list > row:hover,
+listview.playlist-dialog-list > row:selected {
+    background-color: transparent;
+    outline: none;
+}
+
+.playlist-track-row {
+    padding: 8px 12px 8px 8px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out;
+}
+
+.playlist-track-row:hover {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-color: alpha(@borders, 0.45);
+}
+
+.playlist-track-row:active {
+    background-color: alpha(@window_fg_color, 0.10);
+}
+
+.playlist-track-row:focus,
+.playlist-track-row:focus-visible,
+listview.playlist-dialog-list > row:focus .playlist-track-row {
+    outline: 2px solid @accent_color;
+    outline-offset: 1px;
+}
+
+.playlist-track-row.playlist-track-unavailable {
+    opacity: 0.55;
+}
+
+.playlist-track-row.playlist-track-unavailable:hover {
+    background-color: transparent;
+    border-color: transparent;
+}
+
+.playlist-track-thumb {
+    background-color: alpha(@window_fg_color, 0.06);
+    border-radius: 8px;
+}
+
+.playlist-track-thumb > picture,
+.playlist-track-thumb > image {
+    border-radius: 8px;
+}

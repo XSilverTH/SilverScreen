@@ -17,12 +17,19 @@ public enum DownloadTriggerBehavior
     ShowPresetMenu = 2
 }
 
+public sealed record DownloadPlaylistTarget(
+    string PlaylistId,
+    string Title,
+    string? ThumbnailUrl,
+    int? ItemCount);
+
 /// <summary>Input parameter passed to <see cref="DownloadOptionsDialog" /> via Giral managed dialog presentation.</summary>
 public sealed record DownloadOptionsRequest(
     IReadOnlyList<VideoSummary> Videos,
     DownloadOptions? InitialOptions = null,
     bool IsPresetEditor = false,
-    DownloadPreset? EditingPreset = null);
+    DownloadPreset? EditingPreset = null,
+    DownloadPlaylistTarget? Playlist = null);
 
 /// <summary>Result returned by <see cref="DownloadOptionsDialog" /> upon confirmation.</summary>
 public sealed record DownloadOptionsResult(
@@ -118,6 +125,101 @@ public static class DownloadActionHelper
                         notifications);
             }, routeLifetime: routeLifetime);
             menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-custom");
+        }
+    }
+
+    public static void PopulatePlaylistMenuSection(
+        MenuBuilder menuBuilder,
+        ActionScope actions,
+        LifetimeScope routeLifetime,
+        AppPreferences preferences,
+        Func<DownloadPlaylistTarget?> getPlaylist,
+        Widget parentWidget,
+        ViewContext context,
+        IDownloadService downloadService,
+        INotificationService? notifications)
+    {
+        var presets = preferences.DownloadPresets;
+        for (var i = 0; i < presets.Length; i++)
+        {
+            var preset = presets[i];
+            var actionName = $"dl-pl-preset-{i}";
+            actions.Add(actionName, () =>
+            {
+                if (getPlaylist() is { } playlist)
+                    EnqueuePlaylistAsync(playlist, preset.Options, preset.Name, downloadService, notifications)
+                        .FireAndForget(Logger);
+            }, routeLifetime: routeLifetime);
+            menuBuilder.Item(preset.Name, $"{actions.Prefix}.{actionName}");
+        }
+
+        if (!preferences.ShowCustomDownloadOption && presets.Length > 0)
+            return;
+
+        actions.Add("dl-pl-custom", () =>
+        {
+            if (getPlaylist() is { } playlist)
+                PresentPlaylistOptionsDialog(parentWidget, context, playlist, downloadService, notifications);
+        }, routeLifetime: routeLifetime);
+        menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-pl-custom");
+    }
+
+    public static void PresentPlaylistOptionsDialog(
+        Widget parentWidget,
+        ViewContext context,
+        DownloadPlaylistTarget playlist,
+        IDownloadService downloadService,
+        INotificationService? notifications,
+        DownloadOptions? initialOptions = null)
+    {
+        PresentPlaylistOptionsDialogAsync(parentWidget, context, playlist, downloadService, notifications, initialOptions)
+            .FireAndForget(Logger);
+    }
+
+    private static async Task PresentPlaylistOptionsDialogAsync(
+        Widget parentWidget,
+        ViewContext context,
+        DownloadPlaylistTarget playlist,
+        IDownloadService downloadService,
+        INotificationService? notifications,
+        DownloadOptions? initialOptions = null,
+        CancellationToken ct = default)
+    {
+        var result = await parentWidget
+            .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
+                context,
+                new DownloadOptionsRequest([], initialOptions, Playlist: playlist),
+                cancellationToken: ct);
+
+        if (result is { HasResponse: true, Value: { } confirmed })
+            await EnqueuePlaylistAsync(playlist, confirmed.Options, null, downloadService, notifications)
+                .ConfigureAwait(false);
+    }
+
+    public static async Task EnqueuePlaylistAsync(
+        DownloadPlaylistTarget playlist,
+        DownloadOptions options,
+        string? presetName,
+        IDownloadService downloadService,
+        INotificationService? notifications)
+    {
+        try
+        {
+            var result = await downloadService
+                .EnqueuePlaylistAsync(new PlaylistDownloadEnqueueRequest(
+                    playlist.PlaylistId,
+                    playlist.Title,
+                    playlist.ThumbnailUrl,
+                    playlist.ItemCount,
+                    options,
+                    presetName))
+                .ConfigureAwait(false);
+            notifications?.ShowToast(result.SummaryMessage);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to enqueue playlist download");
+            notifications?.ShowToast("Could not start playlist download. Try again.");
         }
     }
 

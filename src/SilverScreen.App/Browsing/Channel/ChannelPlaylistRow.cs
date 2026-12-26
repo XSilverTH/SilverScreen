@@ -10,8 +10,8 @@ namespace SilverScreen.Browsing.Channel;
 
 internal static class ChannelPlaylistRow
 {
-    private const int ThumbnailWidth = 80;
-    private const int ThumbnailHeight = 45;
+    private const int ThumbnailWidth = 96;
+    private const int ThumbnailHeight = 54;
     private static readonly ILogger Logger = Log.ForContext(typeof(ChannelPlaylistRow));
 
     public static string? FormatItemCount(int? count) => count switch
@@ -37,40 +37,68 @@ internal static class ChannelPlaylistRow
     public static void AddThumbnail(ActionRow row, string? url, string icon,
         IThumbnailService thumbnails, AsyncScope ui, CancellationToken ct)
     {
+        var frame = Bin.New();
+        frame.WidthRequest = ThumbnailWidth;
+        frame.HeightRequest = ThumbnailHeight;
+        frame.Valign = Align.Center;
+        frame.MarginTop = 6;
+        frame.MarginBottom = 6;
+        frame.Overflow = Overflow.Hidden;
+        frame.AddCssClass("playlist-dialog-thumb");
+
         var fallback = Image.NewFromIconName(icon);
-        fallback.PixelSize = 24;
-        fallback.WidthRequest = ThumbnailWidth;
-        fallback.HeightRequest = ThumbnailHeight;
-        fallback.AddCssClass("dim-label");
+        fallback.PixelSize = 22;
+        fallback.Halign = Align.Center;
+        fallback.Valign = Align.Center;
+        fallback.AddCssClass("media-fallback-icon");
+
         if (string.IsNullOrWhiteSpace(url))
         {
-            fallback.Valign = Align.Center;
-            row.AddPrefix(fallback);
+            frame.Child = fallback;
+            row.AddPrefix(frame);
             return;
         }
 
         var stack = Stack.New();
-        stack.Valign = Align.Center;
+        stack.TransitionType = StackTransitionType.Crossfade;
+        stack.TransitionDuration = 150;
+
+        var skeleton = Bin.New();
+        skeleton.AddCssClass("media-skeleton");
+        skeleton.AddCssClass("media-skeleton-row-thumb");
+
         var picture = Picture.New();
         picture.CanShrink = true;
         picture.ContentFit = ContentFit.Cover;
-        stack.AddChild(fallback);
-        stack.AddChild(picture);
-        stack.VisibleChild = fallback;
-        row.AddPrefix(stack);
+        picture.WidthRequest = ThumbnailWidth;
+        picture.HeightRequest = ThumbnailHeight;
+
+        stack.AddNamed(skeleton, MediaStackState.Loading);
+        stack.AddNamed(picture, MediaStackState.Picture);
+        stack.AddNamed(fallback, MediaStackState.Fallback);
+        stack.VisibleChildName = MediaStackState.Loading;
+
+        frame.Child = stack;
+        row.AddPrefix(frame);
         LoadThumbnailAsync(url, thumbnails, ui, stack, picture, ct).FireAndForget(Logger);
     }
 
     private static async Task LoadThumbnailAsync(string url, IThumbnailService thumbnails, AsyncScope ui,
         Stack stack, Picture picture, CancellationToken ct)
     {
-        using var texture = await ImagePixbufLoader.LoadTextureAsync(thumbnails, url, ThumbnailWidth, ThumbnailHeight, ct)
+        using var texture = await ImagePixbufLoader.LoadTextureAsync(thumbnails, url, ThumbnailWidth * 2, ThumbnailHeight * 2, ct)
             .ConfigureAwait(false);
-        if (texture is not null)
-            await ui.InvokeAsync(() =>
+        await ui.InvokeAsync(() =>
+        {
+            if (texture is not null)
             {
                 picture.SetPaintable(texture);
-                stack.VisibleChild = picture;
-            }, ct).ConfigureAwait(false);
+                stack.VisibleChildName = MediaStackState.Picture;
+            }
+            else
+            {
+                stack.VisibleChildName = MediaStackState.Fallback;
+            }
+        }, ct).ConfigureAwait(false);
     }
 }

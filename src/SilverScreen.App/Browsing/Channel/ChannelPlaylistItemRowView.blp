@@ -1,0 +1,191 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Bin ChannelPlaylistItemRowView {
+  hexpand: true;
+  margin-start: 4;
+  margin-end: 4;
+  margin-top: 3;
+  margin-bottom: 3;
+
+  Gtk.Box row_card {
+    orientation: horizontal;
+    spacing: 12;
+    hexpand: true;
+    valign: center;
+    focusable: true;
+
+    styles [
+      "playlist-track-row",
+    ]
+
+    Gtk.Label index_label {
+      width-request: 26;
+      xalign: 1;
+      valign: center;
+
+      styles [
+        "dim-label",
+        "caption",
+        "numeric",
+      ]
+    }
+
+    Gtk.Overlay thumb_overlay {
+      width-request: 128;
+      height-request: 72;
+      hexpand: false;
+      vexpand: false;
+      valign: center;
+      overflow: hidden;
+
+      styles [
+        "playlist-track-thumb",
+      ]
+
+      child: Gtk.Stack thumb_stack {
+        width-request: 128;
+        height-request: 72;
+        transition-type: crossfade;
+        transition-duration: 150;
+
+        Gtk.StackPage {
+          name: "loading";
+
+          child: Adw.Bin {
+            width-request: 128;
+            height-request: 72;
+
+            styles [
+              "media-skeleton",
+              "media-skeleton-row-thumb",
+            ]
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture thumb_picture {
+            content-fit: cover;
+            width-request: 128;
+            height-request: 72;
+            can-shrink: true;
+          };
+        }
+
+        Gtk.StackPage {
+          name: "fallback";
+
+          child: Gtk.Image fallback_icon {
+            icon-name: "video-x-generic-symbolic";
+            pixel-size: 24;
+            halign: center;
+            valign: center;
+            accessible-role: presentation;
+
+            styles [
+              "media-fallback-icon",
+            ]
+          };
+        }
+      };
+
+      [overlay]
+      Gtk.Box downloaded_pill {
+        orientation: horizontal;
+        spacing: 3;
+        halign: start;
+        valign: end;
+        margin-start: 6;
+        margin-bottom: 6;
+        visible: false;
+        tooltip-text: "Downloaded — plays offline";
+
+        styles [
+          "caption",
+          "downloaded-pill",
+        ]
+
+        Gtk.Image {
+          icon-name: "folder-download-symbolic";
+          pixel-size: 11;
+          accessible-role: presentation;
+        }
+      }
+
+      [overlay]
+      Gtk.Label duration_label {
+        halign: end;
+        valign: end;
+        margin-end: 6;
+        margin-bottom: 6;
+        visible: false;
+
+        styles [
+          "caption",
+          "duration-pill",
+        ]
+      }
+    }
+
+    Gtk.Box {
+      orientation: vertical;
+      spacing: 3;
+      valign: center;
+      hexpand: true;
+
+      Gtk.Label title_label {
+        xalign: 0;
+        wrap: true;
+        lines: 2;
+        ellipsize: end;
+
+        styles [
+          "video-title",
+        ]
+      }
+
+      Gtk.Label meta_label {
+        xalign: 0;
+        ellipsize: end;
+        visible: false;
+
+        styles [
+          "dim-label",
+          "caption",
+        ]
+      }
+    }
+
+    Gtk.Box actions_box {
+      orientation: horizontal;
+      spacing: 4;
+      valign: center;
+      visible: false;
+
+      Gtk.Button queue_button {
+        icon-name: "list-add-symbolic";
+        tooltip-text: "Add to Watch Queue";
+        valign: center;
+        clicked => $OnQueueClicked();
+
+        styles [
+          "flat",
+          "circular",
+        ]
+      }
+
+      Gtk.MenuButton more_button {
+        icon-name: "view-more-symbolic";
+        tooltip-text: "More video options";
+        valign: center;
+
+        styles [
+          "flat",
+          "circular",
+        ]
+      }
+    }
+  }
+}
