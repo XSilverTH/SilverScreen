@@ -27,6 +27,7 @@ public sealed partial class PlayerControlsBarView(
     private ChannelPickerPopover? _channelPicker;
     private string? _channelUrl;
     private IReadOnlyList<VideoChannel> _channels = [];
+    private string? _currentVideoId;
     private string? _lastVolumeIcon;
     private bool _suppressQualityNotification;
     private bool _suppressQueueNotification;
@@ -91,24 +92,18 @@ public sealed partial class PlayerControlsBarView(
 
         if (viewModel.CurrentVideo is { } video)
         {
-            var details = viewModel.VideoDetails.Details;
-            var channels = details?.Channels is { Count: > 0 } detailChannels
-                ? detailChannels
-                : video.Channels.Count > 0
-                    ? (IReadOnlyList<VideoChannel>)video.Channels
-                    : [];
+            if (!string.Equals(_currentVideoId, video.Id, StringComparison.Ordinal))
+                _channelPicker?.Dismiss();
+            _currentVideoId = video.Id;
+
+            var channels = video.Channels.Count > 0
+                ? (IReadOnlyList<VideoChannel>)video.Channels
+                : [];
             var isMulti = channels.Count > 1;
 
             _channels = channels;
-            _channelUrl = VideoChannel.IsNavigableUrl(details?.ChannelUrl)
-                ? details!.ChannelUrl
-                : video.ChannelUrl;
-
-            var displayChannel = VideoChannel.FormatDisplayName(
-                channels,
-                string.IsNullOrWhiteSpace(video.ChannelName)
-                    ? details?.ChannelName ?? string.Empty
-                    : video.ChannelName);
+            _channelUrl = video.ChannelUrl;
+            var displayChannel = video.DisplayChannelName;
 
             PlayerTitleLabel.SetText(string.IsNullOrWhiteSpace(video.Title) ? "Nothing playing" : video.Title);
             PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(displayChannel)
@@ -121,6 +116,7 @@ public sealed partial class PlayerControlsBarView(
         else
         {
             _channelPicker?.Dismiss();
+            _currentVideoId = null;
             _channels = [];
             _channelUrl = null;
             PlayerTitleLabel.SetText("Nothing playing");

@@ -171,18 +171,19 @@ public sealed partial class VideoCardMetadataView(
         }
 
         if (!string.IsNullOrWhiteSpace(video.Id))
-            ShowChannelPicker([], ct => ResolveChannelsFallbackAsync(video.Id, ct));
+            ShowChannelPicker([], ct => ResolveChannelsFallbackAsync(video.Id, ct), video.DisplayChannelName);
     }
 
     private void ShowChannelPicker(
         IReadOnlyList<VideoChannel> channels,
-        Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>>? resolveFallbackAsync = null)
+        Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>>? resolveFallbackAsync = null,
+        string? displayedByline = null)
     {
         _channelPicker ??= new ChannelPickerPopover(
             Context,
             thumbnails,
             ch => navigation.NavigateToChannel(ch.Url, ch.Name));
-        _channelPicker.Show(ChannelTrigger, channels, resolveFallbackAsync);
+        _channelPicker.Show(ChannelTrigger, channels, resolveFallbackAsync, displayedByline);
     }
 
     private async Task<IReadOnlyList<VideoChannel>> ResolveChannelsFallbackAsync(string videoId, CancellationToken ct)

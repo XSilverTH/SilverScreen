@@ -311,11 +311,7 @@ public sealed class YoutubeApiChannelService(
         var videos = videosPage.Items
             .Where(static video => !video.IsShort)
             .DistinctBy(static video => video.Id)
-            .Select(video =>
-            {
-                var mapped = YoutubeApiFeedHelpers.MapVideo(video, channelName);
-                return mapped.Channels.Count > 1 ? mapped : mapped with { ChannelName = channelName };
-            })
+            .Select(video => YoutubeApiFeedHelpers.MapVideo(video, channelName))
             .ToArray();
         var status = videos.Length == 0 ? "This channel has no videos to show." : null;
 

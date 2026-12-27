@@ -49,9 +49,11 @@ internal static class YoutubeApiFeedHelpers
     {
         var thumbnail = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
         var channel = video.Channel;
-        var channelTitle = string.IsNullOrWhiteSpace(channel.Title)
-            ? fallbackChannelName ?? string.Empty
-            : channel.Title;
+        var channelTitle = channel.Title;
+        if (string.IsNullOrWhiteSpace(channelTitle))
+            channelTitle = fallbackChannelName ?? string.Empty;
+        else if (fallbackChannelName is not null && string.Equals(channelTitle, channel.Id.Value, StringComparison.Ordinal))
+            channelTitle = fallbackChannelName;
         var channels = MapChannels(video.Channels);
         return new VideoSummary(
             video.Id.Value,

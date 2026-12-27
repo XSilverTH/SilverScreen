@@ -77,12 +77,46 @@ public sealed class ChannelViewModelTests
         using var viewModel = new ChannelViewModel(service);
         await viewModel.OpenChannelAsync("https://www.youtube.com/@example", "Example");
 
+        Assert.Equal("Example Channel", viewModel.State.Name);
+        Assert.Equal("Example description", viewModel.State.Description);
+        Assert.Equal("https://example.com/example.jpg", viewModel.State.AvatarUrl);
+        Assert.Equal(42L, viewModel.State.SubscriberCount);
+
         await viewModel.OpenChannelAsync("https://www.youtube.com/@other", "Other");
 
+        Assert.Equal("Other", viewModel.State.Name);
+        Assert.Null(viewModel.State.Description);
+        Assert.Null(viewModel.State.AvatarUrl);
+        Assert.Null(viewModel.State.SubscriberCount);
         Assert.Empty(viewModel.State.Videos);
         Assert.False(viewModel.State.HasMore);
         Assert.False(viewModel.State.IsSuccess);
         Assert.Equal("Could not load channel.", viewModel.State.Summary);
+    }
+
+    [Fact]
+    public async Task ChannelChange_DelayedStaleResponseCannotReplaceNewestProfile()
+    {
+        var service = new DelayedOldChannelService();
+        using var viewModel = new ChannelViewModel(service);
+
+        var oldLoad = viewModel.OpenChannelAsync("https://www.youtube.com/@old", "Old fallback");
+        await service.OldRequestStarted.Task;
+        await viewModel.OpenChannelAsync("https://www.youtube.com/@new", "New fallback");
+
+        Assert.Equal("New Channel", viewModel.State.Name);
+        Assert.Equal("New description", viewModel.State.Description);
+        Assert.Equal("https://example.com/new.jpg", viewModel.State.AvatarUrl);
+        Assert.Equal(84L, viewModel.State.SubscriberCount);
+
+        service.CompleteOldRequest();
+        await oldLoad;
+        await viewModel.LoadMoreAsync();
+
+        Assert.Equal("New Channel", viewModel.State.Name);
+        Assert.Equal("New description", viewModel.State.Description);
+        Assert.Equal("https://example.com/new.jpg", viewModel.State.AvatarUrl);
+        Assert.Equal(84L, viewModel.State.SubscriberCount);
     }
 
     [Fact]
@@ -243,8 +277,54 @@ public sealed class ChannelViewModelTests
 
             var video = new VideoSummary("old-channel-video", "Old", fallbackName, TimeSpan.FromMinutes(1), "", false,
                 ChannelUrl: channelUrl);
-            return Task.FromResult(new ChannelPage(channelUrl, fallbackName, null, null, null, [video], sort,
+            return Task.FromResult(new ChannelPage(channelUrl, "Example Channel", "Example description",
+                "https://example.com/example.jpg", 42L, [video], sort,
                 "Loaded", true, "old-next"));
+        }
+    }
+
+    private sealed class DelayedOldChannelService : IChannelService
+    {
+        private readonly TaskCompletionSource<ChannelPage> _oldResponse =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource OldRequestStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void CompleteOldRequest()
+        {
+            _oldResponse.SetResult(new ChannelPage(
+                "https://www.youtube.com/@old",
+                "Old Channel",
+                "Old description",
+                "https://example.com/old.jpg",
+                21L,
+                [new VideoSummary("old-id", "Old video", "Old Channel", TimeSpan.FromMinutes(1), "", false)],
+                ChannelVideoSort.Newest,
+                "Loaded old",
+                NextContinuationToken: "old-next"));
+        }
+
+        public Task<ChannelPage> GetChannelAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
+            string? continuationToken, int count, CancellationToken cancellationToken)
+        {
+            if (channelUrl.Contains("@old", StringComparison.Ordinal))
+            {
+                OldRequestStarted.TrySetResult();
+                return _oldResponse.Task;
+            }
+
+            return Task.FromResult(new ChannelPage(
+                channelUrl,
+                continuationToken is null ? "New Channel" : "",
+                continuationToken is null ? "New description" : null,
+                continuationToken is null ? "https://example.com/new.jpg" : null,
+                continuationToken is null ? 84L : null,
+                [new VideoSummary(continuationToken is null ? "new-id" : "more-id", "New video",
+                    "New Channel", TimeSpan.FromMinutes(1), "", false, ChannelUrl: channelUrl)],
+                sort,
+                "Loaded new",
+                NextContinuationToken: continuationToken is null ? "new-next" : null));
         }
     }
 

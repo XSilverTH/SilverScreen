@@ -89,8 +89,7 @@ public sealed record VideoSummary(
                         (Channels.Count == detailChannels.Count && HasMissingChannelMetadata(Channels, detailChannels)))
             ? [.. detailChannels]
             : Channels;
-        var channelName = (HasPlaceholderChannel || (channels.Count > 1 && Channels.Count <= 1)) &&
-                          !string.IsNullOrWhiteSpace(details.ChannelName)
+        var channelName = HasPlaceholderChannel && !string.IsNullOrWhiteSpace(details.ChannelName)
             ? details.ChannelName
             : ChannelName;
         var channelUrl = !VideoChannel.IsNavigableUrl(ChannelUrl) && !string.IsNullOrWhiteSpace(details.ChannelUrl)

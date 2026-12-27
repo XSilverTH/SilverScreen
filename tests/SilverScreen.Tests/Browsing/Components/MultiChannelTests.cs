@@ -60,6 +60,34 @@ public sealed class MultiChannelTests
     }
 
     [Fact]
+    public void VideoSummary_WithDetails_PreservesKnownChannelNameAndUrlFromDetailsMismatch()
+    {
+        const string knownName = "LMG Clips";
+        const string knownUrl = "https://www.youtube.com/channel/UCclips";
+        var initial = new VideoSummary(
+            "clips",
+            "Clips video",
+            knownName,
+            TimeSpan.FromMinutes(10),
+            "https://example.com/thumb.jpg",
+            false,
+            ChannelUrl: knownUrl);
+        var details = new YouTubeVideoDetails(
+            "description",
+            1000,
+            DateTimeOffset.UtcNow,
+            "Clips video",
+            "LMG Live",
+            ChannelUrl: "https://www.youtube.com/channel/UClive");
+
+        var merged = initial.WithDetails(details);
+
+        Assert.Equal(knownName, merged.ChannelName);
+        Assert.Equal(knownUrl, merged.ChannelUrl);
+        Assert.Equal(knownName, merged.DisplayChannelName);
+    }
+
+    [Fact]
     public void ChannelPickerPopover_FormatSubtitle_CombinesHandleAndSubscribers()
     {
         var both = new VideoChannel("Hart", "https://www.youtube.com/channel/UC1", "@HartYT_", null, 482_000);
@@ -73,6 +101,28 @@ public sealed class MultiChannelTests
 
         var fromUrl = new VideoChannel("Hart", "https://www.youtube.com/@HartYT_");
         Assert.Equal("@HartYT_", ChannelPickerPopover.FormatSubtitle(fromUrl));
+    }
+
+    [Fact]
+    public void VideoSummary_WithDetails_UsesDetailsAttributionOnlyWhenSummaryAttributionIsMissing()
+    {
+        const string detailName = "LMG Clips";
+        const string detailUrl = "https://www.youtube.com/channel/UCclips";
+        var initial = VideoSummary.CreatePlaceholder("clips");
+        var details = new YouTubeVideoDetails(
+            "description",
+            1000,
+            DateTimeOffset.UtcNow,
+            "Clips video",
+            detailName,
+            ChannelUrl: detailUrl);
+
+        var merged = initial.WithDetails(details);
+
+        Assert.Equal(detailName, merged.ChannelName);
+        Assert.Equal(detailUrl, merged.ChannelUrl);
+        Assert.Equal(detailName, merged.DisplayChannelName);
+        Assert.True(merged.HasNavigableChannel);
     }
 
     [Fact]

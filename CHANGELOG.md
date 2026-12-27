@@ -5,6 +5,7 @@ All notable changes to SilverScreen are documented in this file.
 ## [Unreleased]
 
 - Browse playlists, live broadcasts and replays, and featured channels from a channel page. Open playlists and choose videos without leaving SilverScreen.
+- Fix channel names on video cards and in the player sometimes opening the wrong channel.
 - Play YouTube GIF attachments inline in comments and replies.
 - Bundle Deno in the AppImage so playback and downloads don’t require a separate JavaScript runtime installation.
 - Fix playback and download errors (HTTP 403) on systems with WebKitGTK’s JavaScript shell but no standalone JavaScript runtime.

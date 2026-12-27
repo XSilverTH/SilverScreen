@@ -408,6 +408,9 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             if (urlChanged)
             {
                 _channelId = null;
+                _description = null;
+                _avatarUrl = null;
+                _subscriberCount = null;
                 _bannerUrl = null;
                 _handle = null;
                 _isSubscribed = false;
@@ -460,15 +463,16 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
                 page.StatusMessage);
         lock (_lock)
         {
-            if (requestGeneration == _channelGeneration)
-            {
-                if (!string.IsNullOrWhiteSpace(page.Url))
-                    _url = page.Url;
-                if (!string.IsNullOrWhiteSpace(page.ChannelId))
-                    _channelId = page.ChannelId;
-                if (page.IsSubscribed is { } isSubscribed)
-                    _isSubscribed = isSubscribed;
-            }
+            if (ct.IsCancellationRequested || requestGeneration != _channelGeneration)
+                return new FeedPageResult(page.Videos, page.NextContinuationToken, page.IsSuccess,
+                    page.StatusMessage);
+
+            if (!string.IsNullOrWhiteSpace(page.Url))
+                _url = page.Url;
+            if (!string.IsNullOrWhiteSpace(page.ChannelId))
+                _channelId = page.ChannelId;
+            if (page.IsSubscribed is { } isSubscribed)
+                _isSubscribed = isSubscribed;
 
             if (token is null)
             {

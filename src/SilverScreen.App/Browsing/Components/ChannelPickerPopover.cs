@@ -57,7 +57,8 @@ public sealed class ChannelPickerPopover(
     public void Show(
         Widget parentWidget,
         IReadOnlyList<VideoChannel> channels,
-        Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>>? resolveFallbackAsync = null)
+        Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>>? resolveFallbackAsync = null,
+        string? displayedByline = null)
     {
         if (_disposed)
             return;
@@ -90,13 +91,16 @@ public sealed class ChannelPickerPopover(
 
         var cts = new CancellationTokenSource();
         _loadCts = cts;
-        ResolveChannelsAsync(resolveFallbackAsync, cts.Token).FireAndForget(Logger);
+        ResolveChannelsAsync(resolveFallbackAsync, displayedByline, cts.Token).FireAndForget(Logger);
     }
 
     public void Dismiss()
     {
         if (_popover is not null && IsOpen)
+        {
+            _loadCts?.Cancel();
             _popover.Popdown();
+        }
     }
 
     private void EnsurePopover(Widget parentWidget)
@@ -181,6 +185,7 @@ public sealed class ChannelPickerPopover(
 
     private async Task ResolveChannelsAsync(
         Func<CancellationToken, Task<IReadOnlyList<VideoChannel>>> resolveFallbackAsync,
+        string? displayedByline,
         CancellationToken ct)
     {
         try
@@ -201,9 +206,9 @@ public sealed class ChannelPickerPopover(
                     return;
                 }
 
-                if (navigable.Count == 1)
+                if (navigable is [var only] &&
+                    string.Equals(only.Name, displayedByline, StringComparison.OrdinalIgnoreCase))
                 {
-                    var only = navigable[0];
                     Dismiss();
                     onChannelSelected(only);
                     return;
@@ -219,7 +224,11 @@ public sealed class ChannelPickerPopover(
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to resolve collaborator channels for picker popover");
-            context.Async.Post(Dismiss);
+            context.Async.Post(() =>
+            {
+                if (!ct.IsCancellationRequested)
+                    Dismiss();
+            });
         }
     }
 

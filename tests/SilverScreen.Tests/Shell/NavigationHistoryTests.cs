@@ -71,6 +71,11 @@ public sealed class NavigationHistoryTests
         Assert.Equal(NavigationPage.Channel, nav.CurrentPage);
         Assert.Equal(channelA, nav.CurrentParameter);
 
+        Assert.True(nav.NavigateToChannel(channelB.Url, channelB.Name));
+        Assert.Equal(channelB, nav.CurrentParameter);
+        Assert.True(nav.GoBack());
+        Assert.Equal(channelA, nav.CurrentParameter);
+
         // Pop back to Home
         Assert.True(nav.GoBack());
         Assert.Equal(NavigationPage.Home, nav.CurrentPage);

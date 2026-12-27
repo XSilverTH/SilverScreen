@@ -36,6 +36,7 @@ public sealed partial class PlayerInfoPanelView(
     private RichTextViewController? _descriptionController;
     private CancellationTokenSource? _metadataCts;
     private CollectionModel<string, string>? _tagsModel;
+    private string? _currentVideoId;
 
     public Widget CueWidget => PlayerInfoCueButton;
     public bool IsOpen => viewModel.IsInfoPanelOpen;
@@ -87,6 +88,10 @@ public sealed partial class PlayerInfoPanelView(
         });
         bindings.Observe(static vm => vm.CurrentVideo, video =>
         {
+            if (!string.Equals(_currentVideoId, video?.Id, StringComparison.Ordinal))
+                _channelPicker?.Dismiss();
+            _currentVideoId = video?.Id;
+
             if (video is null)
             {
                 viewModel.SetInfoPanelOpen(false);
@@ -153,7 +158,7 @@ public sealed partial class PlayerInfoPanelView(
         {
             PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
             PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.DisplayChannelName ?? string.Empty);
-            UpdateChannelButtonState(null);
+            UpdateChannelButtonState();
             PlayerInfoLoadingSpinner.SetVisible(true);
             PlayerInfoStatusLabel.SetVisible(false);
             PlayerInfoDescriptionScroller.SetVisible(false);
@@ -163,7 +168,7 @@ public sealed partial class PlayerInfoPanelView(
         {
             PlayerInfoTitleLabel.SetText(viewModel.CurrentVideo?.Title ?? "Video details");
             PlayerInfoChannelLabel.SetText(viewModel.CurrentVideo?.DisplayChannelName ?? string.Empty);
-            UpdateChannelButtonState(null);
+            UpdateChannelButtonState();
             ShowError(detailsState.Error);
         }
         else
@@ -183,7 +188,7 @@ public sealed partial class PlayerInfoPanelView(
 
     private void OnChannelButtonClicked()
     {
-        var channels = GetEffectiveChannels(viewModel.VideoDetails.Details);
+        var channels = GetEffectiveChannels();
         if (channels.Count > 1)
         {
             _channelPicker ??= new ChannelPickerPopover(
@@ -198,9 +203,8 @@ public sealed partial class PlayerInfoPanelView(
             return;
         }
 
-        var channelUrl = viewModel.VideoDetails.Details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
-        var channelName = viewModel.VideoDetails.Details?.ChannelName ??
-                          viewModel.CurrentVideo?.ChannelName ?? string.Empty;
+        var channelUrl = viewModel.CurrentVideo?.ChannelUrl;
+        var channelName = viewModel.CurrentVideo?.ChannelName ?? string.Empty;
         if (!VideoChannel.IsNavigableUrl(channelUrl)) return;
         viewModel.SetInfoPanelOpen(false);
         navigation.NavigateToChannel(channelUrl!, channelName);
@@ -228,7 +232,7 @@ public sealed partial class PlayerInfoPanelView(
 
         PlayerInfoTitleLabel.SetText(details?.Title ?? viewModel.CurrentVideo?.Title ?? "Video details");
         PlayerInfoChannelLabel.SetText(FormatChannelSubtitle(details));
-        UpdateChannelButtonState(details);
+        UpdateChannelButtonState();
 
         var hasDescription = details is not null && !string.IsNullOrWhiteSpace(details.Description);
         PlayerInfoStatusLabel.SetText(details is null
@@ -279,20 +283,14 @@ public sealed partial class PlayerInfoPanelView(
         PopulateTagsSection(details);
     }
 
-    private IReadOnlyList<VideoChannel> GetEffectiveChannels(YouTubeVideoDetails? details)
-    {
-        if (details?.Channels is { Count: > 0 } detailChannels)
-            return detailChannels;
-        if (viewModel.CurrentVideo is { Channels.Count: > 0 } video)
-            return video.Channels;
-        return [];
-    }
+    private IReadOnlyList<VideoChannel> GetEffectiveChannels() =>
+        viewModel.CurrentVideo is { Channels.Count: > 0 } video ? video.Channels : [];
 
-    private void UpdateChannelButtonState(YouTubeVideoDetails? details)
+    private void UpdateChannelButtonState()
     {
-        var channels = GetEffectiveChannels(details);
+        var channels = GetEffectiveChannels();
         var isMulti = channels.Count > 1;
-        var channelUrl = details?.ChannelUrl ?? viewModel.CurrentVideo?.ChannelUrl;
+        var channelUrl = viewModel.CurrentVideo?.ChannelUrl;
         PlayerInfoChannelChevron.Visible = isMulti;
         PlayerInfoChannelButton.TooltipText = isMulti ? "Show channels" : "Open channel";
         PlayerInfoChannelButton.Sensitive = isMulti || VideoChannel.IsNavigableUrl(channelUrl);
@@ -300,15 +298,21 @@ public sealed partial class PlayerInfoPanelView(
 
     private string FormatChannelSubtitle(YouTubeVideoDetails? details)
     {
-        var channels = GetEffectiveChannels(details);
-        var name = details?.ChannelName ?? viewModel.CurrentVideo?.ChannelName ?? string.Empty;
+        var video = viewModel.CurrentVideo;
+        if (video is null) return string.Empty;
+
+        var channels = GetEffectiveChannels();
+        var name = video.DisplayChannelName;
         if (channels.Count > 1)
-            return VideoChannel.FormatDisplayName(channels, name);
+            return name;
 
         if (string.IsNullOrWhiteSpace(name))
             return string.Empty;
 
-        if (string.IsNullOrWhiteSpace(details?.ChannelHandle)) return name;
+        if (string.IsNullOrWhiteSpace(details?.ChannelHandle) ||
+            !string.Equals(details.ChannelName, video.ChannelName, StringComparison.OrdinalIgnoreCase))
+            return name;
+
         var handle = details.ChannelHandle.StartsWith('@')
             ? details.ChannelHandle
             : $"@{details.ChannelHandle}";
