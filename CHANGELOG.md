@@ -2,13 +2,63 @@
 
 All notable changes to SilverScreen are documented in this file.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-28
 
-- Browse playlists, live broadcasts and replays, and featured channels from a channel page. Open playlists and choose videos without leaving SilverScreen.
-- Fix channel names on video cards and in the player sometimes opening the wrong channel.
-- Play YouTube GIF attachments inline in comments and replies.
-- Bundle Deno in the AppImage so playback and downloads don’t require a separate JavaScript runtime installation.
-- Fix playback and download errors (HTTP 403) on systems with WebKitGTK’s JavaScript shell but no standalone JavaScript runtime.
+### New Features
+
+- **Expanded channel pages:** Added a banner, an About dialog, and dedicated tabs to browse more of a channel inside SilverScreen:
+  - **Live:** Browse live broadcasts and replays.
+  - **Playlists:** Open a playlist to pick videos without leaving the app, or right-click it to play all, shuffle, add all to Watch Queue, download the playlist, or copy its link.
+  - **Posts:** Read a channel's community posts, view attached images, and browse post comments.
+  - **Featured channels:** Browse channels featured by the creator.
+- **Multi-channel uploads:** Videos uploaded by more than one creator now show a picker to choose which channel to open.
+- **Inline GIFs in comments:** YouTube GIF attachments now play inline in comments and replies.
+- **Pause watch history:** Added a toggle to pause watch history for the current session.
+- **View counts on video cards:** Video cards now display view counts.
+
+### Player
+
+- **Richer timeline:** Added video chapters, a "most replayed" graph, and a buffer bar.
+- **Floating mini-player:** Replaced the header bar now-playing buttons with a floating mini-player pill at the bottom of the window.
+- **Updated overlay:** Moved on-screen notices to a top-center overlay with an inline volume bar, directional seek animations, a notice when SponsorBlock skips a segment, and a restart button when a video ends.
+- **More controls:** Added right-click to play/pause, double-click for fullscreen, scroll-wheel volume, `1`–`9` to jump to a percentage of the video, and an auto-hiding cursor.
+- **Watch Queue separation:** Playing a standalone video no longer affects your Watch Queue, and the queue indicator hides when empty.
+- **Offline quality indicator:** Downloaded qualities now show a download icon in the quality selector instead of online tags.
+
+### Comments
+
+- **Reworked reply threads:** Improved nested replies with compact thread lines, pagination, and animations.
+- **Preserved sidebar state:** Closing and reopening the comments sidebar now keeps your scroll position and loaded comments.
+
+### Downloads & Interface
+
+- **Download queue popover:** Moved the download queue into a popover in the header bar.
+- **Instant feedback:** Liking, disliking, and subscribing now update immediately with notifications.
+- **Consistent loading states:** Unified loading indicators across the app and stopped entire lists from flashing when refreshing.
+
+### Performance & Memory
+
+- **Faster startup and browsing:** The app launches faster, loads feeds and search results more quickly, and keeps loading as you scroll so pages stay filled.
+- **Smoother playback:** Reduced stutters when opening the player, opening comments, or leaving a video.
+- **Lower memory usage:** Reduced memory use while browsing, viewing long comment threads, scrolling the Library, and when the player is idle.
+
+### Fixes
+
+- Bundled Deno in the AppImage so playback and downloads work without installing a separate JavaScript runtime.
+- Fixed playback and download errors (HTTP 403) on systems without a standalone JavaScript runtime.
+- Fixed channel names on video cards and in the player sometimes opening the wrong channel.
+- Fixed newest-first comment sorting.
+- Fixed search suggestions.
+- Fixed keyboard shortcuts and focus loss interrupting you while typing comments.
+- Fixed missing details and premature live badges when opening a video by direct link.
+- Fixed a Discord Rich Presence crash on videos with long thumbnail URLs.
+- Fixed light mode colors in parts of the interface.
+- Fixed the screen staying awake after closing the window.
+- Fixed playback controls showing on top of the error screen.
+- Fixed player edge buttons getting stuck open when the pointer leaves the window.
+- Fixed player edge buttons clipping during slide animations.
+- Fixed comments overflowing narrow sidebars.
+- Fixed clipped text on skip buttons.
 
 ## [0.5.0] - 2026-12-17
 

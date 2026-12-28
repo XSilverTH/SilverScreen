@@ -54,6 +54,32 @@
     <url type="homepage">https://github.com/XSilverTH/SilverScreen</url>
     <url type="bugtracker">https://github.com/XSilverTH/SilverScreen/issues</url>
     <releases>
+        <release version="0.6.0" date="2026-12-28">
+            <description>
+                <ul>
+                    <li>Expanded channel pages with a banner, an About dialog, and Live, Playlists, Posts, and featured
+                        Channels tabs.
+                    </li>
+                    <li>Browse playlists inside the app or right-click to play all, shuffle, queue, download, or copy a
+                        playlist link.
+                    </li>
+                    <li>Added multi-channel upload pickers, inline GIFs in comments, a session-only watch history pause
+                        toggle, and view counts on video cards.
+                    </li>
+                    <li>Added chapters, a "most replayed" graph, and a buffer bar to the player timeline, a floating
+                        bottom mini-player pill, an updated top-center overlay, and new mouse and keyboard controls.
+                    </li>
+                    <li>Reworked comment reply threads, preserved sidebar scroll position, moved the download queue to a
+                        header bar popover, and made liking, disliking, and subscribing update immediately.
+                    </li>
+                    <li>Improved startup speed, feed and search loading, playback smoothness, and memory usage.</li>
+                    <li>Bundled Deno in the AppImage and fixed HTTP 403 playback/download errors, wrong channel links,
+                        comment sorting, search suggestions, comment typing interruptions, Discord Rich Presence
+                        crashes, light mode colors, and several visual glitches.
+                    </li>
+                </ul>
+            </description>
+        </release>
         <release version="0.5.0" date="2026-12-17">
             <description>
                 <ul>
