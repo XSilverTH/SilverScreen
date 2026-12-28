@@ -18,7 +18,7 @@ namespace SilverScreen.Browsing.Channel;
 public sealed partial class ChannelPlaylistDialog(
     ChannelPlaylist playlist,
     DialogTicket<PlaybackRequest> ticket,
-    IChannelPlaylistsService playlists,
+    IChannelService playlists,
     IThumbnailService thumbnails,
     INotificationService? notifications = null) : View<Dialog>
 {
@@ -46,7 +46,7 @@ public sealed partial class ChannelPlaylistDialog(
         });
 
         var title = string.IsNullOrWhiteSpace(playlist.Title) ? "Untitled playlist" : playlist.Title;
-        var countText = ChannelPlaylistRow.FormatItemCount(playlist.ItemCount);
+        var countText = ChannelFormatter.FormatItemCount(playlist.ItemCount);
 
         Root.Title = title;
         PlaylistHeader.Title = title;
@@ -146,7 +146,7 @@ public sealed partial class ChannelPlaylistDialog(
         var failed = false;
         try
         {
-            page = await playlists.GetItemsPageAsync(playlist.Id, next, ct).ConfigureAwait(false);
+            page = await playlists.GetPlaylistItemsPageAsync(playlist.Id, next, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -257,27 +257,12 @@ public sealed partial class ChannelPlaylistDialog(
 
         try
         {
-            var videos = new List<VideoSummary>(_rows.Count);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var row in _rows)
-                if (row.Item.Video is { } video && seen.Add(video.Id))
-                    videos.Add(video);
-
-            var token = _next;
-            while (!string.IsNullOrEmpty(token))
-            {
-                var page = await playlists.GetItemsPageAsync(playlist.Id, token, ct).ConfigureAwait(false);
-                if (page is null)
-                    break;
-
-                foreach (var item in page.Items)
-                    if (item.Video is { } video && seen.Add(video.Id))
-                        videos.Add(video);
-
-                if (string.IsNullOrEmpty(page.ContinuationToken) || page.ContinuationToken == token)
-                    break;
-                token = page.ContinuationToken;
-            }
+            var videos = await ChannelPlaylistActions.FetchAllPlayableVideosAsync(
+                playlists,
+                playlist.Id,
+                ct,
+                _rows.Select(static r => r.Item.Video).Where(static v => v is not null)!,
+                _next).ConfigureAwait(false);
 
             await ViewAsync.InvokeAsync(() =>
             {

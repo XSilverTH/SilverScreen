@@ -14,14 +14,11 @@ public sealed record LibraryEntry(
     string? RelativeThumbnailPath,
     DateTimeOffset DownloadedAt,
     long FileSizeBytes,
-    [property: JsonConverter(typeof(DownloadMediaModeConverter))]
     DownloadMediaMode MediaMode,
-    [property: JsonConverter(typeof(VideoQualityConverter))]
     VideoQuality RequestedQuality,
     int? ActualHeight,
     string QualityLabel,
     string? Container,
-    [property: JsonConverter(typeof(DownloadSubtitleModeConverter))]
     DownloadSubtitleMode SubtitleMode,
     SponsorBlockSegment[]? SponsorBlockSegments = null)
 {

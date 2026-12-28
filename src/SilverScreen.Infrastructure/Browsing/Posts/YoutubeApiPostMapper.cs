@@ -55,8 +55,6 @@ internal static class YoutubeApiPostMapper
             MapAttachment(post.Attachment, depth),
             post.IsLiked,
             post.IsDisliked,
-            post.CanLike,
-            post.CanDislike,
             textRuns);
     }
 

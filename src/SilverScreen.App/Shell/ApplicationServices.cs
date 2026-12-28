@@ -72,7 +72,7 @@ public static class ApplicationServiceCollectionExtensions
             provider.GetRequiredService<YouTubeClientProvider>());
         services.AddSingleton<IAccountProfileService, YoutubeApiAccountProfileService>();
         services.AddSingleton<IPlaybackPresenceService>(static provider =>
-            new LazyDiscordPresenceService(
+            new DiscordPresenceService(
                 provider.GetRequiredService<IPreferencesService>(),
                 provider.GetRequiredService<ApplicationConfiguration>().DiscordApplicationId));
         services.AddSingleton<IWatchHistoryPauseState, WatchHistoryPauseState>();
@@ -80,15 +80,10 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<PlaybackCoordinator>();
         services.AddSingleton<IYouTubePlaybackProgressService, YoutubeApiPlaybackProgressService>();
         services.AddSingleton<IPlaybackService, ExternalMpvPlaybackService>();
-        services.AddSingleton(static provider =>
-            new Lazy<IPlaybackService>(provider.GetRequiredService<IPlaybackService>));
 
         services.AddSingleton<ISearchService, YoutubeApiSearchService>();
         services.AddSingleton<ISearchSuggestionService, YoutubeApiSearchSuggestionService>();
         services.AddSingleton<IChannelService, YoutubeApiChannelService>();
-        services.AddSingleton<IChannelPlaylistsService, YoutubeApiChannelPlaylistsService>();
-        services.AddSingleton<IChannelLiveService, YoutubeApiChannelLiveService>();
-        services.AddSingleton<IChannelFeaturedChannelsService, YoutubeApiChannelFeaturedChannelsService>();
         services.AddSingleton<IPostService, YoutubeApiPostService>();
         services.AddSingleton<IVideoEngagementService>(static provider =>
             new ReturnYouTubeDislikeService(
@@ -132,7 +127,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<IPlaybackModeRoutingService>(static provider =>
             new PlaybackModeRoutingService(
                 provider.GetRequiredService<IPreferencesService>(),
-                new LazyPlaybackService(provider.GetRequiredService<Lazy<IPlaybackService>>()),
+                provider.GetRequiredService<IPlaybackService>(),
                 provider.GetRequiredService<IEmbeddedPlayerPresenter>(),
                 provider.GetRequiredService<ILibraryService>(),
                 provider.GetRequiredService<INotificationService>()));
@@ -149,10 +144,7 @@ public static class ApplicationServiceCollectionExtensions
         });
         services.AddScoped<QueueViewModel>(static provider => new QueueViewModel(
             provider.GetRequiredService<IQueueService>(),
-            provider.GetRequiredService<IPlaybackModeRoutingService>(),
-            provider.GetRequiredService<IPreferencesService>(),
-            provider.GetRequiredService<IDownloadService>(),
-            provider.GetRequiredService<INotificationService>()));
+            provider.GetRequiredService<IPlaybackModeRoutingService>()));
         services.AddScoped<SearchViewModel>(static provider =>
         {
             var nav = provider.GetRequiredService<INavigationService>();
@@ -188,55 +180,6 @@ public static class ApplicationServiceCollectionExtensions
             provider.GetRequiredService<IPreferencesService>()));
 
         return services;
-    }
-
-    private sealed class LazyPlaybackService(Lazy<IPlaybackService> inner) : IPlaybackService
-    {
-        public Task<string> PlayAsync(PlaybackRequest request)
-        {
-            return inner.Value.PlayAsync(request);
-        }
-
-        public Task<string> PlayAlternateAsync(PlaybackRequest request)
-        {
-            return inner.Value.PlayAlternateAsync(request);
-        }
-    }
-
-    private sealed class LazyDiscordPresenceService(
-        IPreferencesService preferencesService,
-        string? applicationId)
-        : IPlaybackPresenceService
-    {
-        private readonly Lazy<DiscordPresenceService> _inner = new(() =>
-            new DiscordPresenceService(preferencesService, applicationId));
-
-        private int _disposed;
-
-        public void SetPlaybackState(PlaybackRequest request, PlaybackPresenceState state)
-        {
-            if (Volatile.Read(ref _disposed) != 0)
-                return;
-
-            _inner.Value.SetPlaybackState(request, state);
-        }
-
-        public void Clear()
-        {
-            if (Volatile.Read(ref _disposed) != 0 || !_inner.IsValueCreated)
-                return;
-
-            _inner.Value.Clear();
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-
-            if (_inner.IsValueCreated)
-                _inner.Value.Dispose();
-        }
     }
 }
 

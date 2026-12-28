@@ -11,7 +11,6 @@ using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Player.RichText;
-using Constants = Gdk.Constants;
 
 namespace SilverScreen.Player.Comments;
 
@@ -44,16 +43,8 @@ public sealed class CommentsRowContext : ObservableObject
     }
 
     internal IEnumerable<CommentRowView> ActiveRows => _activeRows;
-
-    internal void RegisterRow(CommentRowView row)
-    {
-        _activeRows.Add(row);
-    }
-
-    internal void UnregisterRow(CommentRowView row)
-    {
-        _activeRows.Remove(row);
-    }
+    internal void RegisterRow(CommentRowView row) => _activeRows.Add(row);
+    internal void UnregisterRow(CommentRowView row) => _activeRows.Remove(row);
 
     internal string GetOrBuildMarkup(string commentId, string text)
     {
@@ -77,20 +68,9 @@ public sealed class CommentsRowContext : ObservableObject
         }
     }
 
-    internal void MarkPendingEnter(string commentId)
-    {
-        _pendingEnterIds.Add(commentId);
-    }
-
-    internal bool ConsumePendingEnter(string commentId)
-    {
-        return _pendingEnterIds.Remove(commentId);
-    }
-
-    internal void ClearPendingEnters()
-    {
-        _pendingEnterIds.Clear();
-    }
+    internal void MarkPendingEnter(string commentId) => _pendingEnterIds.Add(commentId);
+    internal bool ConsumePendingEnter(string commentId) => _pendingEnterIds.Remove(commentId);
+    internal void ClearPendingEnters() => _pendingEnterIds.Clear();
 
     internal void ClearMarkupCache()
     {
@@ -111,16 +91,15 @@ public sealed partial class CommentsView(
     private static readonly ILogger Logger = Log.ForContext<CommentsView>();
 
     private CollectionModel<CommentRowState, string>? _commentsModel;
+    private CommentComposerWidget _composer = null!;
     private bool _isSidebarVisible;
     private IReadOnlyList<CommentRowState>? _lastVisibleComments;
     private bool _pendingStickyCollapseUpdate;
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
     private string? _stickyCollapseCommentId;
 
-    public static void ConfigureServices(IServiceCollection services)
-    {
+    public static void ConfigureServices(IServiceCollection services) =>
         services.AddScoped<CommentsRowContext>();
-    }
 
     public event EventHandler? CloseRequested;
 
@@ -157,30 +136,34 @@ public sealed partial class CommentsView(
 
         CommentsStack.VisibleChildName = "unavailable";
 
-        if (CommentsComposerText.Buffer is { } composerBuffer)
-        {
-            SignalHandler<TextBuffer> onBufferChanged = OnComposerBufferChanged;
-            composerBuffer.OnChanged += onBufferChanged;
-            Lifetime.OnRetire(() => composerBuffer.OnChanged -= onBufferChanged);
-        }
-
-        var composerKeyController = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onComposerKey =
-            static (_, args) => args.Keyval == Constants.KEY_Escape;
-        composerKeyController.OnKeyPressed += onComposerKey;
-        CommentsComposerText.AddController(composerKeyController);
-        Lifetime.OnRetire(() =>
-        {
-            composerKeyController.OnKeyPressed -= onComposerKey;
-            CommentsComposerText.RemoveController(composerKeyController);
-        });
+        _composer = new CommentComposerWidget(
+            submitLabel: "Comment",
+            minHeight: 54,
+            maxHeight: 140,
+            onSubmit: text => SubmitTopLevelCommentAsync(text).FireAndForget(Logger),
+            onTextChanged: _ =>
+            {
+                if (!string.IsNullOrEmpty(_state.PostCommentError))
+                    viewModel.ClearPostError();
+            },
+            placeholderText: "Add a comment…",
+            avatarSize: 32,
+            avatarFallbackPixelSize: 18,
+            spacing: 12,
+            avatarRowSpacing: 12,
+            spinnerSize: 16);
+        _composer.Root.SetMarginTop(12);
+        _composer.Root.SetMarginBottom(12);
+        _composer.Root.SetMarginStart(12);
+        _composer.Root.SetMarginEnd(12);
+        CommentsComposerSlot.SetChild(_composer.Root);
 
         if (account is not null)
         {
             var accountBindings = ViewBindings.For(account);
             accountBindings.Observe(static a => a.HasManualSession, _ => UpdateComposerAvailability());
 
-            accountBindings.Bind(CommentsComposerAvatarPicture, static a => a.CustomImage)
+            accountBindings.Bind(_composer.AvatarPicture!, static a => a.CustomImage)
                 .FromAsync(static a => a.ProfileStatus == AccountProfilePresentationStatus.Ready ? a.AvatarUrl : null,
                     LoadComposerAvatarAsync)
                 .LatestWins()
@@ -191,9 +174,9 @@ public sealed partial class CommentsView(
                     if (IsRetired)
                         return;
 
-                    var texture = CommentsComposerAvatarPicture.CustomImage as Texture;
+                    var texture = _composer.AvatarPicture!.CustomImage as Texture;
                     rowContext.ComposerAvatarTexture = texture;
-                    MediaStackState.Apply(CommentsComposerAvatarStack, state, texture is not null);
+                    MediaStackState.Apply(_composer.AvatarStack!, state, texture is not null);
                 });
 
             UpdateComposerAvailability();
@@ -201,6 +184,7 @@ public sealed partial class CommentsView(
 
         Lifetime.OnRetire(() =>
         {
+            _composer.Dispose();
             rowContext.ComposerAvatarTexture = null;
             rowContext.ClearMarkupCache();
         });
@@ -227,10 +211,6 @@ public sealed partial class CommentsView(
                 }
             });
         }
-        else
-        {
-            _isSidebarVisible = false;
-        }
     }
 
     private void OnCloseButtonClicked()
@@ -239,15 +219,9 @@ public sealed partial class CommentsView(
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnRetryButtonClicked()
-    {
-        viewModel.Retry();
-    }
-
-    private void OnPaginationRetryClicked()
-    {
-        viewModel.LoadMoreAsync().FireAndForget(Logger);
-    }
+    private void OnRetryButtonClicked() => viewModel.Retry();
+    private void OnPaginationRetryClicked() => viewModel.LoadMoreAsync().FireAndForget(Logger);
+    private void OnSortDropdownSelected() => viewModel.SetSortSelection(CommentsSortDropdown.GetSelected());
 
     private void OnScrollValueChanged(Adjustment sender, EventArgs args)
     {
@@ -293,20 +267,17 @@ public sealed partial class CommentsView(
         if (viewportHeight > 0 && _state.Status == CommentsViewStatus.List)
             foreach (var row in rowContext.ActiveRows)
             {
-                if (!row.IsLongAndExpanded || row.BoundCommentId is null)
-                    continue;
-
-                if (!row.TryGetBodyBoundsInViewport(CommentsScrolledWindow, out var bodyTop, out var bodyHeight))
+                if (!row.IsLongAndExpanded || row.BoundCommentId is null ||
+                    !row.TryGetBodyBoundsInViewport(CommentsScrolledWindow, out var bodyTop, out var bodyHeight))
                     continue;
 
                 var bodyBottom = bodyTop + bodyHeight;
-                var visibleTop = Math.Max(0.0, bodyTop);
-                var visibleBottom = Math.Min(viewportHeight, bodyBottom);
-                var visibleHeight = visibleBottom - visibleTop;
-
-                if (!(bodyBottom > viewportHeight + 8.0) || !(visibleHeight >= 48.0)) continue;
-                nextTargetId = row.BoundCommentId;
-                break;
+                var visibleHeight = Math.Min(viewportHeight, bodyBottom) - Math.Max(0.0, bodyTop);
+                if (bodyBottom > viewportHeight + 8.0 && visibleHeight >= 48.0)
+                {
+                    nextTargetId = row.BoundCommentId;
+                    break;
+                }
             }
 
         _stickyCollapseCommentId = nextTargetId;
@@ -314,11 +285,6 @@ public sealed partial class CommentsView(
         CommentsStickyCollapseRevealer.SetCanTarget(shouldShow);
         CommentsStickyCollapseRevealer.SetRevealChild(shouldShow);
         CommentsStickyCollapseRevealer.SetCssClass("revealed", shouldShow);
-    }
-
-    private void OnSortDropdownSelected()
-    {
-        viewModel.SetSortSelection(CommentsSortDropdown.GetSelected());
     }
 
     private void OnComposeButtonClicked()
@@ -329,19 +295,14 @@ public sealed partial class CommentsView(
         var reveal = !CommentsComposerRevealer.RevealChild;
         CommentsComposerRevealer.RevealChild = reveal;
         if (reveal)
-            CommentsComposerText.GrabFocus();
+            _composer.Focus();
         else
             viewModel.ClearPostError();
     }
 
-    private async Task OnComposerSubmitClicked()
+    private async Task SubmitTopLevelCommentAsync(string text)
     {
-        if (IsRetired || CommentsComposerText.Buffer is not { } buffer)
-            return;
-
-        buffer.GetBounds(out var start, out var end);
-        var text = buffer.GetText(start, end, false);
-        if (string.IsNullOrWhiteSpace(text))
+        if (IsRetired)
             return;
 
         var posted = await viewModel
@@ -353,7 +314,7 @@ public sealed partial class CommentsView(
         ViewAsync.Post(() =>
         {
             if (IsRetired) return;
-            CommentsComposerText.Buffer?.SetText(string.Empty, 0);
+            _composer.SetText(string.Empty);
             CommentsComposerRevealer.RevealChild = false;
         });
     }
@@ -365,9 +326,7 @@ public sealed partial class CommentsView(
 
         var canCompose = account.HasManualSession;
         CommentsComposeButton.Sensitive = canCompose;
-        CommentsComposeButton.TooltipText = canCompose
-            ? "Add a comment"
-            : "Sign in to YouTube to add a comment";
+        CommentsComposeButton.TooltipText = canCompose ? "Add a comment" : "Sign in to YouTube to add a comment";
         if (!canCompose)
             CommentsComposerRevealer.RevealChild = false;
     }
@@ -392,54 +351,22 @@ public sealed partial class CommentsView(
         }
     }
 
-    private void OnComposerBufferChanged(TextBuffer sender, EventArgs args)
-    {
-        if (!string.IsNullOrEmpty(_state.PostCommentError))
-            viewModel.ClearPostError();
-
-        UpdateComposerInputState();
-    }
-
-    private void UpdateComposerInputState()
-    {
-        var buffer = CommentsComposerText.Buffer;
-        if (buffer is null)
-            return;
-
-        buffer.GetBounds(out var start, out var end);
-        var text = buffer.GetText(start, end, false);
-        CommentsComposerPlaceholder.Visible = string.IsNullOrEmpty(text);
-        CommentsComposerSubmitButton.Sensitive = !_state.IsPostingComment && !string.IsNullOrWhiteSpace(text);
-    }
-
     private void Render(CommentsViewState state)
     {
         _state = state;
         if (state.Status is CommentsViewStatus.Unavailable or CommentsViewStatus.Loading)
-        {
             ClearMountedRows();
-        }
         else if (_isSidebarVisible)
-        {
             SyncVisibleRows();
-        }
         else if (state.VisibleComments.Count == 0 && _lastVisibleComments is { Count: > 0 })
-        {
             ClearMountedRows();
-        }
         else if (state.Status == CommentsViewStatus.List && state.VisibleComments.Count > 0)
         {
             var snapshot = state.VisibleComments;
             _ = Task.Run(() => rowContext.PrebuildMarkup(snapshot));
         }
 
-        CommentsComposerText.Sensitive = !state.IsPostingComment;
-        CommentsComposerSubmitStack.VisibleChildName = state.IsPostingComment ? "loading" : "idle";
-        UpdateComposerInputState();
-
-        var hasPostError = !string.IsNullOrWhiteSpace(state.PostCommentError);
-        CommentsComposerErrorLabel.Visible = hasPostError;
-        CommentsComposerErrorLabel.SetText(state.PostCommentError ?? string.Empty);
+        _composer.SetState(state.IsPostingComment, state.PostCommentError);
 
         CommentsPaginationLoadingRevealer.RevealChild = state.IsLoadingMore;
         CommentsPaginationLoadingLabel.SetText(state.PaginationLoadingMessage);
@@ -448,26 +375,20 @@ public sealed partial class CommentsView(
             CommentsPaginationErrorLabel.SetText(state.PaginationError!);
         CommentsPaginationErrorRevealer.RevealChild = showPaginationError;
 
-        switch (state.Status)
+        if (state.Status == CommentsViewStatus.Error)
+            CommentsErrorPage.Description = state.StatusMessage;
+        else if (state.Status == CommentsViewStatus.Empty)
+            CommentsEmptyPage.Description = state.StatusMessage;
+
+        CommentsStack.VisibleChildName = state.Status switch
         {
-            case CommentsViewStatus.Unavailable:
-                CommentsStack.VisibleChildName = "unavailable";
-                break;
-            case CommentsViewStatus.Loading:
-                CommentsStack.VisibleChildName = "loading";
-                break;
-            case CommentsViewStatus.Error:
-                CommentsErrorPage.Description = state.StatusMessage;
-                CommentsStack.VisibleChildName = "error";
-                break;
-            case CommentsViewStatus.Empty:
-                CommentsEmptyPage.Description = state.StatusMessage;
-                CommentsStack.VisibleChildName = "empty";
-                break;
-            case CommentsViewStatus.List:
-                CommentsStack.VisibleChildName = "list";
-                break;
-        }
+            CommentsViewStatus.Unavailable => "unavailable",
+            CommentsViewStatus.Loading => "loading",
+            CommentsViewStatus.Error => "error",
+            CommentsViewStatus.Empty => "empty",
+            CommentsViewStatus.List => "list",
+            _ => "unavailable"
+        };
     }
 
     private void SyncVisibleRows()
@@ -486,11 +407,8 @@ public sealed partial class CommentsView(
                 previousIds.Add(row.Comment.Id);
 
             foreach (var row in next)
-                if (row.Depth > 0 &&
-                    !row.IsCollapsing &&
-                    !previousIds.Contains(row.Comment.Id) &&
-                    row.AncestorCommentIds is { Count: > 0 } ancestors &&
-                    previousIds.Contains(ancestors[0]))
+                if (row.Depth > 0 && !row.IsCollapsing && !previousIds.Contains(row.Comment.Id) &&
+                    row.AncestorCommentIds is { Count: > 0 } ancestors && previousIds.Contains(ancestors[0]))
                     rowContext.MarkPendingEnter(row.Comment.Id);
         }
 

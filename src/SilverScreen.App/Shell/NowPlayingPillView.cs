@@ -1,13 +1,11 @@
 using Gdk;
 using Giral;
-using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
-using Object = GObject.Object;
 
 namespace SilverScreen.Shell;
 
@@ -35,14 +33,11 @@ public sealed partial class NowPlayingPillView(
     {
         playback.PlaybackStateChanged += OnStateChanged;
         navigationService.PageChanged += OnStateChanged;
-
-        SignalHandler<Object, Object.NotifySignalArgs> onChildRevealed = (_, _) => SyncHiddenVisibility();
-        Object.NotifySignal.Connect(Root, onChildRevealed, detail: "child-revealed");
+        Root.BindAutoHideRevealer(Lifetime, syncViewHost: true);
 
         Lifetime.OnRetire(() =>
         {
             CancelThumbnailLoad();
-            Object.NotifySignal.Disconnect(Root, onChildRevealed);
             playback.PlaybackStateChanged -= OnStateChanged;
             navigationService.PageChanged -= OnStateChanged;
             ThumbnailPicture.SetPaintable(null);
@@ -75,20 +70,7 @@ public sealed partial class NowPlayingPillView(
         playback.StopAsync().FireAndForget(Logger);
     }
 
-    private void OnStateChanged(object? sender, EventArgs e)
-    {
-        ViewAsync.Post(UpdateState);
-    }
-
-    private void SyncHiddenVisibility()
-    {
-        if (IsRetired || Root.RevealChild || Root.ChildRevealed)
-            return;
-
-        Root.Visible = false;
-        if (Root.GetParent() is ViewHost host)
-            host.Visible = false;
-    }
+    private void OnStateChanged(object? sender, EventArgs e) => ViewAsync.Post(UpdateState);
 
     private void UpdateState()
     {
@@ -103,22 +85,14 @@ public sealed partial class NowPlayingPillView(
 
         if (!show)
         {
+            Root.SetHostVisible(Root.ChildRevealed, syncCanTarget: false);
             Root.CanTarget = false;
-            if (Root.GetParent() is ViewHost hiddenHost)
-                hiddenHost.CanTarget = false;
+            if (Root.GetParent() is ViewHost hiddenHost) hiddenHost.CanTarget = false;
             Root.RevealChild = false;
-            SyncHiddenVisibility();
             return;
         }
 
-        if (Root.GetParent() is ViewHost visibleHost)
-        {
-            visibleHost.Visible = true;
-            visibleHost.CanTarget = true;
-        }
-
-        Root.Visible = true;
-        Root.CanTarget = true;
+        Root.SetHostVisible(true, syncCanTarget: true);
         Root.RevealChild = true;
 
         var video = snapshot.Video;
@@ -147,23 +121,9 @@ public sealed partial class NowPlayingPillView(
             ToggleButton.TooltipText = "Pause";
         }
 
-        if (snapshot.IsLive)
-        {
-            ProgressBar.Visible = true;
-            ProgressBar.Fraction = 1.0;
-            ProgressBar.AddCssClass("now-playing-pill-progress-live");
-        }
-        else if (snapshot.Duration > TimeSpan.Zero)
-        {
-            ProgressBar.Visible = true;
-            ProgressBar.Fraction = snapshot.ProgressFraction;
-            ProgressBar.RemoveCssClass("now-playing-pill-progress-live");
-        }
-        else
-        {
-            ProgressBar.Visible = false;
-            ProgressBar.RemoveCssClass("now-playing-pill-progress-live");
-        }
+        ProgressBar.Visible = snapshot.IsLive || snapshot.Duration > TimeSpan.Zero;
+        ProgressBar.Fraction = snapshot.IsLive ? 1.0 : snapshot.ProgressFraction;
+        ProgressBar.SetCssClass("now-playing-pill-progress-live", snapshot.IsLive);
 
         UpdateThumbnail(video);
     }

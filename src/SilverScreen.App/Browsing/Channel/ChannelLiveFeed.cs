@@ -4,7 +4,7 @@ using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Browsing.Channel;
 
-internal sealed class ChannelLiveFeed(IChannelLiveService service) : PagedFeedEngine(
+internal sealed class ChannelLiveFeed(IChannelService service) : PagedFeedEngine(
     statusMapper: static (_, _, state) => state.IsSuccess ? EmptyStatus : ErrorStatus,
     paginationLoadingMessage: "Loading more streams…")
 {

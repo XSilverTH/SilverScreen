@@ -50,28 +50,28 @@ public sealed partial class PreferencesDialog(
         };
     }
 
+    private TView CreateView<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TView, TRoot>()
+        where TRoot : Gtk.Widget
+        where TView : View<TRoot, PreferencesViewModel>
+    {
+        var view = ActivatorUtilities.CreateInstance<TView>(Context.Services);
+        view.AttachContext(Context);
+        view.CreateRoot();
+        view.Activate();
+        return view;
+    }
+
     private TPage MountPage<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TPage>()
         where TPage : View<PreferencesPage, PreferencesViewModel>
     {
-        var page = ActivatorUtilities.CreateInstance<TPage>(Context.Services);
-        page.AttachContext(Context);
-        page.CreateRoot();
-        page.Activate();
+        var page = CreateView<TPage, PreferencesPage>();
         Root.Add(page.Root);
         return page;
     }
 
     private void OpenSponsorBlockSubpage()
     {
-        if (_sponsorBlockSubpage is null)
-        {
-            var subpage = ActivatorUtilities.CreateInstance<SponsorBlockSubpage>(Context.Services);
-            subpage.AttachContext(Context);
-            subpage.CreateRoot();
-            subpage.Activate();
-            _sponsorBlockSubpage = subpage;
-        }
-
+        _sponsorBlockSubpage ??= CreateView<SponsorBlockSubpage, Adw.NavigationPage>();
         Root.PushSubpage(_sponsorBlockSubpage.Root);
     }
 

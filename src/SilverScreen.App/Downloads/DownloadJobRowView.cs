@@ -22,6 +22,11 @@ public sealed partial class DownloadJobRowView(
     private const int ThumbHeight = 36;
     private static readonly ILogger Logger = Log.ForContext<DownloadJobRowView>();
 
+    private PrimaryAction _primaryAction;
+    private bool _secondaryCancels;
+
+    private enum PrimaryAction { None, Play, OpenFolder, Pause, Resume, Retry }
+
     protected override void OnViewModelBound()
     {
         var job = ViewModel;
@@ -29,10 +34,7 @@ public sealed partial class DownloadJobRowView(
         TitleLabel.TooltipText = job.Video.Title;
 
         ProgressBar.Visible = !job.IsFinished;
-        ProgressBar.Fraction = job.Status == DownloadJobStatus.PostProcessing
-            ? 1.0
-            : Math.Clamp(job.ProgressFraction, 0, 1);
-
+        ProgressBar.Fraction = job.Status == DownloadJobStatus.PostProcessing ? 1.0 : Math.Clamp(job.ProgressFraction, 0, 1);
         ProgressBar.SetCssClass("downloads-progress-paused", job.Status == DownloadJobStatus.Paused);
 
         StatusLabel.SetText(FormatStatusLine(job));
@@ -40,22 +42,18 @@ public sealed partial class DownloadJobRowView(
             ? job.ErrorMessage
             : null;
 
-        ApplyStatusStyling(job.Status);
-
         var isCompleted = job.Status == DownloadJobStatus.Completed;
-        var canPlay = isCompleted &&
-                      !job.IsPlaylist &&
-                      job.Options.DestinationKind == DownloadDestinationKind.Library &&
-                      library.ContainsPlayable(job.Video.Id);
-        var canOpenFolder = isCompleted && !canPlay && !string.IsNullOrWhiteSpace(ResolveFolderPath(job));
+        var isFailed = job.Status == DownloadJobStatus.Failed;
+        StatusLabel.SetCssClass("success", isCompleted);
+        StatusLabel.SetCssClass("error", isFailed);
+        StatusLabel.SetCssClass("dim-label", !isCompleted && !isFailed);
+        StatusIcon.SetCssClass("success", isCompleted);
+        StatusIcon.SetCssClass("error", isFailed);
+        StatusIcon.Visible = isCompleted || isFailed;
+        if (isCompleted) StatusIcon.IconName = "emblem-ok-symbolic";
+        else if (isFailed) StatusIcon.IconName = "dialog-error-symbolic";
 
-        PlayButton.Visible = canPlay;
-        OpenFolderButton.Visible = canOpenFolder;
-        PauseButton.Visible = job.CanPause;
-        ResumeButton.Visible = job.CanResume;
-        RetryButton.Visible = job.CanRetry;
-        CancelButton.Visible = job.CanCancel;
-        RemoveButton.Visible = job.IsFinished;
+        ConfigureActions(job, isCompleted);
 
         MediaStackState.Reset(ThumbStack, true);
         Bind(ThumbPicture, p => p.Paintable)
@@ -77,109 +75,86 @@ public sealed partial class DownloadJobRowView(
         });
     }
 
-    private void ApplyStatusStyling(DownloadJobStatus status)
+    private void ConfigureActions(DownloadJob job, bool isCompleted)
     {
-        StatusLabel.RemoveCssClass("success");
-        StatusLabel.RemoveCssClass("error");
-        StatusLabel.RemoveCssClass("dim-label");
-        StatusIcon.RemoveCssClass("success");
-        StatusIcon.RemoveCssClass("error");
+        var canPlay = isCompleted && !job.IsPlaylist &&
+                      job.Options.DestinationKind == DownloadDestinationKind.Library &&
+                      library.ContainsPlayable(job.Video.Id);
+        var canOpenFolder = isCompleted && !canPlay && !string.IsNullOrWhiteSpace(ResolveFolderPath(job));
 
-        switch (status)
+        (_primaryAction, var icon, var tooltip) = (canPlay, canOpenFolder, job.CanPause, job.CanResume, job.CanRetry) switch
         {
-            case DownloadJobStatus.Completed:
-                StatusLabel.AddCssClass("success");
-                StatusIcon.IconName = "emblem-ok-symbolic";
-                StatusIcon.AddCssClass("success");
-                StatusIcon.Visible = true;
-                break;
+            (true, _, _, _, _) => (PrimaryAction.Play, "media-playback-start-symbolic", "Play"),
+            (_, true, _, _, _) => (PrimaryAction.OpenFolder, "folder-open-symbolic", "Open folder"),
+            (_, _, true, _, _) => (PrimaryAction.Pause, "media-playback-pause-symbolic", "Pause download"),
+            (_, _, _, true, _) => (PrimaryAction.Resume, "media-playback-start-symbolic", "Resume download"),
+            (_, _, _, _, true) => (PrimaryAction.Retry, "view-refresh-symbolic", "Retry download"),
+            _ => (PrimaryAction.None, null, null)
+        };
 
-            case DownloadJobStatus.Failed:
-                StatusLabel.AddCssClass("error");
-                StatusIcon.IconName = "dialog-error-symbolic";
-                StatusIcon.AddCssClass("error");
-                StatusIcon.Visible = true;
-                break;
+        PrimaryActionButton.Visible = _primaryAction != PrimaryAction.None;
+        if (icon is not null) PrimaryActionButton.IconName = icon;
+        PrimaryActionButton.TooltipText = tooltip;
 
-            default:
-                StatusLabel.AddCssClass("dim-label");
-                StatusIcon.Visible = false;
-                break;
-        }
+        _secondaryCancels = job.CanCancel;
+        SecondaryActionButton.Visible = job.CanCancel || job.IsFinished;
+        SecondaryActionButton.TooltipText = job.CanCancel ? "Cancel download" : "Dismiss";
     }
 
-    private static string FormatStatusLine(DownloadJob job)
+    private static string FormatStatusLine(DownloadJob job) => job.Status switch
     {
-        switch (job.Status)
+        DownloadJobStatus.Queued => "Queued",
+        DownloadJobStatus.Paused => job is { DownloadedBytes: > 0, TotalBytes: > 0 }
+            ? $"Paused · {job.ProgressFraction * 100:0}%" : "Paused",
+        DownloadJobStatus.PostProcessing => "Processing…",
+        DownloadJobStatus.Failed => string.IsNullOrWhiteSpace(job.ErrorMessage) ? "Download failed" : job.ErrorMessage,
+        DownloadJobStatus.Canceled => "Canceled",
+        DownloadJobStatus.Completed => FormatCompletedStatus(job),
+        _ => FormatActiveStatus(job)
+    };
+
+    private static string FormatCompletedStatus(DownloadJob job)
+    {
+        if (job.IsPlaylist && !string.IsNullOrWhiteSpace(job.StatusText))
+            return job.StatusText;
+        if (job.Options.DestinationKind == DownloadDestinationKind.Library)
+            return job.TotalBytes is > 0
+                ? $"Saved to Library · {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}"
+                : "Saved to Library";
+        var folderName = Path.GetFileName(job.TargetDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        return string.IsNullOrWhiteSpace(folderName) ? $"Saved to {job.TargetDirectory}" : $"Saved to {folderName}";
+    }
+
+    private static string FormatActiveStatus(DownloadJob job)
+    {
+        var parts = new List<string>(4);
+        if (job.IsPlaylist)
+            parts.Add(job.StatusText ?? "Downloading playlist…");
+        else if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
         {
-            case DownloadJobStatus.Queued:
-                return "Queued";
-            case DownloadJobStatus.Paused:
-                return job is { DownloadedBytes: > 0, TotalBytes: > 0 }
-                    ? $"Paused · {job.ProgressFraction * 100:0}%"
-                    : "Paused";
-            case DownloadJobStatus.PostProcessing:
-                return "Processing…";
-            case DownloadJobStatus.Completed:
-                if (job.IsPlaylist && !string.IsNullOrWhiteSpace(job.StatusText))
-                    return job.StatusText;
-                if (job.Options.DestinationKind == DownloadDestinationKind.Library)
-                    return job.TotalBytes is > 0
-                        ? $"Saved to Library · {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}"
-                        : "Saved to Library";
-                var folderName = Path.GetFileName(job.TargetDirectory.TrimEnd(Path.DirectorySeparatorChar));
-                return string.IsNullOrWhiteSpace(folderName)
-                    ? $"Saved to {job.TargetDirectory}"
-                    : $"Saved to {folderName}";
-            case DownloadJobStatus.Failed:
-                return string.IsNullOrWhiteSpace(job.ErrorMessage) ? "Download failed" : job.ErrorMessage;
-            case DownloadJobStatus.Canceled:
-                return "Canceled";
-            default:
-                if (job.IsPlaylist)
-                {
-                    var playlistParts = new List<string>(3);
-                    playlistParts.Add(job.StatusText ?? "Downloading playlist…");
-                    if (job.SpeedBytesPerSecond is > 0)
-                        playlistParts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
-                    return string.Join(" · ", playlistParts);
-                }
-
-                var parts = new List<string>(4);
-                if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
-                {
-                    parts.Add($"{job.ProgressFraction * 100:0}%");
-                    parts.Add(
-                        $"{DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}");
-                }
-                else if (job.DownloadedBytes is > 0)
-                {
-                    parts.Add(DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value));
-                }
-                else
-                {
-                    parts.Add(job.StatusText ?? "Starting…");
-                }
-
-                if (job.SpeedBytesPerSecond is > 0)
-                    parts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
-                if (job.Eta is { } eta)
-                    parts.Add(DownloadActionHelper.FormatEta(eta));
-
-                return string.Join(" · ", parts);
+            parts.Add($"{job.ProgressFraction * 100:0}%");
+            parts.Add($"{DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}");
         }
+        else if (job.DownloadedBytes is > 0)
+            parts.Add(DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value));
+        else
+            parts.Add(job.StatusText ?? "Starting…");
+
+        if (job.SpeedBytesPerSecond is > 0)
+            parts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
+        if (!job.IsPlaylist && job.Eta is { } eta)
+            parts.Add(DownloadActionHelper.FormatEta(eta));
+
+        return string.Join(" · ", parts);
     }
 
     private static string? ResolveFolderPath(DownloadJob job)
     {
         if (!string.IsNullOrWhiteSpace(job.ResolvedFilePath))
         {
-            if (Directory.Exists(job.ResolvedFilePath))
-                return job.ResolvedFilePath;
-
+            if (Directory.Exists(job.ResolvedFilePath)) return job.ResolvedFilePath;
             var dir = Path.GetDirectoryName(job.ResolvedFilePath);
-            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
-                return dir;
+            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) return dir;
         }
 
         return !string.IsNullOrWhiteSpace(job.TargetDirectory) && Directory.Exists(job.TargetDirectory)
@@ -187,75 +162,32 @@ public sealed partial class DownloadJobRowView(
             : null;
     }
 
-    private void OnPlayClicked()
+    private void OnPrimaryActionClicked()
     {
-        if (!TryGetViewModel(out var job))
-            return;
-
-        var entry = library.TryGetPlayableEntry(job.Video.Id);
-        if (entry is null)
+        if (!TryGetViewModel(out var job)) return;
+        switch (_primaryAction)
         {
-            notifications.ShowToast("Downloaded file is missing from disk.");
-            return;
-        }
-
-        Root.PopdownAncestorPopover();
-        var playable = entry.ToPlayableVideoSummary(library.LibraryDirectory);
-        UiHelpers.PlayAndToastAsync(
-                playback, new PlaybackRequest([playable]), notifications, "Downloads", fallbackTitle: playable.Title)
-            .FireAndForget(Logger);
-    }
-
-    private void OnOpenFolderClicked()
-    {
-        if (!TryGetViewModel(out var job))
-            return;
-
-        var folder = ResolveFolderPath(job);
-        if (string.IsNullOrWhiteSpace(folder))
-            return;
-
-        Root.PopdownAncestorPopover();
-        try
-        {
-            var uri = new Uri(folder.EndsWith(Path.DirectorySeparatorChar)
-                ? folder
-                : folder + Path.DirectorySeparatorChar);
-            Launcher.LaunchAsync(uri).FireAndForget(Logger);
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to open download folder {Folder}", folder);
+            case PrimaryAction.Play:
+                var entry = library.TryGetPlayableEntry(job.Video.Id);
+                if (entry is null) { notifications.ShowToast("Downloaded file is missing from disk."); return; }
+                Root.PopdownAncestorPopover();
+                var playable = entry.ToPlayableVideoSummary(library.LibraryDirectory);
+                UiHelpers.PlayAndToastAsync(playback, new PlaybackRequest([playable]), notifications, "Downloads", fallbackTitle: playable.Title)
+                    .FireAndForget(Logger);
+                break;
+            case PrimaryAction.OpenFolder:
+                Root.PopdownAncestorPopover();
+                UiHelpers.OpenFolder(ResolveFolderPath(job));
+                break;
+            case PrimaryAction.Pause: downloads.PauseAsync(job.Id).FireAndForget(Logger); break;
+            case PrimaryAction.Resume: downloads.ResumeAsync(job.Id).FireAndForget(Logger); break;
+            case PrimaryAction.Retry: downloads.RetryAsync(job.Id).FireAndForget(Logger); break;
         }
     }
 
-    private void OnPauseClicked()
+    private void OnSecondaryActionClicked()
     {
-        if (TryGetViewModel(out var job))
-            downloads.PauseAsync(job.Id).FireAndForget(Logger);
-    }
-
-    private void OnResumeClicked()
-    {
-        if (TryGetViewModel(out var job))
-            downloads.ResumeAsync(job.Id).FireAndForget(Logger);
-    }
-
-    private void OnRetryClicked()
-    {
-        if (TryGetViewModel(out var job))
-            downloads.RetryAsync(job.Id).FireAndForget(Logger);
-    }
-
-    private void OnCancelClicked()
-    {
-        if (TryGetViewModel(out var job))
-            downloads.CancelAsync(job.Id).FireAndForget(Logger);
-    }
-
-    private void OnRemoveClicked()
-    {
-        if (TryGetViewModel(out var job))
-            downloads.RemoveAsync(job.Id).FireAndForget(Logger);
+        if (!TryGetViewModel(out var job)) return;
+        (_secondaryCancels ? downloads.CancelAsync(job.Id) : downloads.RemoveAsync(job.Id)).FireAndForget(Logger);
     }
 }

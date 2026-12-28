@@ -16,11 +16,9 @@ public sealed record AppPreferences
     public const string DefaultYouTubeLanguage = "en";
 
     [JsonPropertyName("Theme")]
-    [JsonConverter(typeof(ThemeModeConverter))]
     public ThemeMode ThemeMode { get; set; } = ThemeMode.System;
 
     [JsonPropertyName("PlaybackBackend")]
-    [JsonConverter(typeof(PlaybackBackendKindConverter))]
     public PlaybackBackendKind PlaybackBackendKind { get; set; } = PlaybackBackendKind.Embedded;
 
     public bool OpenInFullscreen { get; set; } = true;
@@ -29,11 +27,9 @@ public sealed record AppPreferences
     public string MpvExecutablePath { get; set; } = DefaultMpvExecutablePath;
 
     [JsonPropertyName("VideoQuality")]
-    [JsonConverter(typeof(VideoQualityConverter))]
     public VideoQualityEnum Quality { get; set; } = DefaultVideoQuality;
 
     [JsonPropertyName("PreferredCodec")]
-    [JsonConverter(typeof(PreferredVideoCodecConverter))]
     public PreferredVideoCodec PreferredCodec { get; set; } = PreferredVideoCodec.Any;
 
     public string PreferredSubtitleLanguage { get; set; } = string.Empty;
@@ -47,7 +43,6 @@ public sealed record AppPreferences
     public bool ResumePlaybackAutomatically { get; set; }
     public bool ResumePlaybackOnDemand { get; set; }
     public bool ShortcutOsdEnabled { get; set; } = true;
-    public PlayerShortcutBindings Shortcuts { get; set; } = new();
     public int WindowWidth { get; set; } = 1180;
     public int WindowHeight { get; set; } = 760;
     public bool WindowMaximized { get; set; }

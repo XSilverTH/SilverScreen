@@ -15,103 +15,73 @@ namespace SilverScreen.Infrastructure.Browsing.Subscriptions;
 public sealed class YoutubeApiSubscriptionsService(
     ISessionService sessionService,
     IYouTubeClientProvider clientProvider)
-    : YoutubeApiAuthenticatedFeedServiceBase<SubscriptionsContinuation>(sessionService, clientProvider),
-        IAuthenticatedSubscriptionsService
+    : YoutubeApiAuthenticatedFeedServiceBase<SubscriptionsContinuation>(
+        sessionService,
+        clientProvider,
+        new AuthenticatedFeedMessages(
+            "subscriptions",
+            SessionGate.SubscriptionsSignedOutMessage,
+            "No subscription videos were returned.",
+            "No additional subscription videos are available.",
+            "Invalid subscription continuation.",
+            "Subscriptions loaded.",
+            SessionGate.SubscriptionsErrorMessage),
+        Log.ForContext<YoutubeApiSubscriptionsService>()),
+      IAuthenticatedSubscriptionsService
 {
-    private const string ChannelsSuccessMessage = "Subscribed channels loaded.";
-    private const string ChannelsEmptyMessage = "No subscribed channels were returned.";
-
-    private static readonly ILogger LogInstance = Log.ForContext<YoutubeApiSubscriptionsService>();
-
-    protected override ILogger Logger => LogInstance;
-    protected override string FeedLabel => "subscriptions";
-    protected override string AuthRequiredMessage => SessionGate.SubscriptionsSignedOutMessage;
-    protected override string EmptyFeedMessage => "No subscription videos were returned.";
-    protected override string NoContinuationMessage => "No additional subscription videos are available.";
-    protected override string InvalidContinuationMessage => "Invalid subscription continuation.";
-    protected override string SuccessMessage => "Subscriptions loaded.";
-    protected override string LoadErrorMessage => SessionGate.SubscriptionsErrorMessage;
-
     public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
-        int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        return LoadFirstPageCoreAsync(count, cancellationToken);
-    }
+        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default) =>
+        LoadFirstPageCoreAsync(count, ct);
 
     public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
-        int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default)
-    {
-        return LoadNextPageCoreAsync(count, cancellationToken);
-    }
+        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default) =>
+        LoadNextPageCoreAsync(count, ct);
 
-    public async Task<SubscribedChannelsResult> LoadSubscribedChannelsAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<SubscribedChannelsResult> LoadSubscribedChannelsAsync(CancellationToken ct = default)
     {
         if (!IsSessionActive())
         {
             InvalidateAndClearCachedResults();
             return new SubscribedChannelsResult(
-                AuthenticatedFeedStatus.AuthenticationRequired,
-                [],
-                SessionGate.SubscriptionsSignedOutMessage);
+                AuthenticatedFeedStatus.AuthenticationRequired, [], SessionGate.SubscriptionsSignedOutMessage);
         }
 
         var generation = GetCurrentGeneration();
         try
         {
             var page = await ClientProvider.GetAuthenticatedClient().Account
-                .GetSubscribedChannelsPageAsync(cancellationToken)
-                .ConfigureAwait(false);
+                .GetSubscribedChannelsPageAsync(ct).ConfigureAwait(false);
             var channels = page.Items.Select(MapChannel).ToArray();
             return new SubscribedChannelsResult(
                 channels.Length > 0 ? AuthenticatedFeedStatus.Success : AuthenticatedFeedStatus.Empty,
                 channels,
-                channels.Length > 0 ? ChannelsSuccessMessage : ChannelsEmptyMessage);
+                channels.Length > 0 ? "Subscribed channels loaded." : "No subscribed channels were returned.");
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (YouTubeException ex) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(ex))
         {
-            throw;
-        }
-        catch (YouTubeException exception) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(exception))
-        {
-            LogInstance.Warning(exception, "YoutubeAPI rejected authentication while loading subscribed channels");
+            Logger.Warning(ex, "YoutubeAPI rejected authentication while loading subscribed channels");
             TryClearCachedResults(generation);
             return new SubscribedChannelsResult(
-                AuthenticatedFeedStatus.AuthenticationRejected,
-                [],
-                SessionGate.ServiceAuthenticationRejectedMessage);
+                AuthenticatedFeedStatus.AuthenticationRejected, [], SessionGate.ServiceAuthenticationRejectedMessage);
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            LogInstance.Warning(exception, "Failed while loading subscribed channels");
+            Logger.Warning(ex, "Failed while loading subscribed channels");
             return new SubscribedChannelsResult(
-                AuthenticatedFeedStatus.TemporaryBackendFailure,
-                [],
-                SessionGate.SubscriptionsErrorMessage);
+                AuthenticatedFeedStatus.TemporaryBackendFailure, [], SessionGate.SubscriptionsErrorMessage);
         }
     }
 
-    protected override SubscriptionsContinuation ImportContinuation(string token)
-    {
-        return SubscriptionsContinuation.Import(token);
-    }
+    protected override SubscriptionsContinuation ImportContinuation(string token) => SubscriptionsContinuation.Import(token);
 
     protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
-        SubscriptionsContinuation? continuation,
-        int pageSize,
-        bool isFirstPage,
-        HashSet<string> knownVideoIds,
-        CancellationToken cancellationToken)
+        SubscriptionsContinuation? continuation, int pageSize, bool isFirstPage,
+        HashSet<string> knownVideoIds, CancellationToken cancellationToken)
     {
         var page = continuation is null
-            ? await ClientProvider.GetAuthenticatedClient().Account
-                .GetSubscriptionsFeedPageAsync(cancellationToken)
-                .ConfigureAwait(false)
-            : await ClientProvider.GetAuthenticatedClient().Account
-                .GetSubscriptionsFeedPageAsync(continuation, cancellationToken)
-                .ConfigureAwait(false);
+            ? await ClientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(cancellationToken).ConfigureAwait(false)
+            : await ClientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(continuation, cancellationToken).ConfigureAwait(false);
         var videos = page.Items
             .OfType<VideoFeedItem>()
             .Where(static item => !item.Video.IsShort)
@@ -120,15 +90,8 @@ public sealed class YoutubeApiSubscriptionsService(
         return (videos, page.Next?.Export());
     }
 
-    private static SubscribedChannel MapChannel(ChannelSummary channel)
-    {
-        var avatarUrl = channel.Thumbnails.Count > 0 ? channel.Thumbnails[0].Url.ToString() : null;
-        return new SubscribedChannel(
-            channel.Id.Value,
-            channel.Title,
-            channel.Url.ToString(),
-            avatarUrl,
-            null,
-            channel.SubscriberCount);
-    }
+    private static SubscribedChannel MapChannel(ChannelSummary channel) =>
+        new(channel.Id.Value, channel.Title, channel.Url.ToString(),
+            channel.Thumbnails.Count > 0 ? channel.Thumbnails[0].Url.ToString() : null,
+            null, channel.SubscriberCount);
 }

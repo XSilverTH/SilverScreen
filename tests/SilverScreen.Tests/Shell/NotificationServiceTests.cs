@@ -72,11 +72,11 @@ public sealed class NotificationServiceTests
         using var provider = ApplicationComposition.CreateServiceProvider(new ApplicationConfiguration());
         using var scope = provider.CreateScope();
 
-        var lazyPlayback = scope.ServiceProvider.GetRequiredService<Lazy<IPlaybackService>>();
+        var playback = scope.ServiceProvider.GetRequiredService<IPlaybackService>();
         var lazyPlayerDeps = scope.ServiceProvider.GetRequiredService<Lazy<PlayerDependencies>>();
         var presence = scope.ServiceProvider.GetRequiredService<IPlaybackPresenceService>();
 
-        Assert.False(lazyPlayback.IsValueCreated);
+        Assert.NotNull(playback);
         Assert.False(lazyPlayerDeps.IsValueCreated);
         Assert.NotNull(presence);
         Assert.False(string.IsNullOrWhiteSpace(ApplicationMetadata.Version));

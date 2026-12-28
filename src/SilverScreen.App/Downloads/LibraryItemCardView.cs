@@ -183,21 +183,7 @@ public sealed partial class LibraryItemCardView(
     private void OpenContainingFolder(LibraryEntry entry)
     {
         var filePath = entry.ResolveFilePath(library.LibraryDirectory);
-        var folder = Path.GetDirectoryName(filePath) ?? library.LibraryDirectory;
-        if (!Directory.Exists(folder))
-            return;
-
-        try
-        {
-            var uri = new Uri(folder.EndsWith(Path.DirectorySeparatorChar)
-                ? folder
-                : folder + Path.DirectorySeparatorChar);
-            Launcher.LaunchAsync(uri).FireAndForget(Logger);
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to open containing folder {Folder}", folder);
-        }
+        UiHelpers.OpenFolder(Path.GetDirectoryName(filePath) ?? library.LibraryDirectory);
     }
 
     private void OpenChannel(LibraryEntry entry)

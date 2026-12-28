@@ -27,7 +27,7 @@ public sealed record CommentRowState(
     string? TranslationError = null,
     int Depth = 0,
     bool IsLastSibling = true,
-    IReadOnlyList<bool>? AncestorHasMoreSiblings = null,
+    EquatableArray<bool> AncestorHasMoreSiblings = default,
     bool HasMoreReplies = false,
     bool IsLoadingReplies = false,
     string? LoadMoreRepliesParentId = null,
@@ -48,7 +48,7 @@ public sealed record CommentRowState(
     bool IsPostingReply = false,
     string? ReplyDraft = null,
     string? ReplyError = null,
-    IReadOnlyList<string>? AncestorCommentIds = null,
+    EquatableArray<string> AncestorCommentIds = default,
     int LoadMoreRepliesRemainingCount = 0,
     string? ReplyToAuthorName = null,
     bool IsCollapsing = false);
@@ -73,6 +73,7 @@ public sealed class CommentsViewModel(
     public const int PageSizeIncrement = InitialPageSize;
     private const string DefaultErrorMessage = "Comments could not be loaded. Try again shortly.";
     private static readonly ILogger Logger = Log.ForContext<CommentsViewModel>();
+
     private readonly HashSet<string> _collapsingParentIds = new(StringComparer.Ordinal);
     private readonly IYouTubeCommentService _comments = comments ?? throw new ArgumentNullException(nameof(comments));
     private readonly Dictionary<string, YouTubeComment> _commentsById = [];
@@ -96,6 +97,8 @@ public sealed class CommentsViewModel(
 
     public CommentsViewState State { get; private set; } = new(CommentsViewStatus.Unavailable, [], string.Empty);
 
+    public event EventHandler<CommentsViewState>? StateChanged;
+
     public void Dispose()
     {
         if (_disposed)
@@ -108,21 +111,11 @@ public sealed class CommentsViewModel(
         _comments.Clear();
     }
 
-    public event EventHandler<CommentsViewState>? StateChanged;
+    public void SetVideo(string? videoId) =>
+        SetTarget(videoId is not null && PlaybackRequest.LooksLikeYouTubeVideoId(videoId) ? videoId : null);
 
-    public void SetVideo(string? videoId)
-    {
-        var validVideoId = videoId is not null && PlaybackRequest.LooksLikeYouTubeVideoId(videoId)
-            ? videoId
-            : null;
-        SetTarget(validVideoId);
-    }
-
-    public void SetPost(string? postId)
-    {
-        var validPostId = YouTubeUrlParser.IsValidPostId(postId) ? postId!.Trim() : null;
-        SetTarget(validPostId);
-    }
+    public void SetPost(string? postId) =>
+        SetTarget(YouTubeUrlParser.IsValidPostId(postId) ? postId!.Trim() : null);
 
     private void SetTarget(string? targetId)
     {
@@ -146,10 +139,22 @@ public sealed class CommentsViewModel(
 
     public void EnsureLoaded()
     {
-        if (_disposed || _videoId is null || _hasLoadedCurrentVideo || _loadCancellation is not null)
-            return;
+        if (!_disposed && _videoId is not null && !_hasLoadedCurrentVideo && _loadCancellation is null)
+            StartLoad();
+    }
 
-        StartLoad();
+    public void Retry()
+    {
+        if (!_disposed && _videoId is not null)
+            StartLoad();
+    }
+
+    public void SetSortSelection(uint selected)
+    {
+        _sort = selected == 1 ? YouTubeCommentSort.Newest : YouTubeCommentSort.Top;
+        _hasMore = false;
+        if (_videoId is not null)
+            StartLoad();
     }
 
     public void ClearPostError()
@@ -190,8 +195,7 @@ public sealed class CommentsViewModel(
             videoId,
             () => _comments.PostCommentAsync(videoId, trimmedText),
             () => _isPostingComment = false,
-            static () =>
-                new YouTubeCommentPostResult(false, ErrorMessage: "Could not post comment. Try again shortly."),
+            static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post comment. Try again shortly."),
             "Failed to post comment for video {VideoId}",
             videoId).ConfigureAwait(false);
         if (canceled)
@@ -228,11 +232,9 @@ public sealed class CommentsViewModel(
     {
         lock (_loadGate)
         {
-            if (_disposed ||
-                string.IsNullOrWhiteSpace(commentId) ||
+            if (_disposed || string.IsNullOrWhiteSpace(commentId) ||
                 !_commentsById.TryGetValue(commentId, out var comment) ||
-                !comment.CanReply ||
-                GetStateOrDefault(commentId)?.IsDeleting == true)
+                !comment.CanReply || GetStateOrDefault(commentId)?.IsDeleting == true)
                 return;
 
             var state = GetOrCreateState(commentId);
@@ -242,9 +244,7 @@ public sealed class CommentsViewModel(
                 !string.IsNullOrWhiteSpace(comment.ParentId) &&
                 !string.IsNullOrWhiteSpace(comment.AuthorName))
             {
-                var mention = comment.AuthorName.StartsWith('@')
-                    ? comment.AuthorName
-                    : $"@{comment.AuthorName}";
+                var mention = comment.AuthorName.StartsWith('@') ? comment.AuthorName : $"@{comment.AuthorName}";
                 state.ReplyDraft = $"{mention} ";
             }
 
@@ -286,97 +286,75 @@ public sealed class CommentsViewModel(
         }
     }
 
-    public async Task<bool> PostReplyAsync(
+    public Task<bool> PostReplyAsync(
         string commentId,
         string text,
         string? authorName = null,
         string? authorAvatarUrl = null)
     {
         if (string.IsNullOrWhiteSpace(commentId) || string.IsNullOrWhiteSpace(text))
-            return false;
+            return Task.FromResult(false);
 
-        long generation;
-        string? videoId;
         var trimmedText = text.Trim();
-
-        lock (_loadGate)
-        {
-            if (_disposed ||
-                !_commentsById.TryGetValue(commentId, out var target) ||
-                !target.CanReply)
-                return false;
-
-            var state = GetOrCreateState(commentId);
-            if (state.IsPostingReply || state.IsDeleting)
-                return false;
-
-            state.IsPostingReply = true;
-            state.ReplyError = null;
-            state.ReplyDraft = trimmedText;
-            generation = _loadGeneration;
-            videoId = _videoId;
-            PublishVisibleState();
-        }
-
-        var (canceled, result) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.PostReplyAsync(commentId, trimmedText),
-            () => ClearFlagLocked(commentId, static s => s.IsPostingReply = false),
-            static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply. Try again shortly."),
-            "Failed to post reply to comment {CommentId}",
-            commentId).ConfigureAwait(false);
-        if (canceled)
-            return false;
-
-        lock (_loadGate)
-        {
-            ClearFlagLocked(commentId, static s => s.IsPostingReply = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return false;
-
-            if (result is { IsSuccess: true, Comment: { } posted })
+        return RunNodeActionAsync(
+            commentId,
+            prepare: (target, state) =>
             {
-                var reply = ResolvePostedAuthor(posted, authorName, authorAvatarUrl, "You") with
+                if (!target.CanReply || state.IsPostingReply || state.IsDeleting)
+                    return false;
+                state.IsPostingReply = true;
+                state.ReplyError = null;
+                state.ReplyDraft = trimmedText;
+                return true;
+            },
+            executeAsync: _ => _comments.PostReplyAsync(commentId, trimmedText),
+            clearBusy: static s => s.IsPostingReply = false,
+            onError: static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply. Try again shortly."),
+            logMessage: "Failed to post reply to comment {CommentId}",
+            applyResult: result =>
+            {
+                if (result is { IsSuccess: true, Comment: { } posted })
                 {
-                    ParentId = commentId
-                };
+                    var reply = ResolvePostedAuthor(posted, authorName, authorAvatarUrl, "You") with
+                    {
+                        ParentId = commentId
+                    };
 
-                var alreadyExists = _commentsById.ContainsKey(reply.Id);
-                _commentsById[reply.Id] = reply;
-                if (!alreadyExists)
-                {
-                    AddReply(commentId, reply);
-                    if (_commentsById.TryGetValue(commentId, out var parent))
-                        _commentsById[commentId] = parent with { ReplyCount = parent.ReplyCount + 1 };
+                    if (_commentsById.TryAdd(reply.Id, reply))
+                    {
+                        AddReplies(commentId, [reply]);
+                        if (_commentsById.TryGetValue(commentId, out var parent))
+                            _commentsById[commentId] = parent with { ReplyCount = parent.ReplyCount + 1 };
+                    }
+                    else
+                    {
+                        _commentsById[reply.Id] = reply;
+                    }
+
+                    var state = GetOrCreateState(commentId);
+                    state.RepliesExpanded = true;
+                    state.IsReplying = false;
+                    state.ReplyDraft = null;
+                    state.ReplyError = null;
+                    Publish(CommentsViewStatus.List, State.StatusMessage);
+                    return true;
                 }
 
-                var state = GetOrCreateState(commentId);
-                state.RepliesExpanded = true;
-                state.IsReplying = false;
-                state.ReplyDraft = null;
-                state.ReplyError = null;
-                Publish(CommentsViewStatus.List, State.StatusMessage);
-                return true;
-            }
-
-            GetOrCreateState(commentId).ReplyError = string.IsNullOrWhiteSpace(result.ErrorMessage)
-                ? "Could not post reply. Try again shortly."
-                : result.ErrorMessage;
-            PublishVisibleState();
-            return false;
-        }
+                GetOrCreateState(commentId).ReplyError = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                    ? "Could not post reply. Try again shortly."
+                    : result.ErrorMessage;
+                PublishVisibleState();
+                return false;
+            });
     }
 
     public void BeginEdit(string commentId)
     {
         lock (_loadGate)
         {
-            if (_disposed ||
-                string.IsNullOrWhiteSpace(commentId) ||
+            if (_disposed || string.IsNullOrWhiteSpace(commentId) ||
                 !_commentsById.TryGetValue(commentId, out var comment) ||
-                !comment.CanEdit ||
-                GetStateOrDefault(commentId)?.IsDeleting == true)
+                !comment.CanEdit || GetStateOrDefault(commentId)?.IsDeleting == true)
                 return;
 
             var state = GetOrCreateState(commentId);
@@ -402,56 +380,33 @@ public sealed class CommentsViewModel(
         }
     }
 
-    public async Task<bool> SaveEditAsync(string commentId, string newText)
+    public Task<bool> SaveEditAsync(string commentId, string newText)
     {
         if (string.IsNullOrWhiteSpace(commentId) || string.IsNullOrWhiteSpace(newText))
-            return false;
+            return Task.FromResult(false);
 
-        long generation;
-        string? videoId;
         var trimmedText = newText.Trim();
-
-        lock (_loadGate)
-        {
-            if (_disposed ||
-                !_commentsById.TryGetValue(commentId, out var original) ||
-                !original.CanEdit)
-                return false;
-
-            var state = GetOrCreateState(commentId);
-            if (state.IsSavingEdit || state.IsDeleting)
-                return false;
-
-            state.IsSavingEdit = true;
-            state.EditError = null;
-            generation = _loadGeneration;
-            videoId = _videoId;
-            PublishVisibleState();
-        }
-
-        var (canceled, result) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.UpdateCommentAsync(commentId, trimmedText),
-            () => ClearFlagLocked(commentId, static s => s.IsSavingEdit = false),
-            static () =>
-                new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment. Try again shortly."),
-            "Failed to update comment {CommentId}",
-            commentId).ConfigureAwait(false);
-        if (canceled)
-            return false;
-
-        lock (_loadGate)
-        {
-            ClearFlagLocked(commentId, static s => s.IsSavingEdit = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return false;
-
-            if (result is { IsSuccess: true, Comment: { } updated })
+        return RunNodeActionAsync(
+            commentId,
+            prepare: (original, state) =>
             {
-                if (_commentsById.TryGetValue(commentId, out var current))
-                    _commentsById[commentId] = ResolvePostedAuthor(updated, current.AuthorName, current.AuthorAvatarUrl,
-                            current.AuthorName) with
+                if (!original.CanEdit || state.IsSavingEdit || state.IsDeleting)
+                    return false;
+                state.IsSavingEdit = true;
+                state.EditError = null;
+                return true;
+            },
+            executeAsync: _ => _comments.UpdateCommentAsync(commentId, trimmedText),
+            clearBusy: static s => s.IsSavingEdit = false,
+            onError: static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment. Try again shortly."),
+            logMessage: "Failed to update comment {CommentId}",
+            applyResult: result =>
+            {
+                if (result is { IsSuccess: true, Comment: { } updated })
+                {
+                    if (_commentsById.TryGetValue(commentId, out var current))
+                        _commentsById[commentId] = ResolvePostedAuthor(
+                            updated, current.AuthorName, current.AuthorAvatarUrl, current.AuthorName) with
                         {
                             Id = current.Id,
                             ParentId = current.ParentId,
@@ -460,138 +415,62 @@ public sealed class CommentsViewModel(
                             IsEdited = true
                         };
 
-                if (_nodeStates.TryGetValue(commentId, out var state))
-                {
-                    state.IsEditing = false;
-                    state.EditError = null;
-                    state.TranslatedText = null;
-                    state.ShowingTranslation = false;
-                    state.TranslationError = null;
+                    if (_nodeStates.TryGetValue(commentId, out var state))
+                    {
+                        state.IsEditing = false;
+                        state.EditError = null;
+                        state.TranslatedText = null;
+                        state.ShowingTranslation = false;
+                        state.TranslationError = null;
+                    }
+
+                    PublishVisibleState();
+                    return true;
                 }
 
+                GetOrCreateState(commentId).EditError = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                    ? "Could not update comment. Try again shortly."
+                    : result.ErrorMessage;
                 PublishVisibleState();
-                return true;
-            }
-
-            GetOrCreateState(commentId).EditError = string.IsNullOrWhiteSpace(result.ErrorMessage)
-                ? "Could not update comment. Try again shortly."
-                : result.ErrorMessage;
-            PublishVisibleState();
-            return false;
-        }
+                return false;
+            });
     }
 
-    public async Task<bool> DeleteCommentAsync(string commentId)
+    public Task<bool> DeleteCommentAsync(string commentId)
     {
         if (string.IsNullOrWhiteSpace(commentId))
-            return false;
+            return Task.FromResult(false);
 
-        long generation;
-        string? videoId;
-
-        lock (_loadGate)
-        {
-            if (_disposed ||
-                !_commentsById.TryGetValue(commentId, out var comment) ||
-                !comment.CanDelete)
-                return false;
-
-            var state = GetOrCreateState(commentId);
-            if (state.IsDeleting)
-                return false;
-
-            state.IsDeleting = true;
-            state.DeleteError = null;
-            PublishVisibleState();
-            generation = _loadGeneration;
-            videoId = _videoId;
-        }
-
-        var (canceled, result) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.DeleteCommentAsync(commentId),
-            () => ClearFlagLocked(commentId, static s => s.IsDeleting = false),
-            static () => new YouTubeCommentActionResult(false, "Could not delete comment. Try again shortly."),
-            "Failed to delete comment {CommentId}",
-            commentId).ConfigureAwait(false);
-        if (canceled)
-            return false;
-
-        lock (_loadGate)
-        {
-            ClearFlagLocked(commentId, static s => s.IsDeleting = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return false;
-
-            if (result.IsSuccess)
+        return RunNodeActionAsync(
+            commentId,
+            prepare: (comment, state) =>
             {
-                RemoveCommentTree(commentId);
-                Publish(_topLevelCommentIds.Count == 0 ? CommentsViewStatus.Empty : CommentsViewStatus.List,
-                    _topLevelCommentIds.Count == 0 ? "No comments are available for this video." : State.StatusMessage);
+                if (!comment.CanDelete || state.IsDeleting)
+                    return false;
+                state.IsDeleting = true;
+                state.DeleteError = null;
                 return true;
-            }
-
-            GetOrCreateState(commentId).DeleteError = string.IsNullOrWhiteSpace(result.ErrorMessage)
-                ? "Could not delete comment. Try again shortly."
-                : result.ErrorMessage;
-            PublishVisibleState();
-            return false;
-        }
-    }
-
-    private void RemoveCommentTree(string commentId)
-    {
-        if (_commentsById.TryGetValue(commentId, out var removed) &&
-            !string.IsNullOrWhiteSpace(removed.ParentId) &&
-            _repliesByParentId.TryGetValue(removed.ParentId, out var siblingReplies))
-        {
-            siblingReplies.RemoveAll(r => string.Equals(r.Id, commentId, StringComparison.Ordinal));
-            if (_commentsById.TryGetValue(removed.ParentId, out var parent))
-                _commentsById[removed.ParentId] = parent with
+            },
+            executeAsync: _ => _comments.DeleteCommentAsync(commentId),
+            clearBusy: static s => s.IsDeleting = false,
+            onError: static () => new YouTubeCommentActionResult(false, "Could not delete comment. Try again shortly."),
+            logMessage: "Failed to delete comment {CommentId}",
+            applyResult: result =>
+            {
+                if (result.IsSuccess)
                 {
-                    ReplyCount = Math.Max(0, parent.ReplyCount - 1)
-                };
-        }
+                    RemoveCommentTree(commentId);
+                    Publish(_topLevelCommentIds.Count == 0 ? CommentsViewStatus.Empty : CommentsViewStatus.List,
+                        _topLevelCommentIds.Count == 0 ? "No comments are available for this video." : State.StatusMessage);
+                    return true;
+                }
 
-        var toRemove = new Queue<string>();
-        toRemove.Enqueue(commentId);
-        while (toRemove.Count > 0)
-        {
-            var id = toRemove.Dequeue();
-            _commentsById.Remove(id);
-            _topLevelCommentIds.RemoveAll(t => string.Equals(t, id, StringComparison.Ordinal));
-            _collapsingParentIds.Remove(id);
-            _nodeStates.Remove(id);
-
-            if (!_repliesByParentId.Remove(id, out var children)) continue;
-            foreach (var child in children)
-                toRemove.Enqueue(child.Id);
-        }
-    }
-
-    public void Retry()
-    {
-        if (_disposed || _videoId is null)
-            return;
-
-        StartLoad();
-    }
-
-    public void SetSortSelection(uint selected)
-    {
-        SetSort(selected == 1 ? YouTubeCommentSort.Newest : YouTubeCommentSort.Top);
-    }
-
-    private void SetSort(YouTubeCommentSort sort)
-    {
-        if (sort is not YouTubeCommentSort.Top and not YouTubeCommentSort.Newest)
-            throw new ArgumentOutOfRangeException(nameof(sort), sort, null);
-
-        _sort = sort;
-        _hasMore = false;
-        if (_videoId is not null)
-            StartLoad();
+                GetOrCreateState(commentId).DeleteError = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                    ? "Could not delete comment. Try again shortly."
+                    : result.ErrorMessage;
+                PublishVisibleState();
+                return false;
+            });
     }
 
     public void ToggleCommentTextExpanded(string commentId)
@@ -633,10 +512,8 @@ public sealed class CommentsViewModel(
         string? videoId;
         lock (_loadGate)
         {
-            if (_disposed || string.IsNullOrWhiteSpace(commentId))
-                return;
-
-            if (GetStateOrDefault(commentId) is not { RepliesExpanded: true } state ||
+            if (_disposed || string.IsNullOrWhiteSpace(commentId) ||
+                GetStateOrDefault(commentId) is not { RepliesExpanded: true } state ||
                 _collapsingParentIds.Contains(commentId))
                 return;
 
@@ -656,26 +533,6 @@ public sealed class CommentsViewModel(
         }
 
         FinishCollapseAfterDelayAsync(commentId, generation, videoId, animationDurationMs).FireAndForget(Logger);
-    }
-
-    private async Task FinishCollapseAfterDelayAsync(
-        string commentId,
-        long generation,
-        string? videoId,
-        int animationDurationMs)
-    {
-        await Task.Delay(animationDurationMs).ConfigureAwait(false);
-
-        lock (_loadGate)
-        {
-            if (!IsCurrentGenerationLocked(generation, videoId) || !_collapsingParentIds.Remove(commentId))
-                return;
-
-            var state = GetOrCreateState(commentId);
-            state.RepliesExpanded = false;
-            state.ManuallyCollapsed = true;
-            PublishVisibleState();
-        }
     }
 
     public void ToggleReplies(string commentId)
@@ -711,187 +568,123 @@ public sealed class CommentsViewModel(
         LoadMoreRepliesAsync(commentId).FireAndForget(Logger);
     }
 
-    public async Task LoadMoreRepliesAsync(string parentCommentId)
+    public Task LoadMoreRepliesAsync(string parentCommentId)
     {
-        long generation;
-        string? videoId;
-        lock (_loadGate)
-        {
-            if (_disposed || _videoId is null || !_commentsById.TryGetValue(parentCommentId, out var parent) ||
-                !parent.HasMoreReplies)
-                return;
+        return RunNodeActionAsync(
+            parentCommentId,
+            prepare: (parent, state) =>
+            {
+                if (_videoId is null || !parent.HasMoreReplies || state.IsLoadingReplies)
+                    return false;
+                state.RepliesExpanded = true;
+                state.IsLoadingReplies = true;
+                return true;
+            },
+            executeAsync: _ => _comments.LoadRepliesAsync(parentCommentId),
+            clearBusy: static s => s.IsLoadingReplies = false,
+            onError: static () => new YouTubeCommentsResult([], false, "Could not load replies."),
+            logMessage: "Failed to load replies for comment {CommentId}",
+            applyResult: result =>
+            {
+                if (result.IsSuccess)
+                    MergeComments(result.Comments);
+                else if (!_repliesByParentId.TryGetValue(parentCommentId, out var existing) || existing.Count == 0)
+                    ClearFlagLocked(parentCommentId, static s => s.RepliesExpanded = false);
 
-            var state = GetOrCreateState(parentCommentId);
-            if (state.IsLoadingReplies)
-                return;
-
-            state.RepliesExpanded = true;
-            state.IsLoadingReplies = true;
-            generation = _loadGeneration;
-            videoId = _videoId;
-            PublishVisibleState();
-        }
-
-        var (canceled, result) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.LoadRepliesAsync(parentCommentId),
-            () => ClearFlagLocked(parentCommentId, static s => s.IsLoadingReplies = false),
-            static () => new YouTubeCommentsResult([], false, "Could not load replies."),
-            "Failed to load replies for comment {CommentId}",
-            parentCommentId).ConfigureAwait(false);
-        if (canceled)
-            return;
-
-        lock (_loadGate)
-        {
-            ClearFlagLocked(parentCommentId, static s => s.IsLoadingReplies = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return;
-
-            if (result.IsSuccess)
-                MergeComments(result.Comments);
-            else if (!_repliesByParentId.TryGetValue(parentCommentId, out var existing) || existing.Count == 0)
-                ClearFlagLocked(parentCommentId, static s => s.RepliesExpanded = false);
-
-            PublishVisibleState();
-        }
+                PublishVisibleState();
+                return true;
+            });
     }
 
-    public async Task ToggleTranslationAsync(string commentId)
+    public Task ToggleTranslationAsync(string commentId)
     {
-        if (_disposed)
-            return;
-
-        YouTubeComment? comment;
-        long generation;
-        string? videoId;
-        lock (_loadGate)
-        {
-            if (!_commentsById.TryGetValue(commentId, out comment))
-                return;
-
-            var state = GetOrCreateState(commentId);
-            if (state.IsTranslating)
-                return;
-
-            if (state.TranslatedText is not null)
-            {
-                state.ShowingTranslation = !state.ShowingTranslation;
-                state.TranslationError = null;
-                PublishVisibleState();
-                return;
-            }
-
-            state.IsTranslating = true;
-            state.TranslationError = null;
-            generation = _loadGeneration;
-            videoId = _videoId;
-        }
-
-        PublishVisibleState();
-
         var targetLanguage = preferences?.GetPreferences().GetEffectiveYouTubeLanguage()
                              ?? AppPreferences.DefaultYouTubeLanguage;
-        var (canceled, result) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.TranslateCommentAsync(commentId, comment.Text, targetLanguage),
-            () => ClearFlagLocked(commentId, static s => s.IsTranslating = false),
-            static () => new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."),
-            "Failed to translate comment {CommentId}",
+        return RunNodeActionAsync(
             commentId,
-            false).ConfigureAwait(false);
-        if (canceled)
-            return;
-
-        lock (_loadGate)
-        {
-            ClearFlagLocked(commentId, static s => s.IsTranslating = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return;
-
-            var state = GetOrCreateState(commentId);
-            if (result.IsSuccess && !string.IsNullOrEmpty(result.TranslatedText))
+            prepare: (_, state) =>
             {
-                state.TranslatedText = result.TranslatedText;
-                state.ShowingTranslation = true;
+                if (state.IsTranslating)
+                    return false;
+                if (state.TranslatedText is not null)
+                {
+                    state.ShowingTranslation = !state.ShowingTranslation;
+                    state.TranslationError = null;
+                    PublishVisibleState();
+                    return false;
+                }
+
+                state.IsTranslating = true;
                 state.TranslationError = null;
-            }
-            else
+                return true;
+            },
+            executeAsync: comment => _comments.TranslateCommentAsync(commentId, comment.Text, targetLanguage),
+            clearBusy: static s => s.IsTranslating = false,
+            onError: static () => new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."),
+            logMessage: "Failed to translate comment {CommentId}",
+            applyResult: result =>
             {
-                state.TranslationError = result.ErrorMessage ?? "Could not translate comment.";
-            }
+                var state = GetOrCreateState(commentId);
+                if (result.IsSuccess && !string.IsNullOrEmpty(result.TranslatedText))
+                {
+                    state.TranslatedText = result.TranslatedText;
+                    state.ShowingTranslation = true;
+                    state.TranslationError = null;
+                }
+                else
+                {
+                    state.TranslationError = result.ErrorMessage ?? "Could not translate comment.";
+                }
 
-            PublishVisibleState();
-        }
+                PublishVisibleState();
+                return true;
+            },
+            publishOnCancel: false);
     }
 
     public async Task ToggleLikeAsync(string commentId)
     {
-        if (_disposed || string.IsNullOrWhiteSpace(commentId))
-            return;
-
-        YouTubeComment original;
-        bool targetLiked;
-        long generation;
-        string? videoId;
-
-        lock (_loadGate)
-        {
-            if (_disposed || !_commentsById.TryGetValue(commentId, out original!) || !original.CanLike)
-                return;
-
-            var state = GetOrCreateState(commentId);
-            if (state.IsLiking)
-                return;
-
-            targetLiked = !original.IsLiked;
-            state.IsLiking = true;
-            generation = _loadGeneration;
-            videoId = _videoId;
-
-            _commentsById[commentId] = original with
-            {
-                IsLiked = targetLiked,
-                LikeCount = Math.Max(0, original.LikeCount + (targetLiked ? 1 : -1))
-            };
-        }
-
-        PublishVisibleState();
-
-        var (canceled, success) = await RunGuardedAsync(
-            generation,
-            videoId,
-            () => _comments.SetCommentLikeAsync(commentId, targetLiked),
-            () => ClearFlagLocked(commentId, static s => s.IsLiking = false),
-            static () => false,
-            "Failed to toggle like for comment {CommentId}",
-            commentId,
-            false).ConfigureAwait(false);
-        if (canceled)
-            return;
-
+        YouTubeComment original = null!;
+        var targetLiked = false;
         var shouldShowNotification = false;
-        lock (_loadGate)
-        {
-            ClearFlagLocked(commentId, static s => s.IsLiking = false);
-            if (!IsCurrentGenerationLocked(generation, videoId))
-                return;
 
-            if (!success)
+        await RunNodeActionAsync(
+            commentId,
+            prepare: (comment, state) =>
             {
-                if (_commentsById.ContainsKey(commentId))
-                    _commentsById[commentId] = original;
-                PublishVisibleState();
-                shouldShowNotification = true;
-            }
-        }
+                if (!comment.CanLike || state.IsLiking)
+                    return false;
+
+                original = comment;
+                targetLiked = !comment.IsLiked;
+                state.IsLiking = true;
+                _commentsById[commentId] = comment with
+                {
+                    IsLiked = targetLiked,
+                    LikeCount = Math.Max(0, comment.LikeCount + (targetLiked ? 1 : -1))
+                };
+                return true;
+            },
+            executeAsync: _ => _comments.SetCommentLikeAsync(commentId, targetLiked),
+            clearBusy: static s => s.IsLiking = false,
+            onError: static () => false,
+            logMessage: "Failed to toggle like for comment {CommentId}",
+            applyResult: success =>
+            {
+                if (!success)
+                {
+                    if (_commentsById.ContainsKey(commentId))
+                        _commentsById[commentId] = original;
+                    PublishVisibleState();
+                    shouldShowNotification = true;
+                }
+
+                return success;
+            },
+            publishOnCancel: false).ConfigureAwait(false);
 
         if (shouldShowNotification)
-            notifications?.ShowToast(targetLiked
-                ? "Could not like comment."
-                : "Could not remove like.");
+            notifications?.ShowToast(targetLiked ? "Could not like comment." : "Could not remove like.");
     }
 
     public async Task LoadMoreAsync()
@@ -923,8 +716,7 @@ public sealed class CommentsViewModel(
         YouTubeCommentsResult result;
         try
         {
-            result = await _comments.LoadNextPageAsync(PageSizeIncrement, cancellationToken)
-                .ConfigureAwait(false);
+            result = await _comments.LoadNextPageAsync(PageSizeIncrement, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -952,7 +744,7 @@ public sealed class CommentsViewModel(
             {
                 _hasMore = result.HasMore;
                 _paginationError = null;
-                ApplyComments(result.Comments);
+                MergeComments(result.Comments);
                 Publish(CommentsViewStatus.List, result.StatusMessage);
             }
             else
@@ -962,6 +754,76 @@ public sealed class CommentsViewModel(
                     : result.StatusMessage;
                 Publish(CommentsViewStatus.List, State.StatusMessage);
             }
+        }
+    }
+
+    private async Task<bool> RunNodeActionAsync<TResult>(
+        string commentId,
+        Func<YouTubeComment, CommentNodeState, bool> prepare,
+        Func<YouTubeComment, Task<TResult>> executeAsync,
+        Action<CommentNodeState> clearBusy,
+        Func<TResult> onError,
+        string logMessage,
+        Func<TResult, bool> applyResult,
+        bool publishOnCancel = true)
+    {
+        if (string.IsNullOrWhiteSpace(commentId))
+            return false;
+
+        YouTubeComment target;
+        long generation;
+        string? videoId;
+
+        lock (_loadGate)
+        {
+            if (_disposed || !_commentsById.TryGetValue(commentId, out target!))
+                return false;
+
+            var state = GetOrCreateState(commentId);
+            if (!prepare(target, state))
+                return false;
+
+            generation = _loadGeneration;
+            videoId = _videoId;
+            PublishVisibleState();
+        }
+
+        var (canceled, result) = await RunGuardedAsync(
+            generation,
+            videoId,
+            () => executeAsync(target),
+            () => ClearFlagLocked(commentId, clearBusy),
+            onError,
+            logMessage,
+            commentId,
+            publishOnCancel).ConfigureAwait(false);
+        if (canceled)
+            return false;
+
+        lock (_loadGate)
+        {
+            ClearFlagLocked(commentId, clearBusy);
+            return IsCurrentGenerationLocked(generation, videoId) && applyResult(result);
+        }
+    }
+
+    private async Task FinishCollapseAfterDelayAsync(
+        string commentId,
+        long generation,
+        string? videoId,
+        int animationDurationMs)
+    {
+        await Task.Delay(animationDurationMs).ConfigureAwait(false);
+
+        lock (_loadGate)
+        {
+            if (!IsCurrentGenerationLocked(generation, videoId) || !_collapsingParentIds.Remove(commentId))
+                return;
+
+            var state = GetOrCreateState(commentId);
+            state.RepliesExpanded = false;
+            state.ManuallyCollapsed = true;
+            PublishVisibleState();
         }
     }
 
@@ -1030,13 +892,37 @@ public sealed class CommentsViewModel(
         }
     }
 
+    private void RemoveCommentTree(string commentId)
+    {
+        if (_commentsById.TryGetValue(commentId, out var removed) &&
+            !string.IsNullOrWhiteSpace(removed.ParentId) &&
+            _repliesByParentId.TryGetValue(removed.ParentId, out var siblingReplies))
+        {
+            siblingReplies.RemoveAll(r => string.Equals(r.Id, commentId, StringComparison.Ordinal));
+            if (_commentsById.TryGetValue(removed.ParentId, out var parent))
+                _commentsById[removed.ParentId] = parent with { ReplyCount = Math.Max(0, parent.ReplyCount - 1) };
+        }
+
+        var toRemove = new Queue<string>();
+        toRemove.Enqueue(commentId);
+        while (toRemove.Count > 0)
+        {
+            var id = toRemove.Dequeue();
+            _commentsById.Remove(id);
+            _topLevelCommentIds.RemoveAll(t => string.Equals(t, id, StringComparison.Ordinal));
+            _collapsingParentIds.Remove(id);
+            _nodeStates.Remove(id);
+
+            if (!_repliesByParentId.Remove(id, out var children)) continue;
+            foreach (var child in children)
+                toRemove.Enqueue(child.Id);
+        }
+    }
+
     private void ApplyComments(IReadOnlyList<YouTubeComment> comments)
     {
         _commentsById.Clear();
-        foreach (var comment in comments)
-            _commentsById[comment.Id] = comment;
-
-        RebuildCommentTree();
+        MergeComments(comments);
     }
 
     private void MergeComments(IReadOnlyList<YouTubeComment> comments)
@@ -1065,11 +951,7 @@ public sealed class CommentsViewModel(
             }
 
             if (!rawRepliesByParentId.TryGetValue(comment.ParentId, out var replies))
-            {
-                replies = [];
-                rawRepliesByParentId.Add(comment.ParentId, replies);
-            }
-
+                rawRepliesByParentId[comment.ParentId] = replies = [];
             replies.Add(comment);
         }
 
@@ -1100,44 +982,25 @@ public sealed class CommentsViewModel(
                         targetState.RepliesExpanded = true;
                 }
 
-                AddReply(effectiveParentId, reply);
-
+                AddReplies(effectiveParentId, [reply]);
                 if (!string.IsNullOrEmpty(replyAuthorKey))
                     latestReplyByAuthor[replyAuthorKey] = reply.Id;
             }
         }
     }
 
-    private void AddReplies(string parentId, List<YouTubeComment> replies)
+    private void AddReplies(string parentId, IReadOnlyList<YouTubeComment> replies)
     {
         if (!_repliesByParentId.TryGetValue(parentId, out var list))
-        {
-            list = new List<YouTubeComment>(replies.Count);
-            _repliesByParentId.Add(parentId, list);
-        }
-
+            _repliesByParentId[parentId] = list = new List<YouTubeComment>(replies.Count);
         list.AddRange(replies);
-    }
-
-    private void AddReply(string parentId, YouTubeComment reply)
-    {
-        if (!_repliesByParentId.TryGetValue(parentId, out var list))
-        {
-            list = [];
-            _repliesByParentId.Add(parentId, list);
-        }
-
-        list.Add(reply);
     }
 
     private static string? NormalizeAuthorHandle(string? authorName)
     {
         if (string.IsNullOrWhiteSpace(authorName))
             return null;
-
-        var trimmed = authorName.Trim();
-        if (trimmed.StartsWith('@'))
-            trimmed = trimmed[1..];
+        var trimmed = authorName.Trim().TrimStart('@');
         return trimmed.Length > 0 ? trimmed : null;
     }
 
@@ -1153,8 +1016,7 @@ public sealed class CommentsViewModel(
         if (index >= text.Length || text[index] != '@')
             return null;
 
-        index++;
-        var start = index;
+        var start = ++index;
         while (index < text.Length && !IsIgnorableWhitespaceOrZeroWidth(text[index]))
             index++;
 
@@ -1165,41 +1027,24 @@ public sealed class CommentsViewModel(
         return end > start ? text[start..end] : null;
     }
 
-    private static bool IsIgnorableWhitespaceOrZeroWidth(char ch)
-    {
-        return char.IsWhiteSpace(ch) || ch is '\u200B' or '\u200C' or '\u200D' or '\uFEFF' or '\u00A0';
-    }
+    private static bool IsIgnorableWhitespaceOrZeroWidth(char ch) =>
+        char.IsWhiteSpace(ch) || ch is '\u200B' or '\u200C' or '\u200D' or '\uFEFF' or '\u00A0';
 
     private int CountLoadedDescendants(string commentId)
     {
-        if (!_repliesByParentId.TryGetValue(commentId, out var direct) || direct.Count == 0)
-            return 0;
-
-        var total = 0;
         var visited = new HashSet<string>(StringComparer.Ordinal) { commentId };
-        var queue = new Queue<string>();
-        foreach (var child in direct)
-            if (visited.Add(child.Id))
-            {
-                total++;
-                queue.Enqueue(child.Id);
-            }
+        return Count(commentId);
 
-        while (queue.Count > 0)
+        int Count(string id)
         {
-            var current = queue.Dequeue();
-            if (!_repliesByParentId.TryGetValue(current, out var children))
-                continue;
-
+            if (!_repliesByParentId.TryGetValue(id, out var children))
+                return 0;
+            var sum = 0;
             foreach (var child in children)
                 if (visited.Add(child.Id))
-                {
-                    total++;
-                    queue.Enqueue(child.Id);
-                }
+                    sum += 1 + Count(child.Id);
+            return sum;
         }
-
-        return total;
     }
 
     private void ClearComments()
@@ -1217,11 +1062,8 @@ public sealed class CommentsViewModel(
 
     private void PublishVisibleState()
     {
-        var status = State.Status;
-        if (status is not CommentsViewStatus.List and not CommentsViewStatus.Empty)
-            return;
-
-        Publish(status, State.StatusMessage, State.IsLoadingMore);
+        if (State.Status is CommentsViewStatus.List or CommentsViewStatus.Empty)
+            Publish(State.Status, State.StatusMessage, State.IsLoadingMore);
     }
 
     private void Publish(CommentsViewStatus status, string statusMessage, bool isLoadingMore = false)
@@ -1250,18 +1092,15 @@ public sealed class CommentsViewModel(
         var visibleNodes = new List<VisibleCommentNode>(_commentsById.Count);
         var ancestors = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < _topLevelCommentIds.Count; i++)
-        {
-            var isFirstTopLevel = i == 0;
-            var isLastTopLevel = i == _topLevelCommentIds.Count - 1;
-            AddVisibleComment(_topLevelCommentIds[i], 0, isFirstTopLevel, isLastTopLevel, [], [], visibleNodes,
-                ancestors, null);
-        }
+            AddVisibleComment(_topLevelCommentIds[i], 0, i == 0, i == _topLevelCommentIds.Count - 1,
+                EquatableArray<bool>.Empty, EquatableArray<string>.Empty, visibleNodes, ancestors, null);
 
         var visibleComments = new CommentRowState[visibleNodes.Count];
         var nextCache = new Dictionary<string, CommentRowState>(visibleNodes.Count, StringComparer.Ordinal);
         var previousVisible = State.VisibleComments;
         var allUnchanged = previousVisible.Count == visibleNodes.Count;
         string? currentRootId = null;
+
         for (var index = 0; index < visibleNodes.Count; index++)
         {
             var (commentId, depth, isFirstSibling, isLastSibling, ancestorHasMoreSiblings, ancestorCommentIds,
@@ -1274,43 +1113,29 @@ public sealed class CommentsViewModel(
             var state = GetStateOrDefault(commentId);
             var translatedText = state?.TranslatedText;
             var hasTranslated = translatedText is not null;
-            var isTranslated = hasTranslated && state!.ShowingTranslation;
-            var isTranslating = state?.IsTranslating == true;
-            var canTranslate = hasTranslated ||
-                               isTranslating ||
-                               comment.CanTranslate;
-
             var loadedReplyCount = _repliesByParentId.TryGetValue(commentId, out var replies) ? replies.Count : 0;
-            var effectiveReplyCount = Math.Max(comment.ReplyCount, loadedReplyCount);
+
             var loadMoreRemaining = 0;
             if (loadMoreRepliesParentId is not null &&
                 _commentsById.TryGetValue(loadMoreRepliesParentId, out var loadMoreParent))
-            {
-                var loadedTotal = CountLoadedDescendants(loadMoreRepliesParentId);
-                loadMoreRemaining = Math.Max(0, loadMoreParent.ReplyCount - loadedTotal);
-            }
+                loadMoreRemaining = Math.Max(0, loadMoreParent.ReplyCount - CountLoadedDescendants(loadMoreRepliesParentId));
 
-            string? replyToAuthorName = null;
-            if (depth > 0 && ancestorCommentIds.Count > 0 &&
-                _commentsById.TryGetValue(ancestorCommentIds[^1], out var parentComment))
-                replyToAuthorName = parentComment.AuthorName;
+            var replyToAuthorName = depth > 0 && ancestorCommentIds.Count > 0 &&
+                                    _commentsById.TryGetValue(ancestorCommentIds[^1], out var parentComment)
+                ? parentComment.AuthorName
+                : null;
 
-            var isCollapsing = false;
-            if (_collapsingParentIds.Count > 0 && ancestorCommentIds.Count > 0)
-                for (var a = 0; a < ancestorCommentIds.Count; a++)
-                    if (_collapsingParentIds.Contains(ancestorCommentIds[a]))
-                    {
-                        isCollapsing = true;
-                        break;
-                    }
+            var isCollapsing = _collapsingParentIds.Count > 0 &&
+                               ancestorCommentIds.AsSpan().Length > 0 &&
+                               HasCollapsingAncestor(ancestorCommentIds);
 
             var candidate = new CommentRowState(
                 comment,
-                effectiveReplyCount,
+                Math.Max(comment.ReplyCount, loadedReplyCount),
                 state?.RepliesExpanded == true,
-                canTranslate,
-                isTranslated,
-                isTranslating,
+                hasTranslated || state?.IsTranslating == true || comment.CanTranslate,
+                hasTranslated && state!.ShowingTranslation,
+                state?.IsTranslating == true,
                 translatedText,
                 state?.TranslationError,
                 depth,
@@ -1319,8 +1144,7 @@ public sealed class CommentsViewModel(
                 comment.HasMoreReplies,
                 state?.IsLoadingReplies == true,
                 loadMoreRepliesParentId,
-                loadMoreRepliesParentId is not null &&
-                GetStateOrDefault(loadMoreRepliesParentId)?.IsLoadingReplies == true,
+                loadMoreRepliesParentId is not null && GetStateOrDefault(loadMoreRepliesParentId)?.IsLoadingReplies == true,
                 isFirstSibling,
                 isLastInThread,
                 currentRootId,
@@ -1342,11 +1166,9 @@ public sealed class CommentsViewModel(
                 replyToAuthorName,
                 isCollapsing);
 
-            CommentRowState resolved;
-            if (_cachedRowStates.TryGetValue(commentId, out var existing) && RowStateEquals(existing, candidate))
-                resolved = existing;
-            else
-                resolved = candidate;
+            var resolved = _cachedRowStates.TryGetValue(commentId, out var existing) && existing == candidate
+                ? existing
+                : candidate;
 
             visibleComments[index] = resolved;
             nextCache[commentId] = resolved;
@@ -1358,58 +1180,12 @@ public sealed class CommentsViewModel(
         return allUnchanged ? previousVisible : Array.AsReadOnly(visibleComments);
     }
 
-    private static bool RowStateEquals(CommentRowState a, CommentRowState b)
+    private bool HasCollapsingAncestor(EquatableArray<string> ancestorCommentIds)
     {
-        if (ReferenceEquals(a, b))
-            return true;
-
-        return a.Comment == b.Comment &&
-               a.ReplyCount == b.ReplyCount &&
-               a.RepliesExpanded == b.RepliesExpanded &&
-               a.CanTranslate == b.CanTranslate &&
-               a.IsTranslated == b.IsTranslated &&
-               a.IsTranslating == b.IsTranslating &&
-               string.Equals(a.TranslatedText, b.TranslatedText, StringComparison.Ordinal) &&
-               string.Equals(a.TranslationError, b.TranslationError, StringComparison.Ordinal) &&
-               a.Depth == b.Depth &&
-               a.IsLastSibling == b.IsLastSibling &&
-               ListEqual(a.AncestorHasMoreSiblings, b.AncestorHasMoreSiblings, EqualityComparer<bool>.Default) &&
-               a.HasMoreReplies == b.HasMoreReplies &&
-               a.IsLoadingReplies == b.IsLoadingReplies &&
-               string.Equals(a.LoadMoreRepliesParentId, b.LoadMoreRepliesParentId, StringComparison.Ordinal) &&
-               a.IsLoadingMoreReplies == b.IsLoadingMoreReplies &&
-               a.IsFirstSibling == b.IsFirstSibling &&
-               a.IsLastInThread == b.IsLastInThread &&
-               string.Equals(a.ThreadRootCommentId, b.ThreadRootCommentId, StringComparison.Ordinal) &&
-               a.CanEdit == b.CanEdit &&
-               a.CanDelete == b.CanDelete &&
-               a.IsEditing == b.IsEditing &&
-               a.IsSavingEdit == b.IsSavingEdit &&
-               string.Equals(a.EditError, b.EditError, StringComparison.Ordinal) &&
-               a.IsDeleting == b.IsDeleting &&
-               string.Equals(a.DeleteError, b.DeleteError, StringComparison.Ordinal) &&
-               a.IsTextExpanded == b.IsTextExpanded &&
-               a.CanReply == b.CanReply &&
-               a.IsReplying == b.IsReplying &&
-               a.IsPostingReply == b.IsPostingReply &&
-               string.Equals(a.ReplyDraft, b.ReplyDraft, StringComparison.Ordinal) &&
-               string.Equals(a.ReplyError, b.ReplyError, StringComparison.Ordinal) &&
-               ListEqual(a.AncestorCommentIds, b.AncestorCommentIds, StringComparer.Ordinal) &&
-               a.LoadMoreRepliesRemainingCount == b.LoadMoreRepliesRemainingCount &&
-               string.Equals(a.ReplyToAuthorName, b.ReplyToAuthorName, StringComparison.Ordinal) &&
-               a.IsCollapsing == b.IsCollapsing;
-    }
-
-    private static bool ListEqual<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b, IEqualityComparer<T> comparer)
-    {
-        if (ReferenceEquals(a, b))
-            return true;
-        if (a is null || b is null || a.Count != b.Count)
-            return false;
-        for (var i = 0; i < a.Count; i++)
-            if (!comparer.Equals(a[i], b[i]))
-                return false;
-        return true;
+        foreach (var id in ancestorCommentIds.AsSpan())
+            if (_collapsingParentIds.Contains(id))
+                return true;
+        return false;
     }
 
     private void AddVisibleComment(
@@ -1417,8 +1193,8 @@ public sealed class CommentsViewModel(
         int depth,
         bool isFirstSibling,
         bool isLastSibling,
-        IReadOnlyList<bool> ancestorHasMoreSiblings,
-        IReadOnlyList<string> ancestorCommentIds,
+        EquatableArray<bool> ancestorHasMoreSiblings,
+        EquatableArray<string> ancestorCommentIds,
         List<VisibleCommentNode> visibleNodes,
         HashSet<string> ancestors,
         string? loadMoreRepliesParentId)
@@ -1427,45 +1203,25 @@ public sealed class CommentsViewModel(
             return;
 
         visibleNodes.Add(new VisibleCommentNode(
-            commentId,
-            depth,
-            isFirstSibling,
-            isLastSibling,
-            ancestorHasMoreSiblings,
-            ancestorCommentIds,
-            loadMoreRepliesParentId));
+            commentId, depth, isFirstSibling, isLastSibling,
+            ancestorHasMoreSiblings, ancestorCommentIds, loadMoreRepliesParentId));
 
         if (GetStateOrDefault(commentId)?.RepliesExpanded == true &&
             _commentsById.TryGetValue(commentId, out var comment) &&
             _repliesByParentId.TryGetValue(commentId, out var replies) &&
             replies.Count > 0)
         {
-            IReadOnlyList<bool> nextAncestors = depth == 0
-                ? []
+            EquatableArray<bool> nextAncestors = depth == 0
+                ? EquatableArray<bool>.Empty
                 : [.. ancestorHasMoreSiblings, !isLastSibling];
-            IReadOnlyList<string> nextAncestorIds = [.. ancestorCommentIds, commentId];
+            EquatableArray<string> nextAncestorIds = [.. ancestorCommentIds, commentId];
             for (var i = 0; i < replies.Count; i++)
-            {
-                var isFirstReply = i == 0;
-                var isLastReply = i == replies.Count - 1;
                 AddVisibleComment(
-                    replies[i].Id,
-                    depth + 1,
-                    isFirstReply,
-                    isLastReply,
-                    nextAncestors,
-                    nextAncestorIds,
-                    visibleNodes,
-                    ancestors,
-                    null);
-            }
+                    replies[i].Id, depth + 1, i == 0, i == replies.Count - 1,
+                    nextAncestors, nextAncestorIds, visibleNodes, ancestors, null);
 
-            if (comment.HasMoreReplies && visibleNodes.Count > 0)
-            {
-                var lastIndex = visibleNodes.Count - 1;
-                if (visibleNodes[lastIndex].LoadMoreRepliesParentId is null)
-                    visibleNodes[lastIndex] = visibleNodes[lastIndex] with { LoadMoreRepliesParentId = commentId };
-            }
+            if (comment.HasMoreReplies && visibleNodes.Count > 0 && visibleNodes[^1].LoadMoreRepliesParentId is null)
+                visibleNodes[^1] = visibleNodes[^1] with { LoadMoreRepliesParentId = commentId };
         }
 
         ancestors.Remove(commentId);
@@ -1486,17 +1242,10 @@ public sealed class CommentsViewModel(
         }
     }
 
-    private CommentNodeState? GetStateOrDefault(string commentId)
-    {
-        return _nodeStates.GetValueOrDefault(commentId);
-    }
+    private CommentNodeState? GetStateOrDefault(string commentId) => _nodeStates.GetValueOrDefault(commentId);
 
-    private CommentNodeState GetOrCreateState(string commentId)
-    {
-        return _nodeStates.TryGetValue(commentId, out var state)
-            ? state
-            : _nodeStates[commentId] = new CommentNodeState();
-    }
+    private CommentNodeState GetOrCreateState(string commentId) =>
+        _nodeStates.TryGetValue(commentId, out var state) ? state : _nodeStates[commentId] = new CommentNodeState();
 
     private void ClearFlagLocked(string commentId, Action<CommentNodeState> clear)
     {
@@ -1504,11 +1253,8 @@ public sealed class CommentsViewModel(
             clear(state);
     }
 
-    private bool IsCurrentGenerationLocked(long generation, string? videoId)
-    {
-        return !_disposed && generation == _loadGeneration &&
-               string.Equals(_videoId, videoId, StringComparison.Ordinal);
-    }
+    private bool IsCurrentGenerationLocked(long generation, string? videoId) =>
+        !_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal);
 
     private async Task<(bool Canceled, TResult Result)> RunGuardedAsync<TResult>(
         long generation,
@@ -1595,7 +1341,7 @@ public sealed class CommentsViewModel(
         int Depth,
         bool IsFirstSibling,
         bool IsLastSibling,
-        IReadOnlyList<bool> AncestorHasMoreSiblings,
-        IReadOnlyList<string> AncestorCommentIds,
+        EquatableArray<bool> AncestorHasMoreSiblings,
+        EquatableArray<string> AncestorCommentIds,
         string? LoadMoreRepliesParentId);
 }

@@ -8,33 +8,16 @@ namespace SilverScreen.Core.Downloads;
 /// </summary>
 public sealed record DownloadOptions
 {
-    [JsonConverter(typeof(DownloadDestinationKindConverter))]
     public DownloadDestinationKind DestinationKind { get; init; } = DownloadDestinationKind.Library;
-
     public string? CustomFolderPath { get; init; }
-
-    [JsonConverter(typeof(DownloadMediaModeConverter))]
     public DownloadMediaMode MediaMode { get; init; } = DownloadMediaMode.VideoAndAudio;
-
-    [JsonConverter(typeof(VideoQualityConverter))]
     public VideoQuality Quality { get; init; } = VideoQuality.Best;
-
-    [JsonConverter(typeof(PreferredVideoCodecConverter))]
     public PreferredVideoCodec PreferredCodec { get; init; } = PreferredVideoCodec.Any;
-
-    [JsonConverter(typeof(DownloadContainerFormatConverter))]
     public DownloadContainerFormat Container { get; init; } = DownloadContainerFormat.Auto;
-
-    [JsonConverter(typeof(DownloadSubtitleModeConverter))]
     public DownloadSubtitleMode SubtitleMode { get; init; } = DownloadSubtitleMode.None;
-
     public string SubtitleLanguage { get; init; } = string.Empty;
-
     public bool EmbedMetadata { get; init; } = true;
-
     public bool EmbedThumbnail { get; init; } = true;
-
-    [JsonConverter(typeof(SponsorBlockDownloadModeConverter))]
     public SponsorBlockDownloadMode SponsorBlockMode { get; init; } = SponsorBlockDownloadMode.MarkAsChapters;
 
     public DownloadOptions Normalized()

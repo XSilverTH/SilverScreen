@@ -1,4 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
+using Serilog;
+using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
+using SilverScreen.Core.Common;
+using SilverScreen.Core.Player;
+using SilverScreen.Core.Player.Comments;
+using SilverScreen.Core.Preferences;
+using SilverScreen.Player.Comments;
+using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Browsing.Posts;
 
@@ -12,10 +22,7 @@ public sealed record PostCardState(
     bool IsOnAuthorChannel = false,
     bool IsCommentsOpen = false);
 
-/// <summary>
-///     Feature-scoped contract allowing <see cref="PostCardView" /> to trigger post interactions
-///     identically inside channel feeds and the standalone post detail view.
-/// </summary>
+/// <summary>Feature-scoped contract allowing <see cref="PostCardView" /> to trigger post interactions.</summary>
 public interface IPostInteractionHandler
 {
     Task ToggleLikeAsync(string postId);
@@ -27,70 +34,94 @@ public interface IPostInteractionHandler
     void OpenPost(YouTubePost post);
 }
 
+internal static class PostCommentsFeature
+{
+    private static readonly ILogger Logger = Log.ForContext(typeof(PostCommentsFeature));
+
+    public static void RegisterPostCommentsAndLinks<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TVm>(
+        IServiceCollection services,
+        Func<TVm, Action<string>> externalLinkSelector)
+        where TVm : class, IPostInteractionHandler
+    {
+        services.AddScoped<TVm>();
+        services.AddScoped<IPostInteractionHandler>(static sp => sp.GetRequiredService<TVm>());
+        services.AddScoped<IYouTubeCommentService>(static sp =>
+            sp.GetRequiredService<IPostService>().CreatePostCommentService());
+        services.AddScoped<CommentsViewModel>(static sp => new CommentsViewModel(
+            sp.GetRequiredService<IYouTubeCommentService>(),
+            sp.GetService<IPreferencesService>(),
+            sp.GetService<INotificationService>()));
+        services.AddScoped<PlayerLinkRouter>(sp =>
+        {
+            var vm = sp.GetRequiredService<TVm>();
+            var nav = sp.GetRequiredService<INavigationService>();
+            var playback = sp.GetRequiredService<IPlaybackModeRoutingService>();
+            return new PlayerLinkRouter(
+                static _ => { },
+                video => playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger),
+                (url, name) => nav.NavigateToChannel(url, name),
+                tag => nav.NavigateToSearch("#" + tag),
+                externalLinkSelector(vm),
+                postId => nav.NavigateToPost(postId));
+        });
+    }
+}
+
 internal static class PostMutationsHelper
 {
     public static YouTubePost ApplyOptimisticLike(YouTubePost post, bool targetLike)
     {
-        var likeCount = post.LikeCount;
-        if (likeCount is { } count && post.IsLiked != targetLike)
-            likeCount = Math.Max(0, count + (targetLike ? 1 : -1));
+        var likeCount = post.LikeCount is { } count && post.IsLiked != targetLike
+            ? Math.Max(0, count + (targetLike ? 1 : -1))
+            : post.LikeCount;
 
-        return post with
-        {
-            IsLiked = targetLike,
-            IsDisliked = targetLike ? false : post.IsDisliked,
-            LikeCount = likeCount
-        };
+        return post with { IsLiked = targetLike, IsDisliked = targetLike ? false : post.IsDisliked, LikeCount = likeCount };
     }
 
     public static YouTubePost ApplyOptimisticDislike(YouTubePost post, bool targetDislike)
     {
-        var likeCount = post.LikeCount;
-        if (targetDislike && post.IsLiked && likeCount is { } count)
-            likeCount = Math.Max(0, count - 1);
+        var likeCount = targetDislike && post.IsLiked && post.LikeCount is { } count
+            ? Math.Max(0, count - 1)
+            : post.LikeCount;
 
-        return post with
-        {
-            IsLiked = targetDislike ? false : post.IsLiked,
-            IsDisliked = targetDislike,
-            LikeCount = likeCount
-        };
+        return post with { IsLiked = targetDislike ? false : post.IsLiked, IsDisliked = targetDislike, LikeCount = likeCount };
     }
 
     public static YouTubePost ApplyOptimisticPollVote(YouTubePost post, int? selectedChoiceIndex)
     {
-        if (post.Attachment is not PollPostAttachment poll)
-            return post;
-
-        var updatedChoices = new YouTubePollChoice[poll.Choices.Count];
+        if (post.Attachment is not PollPostAttachment poll) return post;
+        var updated = new YouTubePollChoice[poll.Choices.Count];
         for (var i = 0; i < poll.Choices.Count; i++)
-        {
-            var c = poll.Choices[i];
-            var isSelected = selectedChoiceIndex == c.Index;
-            updatedChoices[i] = c with { IsSelected = isSelected };
-        }
-
-        return post with
-        {
-            Attachment = poll with { Choices = [.. updatedChoices] }
-        };
+            updated[i] = poll.Choices[i] with { IsSelected = selectedChoiceIndex == poll.Choices[i].Index };
+        return post with { Attachment = poll with { Choices = [.. updated] } };
     }
 
     public static YouTubePost ApplyOptimisticQuizAnswer(YouTubePost post, int selectedChoiceIndex)
     {
-        if (post.Attachment is not QuizPostAttachment quiz)
-            return post;
-
-        var updatedChoices = new YouTubeQuizChoice[quiz.Choices.Count];
+        if (post.Attachment is not QuizPostAttachment quiz) return post;
+        var updated = new YouTubeQuizChoice[quiz.Choices.Count];
         for (var i = 0; i < quiz.Choices.Count; i++)
-        {
-            var c = quiz.Choices[i];
-            updatedChoices[i] = c with { IsSelected = c.Index == selectedChoiceIndex };
-        }
-
-        return post with
-        {
-            Attachment = quiz with { Choices = [.. updatedChoices] }
-        };
+            updated[i] = quiz.Choices[i] with { IsSelected = quiz.Choices[i].Index == selectedChoiceIndex };
+        return post with { Attachment = quiz with { Choices = [.. updated] } };
     }
+
+    public static Task RunLikeAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
+        exec(postId, false, "Sign in to like posts.", static p => ApplyOptimisticLike(p, !p.IsLiked),
+            (id, original) => service.SetLikeAsync(id, !original.IsLiked));
+
+    public static Task RunDislikeAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
+        exec(postId, false, "Sign in to dislike posts.", static p => ApplyOptimisticDislike(p, !p.IsDisliked),
+            (id, original) => service.SetDislikeAsync(id, !original.IsDisliked));
+
+    public static Task RunVotePollAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx) =>
+        exec(postId, true, "Sign in to vote in polls.", p => ApplyOptimisticPollVote(p, idx),
+            (id, _) => service.VotePollAsync(id, idx));
+
+    public static Task RunUnvotePollAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
+        exec(postId, true, "Sign in to vote in polls.", static p => ApplyOptimisticPollVote(p, null),
+            (id, _) => service.UnvotePollAsync(id));
+
+    public static Task RunAnswerQuizAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx) =>
+        exec(postId, true, "Sign in to answer quizzes.", p => ApplyOptimisticQuizAnswer(p, idx),
+            (id, _) => service.AnswerQuizAsync(id, idx));
 }

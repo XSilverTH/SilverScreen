@@ -158,7 +158,7 @@ public sealed class PreferencesViewModelTests
         Assert.Equal("Timeline markers only · 1 category", viewModel.SponsorBlockSummary);
 
         viewModel.SponsorBlockAutoSkipEnabled = true;
-        viewModel.SponsorBlockIntro = true;
+        viewModel.SetSponsorBlockCategory(SponsorBlockCategories.Intro, true);
         Assert.Equal("Auto-skip and timeline markers · 2 categories", viewModel.SponsorBlockSummary);
     }
 

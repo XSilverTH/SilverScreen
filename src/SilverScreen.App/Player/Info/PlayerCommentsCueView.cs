@@ -1,5 +1,6 @@
 using Giral;
 using Gtk;
+using SilverScreen.Common;
 
 namespace SilverScreen.Player.Info;
 
@@ -44,13 +45,7 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         _cue?.ClearPointer();
     }
 
-    private void SyncHostVisibility(bool visible)
-    {
-        Root.SetVisible(visible);
-        if (Root.GetParent() is not ViewHost host) return;
-        host.SetVisible(visible);
-        host.CanTarget = visible;
-    }
+    private void SyncHostVisibility(bool visible) => Root.SetHostVisible(visible, syncCanTarget: true);
 
     private void OnCueButtonClicked()
     {

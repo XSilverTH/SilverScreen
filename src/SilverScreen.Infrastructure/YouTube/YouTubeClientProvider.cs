@@ -44,7 +44,7 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
         _sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
         _preferencesService = preferencesService;
         _bootstrapCacheFilePath = string.IsNullOrWhiteSpace(bootstrapCacheFilePath)
-            ? PersistentCacheFile.GetCacheFilePath("innertube-bootstrap.json")
+            ? AtomicJsonFile.GetCacheFilePath("innertube-bootstrap.json")
             : bootstrapCacheFilePath;
     }
 
@@ -110,7 +110,7 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
 
         var language = _preferencesService?.GetPreferences().GetEffectiveYouTubeLanguage()
                        ?? AppPreferences.DefaultYouTubeLanguage;
-        var sessionKey = $"{language}|{PersistentCacheFile.HashSessionCookies(cookieContent)}";
+        var sessionKey = $"{language}|{AtomicJsonFile.ComputeSha256Hex(cookieContent, zeroBuffer: true)}";
 
         // Fast path: check cached client by cookie hash before parsing Netscape cookies.
         lock (_gate)

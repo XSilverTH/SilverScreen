@@ -15,7 +15,6 @@ namespace SilverScreen.Infrastructure.Preferences;
 [JsonSerializable(typeof(VideoQuality))]
 [JsonSerializable(typeof(PreferredVideoCodec))]
 [JsonSerializable(typeof(PlaybackBackendKind))]
-[JsonSerializable(typeof(PlayerShortcutBindings))]
 [JsonSerializable(typeof(EquatableArray<string>))]
 [JsonSerializable(typeof(DownloadPreset))]
 [JsonSerializable(typeof(DownloadOptions))]

@@ -3,6 +3,26 @@ using Gtk;
 
 namespace SilverScreen.Player.Info;
 
+internal static class PlayerCueGeometry
+{
+    private const double CueTriggerDistance = 80;
+    private const double CueActiveDistance = 140;
+    private const double CueEdgeMargin = 80;
+
+    public static bool IsCommentsCueActive(double x, double y, double width, double height, bool isCurrentlyActive) =>
+        width > 0 && height > 0 && IsEdgeZoneActive(x, y, height, isCurrentlyActive);
+
+    public static bool IsInfoCueActive(double x, double y, double width, double height, bool isCurrentlyActive) =>
+        width > 0 && height > 0 && IsEdgeZoneActive(height - y, x, width, isCurrentlyActive);
+
+    private static bool IsEdgeZoneActive(double edgeDist, double crossCoord, double crossSpan, bool isActive)
+    {
+        var margin = Math.Min(CueEdgeMargin, crossSpan / 4d);
+        var threshold = isActive ? CueActiveDistance : CueTriggerDistance;
+        return edgeDist >= 0 && edgeDist <= threshold && crossCoord >= margin && crossCoord <= crossSpan - margin;
+    }
+}
+
 /// <summary>
 ///     Drives the slide-in/slide-out visibility and CSS <c>.revealed</c> transition
 ///     for an edge-hover player cue button.

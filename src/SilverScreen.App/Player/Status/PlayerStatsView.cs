@@ -4,7 +4,6 @@ using Gtk;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Player;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Status;
 
@@ -52,9 +51,8 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
             },
             onError: ex => Logger.Warning(ex, "Failed to refresh playback stats markup"));
 
-        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnRevealerNotify;
+        Root.BindAutoHideRevealer(Lifetime, onHidden: StopTimer);
         SignalHandler<Widget> onUnmap = (_, _) => viewModel.SetStatsOpen(false);
-        Object.NotifySignal.Connect(Root, onNotify, detail: "child-revealed");
         Root.OnUnmap += onUnmap;
 
         ViewBindings.For(viewModel).Observe(static vm => vm.IsStatsOpen, ApplyOpenState);
@@ -62,7 +60,6 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
         Lifetime.OnRetire(() =>
         {
             StopTimer();
-            Object.NotifySignal.Disconnect(Root, onNotify);
             Root.OnUnmap -= onUnmap;
             Root.RevealChild = false;
             Root.SetVisible(false);
@@ -121,13 +118,6 @@ public sealed partial class PlayerStatsView(PlayerViewModel viewModel) : View<Re
             if (!Root.ChildRevealed) Root.SetVisible(false);
             StopTimer();
         }
-    }
-
-    private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (Root is not { ChildRevealed: false, RevealChild: false }) return;
-        Root.SetVisible(false);
-        StopTimer();
     }
 
     private void RefreshContent()

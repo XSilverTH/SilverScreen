@@ -1,5 +1,5 @@
 using Gtk 4.0;
-using SilverScreen 1.0;
+using Adw 1;
 
 Gtk.Revealer ChannelHeaderView {
   reveal-child: true;
@@ -19,10 +19,461 @@ Gtk.Revealer ChannelHeaderView {
       "channel-header-card",
     ]
 
-    SilverScreen.ChannelProfileCardView profile_host {
+    Gtk.Overlay channel_banner_container {
+      visible: false;
+      hexpand: true;
+      vexpand: false;
+      overflow: hidden;
+
+      styles [
+        "channel-banner-strip",
+      ]
+
+      child: Adw.Bin {
+        height-request: 108;
+        hexpand: true;
+        vexpand: false;
+      };
+
+      [overlay]
+      Gtk.Stack channel_banner_stack {
+        transition-type: crossfade;
+        transition-duration: 150;
+
+        Gtk.StackPage {
+          name: "loading";
+
+          child: Adw.Bin {
+            hexpand: true;
+            vexpand: true;
+
+            styles [
+              "media-skeleton",
+            ]
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture channel_banner_picture {
+            content-fit: cover;
+            can-shrink: true;
+            alternative-text: "Channel banner";
+          };
+        }
+      }
     }
 
-    SilverScreen.ChannelControlsBarView controls_host {
+    Gtk.Box channel_identity_row {
+      orientation: horizontal;
+      spacing: 16;
+      valign: center;
+
+      styles [
+        "channel-identity-row",
+      ]
+
+      Gtk.Stack channel_avatar_stack {
+        width-request: 64;
+        height-request: 64;
+        halign: start;
+        valign: center;
+        overflow: hidden;
+        transition-type: crossfade;
+        transition-duration: 150;
+
+        styles [
+          "channel-avatar",
+        ]
+
+        Gtk.StackPage {
+          name: "loading";
+
+          child: Adw.Bin {
+            styles [
+              "media-skeleton",
+              "media-skeleton-circle",
+            ]
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture channel_avatar_picture {
+            content-fit: cover;
+            width-request: 64;
+            height-request: 64;
+            can-shrink: true;
+            alternative-text: "Channel avatar";
+          };
+        }
+
+        Gtk.StackPage {
+          name: "fallback";
+
+          child: Gtk.Image {
+            icon-name: "avatar-default-symbolic";
+            pixel-size: 32;
+            halign: center;
+            valign: center;
+            accessible-role: presentation;
+
+            styles [
+              "media-fallback-icon",
+            ]
+          };
+        }
+      }
+
+      Gtk.Box {
+        orientation: vertical;
+        spacing: 3;
+        hexpand: true;
+        valign: center;
+
+        Gtk.Box {
+          orientation: horizontal;
+          spacing: 10;
+          halign: start;
+
+          Gtk.Label channel_name {
+            xalign: 0;
+            ellipsize: end;
+            selectable: true;
+
+            styles [
+              "channel-title",
+            ]
+          }
+
+          Gtk.Label channel_handle {
+            xalign: 0;
+            visible: false;
+            valign: baseline_center;
+
+            styles [
+              "dim-label",
+              "caption",
+            ]
+          }
+
+          Gtk.Label channel_meta_dot1 {
+            label: "·";
+            visible: false;
+            valign: baseline_center;
+
+            styles [
+              "dim-label",
+              "caption",
+            ]
+          }
+
+          Gtk.Label channel_subscribers {
+            xalign: 0;
+            visible: false;
+            valign: baseline_center;
+
+            styles [
+              "dim-label",
+              "caption",
+            ]
+          }
+        }
+
+        Gtk.Button channel_bio_button {
+          halign: start;
+          visible: false;
+          tooltip-text: "View channel details";
+          clicked => $OnAboutClicked();
+
+          styles [
+            "flat",
+            "channel-bio-button",
+          ]
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 6;
+
+            Gtk.Label channel_bio_preview {
+              xalign: 0;
+              ellipsize: end;
+              single-line-mode: true;
+              max-width-chars: 68;
+
+              styles [
+                "dim-label",
+                "caption",
+              ]
+            }
+
+            Gtk.Label {
+              label: "More";
+
+              styles [
+                "caption",
+                "channel-bio-more",
+              ]
+            }
+          };
+        }
+      }
+
+      Gtk.Box {
+        orientation: horizontal;
+        spacing: 8;
+        valign: center;
+        halign: end;
+
+        Gtk.Button channel_subscribe_button {
+          label: "Subscribe";
+          tooltip-text: "Subscribe to channel";
+          clicked => $OnSubscribeClicked();
+          visible: false;
+
+          styles [
+            "suggested-action",
+          ]
+        }
+
+        Gtk.MenuButton {
+          icon-name: "view-more-symbolic";
+          tooltip-text: "More channel options";
+
+          styles [
+            "flat",
+          ]
+
+          popover: Gtk.Popover channel_more_popover {
+            child: Gtk.Box {
+              orientation: vertical;
+              spacing: 2;
+              width-request: 196;
+
+              styles [
+                "channel-menu-list",
+              ]
+
+              Gtk.Button {
+                halign: fill;
+                clicked => $OnAboutClicked();
+
+                styles [
+                  "flat",
+                  "channel-menu-item",
+                ]
+
+                child: Gtk.Label {
+                  label: "About Channel";
+                  xalign: 0;
+                };
+              }
+
+              Gtk.Button menu_queue_latest_button {
+                halign: fill;
+                clicked => $OnQueueLatestClicked();
+
+                styles [
+                  "flat",
+                  "channel-menu-item",
+                ]
+
+                child: Gtk.Label {
+                  label: "Queue Latest Uploads";
+                  xalign: 0;
+                };
+              }
+
+              Gtk.Separator {
+                margin-top: 4;
+                margin-bottom: 4;
+              }
+
+              Gtk.Button menu_copy_link_button {
+                halign: fill;
+                clicked => $OnCopyLinkClicked();
+
+                styles [
+                  "flat",
+                  "channel-menu-item",
+                ]
+
+                child: Gtk.Label {
+                  label: "Copy Channel Link";
+                  xalign: 0;
+                };
+              }
+
+              Gtk.Button menu_copy_rss_button {
+                halign: fill;
+                clicked => $OnCopyRssClicked();
+
+                styles [
+                  "flat",
+                  "channel-menu-item",
+                ]
+
+                child: Gtk.Label {
+                  label: "Copy RSS Feed";
+                  xalign: 0;
+                };
+              }
+            };
+          };
+        }
+      }
+    }
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 12;
+      valign: center;
+
+      styles [
+        "channel-controls-bar",
+      ]
+
+      Gtk.Box {
+        orientation: horizontal;
+        spacing: 2;
+        halign: start;
+
+        styles [
+          "channel-section-switcher",
+        ]
+
+        Gtk.ToggleButton section_videos_button {
+          label: "Videos";
+          active: true;
+          toggled => $OnSectionVideosToggled();
+
+          styles [
+            "flat",
+            "channel-section-button",
+          ]
+        }
+
+        Gtk.ToggleButton section_playlists_button {
+          label: "Playlists";
+          group: section_videos_button;
+          toggled => $OnSectionPlaylistsToggled();
+
+          styles [
+            "flat",
+            "channel-section-button",
+          ]
+        }
+
+        Gtk.ToggleButton section_live_button {
+          label: "Live";
+          group: section_videos_button;
+          toggled => $OnSectionLiveToggled();
+
+          styles [
+            "flat",
+            "channel-section-button",
+          ]
+        }
+
+        Gtk.ToggleButton section_posts_button {
+          label: "Posts";
+          group: section_videos_button;
+          toggled => $OnSectionPostsToggled();
+
+          styles [
+            "flat",
+            "channel-section-button",
+          ]
+        }
+
+        Gtk.ToggleButton section_channels_button {
+          label: "Channels";
+          group: section_videos_button;
+          toggled => $OnSectionChannelsToggled();
+
+          styles [
+            "flat",
+            "channel-section-button",
+          ]
+        }
+      }
+
+      Gtk.Box {
+        hexpand: true;
+      }
+
+      Gtk.Box video_controls_box {
+        orientation: horizontal;
+        spacing: 8;
+        halign: end;
+        valign: center;
+
+        Gtk.Button offline_chip_button {
+          visible: false;
+          tooltip-text: "Clear offline filter";
+          clicked => $OnClearOfflineFilterClicked();
+
+          styles [
+            "channel-filter-chip",
+          ]
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 6;
+
+            Gtk.Label {
+              label: "Offline";
+            }
+
+            Gtk.Image {
+              icon-name: "window-close-symbolic";
+              pixel-size: 12;
+
+              styles [
+                "dim-label",
+              ]
+            }
+          };
+        }
+
+        Gtk.DropDown channel_sort_dropdown {
+          tooltip-text: "Sort videos";
+          notify::selected => $OnSortDropdownSelected();
+
+          model: Gtk.StringList {
+            strings: [
+              "Newest",
+              "Oldest",
+              "Popular",
+            ];
+          };
+
+          selected: 0;
+        }
+
+        Gtk.MenuButton {
+          label: "Filter";
+          tooltip-text: "Filter videos";
+
+          popover: Gtk.Popover {
+            child: Gtk.Box {
+              orientation: vertical;
+              spacing: 6;
+              margin-start: 10;
+              margin-end: 10;
+              margin-top: 8;
+              margin-bottom: 8;
+
+              Gtk.CheckButton filter_offline_check {
+                label: "Offline only";
+                toggled => $OnFilterOfflineToggled();
+              }
+            };
+          };
+        }
+      }
     }
   };
 }

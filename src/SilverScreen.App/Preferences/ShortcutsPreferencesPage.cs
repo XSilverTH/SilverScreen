@@ -97,12 +97,7 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
                     row.Activatable = true;
                     row.TooltipText = "Click to change shortcut";
                     row.OnActivated += (_, _) => OpenCaptureDialog(captured);
-                    resetButton.OnClicked += (_, _) =>
-                    {
-                        registry.ResetShortcut(captured.Id);
-                        UpdateRowVisual(entry);
-                        UpdateResetAllSensitivity(registry);
-                    };
+                    resetButton.OnClicked += (_, _) => registry.ResetShortcut(captured.Id);
                 }
                 else
                 {
@@ -160,11 +155,6 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
             return;
 
         registry.ResetAllShortcuts();
-        foreach (var section in _sections)
-        foreach (var entry in section.Entries)
-            UpdateRowVisual(entry);
-
-        UpdateResetAllSensitivity(registry);
         ToastRequested?.Invoke("All shortcuts restored to defaults.");
     }
 

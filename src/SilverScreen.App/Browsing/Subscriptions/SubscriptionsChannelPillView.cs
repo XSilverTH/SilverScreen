@@ -29,63 +29,32 @@ public sealed partial class SubscriptionsChannelPillView(
 
     protected override void OnInitialized()
     {
-        var leftClick = GestureClick.New();
-        leftClick.Button = 1;
-        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onLeftReleased = (_, _) =>
-        {
-            if (TryGetViewModel(out var channel))
-                subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize()).FireAndForget(Logger);
-        };
-        leftClick.OnReleased += onLeftReleased;
-        Root.AddController(leftClick);
-
-        var rightClick = GestureClick.New();
-        rightClick.Button = 3;
-        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onRightPressed = (gesture, args) =>
-        {
-            if (!TryGetViewModel(out _))
-                return;
-
-            gesture.SetState(EventSequenceState.Claimed);
-            ShowContextMenu(args.X, args.Y);
-        };
-        rightClick.OnPressed += onRightPressed;
-        Root.AddController(rightClick);
-
-        var keyController = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKeyPressed =
-            (_, args) =>
+        CardInputHelper.Attach(
+            Root, Lifetime,
+            onActivate: () =>
             {
-                if (!TryGetViewModel(out var channel))
-                    return false;
+                if (TryGetViewModel(out var channel))
+                    subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize()).FireAndForget(Logger);
+            },
+            onContextMenu: (x, y) => { if (HasViewModel) ShowContextMenu(x, y); });
 
-                switch (args.Keyval)
-                {
-                    case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
-                        subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize())
-                            .FireAndForget(Logger);
-                        return true;
-                    case Constants.KEY_Left when _itemContext?.Index == 0 && barActions.FocusAllButton is not null:
-                        barActions.FocusAllButton();
-                        return true;
-                    default:
-                        return false;
-                }
-            };
-        keyController.OnKeyPressed += onKeyPressed;
-        Root.AddController(keyController);
+        var leftKey = EventControllerKey.New();
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onLeftKey = (_, args) =>
+        {
+            if (args.Keyval == Constants.KEY_Left && _itemContext?.Index == 0 && barActions.FocusAllButton is not null)
+            {
+                barActions.FocusAllButton();
+                return true;
+            }
+            return false;
+        };
+        leftKey.OnKeyPressed += onLeftKey;
+        Root.AddController(leftKey);
 
         Lifetime.OnRetire(() =>
         {
-            leftClick.OnReleased -= onLeftReleased;
-            Root.RemoveController(leftClick);
-
-            rightClick.OnPressed -= onRightPressed;
-            Root.RemoveController(rightClick);
-
-            keyController.OnKeyPressed -= onKeyPressed;
-            Root.RemoveController(keyController);
-
+            leftKey.OnKeyPressed -= onLeftKey;
+            Root.RemoveController(leftKey);
             DetachContextMenu();
         });
     }

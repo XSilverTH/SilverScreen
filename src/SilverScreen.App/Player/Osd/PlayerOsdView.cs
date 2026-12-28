@@ -1,10 +1,8 @@
 using System.Security;
 using Giral;
-using GObject;
 using Gtk;
 using SilverScreen.Common;
 using SilverScreen.Core.Preferences;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Osd;
 
@@ -32,9 +30,7 @@ public sealed partial class PlayerOsdView(
         _isChromeVisible = viewModel.IsChromeVisible;
         Root.SetVisible(false);
         Root.RevealChild = false;
-
-        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnRevealerNotify;
-        Object.NotifySignal.Connect(Root, onNotify, detail: "child-revealed");
+        Root.BindAutoHideRevealer(Lifetime);
 
         viewModel.OsdRequested += OnOsdRequested;
         preferences.PreferencesChanged += OnPreferencesChanged;
@@ -48,7 +44,6 @@ public sealed partial class PlayerOsdView(
 
         Lifetime.OnRetire(() =>
         {
-            Object.NotifySignal.Disconnect(Root, onNotify);
             viewModel.OsdRequested -= OnOsdRequested;
             preferences.PreferencesChanged -= OnPreferencesChanged;
             HideImmediate();
@@ -147,12 +142,6 @@ public sealed partial class PlayerOsdView(
         var suffix = _nudgeParity ? "a" : "b";
         var dir = nudge == OsdNudgeDirection.Right ? "right" : "left";
         PlayerOsdBadge.AddCssClass($"player-osd-nudge-{dir}-{suffix}");
-    }
-
-    private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (Root is { ChildRevealed: false, RevealChild: false })
-            Root.SetVisible(false);
     }
 
     private void OnPreferencesChanged(object? sender, AppPreferences prefs)

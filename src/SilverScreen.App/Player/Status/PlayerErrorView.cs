@@ -1,5 +1,6 @@
 using Adw;
 using Giral;
+using SilverScreen.Common;
 
 namespace SilverScreen.Player.Status;
 
@@ -36,13 +37,7 @@ public sealed partial class PlayerErrorView(PlayerViewModel viewModel) : View<St
         SyncOverlayTarget(true);
     }
 
-    private void SyncOverlayTarget(bool visible)
-    {
-        Root.SetVisible(visible);
-        if (Root.GetParent() is not ViewHost host) return;
-        host.SetVisible(visible);
-        host.CanTarget = visible;
-    }
+    private void SyncOverlayTarget(bool visible) => Root.SetHostVisible(visible, syncCanTarget: true);
 
     private void OnRetryClicked()
     {

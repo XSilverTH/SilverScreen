@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Preferences;
@@ -13,7 +12,8 @@ public sealed class FilePreferencesService : IPreferencesService
     private readonly Lock _lock = new();
     private AppPreferences _current;
 
-    public FilePreferencesService() : this(GetDefaultPreferencesFilePath())
+    public FilePreferencesService()
+        : this(Path.Combine(ApplicationPaths.ConfigAppDirectory, "preferences.json"))
     {
     }
 
@@ -25,25 +25,20 @@ public sealed class FilePreferencesService : IPreferencesService
 
     public event EventHandler<AppPreferences>? PreferencesChanged;
 
-    public AppPreferences GetPreferences()
-    {
-        // _current is only ever replaced with a newly cloned immutable snapshot after save,
-        // so Volatile.Read gives a consistent snapshot without lock contention on hot reads.
-        return Clone(Volatile.Read(ref _current));
-    }
+    public AppPreferences GetPreferences() => Normalize(Volatile.Read(ref _current));
 
     public void SavePreferences(AppPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
 
-        var cloned = Clone(preferences);
+        var normalized = Normalize(preferences);
         lock (_lock)
         {
-            if (cloned == _current)
+            if (normalized == _current)
                 return;
             try
             {
-                WriteAtomically(cloned);
+                AtomicJsonFile.Write(_filePath, normalized, PreferencesJsonContext.Default.AppPreferences);
             }
             catch (Exception ex)
             {
@@ -51,58 +46,34 @@ public sealed class FilePreferencesService : IPreferencesService
                 throw new PreferencesPersistenceException(_filePath, ex);
             }
 
-            Volatile.Write(ref _current, cloned);
+            Volatile.Write(ref _current, normalized);
         }
 
-        if (PreferencesChanged is { } handlers)
-            handlers.Invoke(this, Clone(cloned));
+        PreferencesChanged?.Invoke(this, Normalize(normalized));
     }
 
-    private static AppPreferences Clone(AppPreferences preferences)
+    private static AppPreferences Normalize(AppPreferences preferences) => preferences with
     {
-        var libraryDir = string.IsNullOrWhiteSpace(preferences.LibraryDirectory)
-            ? AppPreferences.GetDefaultLibraryDirectory()
-            : preferences.LibraryDirectory.Trim();
-        var mpvPath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
+        MpvExecutablePath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
             ? AppPreferences.DefaultMpvExecutablePath
-            : preferences.MpvExecutablePath.Trim();
-        var maxConcurrent = Math.Clamp(
+            : preferences.MpvExecutablePath.Trim(),
+        PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage?.Trim() ?? string.Empty,
+        YouTubeLanguage = preferences.YouTubeLanguage?.Trim() ?? string.Empty,
+        LibraryDirectory = string.IsNullOrWhiteSpace(preferences.LibraryDirectory)
+            ? AppPreferences.GetDefaultLibraryDirectory()
+            : preferences.LibraryDirectory.Trim(),
+        MaxConcurrentDownloads = Math.Clamp(
             preferences.MaxConcurrentDownloads,
             AppPreferences.MinConcurrentDownloads,
-            AppPreferences.MaxConcurrentDownloadsLimit);
-
-        return preferences with
-        {
-            Shortcuts = (preferences.Shortcuts ?? new PlayerShortcutBindings()) with { },
-            MpvExecutablePath = mpvPath,
-            PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage?.Trim() ?? string.Empty,
-            YouTubeLanguage = preferences.YouTubeLanguage?.Trim() ?? string.Empty,
-            LibraryDirectory = libraryDir,
-            MaxConcurrentDownloads = maxConcurrent
-        };
-    }
-
-    private void WriteAtomically(AppPreferences preferences)
-    {
-        AtomicJsonFile.Write(_filePath, preferences, PreferencesJsonContext.Default.AppPreferences);
-    }
+            AppPreferences.MaxConcurrentDownloadsLimit)
+    };
 
     private AppPreferences LoadOrCreate()
     {
         try
         {
-            if (File.Exists(_filePath))
-            {
-                using var stream = new FileStream(
-                    _filePath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    4096,
-                    FileOptions.SequentialScan);
-                var preferences = JsonSerializer.Deserialize(stream, PreferencesJsonContext.Default.AppPreferences);
-                if (preferences is not null) return Clone(preferences);
-            }
+            if (AtomicJsonFile.Read(_filePath, PreferencesJsonContext.Default.AppPreferences) is { } loaded)
+                return Normalize(loaded);
         }
         catch (Exception ex)
         {
@@ -110,10 +81,5 @@ public sealed class FilePreferencesService : IPreferencesService
         }
 
         return new AppPreferences();
-    }
-
-    private static string GetDefaultPreferencesFilePath()
-    {
-        return Path.Combine(ApplicationPaths.ConfigAppDirectory, "preferences.json");
     }
 }

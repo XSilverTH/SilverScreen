@@ -4,29 +4,11 @@ namespace SilverScreen.Player.Osd;
 
 public enum OsdActionKind
 {
-    None,
-    PlayPause,
-    Volume,
-    Speed,
-    Seek,
-    SeekToBeginning,
-    Subtitles,
-    Queue,
-    VideoInfo,
-    Stats,
-    Fullscreen,
-    NextVideo,
-    PreviousVideo,
-    Resume,
-    SkipSponsor
+    None, PlayPause, Volume, Speed, Seek, SeekToBeginning, Subtitles, Queue,
+    VideoInfo, Stats, Fullscreen, NextVideo, PreviousVideo, Resume, SkipSponsor
 }
 
-public enum OsdNudgeDirection
-{
-    None,
-    Left,
-    Right
-}
+public enum OsdNudgeDirection { None, Left, Right }
 
 public sealed record OsdDisplayModel(
     string IconName,
@@ -38,147 +20,88 @@ public sealed record OsdDisplayModel(
     OsdNudgeDirection Nudge = OsdNudgeDirection.None)
 {
     public bool IsIconOnly =>
-        string.IsNullOrEmpty(Text) &&
-        string.IsNullOrEmpty(SecondaryText) &&
-        LevelFraction is null;
+        string.IsNullOrEmpty(Text) && string.IsNullOrEmpty(SecondaryText) && LevelFraction is null;
 }
 
-/// <summary>
-///     Pure OSD aggregation state: coalesces rapid key repeats (seek accumulation) into display models.
-/// </summary>
+/// <summary>Pure OSD aggregation state: coalesces rapid seek repeats into display models.</summary>
 public class PlayerOsdState(
-    uint aggregationWindowMilliseconds = PlayerOsdState.DefaultAggregationWindowMilliseconds,
+    uint aggregationWindowMilliseconds = 600,
     Func<long>? tickCountProvider = null)
 {
-    private const uint DefaultAggregationWindowMilliseconds = 600;
     public const uint DefaultHoldDurationMilliseconds = 700;
-
     private readonly Func<long> _getTickCount = tickCountProvider ?? (() => Environment.TickCount64);
+    private long _lastKeypressTimestamp;
 
     public OsdActionKind CurrentActionKind { get; private set; } = OsdActionKind.None;
     public int AccumulatedSeekDeltaSeconds { get; private set; }
-    private long LastKeypressTimestamp { get; set; }
     public bool IsActive { get; private set; }
 
     public OsdDisplayModel ProcessSeek(int deltaSeconds)
     {
         var now = _getTickCount();
-        if (CurrentActionKind == OsdActionKind.Seek && now - LastKeypressTimestamp <= aggregationWindowMilliseconds)
-        {
+        if (CurrentActionKind == OsdActionKind.Seek && now - _lastKeypressTimestamp <= aggregationWindowMilliseconds)
             AccumulatedSeekDeltaSeconds += deltaSeconds;
-        }
         else
         {
             CurrentActionKind = OsdActionKind.Seek;
             AccumulatedSeekDeltaSeconds = deltaSeconds;
         }
 
-        LastKeypressTimestamp = now;
+        _lastKeypressTimestamp = now;
         IsActive = true;
 
-        var icon = AccumulatedSeekDeltaSeconds >= 0
-            ? "media-seek-forward-symbolic"
-            : "media-seek-backward-symbolic";
-        var nudge = deltaSeconds >= 0 ? OsdNudgeDirection.Right : OsdNudgeDirection.Left;
-        return new OsdDisplayModel(icon, FormatSeekDelta(AccumulatedSeekDeltaSeconds), Nudge: nudge);
+        var icon = AccumulatedSeekDeltaSeconds >= 0 ? "media-seek-forward-symbolic" : "media-seek-backward-symbolic";
+        return new OsdDisplayModel(icon, FormatSeekDelta(AccumulatedSeekDeltaSeconds),
+            Nudge: deltaSeconds >= 0 ? OsdNudgeDirection.Right : OsdNudgeDirection.Left);
     }
 
-    public OsdDisplayModel ProcessSeekToPosition(TimeSpan position)
-    {
-        RecordAction(OsdActionKind.Seek);
-        return new OsdDisplayModel("media-seek-forward-symbolic", PlayerTimelineState.FormatTime(position));
-    }
+    public OsdDisplayModel ProcessSeekToPosition(TimeSpan position) =>
+        Emit(OsdActionKind.Seek, new("media-seek-forward-symbolic", PlayerTimelineState.FormatTime(position)));
 
     public OsdDisplayModel ProcessVolume(double volume, bool isMuted)
     {
-        RecordAction(OsdActionKind.Volume);
         var clamped = Math.Clamp((int)Math.Round(volume), 0, 100);
-        var icon = GetVolumeIcon(clamped, isMuted);
-        var effectivePercent = isMuted ? 0 : clamped;
-        return new OsdDisplayModel(
-            icon,
-            $"{effectivePercent}%",
-            LevelFraction: effectivePercent / 100.0,
-            IsDimmed: isMuted || clamped == 0);
+        var effective = isMuted ? 0 : clamped;
+        return Emit(OsdActionKind.Volume, new(GetVolumeIcon(clamped, isMuted), $"{effective}%",
+            LevelFraction: effective / 100.0, IsDimmed: isMuted || clamped == 0));
     }
 
-    public OsdDisplayModel ProcessPlayPause(bool isPaused)
-    {
-        RecordAction(OsdActionKind.PlayPause);
-        var icon = isPaused ? "media-playback-pause-symbolic" : "media-playback-start-symbolic";
-        return new OsdDisplayModel(icon, SuppressWhenChromeVisible: true);
-    }
+    public OsdDisplayModel ProcessPlayPause(bool isPaused) =>
+        Emit(OsdActionKind.PlayPause, new(isPaused ? "media-playback-pause-symbolic" : "media-playback-start-symbolic", SuppressWhenChromeVisible: true));
 
-    public OsdDisplayModel ProcessSpeed(double speed)
-    {
-        RecordAction(OsdActionKind.Speed);
-        return new OsdDisplayModel("speedometer-symbolic", FormatSpeed(speed));
-    }
+    public OsdDisplayModel ProcessSpeed(double speed) =>
+        Emit(OsdActionKind.Speed, new("speedometer-symbolic", $"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×"));
 
-    public OsdDisplayModel ProcessSeekToBeginning()
-    {
-        RecordAction(OsdActionKind.SeekToBeginning);
-        return new OsdDisplayModel("media-skip-backward-symbolic", "0:00", Nudge: OsdNudgeDirection.Left);
-    }
+    public OsdDisplayModel ProcessSeekToBeginning() =>
+        Emit(OsdActionKind.SeekToBeginning, new("media-skip-backward-symbolic", "0:00", Nudge: OsdNudgeDirection.Left));
 
-    public OsdDisplayModel ProcessSubtitles(string trackOrOff)
-    {
-        RecordAction(OsdActionKind.Subtitles);
-        return new OsdDisplayModel("subtitles-symbolic", string.IsNullOrWhiteSpace(trackOrOff) ? "Off" : trackOrOff);
-    }
+    public OsdDisplayModel ProcessSubtitles(string trackOrOff) =>
+        Emit(OsdActionKind.Subtitles, new("subtitles-symbolic", string.IsNullOrWhiteSpace(trackOrOff) ? "Off" : trackOrOff));
 
-    public OsdDisplayModel ProcessQueue(bool isOpen)
-    {
-        RecordAction(OsdActionKind.Queue);
-        return new OsdDisplayModel("view-list-symbolic", isOpen ? "Open" : "Closed", "Queue");
-    }
+    public OsdDisplayModel ProcessQueue(bool isOpen) =>
+        Emit(OsdActionKind.Queue, new("view-list-symbolic", isOpen ? "Open" : "Closed", "Queue"));
 
-    public OsdDisplayModel ProcessVideoInfo(bool isOpen)
-    {
-        RecordAction(OsdActionKind.VideoInfo);
-        return new OsdDisplayModel("info-symbolic", isOpen ? "Open" : "Closed", "Info");
-    }
+    public OsdDisplayModel ProcessVideoInfo(bool isOpen) =>
+        Emit(OsdActionKind.VideoInfo, new("info-symbolic", isOpen ? "Open" : "Closed", "Info"));
 
-    public OsdDisplayModel ProcessStats(bool isOpen)
-    {
-        RecordAction(OsdActionKind.Stats);
-        return new OsdDisplayModel("utilities-system-monitor-symbolic", isOpen ? "On" : "Off", "Stats");
-    }
+    public OsdDisplayModel ProcessStats(bool isOpen) =>
+        Emit(OsdActionKind.Stats, new("utilities-system-monitor-symbolic", isOpen ? "On" : "Off", "Stats"));
 
-    public OsdDisplayModel ProcessFullscreen(bool isFullscreen)
-    {
-        RecordAction(OsdActionKind.Fullscreen);
-        return new OsdDisplayModel(isFullscreen ? "view-fullscreen-symbolic" : "view-restore-symbolic");
-    }
+    public OsdDisplayModel ProcessFullscreen(bool isFullscreen) =>
+        Emit(OsdActionKind.Fullscreen, new(isFullscreen ? "view-fullscreen-symbolic" : "view-restore-symbolic"));
 
-    public OsdDisplayModel ProcessNextVideo()
-    {
-        RecordAction(OsdActionKind.NextVideo);
-        return new OsdDisplayModel("media-skip-forward-symbolic", "Next");
-    }
+    public OsdDisplayModel ProcessNextVideo() =>
+        Emit(OsdActionKind.NextVideo, new("media-skip-forward-symbolic", "Next"));
 
-    public OsdDisplayModel ProcessPreviousVideo()
-    {
-        RecordAction(OsdActionKind.PreviousVideo);
-        return new OsdDisplayModel("media-skip-backward-symbolic", "Previous");
-    }
+    public OsdDisplayModel ProcessPreviousVideo() =>
+        Emit(OsdActionKind.PreviousVideo, new("media-skip-backward-symbolic", "Previous"));
 
-    public OsdDisplayModel ProcessResumed()
-    {
-        RecordAction(OsdActionKind.Resume);
-        return new OsdDisplayModel("media-playback-start-symbolic", "Resumed");
-    }
+    public OsdDisplayModel ProcessResumed() =>
+        Emit(OsdActionKind.Resume, new("media-playback-start-symbolic", "Resumed"));
 
-    public OsdDisplayModel ProcessSkippedSegment(string categoryLabel)
-    {
-        RecordAction(OsdActionKind.SkipSponsor);
-        var label = string.IsNullOrWhiteSpace(categoryLabel) ? "Sponsor" : categoryLabel;
-        return new OsdDisplayModel(
-            "media-seek-forward-symbolic",
-            label,
-            "Skipped",
-            Nudge: OsdNudgeDirection.Right);
-    }
+    public OsdDisplayModel ProcessSkippedSegment(string categoryLabel) =>
+        Emit(OsdActionKind.SkipSponsor, new("media-seek-forward-symbolic",
+            string.IsNullOrWhiteSpace(categoryLabel) ? "Sponsor" : categoryLabel, "Skipped", Nudge: OsdNudgeDirection.Right));
 
     public void Reset()
     {
@@ -187,42 +110,29 @@ public class PlayerOsdState(
         IsActive = false;
     }
 
-    private void RecordAction(OsdActionKind kind)
+    private OsdDisplayModel Emit(OsdActionKind kind, OsdDisplayModel model)
     {
         CurrentActionKind = kind;
         AccumulatedSeekDeltaSeconds = 0;
-        LastKeypressTimestamp = _getTickCount();
+        _lastKeypressTimestamp = _getTickCount();
         IsActive = true;
+        return model;
     }
 
     private static string FormatSeekDelta(int totalSeconds)
     {
-        if (totalSeconds == 0)
-            return "0s";
-
+        if (totalSeconds == 0) return "0s";
         var sign = totalSeconds > 0 ? "+" : "-";
         var abs = Math.Abs(totalSeconds);
-        if (abs < 60)
-            return $"{sign}{abs}s";
-
-        var minutes = abs / 60;
-        var seconds = abs % 60;
-        return seconds == 0 ? $"{sign}{minutes}m" : $"{sign}{minutes}m {seconds}s";
+        return abs < 60 ? $"{sign}{abs}s"
+            : abs % 60 == 0 ? $"{sign}{abs / 60}m" : $"{sign}{abs / 60}m {abs % 60}s";
     }
 
-    private static string FormatSpeed(double speed)
-    {
-        return $"{speed.ToString("0.##", CultureInfo.InvariantCulture)}×";
-    }
-
-    internal static string GetVolumeIcon(double volume, bool isMuted)
-    {
-        if (isMuted || volume <= 0) return "audio-volume-muted-symbolic";
-        return volume switch
+    internal static string GetVolumeIcon(double volume, bool isMuted) =>
+        isMuted || volume <= 0 ? "audio-volume-muted-symbolic" : volume switch
         {
             <= 33 => "audio-volume-low-symbolic",
             <= 66 => "audio-volume-medium-symbolic",
             _ => "audio-volume-high-symbolic"
         };
-    }
 }

@@ -56,59 +56,6 @@ public sealed class PreferencesGiralStoresTests : IDisposable
         Assert.True(prefs.Current.WindowMaximized);
     }
 
-    [Fact]
-    public void ShortcutOverrideStore_MigratesCustomizedLegacyPlayerBindings_OnFirstLoad()
-    {
-        var jsonPath = Path.Combine(_tempDir, "shortcuts.json");
-        var initial = new AppPreferences
-        {
-            Shortcuts = new PlayerShortcutBindings
-            {
-                TogglePause = ["p", "space"],
-                ToggleMute = EquatableArray<string>.Empty
-            }
-        };
-        var prefs = new FakePreferencesService(initial);
-        var store = new PreferencesShortcutOverrideStore(() => prefs, jsonPath);
-
-        var loaded = store.Load();
-
-        Assert.Equal("p|space", loaded[SilverScreenCommands.TogglePause]);
-        Assert.True(loaded.ContainsKey(SilverScreenCommands.ToggleMute));
-        Assert.Null(loaded[SilverScreenCommands.ToggleMute]);
-        Assert.False(loaded.ContainsKey(SilverScreenCommands.ToggleFullscreen));
-    }
-
-    [Fact]
-    public void ShortcutOverrideStore_SavesOverridesToJsonAndSynchronizesAppPreferences()
-    {
-        var jsonPath = Path.Combine(_tempDir, "shortcuts.json");
-        var prefs = new FakePreferencesService(new AppPreferences());
-        var store = new PreferencesShortcutOverrideStore(() => prefs, jsonPath);
-
-        store.Save(new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [SilverScreenCommands.TogglePause] = "p",
-            [SilverScreenCommands.Preferences] = "<Control><Alt>p",
-            [SilverScreenCommands.ToggleStats] = null
-        });
-
-        Assert.True(File.Exists(jsonPath));
-        Assert.Equal(["p"], prefs.Current.Shortcuts.TogglePause);
-        Assert.Empty(prefs.Current.Shortcuts.ToggleStats);
-
-        var reloaded = store.Load();
-        Assert.Equal("p", reloaded[SilverScreenCommands.TogglePause]);
-        Assert.Equal("<Control><Alt>p", reloaded[SilverScreenCommands.Preferences]);
-        Assert.True(reloaded.ContainsKey(SilverScreenCommands.ToggleStats));
-        Assert.Null(reloaded[SilverScreenCommands.ToggleStats]);
-
-        // Clearing overrides restores default legacy player bindings
-        store.Save(new Dictionary<string, string?>(StringComparer.Ordinal));
-        Assert.Equal(new PlayerShortcutBindings().TogglePause, prefs.Current.Shortcuts.TogglePause);
-        Assert.Equal(new PlayerShortcutBindings().ToggleStats, prefs.Current.Shortcuts.ToggleStats);
-    }
-
     private sealed class FakePreferencesService(AppPreferences current) : IPreferencesService
     {
         public AppPreferences Current { get; private set; } = current;

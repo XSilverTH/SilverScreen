@@ -49,13 +49,8 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task PresentAsync_StartsPlaybackWithoutModifyingQueueAndLeasesCookieFile()
+    public async Task PresentAsync_StartsPlaybackWithoutModifyingQueue()
     {
-        const string cookiePath = "/tmp/test-cookies.txt";
-        var cookieDisposed = false;
-        _coordinator.CookieProvider.CookieFileFactory = () =>
-            new CookieFileLease(cookiePath, () => cookieDisposed = true);
-
         var v1 = CreateVideo("dQw4w9WgXcQ", "First");
         var v2 = CreateVideo("abc123_X-yZ", "Second");
 
@@ -65,7 +60,6 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Equal(v2, _vm.CurrentVideo);
         Assert.Equal(1, _vm.CurrentPlaylistIndex);
         Assert.Empty(_queue.Items);
-        Assert.Equal(cookiePath, _vm.CookieFilePath);
         Assert.True(_vm.Queue.HasMultiple);
         Assert.False(_vm.Queue.IsQueuePlayback);
         Assert.Equal(-1, _vm.Queue.CurrentIndex);
@@ -74,8 +68,6 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
 
         _vm.EndSession();
-        Assert.Null(_vm.CookieFilePath);
-        Assert.True(cookieDisposed);
         Assert.Null(_vm.CurrentVideo);
     }
 

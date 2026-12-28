@@ -25,7 +25,7 @@ internal sealed class PlaybackModeRoutingService(
         var resolved = ResolveLibraryCopies(request);
         var backend = preferencesService.GetPreferences().PlaybackBackendKind;
         Logger.Debug("Starting playback for video using {Backend}", backend);
-        return PlaybackBackends.IsEmbedded(backend)
+        return backend == PlaybackBackendKind.Embedded
             ? embeddedPlayer.PresentAsync(resolved)
             : externalMpvPlayback.PlayAsync(resolved);
     }
@@ -60,7 +60,7 @@ internal sealed class PlaybackModeRoutingService(
         var resolved = ResolveLibraryCopies(request);
         var backend = preferencesService.GetPreferences().PlaybackBackendKind;
         Logger.Debug("Starting playback for video with alternate {Backend}", backend);
-        return PlaybackBackends.IsEmbedded(backend)
+        return backend == PlaybackBackendKind.Embedded
             ? externalMpvPlayback.PlayAsync(resolved)
             : embeddedPlayer.PresentAsync(resolved);
     }

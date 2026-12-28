@@ -63,8 +63,12 @@ public sealed class ChannelLiveFeedTests
         return new VideoSummary(id, id, "Creator", TimeSpan.Zero, string.Empty, false) { BroadcastState = state };
     }
 
-    private sealed class LiveService(Func<string?, ChannelTabPage<VideoSummary>> getPage) : IChannelLiveService
+    private sealed class LiveService(Func<string?, ChannelTabPage<VideoSummary>> getPage) : IChannelService
     {
+        public Task<ChannelPage> GetChannelAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
+            string? continuationToken, int count, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<ChannelTabPage<VideoSummary>> GetLivePageAsync(
             string channel, string? continuationToken, CancellationToken cancellationToken)
         {

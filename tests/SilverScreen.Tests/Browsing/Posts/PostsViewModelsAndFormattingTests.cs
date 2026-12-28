@@ -416,8 +416,6 @@ public sealed class PostsViewModelsAndFormattingTests
             attachment,
             isLiked,
             false,
-            true,
-            true,
             textRuns);
     }
 

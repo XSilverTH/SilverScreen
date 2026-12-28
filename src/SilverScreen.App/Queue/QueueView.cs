@@ -1,38 +1,31 @@
 using Giral;
 using Gtk;
-using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
+using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Downloads;
 
 namespace SilverScreen.Queue;
 
-/// <summary>Feature-scoped row callback coordinator shared between <see cref="QueueView" /> and its row templates.</summary>
-public sealed class QueueRowCoordinator
-{
-    public Action<Guid, int>? PlayRequested { get; set; }
-    public Action<Guid, int>? MoveRequested { get; set; }
-    public Action<Guid>? RemoveRequested { get; set; }
-}
-
 [View(Composable = true, Lazy = true)]
 public sealed partial class QueueView(
     QueueViewModel viewModel,
-    QueueRowCoordinator rowCoordinator)
-    : View<Box>, IFeatureScope
+    IPreferencesService? preferences = null,
+    IDownloadService? downloads = null,
+    INotificationService? notifications = null)
+    : View<Box>
 {
     private static readonly ILogger Logger = Log.ForContext<QueueView>();
     private DownloadActionHelper.PresetPopoverHandle? _downloadPopover;
     private bool _isQueuePlaybackActive;
-
     private CollectionModel<QueueItem, Guid>? _queueModel;
-    private Action<int>? _trackJumpRequested;
 
     public Action<int>? TrackJumpRequested
     {
-        set => _trackJumpRequested = value;
+        set => viewModel.TrackJumpRequested = value;
     }
 
     public bool IsQueuePlaybackActive
@@ -45,20 +38,12 @@ public sealed partial class QueueView(
         }
     }
 
-    public static void ConfigureServices(IServiceCollection services)
-    {
-        services.AddScoped<QueueRowCoordinator>();
-    }
-
     public event EventHandler? CloseRequested;
     public event EventHandler<string>? PlayFailed;
 
     protected override void OnInitialized()
     {
-        rowCoordinator.PlayRequested = OnRowPlayRequested;
-        rowCoordinator.MoveRequested = viewModel.Move;
-        rowCoordinator.RemoveRequested = viewModel.Remove;
-
+        viewModel.PlayFailed += OnPlayFailed;
         _queueModel = new CollectionModel<QueueItem, Guid>(Lifetime, static item => item.Id);
         ViewBindings.BindItems(QueueList)
             .ItemsSource(_queueModel)
@@ -77,6 +62,7 @@ public sealed partial class QueueView(
 
         Lifetime.OnRetire(() =>
         {
+            viewModel.PlayFailed -= OnPlayFailed;
             _downloadPopover?.Dispose();
             _downloadPopover = null;
             CloseRequested = null;
@@ -86,62 +72,27 @@ public sealed partial class QueueView(
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
     }
 
-    private void OnCloseButtonClicked()
-    {
-        CloseRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnClearButtonClicked()
-    {
-        viewModel.Clear();
-    }
+    private void OnPlayFailed(string error) => ViewAsync.Post(() => PlayFailed?.Invoke(this, error));
+    private void OnCloseButtonClicked() => CloseRequested?.Invoke(this, EventArgs.Empty);
+    private void OnClearButtonClicked() => viewModel.Clear();
 
     private void OnDownloadAllButtonClicked()
     {
-        if (viewModel.Preferences is null || viewModel.Downloads is null)
+        if (preferences is null || downloads is null)
             return;
 
         DownloadActionHelper.HandleButtonTrigger(
-            QueueDownloadButton,
-            Context,
-            viewModel.GetQueuedVideos,
-            viewModel.Preferences,
-            viewModel.Downloads,
-            viewModel.Notifications,
-            ref _downloadPopover);
+            QueueDownloadButton, Context, viewModel.GetQueuedVideos,
+            preferences, downloads, notifications, ref _downloadPopover);
     }
 
-    private void OnPlayButtonClicked()
-    {
-        PlayAllAndReportAsync().FireAndForget(Logger);
-    }
-
-    private async Task PlayAllAndReportAsync()
-    {
-        var error = await viewModel.PlayAllAsync().ConfigureAwait(false);
-        if (!string.IsNullOrEmpty(error))
-            ViewAsync.Post(() => PlayFailed?.Invoke(this, error));
-    }
+    private void OnPlayButtonClicked() => viewModel.PlayAllAndNotifyAsync().FireAndForget(Logger);
 
     private void OnItemsReordered(int fromIndex, int toIndex)
     {
         var items = viewModel.State.Items;
-        if (fromIndex < 0 || fromIndex >= items.Count || toIndex < 0 || toIndex >= items.Count || fromIndex == toIndex)
-            return;
-
-        viewModel.Move(items[fromIndex].Id, toIndex);
-    }
-
-    private void OnRowPlayRequested(Guid itemId, int index)
-    {
-        if (_trackJumpRequested is not null)
-        {
-            _trackJumpRequested(index);
-            return;
-        }
-
-        viewModel.Move(itemId, 0);
-        PlayAllAndReportAsync().FireAndForget(Logger);
+        if (fromIndex >= 0 && fromIndex < items.Count && toIndex >= 0 && toIndex < items.Count && fromIndex != toIndex)
+            viewModel.Move(items[fromIndex].Id, toIndex);
     }
 
     private void Render(QueuePresentationState state)
@@ -153,27 +104,21 @@ public sealed partial class QueueView(
             long remainingTicks = 0;
             for (var i = state.CurrentPlayingIndex; i < state.Items.Count; i++)
                 remainingTicks += state.Items[i].Video.Duration.Ticks;
-            var remainingDuration = TimeSpan.FromTicks(remainingTicks);
             QueueSummaryLabel.SetText(
-                $"Playing {state.CurrentPlayingIndex + 1} of {state.Items.Count} · {PresentationFormatting.FormatCompactDuration(remainingDuration)} remaining");
+                $"Playing {state.CurrentPlayingIndex + 1} of {state.Items.Count} · {PresentationFormatting.FormatCompactDuration(TimeSpan.FromTicks(remainingTicks))} remaining");
         }
         else
         {
-            QueueSummaryLabel.SetText(FormatSummary(state.Items.Count, state.TotalDuration));
+            var noun = state.Items.Count == 1 ? "video" : "videos";
+            QueueSummaryLabel.SetText(
+                $"{state.Items.Count} {noun} · {PresentationFormatting.FormatCompactDuration(state.TotalDuration)}");
         }
 
         QueueEmptyPage.Visible = !state.IsVisible;
         QueueScrolledWindow.Visible = state.IsVisible;
         QueueFooter.Visible = state.IsVisible && !_isQueuePlaybackActive;
-        QueueDownloadButton.Visible =
-            state.IsVisible && viewModel.Downloads is not null && viewModel.Preferences is not null;
+        QueueDownloadButton.Visible = state.IsVisible && downloads is not null && preferences is not null;
         QueuePlayButton.Sensitive = state.CanPlay;
         QueuePlayStack.VisibleChildName = state.IsLaunching ? "launching" : "idle";
-    }
-
-    private static string FormatSummary(int count, TimeSpan duration)
-    {
-        var noun = count == 1 ? "video" : "videos";
-        return $"{count} {noun} · {PresentationFormatting.FormatCompactDuration(duration)}";
     }
 }

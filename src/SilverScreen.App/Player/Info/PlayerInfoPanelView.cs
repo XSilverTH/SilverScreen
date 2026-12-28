@@ -45,6 +45,7 @@ public sealed partial class PlayerInfoPanelView(
         PlayerInfoBackdrop.SetVisible(false);
         PlayerInfoRevealer.SetVisible(false);
         PlayerInfoRevealer.RevealChild = false;
+        PlayerInfoRevealer.BindAutoHideRevealer(Lifetime);
         PlayerInfoCueButton.SetVisible(false);
         PlayerInfoCueButton.RemoveCssClass("revealed");
         Root.RemoveOverlay(PlayerInfoCueButton);
@@ -137,7 +138,6 @@ public sealed partial class PlayerInfoPanelView(
         {
             _channelPicker?.Dismiss();
             PlayerInfoRevealer.RevealChild = false;
-            if (!PlayerInfoRevealer.ChildRevealed) PlayerInfoRevealer.SetVisible(false);
             PlayerInfoBackdrop.SetVisible(false);
             _cue?.HideImmediate();
             SyncOverlayTarget(false);
@@ -223,12 +223,6 @@ public sealed partial class PlayerInfoPanelView(
         if (!VideoChannel.IsNavigableUrl(channelUrl)) return;
         viewModel.SetInfoPanelOpen(false);
         navigation.NavigateToChannel(channelUrl!, channelName);
-    }
-
-    private void OnRevealerChildRevealed()
-    {
-        if (PlayerInfoRevealer is { ChildRevealed: false, RevealChild: false })
-            PlayerInfoRevealer.SetVisible(false);
     }
 
     private void ShowError(string error)

@@ -5,6 +5,7 @@ using GObject;
 using Gtk;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
+using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
@@ -170,10 +171,7 @@ public sealed partial class EmbeddedPlayerView(
         services.AddScoped<QueueViewModel>(static sp =>
             new QueueViewModel(
                 sp.GetRequiredService<IQueueService>(),
-                new PlayerViewModelPlaybackService(sp.GetRequiredService<PlayerViewModel>()),
-                sp.GetRequiredService<IPreferencesService>(),
-                sp.GetService<IDownloadService>(),
-                sp.GetService<INotificationService>()));
+                new PlayerViewModelPlaybackService(sp.GetRequiredService<PlayerViewModel>())));
     }
 
     protected override void OnInitialized()
@@ -763,53 +761,25 @@ public sealed partial class EmbeddedPlayerView(
         viewModel.SetCommentsOpen(Root.ShowSidebar);
     }
 
-    private Task<CommentsView?> EnsureCommentsLoadedAsync()
+    private Task<CommentsView?> EnsureCommentsLoadedAsync() =>
+        EnsureLazyViewAsync(CommentsSidebarHost.MountedView, () => CommentsSidebarHost.LoadAsync(), ref _commentsLoadTask);
+
+    private Task<PlayerStatsView?> EnsureStatsLoadedAsync() =>
+        EnsureLazyViewAsync(StatsHost.MountedView, () => StatsHost.LoadAsync(), ref _statsLoadTask);
+
+    private Task<PlayerErrorView?> EnsureErrorViewLoadedAsync() =>
+        EnsureLazyViewAsync(ErrorHost.MountedView, () => ErrorHost.LoadAsync(), ref _errorLoadTask);
+
+    private Task<TView?> EnsureLazyViewAsync<TView>(object? mountedView, Func<ValueTask<TView>> loadAsync, ref Task<TView?>? cache)
+        where TView : class
     {
-        if (IsRetired)
-            return Task.FromResult<CommentsView?>(null);
+        if (IsRetired) return Task.FromResult<TView?>(null);
+        if (mountedView is TView mounted) return Task.FromResult<TView?>(mounted);
+        return cache ??= RunAsync();
 
-        if (CommentsSidebarHost.MountedView is CommentsView mounted)
-            return Task.FromResult<CommentsView?>(mounted);
-
-        return _commentsLoadTask ??= LoadCommentsAsync();
-
-        async Task<CommentsView?> LoadCommentsAsync()
+        async Task<TView?> RunAsync()
         {
-            var loaded = await CommentsSidebarHost.LoadAsync();
-            return IsRetired ? null : loaded;
-        }
-    }
-
-    private Task<PlayerStatsView?> EnsureStatsLoadedAsync()
-    {
-        if (IsRetired)
-            return Task.FromResult<PlayerStatsView?>(null);
-
-        if (StatsHost.MountedView is PlayerStatsView mounted)
-            return Task.FromResult<PlayerStatsView?>(mounted);
-
-        return _statsLoadTask ??= LoadStatsAsync();
-
-        async Task<PlayerStatsView?> LoadStatsAsync()
-        {
-            var loaded = await StatsHost.LoadAsync();
-            return IsRetired ? null : loaded;
-        }
-    }
-
-    private Task<PlayerErrorView?> EnsureErrorViewLoadedAsync()
-    {
-        if (IsRetired)
-            return Task.FromResult<PlayerErrorView?>(null);
-
-        if (ErrorHost.MountedView is PlayerErrorView mounted)
-            return Task.FromResult<PlayerErrorView?>(mounted);
-
-        return _errorLoadTask ??= LoadErrorAsync();
-
-        async Task<PlayerErrorView?> LoadErrorAsync()
-        {
-            var loaded = await ErrorHost.LoadAsync();
+            var loaded = await loadAsync();
             return IsRetired ? null : loaded;
         }
     }
@@ -847,30 +817,10 @@ public sealed partial class EmbeddedPlayerView(
         Lifetime.OnRetire(() => queueView.CloseRequested -= onClose);
     }
 
-    private void OpenExternalLink(string url)
-    {
-        try
-        {
-            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-                Launcher.LaunchAsync(uri).FireAndForget(Logger);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to open link");
-        }
-    }
+    private void OpenExternalLink(string url) =>
+        UiHelpers.OpenExternalUrlAsync(Root, url).FireAndForget(Logger);
 
-    private static void DispatchSafe(IUiDispatcher dispatcher, Action action)
-    {
-        try
-        {
-            dispatcher.Post(action);
-        }
-        catch (InvalidOperationException)
-        {
-            // UI dispatcher stopping during shutdown.
-        }
-    }
+    private static void DispatchSafe(IUiDispatcher dispatcher, Action action) => dispatcher.TryDispatch(action);
 
     private sealed class HostWindowAccessor
     {

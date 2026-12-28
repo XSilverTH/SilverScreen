@@ -1,6 +1,5 @@
 using Gtk 4.0;
 using Adw 1;
-using SilverScreen 1.0;
 
 Adw.Bin VideoCardView {
   width-request: 310;
@@ -25,7 +24,229 @@ Adw.Bin VideoCardView {
       "video-card",
     ]
 
-    SilverScreen.VideoCardThumbnailView thumbnail_host {}
-    SilverScreen.VideoCardMetadataView metadata_host {}
+    Gtk.Overlay {
+      height-request: 189;
+      hexpand: true;
+      overflow: hidden;
+
+      styles [
+        "video-thumbnail",
+      ]
+
+      child: Gtk.Stack thumbnail_stack {
+        transition-type: crossfade;
+        transition-duration: 150;
+
+        Gtk.StackPage {
+          name: "loading";
+
+          child: Adw.Bin {
+            styles [
+              "media-skeleton",
+              "media-skeleton-thumb",
+            ]
+          };
+        }
+
+        Gtk.StackPage {
+          name: "picture";
+
+          child: Gtk.Picture thumbnail_picture {
+            content-fit: cover;
+            height-request: 189;
+            hexpand: true;
+            vexpand: true;
+          };
+        }
+
+        Gtk.StackPage {
+          name: "fallback";
+
+          child: Gtk.Image placeholder {
+            icon-name: "media-playback-start-symbolic";
+            pixel-size: 44;
+            halign: center;
+            valign: center;
+            accessible-role: presentation;
+
+            styles [
+              "media-fallback-icon",
+            ]
+          };
+        }
+      };
+
+      [overlay]
+      Gtk.Box downloaded_pill {
+        orientation: horizontal;
+        spacing: 4;
+        halign: start;
+        valign: end;
+        margin-start: 10;
+        margin-bottom: 9;
+        visible: false;
+        tooltip-text: "Downloaded — plays offline";
+
+        styles [
+          "caption",
+          "downloaded-pill",
+        ]
+
+        Gtk.Image {
+          icon-name: "folder-download-symbolic";
+          pixel-size: 12;
+          accessible-role: presentation;
+        }
+
+        Gtk.Label {
+          label: "Offline";
+        }
+      }
+
+      [overlay]
+      Gtk.Label duration {
+        halign: end;
+        valign: end;
+        margin-end: 10;
+        margin-bottom: 9;
+        visible: false;
+
+        styles [
+          "caption",
+          "duration-pill",
+        ]
+      }
+
+      [overlay]
+      Gtk.ProgressBar watched_progress {
+        halign: fill;
+        valign: end;
+        visible: false;
+        show-text: false;
+
+        styles [
+          "watched-progress-bar",
+        ]
+      }
+    }
+
+    Gtk.Overlay {
+      margin-start: 12;
+      margin-end: 12;
+      margin-top: 9;
+      margin-bottom: 10;
+
+      styles [
+        "video-metadata",
+      ]
+
+      child: Gtk.Box text {
+        orientation: vertical;
+        spacing: 2;
+        hexpand: true;
+
+        Gtk.Label title {
+          xalign: 0;
+          wrap: true;
+          max-width-chars: 30;
+          height-request: 38;
+
+          styles [
+            "video-title",
+          ]
+        }
+
+        Gtk.Box footer {
+          orientation: horizontal;
+          spacing: 8;
+          hexpand: true;
+
+          Gtk.Box channel_trigger {
+            orientation: horizontal;
+            spacing: 4;
+            hexpand: true;
+            halign: start;
+            focusable: true;
+
+            styles [
+              "channel-picker-trigger",
+            ]
+
+            Gtk.Label channel {
+              xalign: 0;
+              wrap: false;
+              ellipsize: end;
+
+              styles [
+                "dim-label",
+                "channel-link",
+              ]
+            }
+
+            Gtk.Image channel_chevron {
+              icon-name: "pan-down-symbolic";
+              pixel-size: 12;
+              valign: center;
+              visible: false;
+              accessible-role: presentation;
+
+              styles [
+                "dim-label",
+                "channel-chevron",
+              ]
+            }
+          }
+
+          Gtk.Box stats {
+            orientation: horizontal;
+            spacing: 4;
+            halign: end;
+            visible: false;
+
+            Gtk.Label view_count {
+              xalign: 1;
+              wrap: false;
+              visible: false;
+
+              styles [
+                "dim-label",
+              ]
+            }
+
+            Gtk.Label stats_separator {
+              label: "·";
+              wrap: false;
+              visible: false;
+              accessible-role: presentation;
+
+              styles [
+                "dim-label",
+              ]
+            }
+
+            Gtk.Label upload_date {
+              xalign: 1;
+              wrap: false;
+              visible: false;
+
+              styles [
+                "dim-label",
+              ]
+            }
+          }
+        }
+      };
+
+      [overlay]
+      Gtk.MenuButton menu {
+        icon-name: "view-more-symbolic";
+        halign: end;
+        valign: start;
+
+        styles [
+          "flat",
+        ]
+      }
+    }
   }
 }

@@ -30,11 +30,7 @@ public sealed class PreferencesTests : IDisposable
     {
         var prefs = new AppPreferences
         {
-            SponsorBlockCategories = ["sponsor", "intro"],
-            Shortcuts = new PlayerShortcutBindings
-            {
-                TogglePause = ["space", "p"]
-            }
+            SponsorBlockCategories = ["sponsor", "intro"]
         };
 
         var json = JsonSerializer.Serialize(prefs, PreferencesJsonContext.Default.AppPreferences);
@@ -42,7 +38,6 @@ public sealed class PreferencesTests : IDisposable
 
         Assert.NotNull(deserialized);
         Assert.Equal(["sponsor", "intro"], deserialized.SponsorBlockCategories);
-        Assert.Equal(["space", "p"], deserialized.Shortcuts.TogglePause);
     }
 
     [Fact]
@@ -66,12 +61,6 @@ public sealed class PreferencesTests : IDisposable
             ResumePlaybackAutomatically = true,
             ResumePlaybackOnDemand = false,
             ShortcutOsdEnabled = false,
-            Shortcuts = new PlayerShortcutBindings
-            {
-                TogglePause = ["Pause"],
-                SeekBackward = ["A"]
-            },
-
             SponsorBlockCategories = [SponsorBlockCategories.Sponsor, SponsorBlockCategories.Outro]
         };
 
@@ -94,8 +83,6 @@ public sealed class PreferencesTests : IDisposable
         Assert.False(loaded.AutoAdvanceNextVideo);
         Assert.True(loaded.DiscordRichPresenceEnabled);
         Assert.True(loaded.SponsorBlockAutoSkipEnabled);
-        Assert.Equal(["Pause"], loaded.Shortcuts.TogglePause);
-        Assert.Equal(["A"], loaded.Shortcuts.SeekBackward);
         Assert.False(loaded.SponsorBlockSegmentDisplayEnabled);
         Assert.True(loaded.ResumePlaybackAutomatically);
         Assert.False(loaded.ResumePlaybackOnDemand);
@@ -162,37 +149,6 @@ public sealed class PreferencesTests : IDisposable
     }
 
     [Fact]
-    public void LoadPreferences_MissingShortcuts_UsesCurrentDefaults()
-    {
-        File.WriteAllText(_tempFilePath, "{}");
-
-        var service = new FilePreferencesService(_tempFilePath);
-
-        Assert.Equal(["space", "k"], service.GetPreferences().Shortcuts.TogglePause);
-        Assert.Equal(["i", "I"], service.GetPreferences().Shortcuts.ToggleStats);
-        Assert.Equal(["Return", "KP_Enter"], service.GetPreferences().Shortcuts.ResumeOrSkip);
-    }
-
-    [Fact]
-    public void GetPreferences_ReturnsImmutableShortcutBindings_PreservingServiceState()
-    {
-        var service = new FilePreferencesService(_tempFilePath);
-        service.SavePreferences(new AppPreferences
-        {
-            Shortcuts = new PlayerShortcutBindings { TogglePause = ["Pause"] }
-        });
-
-        var loaded = service.GetPreferences();
-        var modified = loaded with
-        {
-            Shortcuts = loaded.Shortcuts with { TogglePause = ["Changed"] }
-        };
-
-        Assert.Equal(["Changed"], modified.Shortcuts.TogglePause);
-        Assert.Equal(["Pause"], service.GetPreferences().Shortcuts.TogglePause);
-    }
-
-    [Fact]
     public void SavePreferences_ThrowsAndKeepsCurrentPreferences_WhenAtomicReplacementFails()
     {
         Directory.CreateDirectory(_tempFilePath);
@@ -244,27 +200,22 @@ public sealed class PreferencesTests : IDisposable
         var service = new FilePreferencesService(_tempFilePath);
         var original = new AppPreferences
         {
-            ThemeMode = ThemeMode.Light,
-            Shortcuts = new PlayerShortcutBindings { TogglePause = ["space"] }
+            ThemeMode = ThemeMode.Light
         };
 
         service.SavePreferences(original);
 
         // Mutate original instance after saving
         original.ThemeMode = ThemeMode.Dark;
-        original.Shortcuts.TogglePause = ["mutated"];
 
         var current = service.GetPreferences();
         Assert.Equal(ThemeMode.Light, current.ThemeMode);
-        Assert.Equal(["space"], current.Shortcuts.TogglePause);
 
         // Mutate retrieved instance
         current.ThemeMode = ThemeMode.Dark;
-        current.Shortcuts.TogglePause = ["mutated_again"];
 
         var currentAgain = service.GetPreferences();
         Assert.Equal(ThemeMode.Light, currentAgain.ThemeMode);
-        Assert.Equal(["space"], currentAgain.Shortcuts.TogglePause);
     }
 
     [Theory]
@@ -349,7 +300,6 @@ public sealed class PreferencesTests : IDisposable
         var loaded = service.GetPreferences();
 
         Assert.Equal(AppPreferences.DefaultMpvExecutablePath, loaded.MpvExecutablePath);
-        Assert.Equal(["space", "k"], loaded.Shortcuts.TogglePause);
         Assert.Equal(ThemeMode.Dark, loaded.ThemeMode);
         Assert.Equal(PlaybackBackendKind.ExternalMpv, loaded.PlaybackBackendKind);
         Assert.False(loaded.OpenInFullscreen);

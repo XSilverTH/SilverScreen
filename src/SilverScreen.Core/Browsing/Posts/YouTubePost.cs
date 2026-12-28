@@ -62,17 +62,6 @@ public sealed record PollPostAttachment(
     string? TotalVotesText,
     EquatableArray<YouTubePollChoice> Choices) : YouTubePostAttachment
 {
-    public bool CanVote
-    {
-        get
-        {
-            foreach (var choice in Choices.AsSpan())
-                if (choice.CanSelect || choice.CanDeselect)
-                    return true;
-            return false;
-        }
-    }
-
     public YouTubePollChoice? SelectedChoice
     {
         get
@@ -120,17 +109,6 @@ public sealed record QuizPostAttachment(
     string? TotalVotesText,
     EquatableArray<YouTubeQuizChoice> Choices) : YouTubePostAttachment
 {
-    public bool CanVote
-    {
-        get
-        {
-            foreach (var choice in Choices.AsSpan())
-                if (choice.CanSelect)
-                    return true;
-            return false;
-        }
-    }
-
     public YouTubeQuizChoice? SelectedChoice
     {
         get
@@ -234,8 +212,6 @@ public sealed record YouTubePost(
     YouTubePostAttachment? Attachment,
     bool IsLiked = false,
     bool IsDisliked = false,
-    bool CanLike = false,
-    bool CanDislike = false,
     EquatableArray<YouTubePostTextRun> TextRuns = default)
 {
     public bool HasNavigableAuthor => VideoChannel.IsNavigableUrl(AuthorUrl);

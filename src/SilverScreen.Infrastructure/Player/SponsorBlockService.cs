@@ -86,7 +86,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         if (_cache.TryGetValue(cacheKey, out var cached))
             return cached;
 
-        var hashPrefix = PersistentCacheFile.ComputeSha256Hex(videoId, lowerCase: true)[..4];
+        var hashPrefix = AtomicJsonFile.ComputeSha256Hex(videoId, lowerCase: true)[..4];
         var query = "actionType=skip&" +
                     string.Join('&',
                         selectedCategories.Select(static category => $"category={Uri.EscapeDataString(category)}"));

@@ -45,7 +45,7 @@ Adw.OverlaySplitView ChannelView {
       Gtk.StackPage {
         name: "playlists";
 
-        child: SilverScreen.ChannelPlaylistsView channel_playlists_host {
+        child: Adw.Bin channel_playlists_slot {
           hexpand: true;
           vexpand: true;
         };
@@ -72,7 +72,7 @@ Adw.OverlaySplitView ChannelView {
       Gtk.StackPage {
         name: "channels";
 
-        child: SilverScreen.ChannelFeaturedChannelsView channel_featured_channels_host {
+        child: Adw.Bin channel_featured_channels_slot {
           hexpand: true;
           vexpand: true;
         };

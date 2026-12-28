@@ -97,8 +97,5 @@ public sealed class YoutubeApiRatingService(
         }
     }
 
-    private bool HasAuthenticatedSession()
-    {
-        return PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null;
-    }
+    private bool HasAuthenticatedSession() => SessionGate.TryGetActiveManualCookies(_sessionService, out _);
 }

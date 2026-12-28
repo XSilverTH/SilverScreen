@@ -5,13 +5,9 @@ using Serilog;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Browsing.Posts;
 using SilverScreen.Core.Browsing;
-using SilverScreen.Core.Browsing.Posts;
+using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
-using SilverScreen.Core.Player;
-using SilverScreen.Core.Player.Comments;
-using SilverScreen.Core.Preferences;
 using SilverScreen.Player.Comments;
-using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -26,11 +22,14 @@ public sealed partial class ChannelView(
     ChannelViewModel viewModel,
     ChannelPostsViewModel postsViewModel,
     CommentsViewModel commentsViewModel,
+    IChannelService channelService,
     IShellRefreshCoordinator refreshCoordinator)
     : View<OverlaySplitView>, IFeatureScope, INavigationParticipant
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelView>();
+    private ChannelSectionGrid<FeaturedChannel>? _featuredChannelsGrid;
     private bool _loaded;
+    private ChannelSectionGrid<ChannelPlaylist>? _playlistsGrid;
     private bool _syncingSidebar;
 
     private bool IsLoading => viewModel.State.ActiveSection switch
@@ -44,27 +43,8 @@ public sealed partial class ChannelView(
     {
         services.AddScoped<ChannelViewModel>();
         services.AddScoped<IVideoListSource>(static sp => sp.GetRequiredService<ChannelViewModel>());
-        services.AddScoped<ChannelPostsViewModel>();
-        services.AddScoped<IPostInteractionHandler>(static sp => sp.GetRequiredService<ChannelPostsViewModel>());
-        services.AddScoped<IYouTubeCommentService>(static sp =>
-            sp.GetRequiredService<IPostService>().CreatePostCommentService());
-        services.AddScoped<CommentsViewModel>(static sp => new CommentsViewModel(
-            sp.GetRequiredService<IYouTubeCommentService>(),
-            sp.GetService<IPreferencesService>(),
-            sp.GetService<INotificationService>()));
-        services.AddScoped<PlayerLinkRouter>(static sp =>
-        {
-            var postsVm = sp.GetRequiredService<ChannelPostsViewModel>();
-            var nav = sp.GetRequiredService<INavigationService>();
-            var playback = sp.GetRequiredService<IPlaybackModeRoutingService>();
-            return new PlayerLinkRouter(
-                static _ => { },
-                video => playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger),
-                (url, name) => nav.NavigateToChannel(url, name),
-                tag => nav.NavigateToSearch("#" + tag),
-                postsVm.OpenExternalLink,
-                postId => nav.NavigateToPost(postId));
-        });
+        PostCommentsFeature.RegisterPostCommentsAndLinks<ChannelPostsViewModel>(
+            services, static vm => vm.OpenExternalLink);
     }
 
     public object SaveState()
@@ -103,6 +83,34 @@ public sealed partial class ChannelView(
     {
         postsViewModel.OpenExternalLinkRequested = OpenExternalLink;
         Lifetime.OnRetire(() => postsViewModel.OpenExternalLinkRequested = null);
+
+        _playlistsGrid = new ChannelSectionGrid<ChannelPlaylist>(
+            ViewAsync,
+            new ChannelSectionGrid<ChannelPlaylist>.Copy(
+                "No playlists", "This channel has no playlists to show.",
+                "Could not load playlists", "Loading more playlists…", "view-list-symbolic"),
+            channelService.GetPlaylistsPageAsync,
+            static playlist => playlist.Id,
+            (grid, model) => ViewBindings.BindItems(grid)
+                .ItemsSource(model).Selection(ItemSelectionMode.None).PreserveScroll()
+                .Template<ChannelPlaylistCardView>().Connect(),
+            6);
+        ChannelPlaylistsSlot.Child = _playlistsGrid.Widget;
+        Lifetime.OnRetire(_playlistsGrid.Dispose);
+
+        _featuredChannelsGrid = new ChannelSectionGrid<FeaturedChannel>(
+            ViewAsync,
+            new ChannelSectionGrid<FeaturedChannel>.Copy(
+                "No featured channels", "This creator has not featured any channels.",
+                "Could not load featured channels", "Loading more channels…", "system-users-symbolic"),
+            channelService.GetFeaturedChannelsPageAsync,
+            static channel => channel.Url,
+            (grid, model) => ViewBindings.BindItems(grid)
+                .ItemsSource(model).Selection(ItemSelectionMode.None).PreserveScroll()
+                .Template<ChannelFeaturedCardView>().Connect(),
+            4);
+        ChannelFeaturedChannelsSlot.Child = _featuredChannelsGrid.Widget;
+        Lifetime.OnRetire(_featuredChannelsGrid.Dispose);
 
         var header = ChannelHeaderHost.MountedView as ChannelHeaderView;
         if (ChannelVideoListHost.MountedView is VideoListView videoList)
@@ -180,10 +188,8 @@ public sealed partial class ChannelView(
         }
     }
 
-    private void OnViewModelStateChanged(object? sender, ChannelViewState state)
-    {
+    private void OnViewModelStateChanged(object? sender, ChannelViewState state) =>
         ViewAsync.Post(() => ShowSection(viewModel.State));
-    }
 
     private void ShowSection(ChannelViewState state)
     {
@@ -199,20 +205,17 @@ public sealed partial class ChannelView(
         }
 
         postsViewModel.CloseComments();
-        // The profile may replace its URL with a canonical one after this tab starts loading.
         GetSectionView(state.ActiveSection)?.SetChannel(args.Url, state.Name);
     }
 
-    private IChannelSectionView? GetSectionView(ChannelSection section)
-    {
-        return section switch
+    private IChannelSectionView? GetSectionView(ChannelSection section) =>
+        section switch
         {
-            ChannelSection.Playlists => ChannelPlaylistsHost.MountedView as IChannelSectionView,
+            ChannelSection.Playlists => _playlistsGrid,
             ChannelSection.Live => ChannelLiveHost.MountedView as IChannelSectionView,
-            ChannelSection.Channels => ChannelFeaturedChannelsHost.MountedView as IChannelSectionView,
+            ChannelSection.Channels => _featuredChannelsGrid,
             _ => null
         };
-    }
 
     private void AttachSection(ChannelSection section, ChannelHeaderView? header)
     {
@@ -228,10 +231,8 @@ public sealed partial class ChannelView(
     {
         ViewAsync.Post(() =>
         {
-            if (IsRetired)
-                return;
-
-            SyncCommentsSidebar(state.ActiveCommentsPostId);
+            if (!IsRetired)
+                SyncCommentsSidebar(state.ActiveCommentsPostId);
         });
     }
 
@@ -271,10 +272,7 @@ public sealed partial class ChannelView(
             postsViewModel.CloseComments();
     }
 
-    private void OnCommentsCloseRequested(object? sender, EventArgs e)
-    {
-        postsViewModel.CloseComments();
-    }
+    private void OnCommentsCloseRequested(object? sender, EventArgs e) => postsViewModel.CloseComments();
 
     private void OpenExternalLink(string url)
     {
@@ -302,10 +300,7 @@ public sealed partial class ChannelView(
         }
     }
 
-    private void OnLoadingChanged(object? sender, bool _)
-    {
-        refreshCoordinator.NotifyLoadingChanged();
-    }
+    private void OnLoadingChanged(object? sender, bool _) => refreshCoordinator.NotifyLoadingChanged();
 
     private sealed record ChannelPageState(
         ChannelNavigationState ViewModel,

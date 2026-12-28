@@ -93,45 +93,11 @@ public sealed class ChannelPostsViewModel
         StateChanged = null;
     }
 
-    public Task ToggleLikeAsync(string postId)
-    {
-        return ExecuteMutationAsync(
-            postId, _mutatingVotePostIds, "Sign in to like posts.",
-            static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
-            (id, original) => _postService.SetLikeAsync(id, !original.IsLiked));
-    }
-
-    public Task ToggleDislikeAsync(string postId)
-    {
-        return ExecuteMutationAsync(
-            postId, _mutatingVotePostIds, "Sign in to dislike posts.",
-            static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
-            (id, original) => _postService.SetDislikeAsync(id, !original.IsDisliked));
-    }
-
-    public Task VotePollAsync(string postId, int choiceIndex)
-    {
-        return ExecuteMutationAsync(
-            postId, _mutatingPollPostIds, "Sign in to vote in polls.",
-            p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
-            (id, _) => _postService.VotePollAsync(id, choiceIndex));
-    }
-
-    public Task UnvotePollAsync(string postId)
-    {
-        return ExecuteMutationAsync(
-            postId, _mutatingPollPostIds, "Sign in to vote in polls.",
-            static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
-            (id, _) => _postService.UnvotePollAsync(id));
-    }
-
-    public Task AnswerQuizAsync(string postId, int choiceIndex)
-    {
-        return ExecuteMutationAsync(
-            postId, _mutatingPollPostIds, "Sign in to answer quizzes.",
-            p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
-            (id, _) => _postService.AnswerQuizAsync(id, choiceIndex));
-    }
+    public Task ToggleLikeAsync(string postId) => PostMutationsHelper.RunLikeAsync(_postService, ExecuteMutationAsync, postId);
+    public Task ToggleDislikeAsync(string postId) => PostMutationsHelper.RunDislikeAsync(_postService, ExecuteMutationAsync, postId);
+    public Task VotePollAsync(string postId, int choiceIndex) => PostMutationsHelper.RunVotePollAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
+    public Task UnvotePollAsync(string postId) => PostMutationsHelper.RunUnvotePollAsync(_postService, ExecuteMutationAsync, postId);
+    public Task AnswerQuizAsync(string postId, int choiceIndex) => PostMutationsHelper.RunAnswerQuizAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
 
     public void OpenComments(YouTubePost post)
     {
@@ -347,11 +313,12 @@ public sealed class ChannelPostsViewModel
 
     private async Task ExecuteMutationAsync(
         string postId,
-        HashSet<string> busySet,
+        bool isPoll,
         string signedOutToast,
         Func<YouTubePost, YouTubePost> applyOptimistic,
         Func<string, YouTubePost, Task<YouTubePostActionResult>> execute)
     {
+        var busySet = isPoll ? _mutatingPollPostIds : _mutatingVotePostIds;
         if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
         {
             _notifications?.ShowToast(signedOutToast);

@@ -255,30 +255,9 @@ public sealed class ChannelPickerPopover(
                 row.SubtitleLines = 1;
             }
 
-            var avatarStack = Stack.New();
-            avatarStack.WidthRequest = AvatarPixelSize;
-            avatarStack.HeightRequest = AvatarPixelSize;
+            var (avatarStack, avatar) = MediaStackFactory.CreateAvatar(AvatarPixelSize, 18);
             avatarStack.Valign = Align.Center;
-            avatarStack.Overflow = Overflow.Hidden;
-            avatarStack.TransitionType = StackTransitionType.Crossfade;
-            avatarStack.TransitionDuration = 150;
-            avatarStack.AddCssClass("media-avatar-stack");
-
-            var loadingBin = Bin.New();
-            loadingBin.AddCssClass("media-skeleton");
-            loadingBin.AddCssClass("media-skeleton-circle");
-            avatarStack.AddNamed(loadingBin, MediaStackState.Loading);
-
-            var avatar = Avatar.New(AvatarPixelSize, null, false);
             avatar.Valign = Align.Center;
-            avatarStack.AddNamed(avatar, MediaStackState.Picture);
-
-            var fallbackIcon = Image.NewFromIconName("avatar-default-symbolic");
-            fallbackIcon.PixelSize = 18;
-            fallbackIcon.Halign = Align.Center;
-            fallbackIcon.Valign = Align.Center;
-            fallbackIcon.AddCssClass("media-fallback-icon");
-            avatarStack.AddNamed(fallbackIcon, MediaStackState.Fallback);
 
             var hasAvatarUrl = thumbnails is not null && !string.IsNullOrWhiteSpace(channel.AvatarUrl);
             MediaStackState.Reset(avatarStack, hasAvatarUrl);

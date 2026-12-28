@@ -31,7 +31,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     private string _activeQuality = "Best";
     private IReadOnlyList<MpvChapter> _apiChapters = [];
-    private CookieFileLease? _cookieFile;
     private ResolvedMedia? _currentResolvedMedia;
     private bool _disposed;
     private PlayerEngagementState _engagement;
@@ -90,7 +89,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     public IMpvEngine Engine => _engine;
     private PlaybackRequest? Request { get; set; }
-    public string? CookieFilePath => _cookieFile?.Path;
 
     public MpvState PlaybackState
     {
@@ -816,7 +814,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         CurrentVideo = first;
         _activeQuality = _dependencies.Preferences.GetPreferences().Quality.ToPersistedString();
         _playbackId = _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
-        _cookieFile = _dependencies.PlaybackCoordinator.AcquireCookieFileLease();
 
         RefreshQueueState();
         LoadSidecarsForVideo(first);
@@ -1296,8 +1293,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             _playbackId = 0;
         }
 
-        _cookieFile?.Dispose();
-        _cookieFile = null;
         _desktopMedia?.ClearPlayback();
     }
 

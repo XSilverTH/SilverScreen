@@ -3,7 +3,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
-using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Preferences;
@@ -47,36 +46,28 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         _preferencesService.PreferencesChanged += OnExternalPreferencesChanged;
     }
 
-    // --- General: Appearance ---
-
     public ThemeMode Theme
     {
         get => _preferences.ThemeMode;
         set => SetPref(_preferences.ThemeMode, value, p => p with { ThemeMode = value });
     }
 
-    // --- General: Region & Privacy ---
-
     public string YouTubeLanguage
     {
         get => _youTubeLanguageDraft;
-        set => SetDraft(ref _youTubeLanguageDraft, value);
+        set => SetProperty(ref _youTubeLanguageDraft, value ?? string.Empty, StringComparer.Ordinal);
     }
 
     public bool YouTubePlaybackTelemetryEnabled
     {
         get => _preferences.YouTubePlaybackTelemetryEnabled;
-        set => SetPref(_preferences.YouTubePlaybackTelemetryEnabled, value,
-            p => p with { YouTubePlaybackTelemetryEnabled = value });
+        set => SetPref(_preferences.YouTubePlaybackTelemetryEnabled, value, p => p with { YouTubePlaybackTelemetryEnabled = value });
     }
-
-    // --- General: Integrations ---
 
     public bool DiscordRichPresenceEnabled
     {
         get => _preferences.DiscordRichPresenceEnabled;
-        set => SetPref(_preferences.DiscordRichPresenceEnabled, value,
-            p => p with { DiscordRichPresenceEnabled = value });
+        set => SetPref(_preferences.DiscordRichPresenceEnabled, value, p => p with { DiscordRichPresenceEnabled = value });
     }
 
     public bool RydEnabled
@@ -84,8 +75,6 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         get => _preferences.RydEnabled;
         set => SetPref(_preferences.RydEnabled, value, p => p with { RydEnabled = value });
     }
-
-    // --- SponsorBlock ---
 
     public bool SponsorBlockAutoSkipEnabled
     {
@@ -105,6 +94,8 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
 
     public bool IsSponsorBlockActive => SponsorBlockAutoSkipEnabled || SponsorBlockSegmentDisplayEnabled;
 
+    public EquatableArray<string> SponsorBlockCategories => _preferences.SponsorBlockCategories;
+
     public string SponsorBlockSummary
     {
         get
@@ -114,7 +105,6 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
 
             var count = _preferences.SponsorBlockCategories.Length;
             var categoryText = count == 1 ? "1 category" : $"{count} categories";
-
             return (SponsorBlockAutoSkipEnabled, SponsorBlockSegmentDisplayEnabled) switch
             {
                 (true, true) => $"Auto-skip and timeline markers · {categoryText}",
@@ -125,55 +115,25 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool SponsorBlockSponsor
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Sponsor);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Sponsor, value);
-    }
+    public bool HasSponsorBlockCategory(string category) =>
+        _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
 
-    public bool SponsorBlockSelfPromotion
+    public void SetSponsorBlockCategory(string category, bool enabled)
     {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.SelfPromotion);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.SelfPromotion, value);
-    }
+        if (HasSponsorBlockCategory(category) == enabled)
+            return;
 
-    public bool SponsorBlockInteractionReminder
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.InteractionReminder);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.InteractionReminder, value);
-    }
+        var list = new List<string>(_preferences.SponsorBlockCategories);
+        if (enabled)
+            list.Add(category);
+        else
+            list.RemoveAll(c => string.Equals(c, category, StringComparison.Ordinal));
 
-    public bool SponsorBlockIntro
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Intro);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Intro, value);
+        UpdateAndSave(
+            p => p with { SponsorBlockCategories = [.. list] },
+            nameof(SponsorBlockCategories),
+            nameof(SponsorBlockSummary));
     }
-
-    public bool SponsorBlockOutro
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Outro);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Outro, value);
-    }
-
-    public bool SponsorBlockPreview
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Preview);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Preview, value);
-    }
-
-    public bool SponsorBlockHook
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Hook);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Hook, value);
-    }
-
-    public bool SponsorBlockFiller
-    {
-        get => HasSponsorBlockCategory(SponsorBlockCategories.Filler);
-        set => SetSponsorBlockCategory(SponsorBlockCategories.Filler, value);
-    }
-
-    // --- Playback ---
 
     public PlaybackBackendKind PlaybackBackend
     {
@@ -205,18 +165,17 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
             { ResumePlaybackOnDemand: true } => ResumePlaybackMode.Ask,
             _ => ResumePlaybackMode.Off
         };
-        set => SetPref(ResumeMode, value,
-            p => p with
-            {
-                ResumePlaybackAutomatically = value == ResumePlaybackMode.Automatic,
-                ResumePlaybackOnDemand = value == ResumePlaybackMode.Ask
-            });
+        set => SetPref(ResumeMode, value, p => p with
+        {
+            ResumePlaybackAutomatically = value == ResumePlaybackMode.Automatic,
+            ResumePlaybackOnDemand = value == ResumePlaybackMode.Ask
+        });
     }
 
     public string MpvExecutablePath
     {
         get => _mpvExecutablePathDraft;
-        set => SetDraft(ref _mpvExecutablePathDraft, value);
+        set => SetProperty(ref _mpvExecutablePathDraft, value ?? string.Empty, StringComparer.Ordinal);
     }
 
     public VideoQuality VideoQuality
@@ -234,7 +193,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     public string PreferredSubtitleLanguage
     {
         get => _preferredSubtitleLanguageDraft;
-        set => SetDraft(ref _preferredSubtitleLanguageDraft, value);
+        set => SetProperty(ref _preferredSubtitleLanguageDraft, value ?? string.Empty, StringComparer.Ordinal);
     }
 
     public bool ExperimentalFastStartupEnabled
@@ -244,48 +203,37 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
             p => p with { DisableExperimentalFastStartup = !value });
     }
 
-    // --- Downloads ---
-
     public string LibraryDirectory
     {
         get => _preferences.LibraryDirectory;
         set
         {
-            var next = string.IsNullOrWhiteSpace(value)
-                ? AppPreferences.GetDefaultLibraryDirectory()
-                : value.Trim();
-            SetPref(_preferences.LibraryDirectory, next,
-                p => p with { LibraryDirectory = next },
+            var next = string.IsNullOrWhiteSpace(value) ? AppPreferences.GetDefaultLibraryDirectory() : value.Trim();
+            SetPref(_preferences.LibraryDirectory, next, p => p with { LibraryDirectory = next },
                 nameof(LibraryDirectory), nameof(CanResetLibraryDirectory));
         }
     }
 
     public bool CanResetLibraryDirectory =>
-        !string.Equals(_preferences.LibraryDirectory, AppPreferences.GetDefaultLibraryDirectory(),
-            StringComparison.Ordinal);
+        !string.Equals(_preferences.LibraryDirectory, AppPreferences.GetDefaultLibraryDirectory(), StringComparison.Ordinal);
 
     public int MaxConcurrentDownloads
     {
         get => _preferences.MaxConcurrentDownloads;
         set
         {
-            var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads,
-                AppPreferences.MaxConcurrentDownloadsLimit);
-            SetPref(_preferences.MaxConcurrentDownloads, clamped,
-                p => p with { MaxConcurrentDownloads = clamped });
+            var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads, AppPreferences.MaxConcurrentDownloadsLimit);
+            SetPref(_preferences.MaxConcurrentDownloads, clamped, p => p with { MaxConcurrentDownloads = clamped });
         }
     }
 
     public bool ShowCustomDownloadOption
     {
         get => _preferences.ShowCustomDownloadOption;
-        set => SetPref(_preferences.ShowCustomDownloadOption, value,
-            p => p with { ShowCustomDownloadOption = value });
+        set => SetPref(_preferences.ShowCustomDownloadOption, value, p => p with { ShowCustomDownloadOption = value });
     }
 
     public EquatableArray<DownloadPreset> DownloadPresets => _preferences.DownloadPresets;
-
-    // --- Shortcuts ---
 
     public bool ShortcutOsdEnabled
     {
@@ -295,47 +243,34 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
+        if (_disposed) return;
         _disposed = true;
         _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
     }
 
     public event EventHandler<string>? PersistenceError;
 
-    // --- Text field commit methods (called on debounce / apply / browse / close) ---
+    public void CommitYouTubeLanguage() =>
+        CommitDraft(_youTubeLanguageDraft, _preferences.YouTubeLanguage,
+            static (p, v) => p with { YouTubeLanguage = v }, nameof(YouTubeLanguage));
 
-    public void CommitYouTubeLanguage()
-    {
-        var trimmed = _youTubeLanguageDraft.Trim();
-        if (string.Equals(_preferences.YouTubeLanguage, trimmed, StringComparison.Ordinal))
-            return;
-        UpdateAndSave(p => p with { YouTubeLanguage = trimmed }, nameof(YouTubeLanguage));
-    }
-
-    public void CommitPreferredSubtitleLanguage()
-    {
-        var trimmed = _preferredSubtitleLanguageDraft.Trim();
-        if (string.Equals(_preferences.PreferredSubtitleLanguage, trimmed, StringComparison.Ordinal))
-            return;
-        UpdateAndSave(p => p with { PreferredSubtitleLanguage = trimmed }, nameof(PreferredSubtitleLanguage));
-    }
+    public void CommitPreferredSubtitleLanguage() =>
+        CommitDraft(_preferredSubtitleLanguageDraft, _preferences.PreferredSubtitleLanguage,
+            static (p, v) => p with { PreferredSubtitleLanguage = v }, nameof(PreferredSubtitleLanguage));
 
     public void CommitMpvExecutablePath(bool normalizeEmptyToDefault = false)
     {
         var trimmed = _mpvExecutablePathDraft.Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
-            if (!normalizeEmptyToDefault)
-                return;
+            if (!normalizeEmptyToDefault) return;
             trimmed = AppPreferences.DefaultMpvExecutablePath;
             _mpvExecutablePathDraft = trimmed;
         }
 
         if (string.Equals(_preferences.MpvExecutablePath, trimmed, StringComparison.Ordinal))
         {
-            if (normalizeEmptyToDefault)
-                OnPropertyChanged(nameof(MpvExecutablePath));
+            if (normalizeEmptyToDefault) OnPropertyChanged(nameof(MpvExecutablePath));
             return;
         }
 
@@ -349,88 +284,44 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         CommitMpvExecutablePath(true);
     }
 
-    public void ResetLibraryDirectory()
-    {
-        LibraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
-    }
+    public void ResetLibraryDirectory() => LibraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
 
     public void SaveDownloadPreset(DownloadPreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
-
         var list = new List<DownloadPreset>(_preferences.DownloadPresets);
         var idx = list.FindIndex(p => string.Equals(p.Id, preset.Id, StringComparison.Ordinal));
-        if (idx >= 0)
-            list[idx] = preset;
-        else
-            list.Add(preset);
-
+        if (idx >= 0) list[idx] = preset; else list.Add(preset);
         UpdateAndSave(p => p with { DownloadPresets = [.. list] }, nameof(DownloadPresets));
     }
 
-    public void DeleteDownloadPreset(string presetId)
-    {
-        var next = _preferences.DownloadPresets
-            .Where(p => !string.Equals(p.Id, presetId, StringComparison.Ordinal))
-            .ToArray();
-
-        UpdateAndSave(p => p with { DownloadPresets = [.. next] }, nameof(DownloadPresets));
-    }
-
-    private void SetPref<T>(
-        T current,
-        T next,
-        Func<AppPreferences, AppPreferences> transform,
-        [CallerMemberName] string propertyName = "")
-    {
-        if (EqualityComparer<T>.Default.Equals(current, next))
-            return;
-        UpdateAndSave(transform, propertyName);
-    }
-
-    private void SetPref<T>(
-        T current,
-        T next,
-        Func<AppPreferences, AppPreferences> transform,
-        params string[] affectedProperties)
-    {
-        if (EqualityComparer<T>.Default.Equals(current, next))
-            return;
-        UpdateAndSave(transform, affectedProperties);
-    }
-
-    private void SetDraft(ref string field, string? value, [CallerMemberName] string? propertyName = null)
-    {
-        SetProperty(ref field, value ?? string.Empty, StringComparer.Ordinal, propertyName);
-    }
-
-    private bool HasSponsorBlockCategory(string category)
-    {
-        return _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
-    }
-
-    private void SetSponsorBlockCategory(string category, bool enabled, [CallerMemberName] string propertyName = "")
-    {
-        if (HasSponsorBlockCategory(category) == enabled)
-            return;
-
-        var list = new List<string>(_preferences.SponsorBlockCategories);
-        if (enabled)
-            list.Add(category);
-        else
-            list.RemoveAll(c => string.Equals(c, category, StringComparison.Ordinal));
-
+    public void DeleteDownloadPreset(string presetId) =>
         UpdateAndSave(
-            p => p with { SponsorBlockCategories = [.. list] },
-            propertyName,
-            nameof(SponsorBlockSummary));
+            p => p with { DownloadPresets = [.. _preferences.DownloadPresets.Where(x => !string.Equals(x.Id, presetId, StringComparison.Ordinal))] },
+            nameof(DownloadPresets));
+
+    private void CommitDraft(string draft, string current, Func<AppPreferences, string, AppPreferences> update, string propertyName)
+    {
+        var trimmed = draft.Trim();
+        if (!string.Equals(current, trimmed, StringComparison.Ordinal))
+            UpdateAndSave(p => update(p, trimmed), propertyName);
+    }
+
+    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform, [CallerMemberName] string propertyName = "")
+    {
+        if (!EqualityComparer<T>.Default.Equals(current, next))
+            UpdateAndSave(transform, propertyName);
+    }
+
+    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform, params string[] affectedProperties)
+    {
+        if (!EqualityComparer<T>.Default.Equals(current, next))
+            UpdateAndSave(transform, affectedProperties);
     }
 
     private void UpdateAndSave(Func<AppPreferences, AppPreferences> transform, params string[] affectedProperties)
     {
-        var current = _preferencesService.GetPreferences();
-        var next = transform(current);
-
+        var next = transform(_preferencesService.GetPreferences());
         try
         {
             _preferencesService.SavePreferences(next);
@@ -451,9 +342,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
 
     private void OnExternalPreferencesChanged(object? sender, AppPreferences updated)
     {
-        if (updated == _preferences)
-            return;
-
+        if (updated == _preferences) return;
         _preferences = updated;
         SyncDraftsFromPreferences();
         OnPropertyChanged(string.Empty);
@@ -466,73 +355,21 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         _youTubeLanguageDraft = _preferences.YouTubeLanguage;
     }
 
-    /// <summary>
-    ///     Validates an executable path: non-empty, resolvable (direct path or PATH lookup),
-    ///     and executable where the platform tracks an executable bit.
-    /// </summary>
     public static ExecutablePathStatus ValidateExecutablePath(string? rawPath)
     {
         if (string.IsNullOrWhiteSpace(rawPath))
             return new ExecutablePathStatus(false, "Enter a path or executable name.");
 
         var path = rawPath.Trim();
-        string? candidate;
-        if (path.Contains(Path.DirectorySeparatorChar) ||
-            path.Contains(Path.AltDirectorySeparatorChar))
-        {
-            candidate = path;
-            if (!File.Exists(candidate))
-                return new ExecutablePathStatus(false, $"Not found at {candidate}.");
-        }
-        else
-        {
-            candidate = FindOnPath(path);
-            if (candidate is null)
-                return new ExecutablePathStatus(false, $"“{path}” was not found on PATH.");
-        }
+        var isDirectPath = path.Contains(Path.DirectorySeparatorChar) || path.Contains(Path.AltDirectorySeparatorChar);
+        if (ApplicationPaths.TryFindExecutable(path) is { } found)
+            return new ExecutablePathStatus(true, $"Found at {found}.");
 
-        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && !IsExecutable(candidate))
-            return new ExecutablePathStatus(false, $"{candidate} is not executable.");
+        if (isDirectPath)
+            return File.Exists(path)
+                ? new ExecutablePathStatus(false, $"{path} is not executable.")
+                : new ExecutablePathStatus(false, $"Not found at {path}.");
 
-        return new ExecutablePathStatus(true, $"Found at {candidate}.");
-    }
-
-    private static string? FindOnPath(string fileName)
-    {
-        var pathVariable = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrEmpty(pathVariable))
-            return null;
-
-        foreach (var directory in pathVariable.Split(Path.PathSeparator))
-        {
-            if (string.IsNullOrWhiteSpace(directory))
-                continue;
-
-            try
-            {
-                var candidate = Path.Combine(directory.Trim(), fileName);
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-            catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
-            {
-                // Malformed PATH entry — skip it.
-            }
-        }
-
-        return null;
-    }
-
-    private static bool IsExecutable(string path)
-    {
-        try
-        {
-            var mode = File.GetUnixFileMode(path);
-            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        return new ExecutablePathStatus(false, $"“{path}” was not found on PATH.");
     }
 }

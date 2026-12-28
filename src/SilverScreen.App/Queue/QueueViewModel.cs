@@ -1,10 +1,9 @@
 using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
-using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 
 namespace SilverScreen.Queue;
@@ -16,7 +15,6 @@ public sealed record QueuePresentationState(
     int CurrentPlayingIndex = -1)
 {
     public bool IsVisible => Items.Count > 0;
-
     public bool CanPlay => IsVisible && !IsLaunching;
 }
 
@@ -30,25 +28,15 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
     private bool _isLaunching;
     private QueuePresentationState _state;
 
-    public QueueViewModel(
-        IQueueService queue,
-        IPlaybackService playback,
-        IPreferencesService? preferences = null,
-        IDownloadService? downloads = null,
-        INotificationService? notifications = null)
+    public QueueViewModel(IQueueService queue, IPlaybackService playback)
     {
         _queue = queue;
         _playback = playback;
-        Preferences = preferences;
-        Downloads = downloads;
-        Notifications = notifications;
         _state = Snapshot();
         _queue.Changed += OnQueueChanged;
     }
 
-    public IPreferencesService? Preferences { get; }
-    public IDownloadService? Downloads { get; }
-    public INotificationService? Notifications { get; }
+    public Action<int>? TrackJumpRequested { get; set; }
 
     public QueuePresentationState State
     {
@@ -64,43 +52,47 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
     }
 
     public bool IsVisible => State.IsVisible;
-
     public bool CanPlay => State.CanPlay;
+
+    public event EventHandler<QueuePresentationState>? StateChanged;
+    public event Action<string>? PlayFailed;
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-
+        if (_disposed) return;
         _disposed = true;
         _queue.Changed -= OnQueueChanged;
     }
 
-    public IReadOnlyList<VideoSummary> GetQueuedVideos()
-    {
-        return [.. _queue.Items.Select(static item => item.Video)];
-    }
-
-    public event EventHandler<QueuePresentationState>? StateChanged;
-
-    public void Move(Guid itemId, int destinationIndex)
-    {
-        _queue.Move(itemId, destinationIndex);
-    }
-
-    public void Remove(Guid itemId)
-    {
-        _queue.Remove(itemId);
-    }
-
+    public IReadOnlyList<VideoSummary> GetQueuedVideos() => [.. _queue.Items.Select(static item => item.Video)];
+    public void Move(Guid itemId, int destinationIndex) => _queue.Move(itemId, destinationIndex);
+    public void Remove(Guid itemId) => _queue.Remove(itemId);
+    public void Clear() => _queue.Clear();
 
     public void SetCurrentPlayingIndex(int index)
     {
-        if (_disposed || _currentPlayingIndex == index)
-            return;
-
+        if (_disposed || _currentPlayingIndex == index) return;
         _currentPlayingIndex = index;
         State = Snapshot();
+    }
+
+    public void PlayItem(Guid itemId, int index)
+    {
+        if (TrackJumpRequested is not null)
+        {
+            TrackJumpRequested(index);
+            return;
+        }
+
+        Move(itemId, 0);
+        PlayAllAndNotifyAsync().FireAndForget(Logger);
+    }
+
+    public async Task PlayAllAndNotifyAsync()
+    {
+        var error = await PlayAllAsync().ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(error))
+            PlayFailed?.Invoke(error);
     }
 
     public async Task<string?> PlayAllAsync()
@@ -110,7 +102,7 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
 
         _isLaunching = true;
         State = Snapshot();
-        var videos = _queue.Items.Select(item => item.Video).ToImmutableArray();
+        var videos = _queue.Items.Select(static item => item.Video).ToImmutableArray();
 
         try
         {
@@ -120,9 +112,9 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
             Logger.Warning("Playback failed for queue items: {Result}", result);
             return result;
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            Logger.Warning(exception, "Failed to start playback for queue items");
+            Logger.Warning(ex, "Failed to start playback for queue items");
             return "Could not start playback from the queue. Try again.";
         }
         finally
@@ -135,19 +127,11 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Clear()
-    {
-        _queue.Clear();
-    }
-
-    private QueuePresentationState Snapshot()
-    {
-        return new QueuePresentationState([.. _queue.Items], _queue.TotalDuration, _isLaunching, _currentPlayingIndex);
-    }
+    private QueuePresentationState Snapshot() =>
+        new([.. _queue.Items], _queue.TotalDuration, _isLaunching, _currentPlayingIndex);
 
     private void OnQueueChanged(object? sender, EventArgs eventArgs)
     {
-        if (!_disposed)
-            State = Snapshot();
+        if (!_disposed) State = Snapshot();
     }
 }

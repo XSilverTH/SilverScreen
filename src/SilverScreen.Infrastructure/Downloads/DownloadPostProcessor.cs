@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Serilog;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Infrastructure.Common;
@@ -311,12 +312,11 @@ internal static class DownloadPostProcessor
     private static string? FindFfmpegExecutable()
     {
         var configured = Environment.GetEnvironmentVariable("YTAPI_FFMPEG_PATH");
-        if (RuntimeDependencyDiagnostics.TryFindExecutable(configured) is { } configuredPath)
+        if (ApplicationPaths.TryFindExecutable(configured) is { } configuredPath)
             return configuredPath;
 
-        var name = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
-        var local = Path.Combine(AppContext.BaseDirectory, name);
-        return RuntimeDependencyDiagnostics.TryFindExecutable(local) ??
-               RuntimeDependencyDiagnostics.TryFindExecutable(name);
+        var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
+        return ApplicationPaths.TryFindExecutable(local) ??
+               ApplicationPaths.TryFindExecutable("ffmpeg");
     }
 }

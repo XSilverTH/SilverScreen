@@ -293,21 +293,13 @@ public sealed class SearchViewModel : IVideoListSource
         {
             YouTubeUrlParseResult.Video(var id) => id,
             YouTubeUrlParseResult.Shorts(var id) => id,
-            YouTubeUrlParseResult.Channel or YouTubeUrlParseResult.Playlist or YouTubeUrlParseResult.Post
-                or YouTubeUrlParseResult.UnknownYouTube
-                or YouTubeUrlParseResult.Invalid or YouTubeUrlParseResult.NotYouTube => null
+            _ => null
         };
 
         if (videoId is null || parsedUrl.CanonicalWatchUrl is null)
-        {
-            ShowUnsupportedUrlNotice();
-            return UnsupportedUrlMessage;
-        }
+            return ShowUnsupportedUrlNotice();
 
-        var video = VideoSummary.CreatePlaceholder(
-            videoId,
-            parsedUrl is YouTubeUrlParseResult.Shorts,
-            parsedUrl.CanonicalWatchUrl);
+        var video = VideoSummary.CreatePlaceholder(videoId, parsedUrl is YouTubeUrlParseResult.Shorts, parsedUrl.CanonicalWatchUrl);
         try
         {
             var result = await _playbackService.PlayAsync(new PlaybackRequest([video])).ConfigureAwait(false);
@@ -315,9 +307,9 @@ public sealed class SearchViewModel : IVideoListSource
             Logger.Warning("Playback failed for pasted URL: {Result}", result);
             return result;
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            Logger.Warning(exception, "Failed to start playback for pasted URL");
+            Logger.Warning(ex, "Failed to start playback for pasted URL");
             return "Could not start playback. Check your network connection and try again.";
         }
     }

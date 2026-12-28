@@ -2,12 +2,14 @@ using Adw;
 using Gdk;
 using Gio;
 using Giral;
+using GObject;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using Action = System.Action;
+using Object = GObject.Object;
 using Task = System.Threading.Tasks.Task;
 using UriLauncher = Gtk.UriLauncher;
 using Window = Gtk.Window;
@@ -28,6 +30,58 @@ internal static class UiHelpers
             widget.AddCssClass(cssClass);
         else
             widget.RemoveCssClass(cssClass);
+    }
+
+    public static void SetHostVisible(this Widget root, bool visible, bool syncCanTarget = false)
+    {
+        root.Visible = visible;
+        if (syncCanTarget)
+            root.CanTarget = visible;
+        if (root.GetParent() is ViewHost host)
+        {
+            host.Visible = visible;
+            if (syncCanTarget)
+                host.CanTarget = visible;
+        }
+    }
+
+    public static void BindAutoHideRevealer(
+        this Revealer revealer,
+        LifetimeScope lifetime,
+        bool syncViewHost = false,
+        Action? onHidden = null)
+    {
+        SignalHandler<Object, Object.NotifySignalArgs> handler = (_, _) =>
+        {
+            if (revealer.RevealChild || revealer.ChildRevealed)
+                return;
+
+            revealer.Visible = false;
+            if (syncViewHost && revealer.GetParent() is ViewHost host)
+                host.Visible = false;
+            onHidden?.Invoke();
+        };
+
+        Object.NotifySignal.Connect(revealer, handler, detail: "child-revealed");
+        lifetime.OnRetire(() => Object.NotifySignal.Disconnect(revealer, handler));
+    }
+
+    public static void OpenFolder(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+            return;
+
+        try
+        {
+            var uri = new Uri(folderPath.EndsWith(Path.DirectorySeparatorChar)
+                ? folderPath
+                : folderPath + Path.DirectorySeparatorChar);
+            UriLauncher.New(uri.AbsoluteUri).LaunchAsync(null).FireAndForget(Logger);
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Failed to open folder {Folder}", folderPath);
+        }
     }
 
     public static void PopdownAncestorPopover(this Widget? widget)
@@ -112,7 +166,7 @@ internal static class UiHelpers
     }
 
     public static async Task PlayAndToastAsync(
-        IPlaybackModeRoutingService playbackRouting,
+        IPlaybackService playbackRouting,
         PlaybackRequest request,
         INotificationService? notifications,
         string context,

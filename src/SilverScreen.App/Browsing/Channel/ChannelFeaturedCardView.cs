@@ -25,24 +25,9 @@ public sealed partial class ChannelFeaturedCardView(
     {
         Lifetime.OnRetire(_texturePressure.Dispose);
 
-        var click = GestureClick.New();
-        click.Button = 1;
-        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = OnCardReleased;
-        click.OnReleased += onReleased;
-        Card.AddController(click);
-
-        var keyController = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnKeyPressed;
-        keyController.OnKeyPressed += onKey;
-        Card.AddController(keyController);
-
-        Lifetime.OnRetire(() =>
-        {
-            click.OnReleased -= onReleased;
-            Card.RemoveController(click);
-            keyController.OnKeyPressed -= onKey;
-            Card.RemoveController(keyController);
-        });
+        CardInputHelper.Attach(
+            Card, Lifetime,
+            onActivate: () => { if (TryGetViewModel(out var ch)) navigation.NavigateToChannel(ch.Url, ch.Name); });
     }
 
     protected override void OnViewModelBound()
@@ -124,25 +109,5 @@ public sealed partial class ChannelFeaturedCardView(
             Logger.Warning(ex, "Failed to load avatar for featured channel");
             return null;
         }
-    }
-
-    private void OnCardReleased(GestureClick sender, GestureClick.ReleasedSignalArgs args)
-    {
-        if (TryGetViewModel(out var channel))
-            navigation.NavigateToChannel(channel.Url, channel.Name);
-    }
-
-    private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
-    {
-        if (IsRetired || !TryGetViewModel(out var channel))
-            return false;
-
-        if (args.Keyval is Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space)
-        {
-            navigation.NavigateToChannel(channel.Url, channel.Name);
-            return true;
-        }
-
-        return false;
     }
 }

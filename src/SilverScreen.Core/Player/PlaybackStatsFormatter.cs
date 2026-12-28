@@ -41,19 +41,8 @@ public static class PlaybackStatsFormatter
         };
     }
 
-    private static string FormatBytes(long? bytes)
-    {
-        if (bytes is null or <= 0) return "—";
-
-        var b = bytes.Value;
-        return b switch
-        {
-            >= 1024L * 1024 * 1024 => $"{b / (1024.0 * 1024 * 1024):0.00} GB",
-            >= 1024L * 1024 => $"{b / (1024.0 * 1024):0.0} MB",
-            >= 1024 => $"{b / 1024.0:0.0} KB",
-            _ => $"{b} B"
-        };
-    }
+    private static string FormatBytes(long? bytes) =>
+        bytes is > 0 ? TimeFormatting.FormatBytes(bytes.Value) : "—";
 
     private static string FormatFps(double? containerFps, double? estimatedFps)
     {

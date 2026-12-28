@@ -1,11 +1,9 @@
 using Giral;
-using GObject;
 using Gtk;
 using Pango;
 using SilverScreen.Common;
 using Context = Cairo.Context;
 using Functions = PangoCairo.Functions;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Status;
 
@@ -50,16 +48,13 @@ internal sealed class PlayerStreamDelayController
 
         _revealer.SetVisible(false);
         _revealer.RevealChild = false;
+        _revealer.BindAutoHideRevealer(_lifetime, onHidden: CancelTimer);
         _drawingArea.SetDrawFunc(DrawDelayBar);
-
-        SignalHandler<Object, Object.NotifySignalArgs> onNotify = OnRevealerNotify;
-        Object.NotifySignal.Connect(_revealer, onNotify, detail: "child-revealed");
         viewModel.StreamDelayDetected += OnStreamDelayDetected;
 
         _lifetime.OnRetire(() =>
         {
             CancelTimer();
-            Object.NotifySignal.Disconnect(_revealer, onNotify);
             viewModel.StreamDelayDetected -= OnStreamDelayDetected;
             _fontDescription.Dispose();
             _state.Reset();
@@ -79,13 +74,6 @@ internal sealed class PlayerStreamDelayController
         _revealer.RevealChild = false;
         _revealer.SetVisible(false);
         _drawingArea.QueueDraw();
-    }
-
-    private void OnRevealerNotify(Object sender, Object.NotifySignalArgs args)
-    {
-        if (_revealer is not { ChildRevealed: false, RevealChild: false }) return;
-        CancelTimer();
-        _revealer.SetVisible(false);
     }
 
     private void OnStreamDelayDetected(TimeSpan delay)

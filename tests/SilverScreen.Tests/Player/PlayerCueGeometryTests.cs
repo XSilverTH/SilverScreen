@@ -1,3 +1,5 @@
+using SilverScreen.Player.Info;
+
 namespace SilverScreen.Tests.Player;
 
 public class PlayerCueGeometryTests

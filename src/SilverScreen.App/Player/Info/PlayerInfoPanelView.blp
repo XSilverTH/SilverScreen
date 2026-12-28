@@ -26,7 +26,6 @@ Gtk.Overlay PlayerInfoPanelView {
     reveal-child: false;
     transition-type: slide_up;
     transition-duration: 250;
-    notify::child-revealed => $OnRevealerChildRevealed();
 
     child: Gtk.Box player_info_panel {
       orientation: vertical;

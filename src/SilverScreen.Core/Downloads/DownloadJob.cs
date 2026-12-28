@@ -12,7 +12,6 @@ public sealed record DownloadJob(
     DownloadOptions Options,
     string TargetDirectory,
     string? PresetName,
-    [property: JsonConverter(typeof(DownloadJobStatusConverter))]
     DownloadJobStatus Status,
     double ProgressFraction,
     long? DownloadedBytes,

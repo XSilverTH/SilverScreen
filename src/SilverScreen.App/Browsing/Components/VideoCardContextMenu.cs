@@ -176,7 +176,8 @@ public sealed class VideoCardContextMenu : IDisposable
             return;
         }
 
-        PlayInternalAsync(video, false).FireAndForget(Logger);
+        UiHelpers.PlayAndToastAsync(_playback, new PlaybackRequest([video]), _notifications, "video card",
+            alternate: false, fallbackTitle: video.Title).FireAndForget(Logger);
     }
 
     public void AddToQueue(VideoSummary video)
@@ -301,43 +302,18 @@ public sealed class VideoCardContextMenu : IDisposable
         });
     }
 
-    private void PlayAlternate(VideoSummary video)
-    {
-        PlayInternalAsync(video, true).FireAndForget(Logger);
-    }
+    private void PlayAlternate(VideoSummary video) =>
+        UiHelpers.PlayAndToastAsync(_playback, new PlaybackRequest([video]), _notifications, "video card",
+            alternate: true, fallbackTitle: video.Title).FireAndForget(Logger);
 
-    private static bool IsUpcoming(VideoSummary video)
-    {
-        return video.BroadcastState == VideoBroadcastState.Upcoming;
-    }
+    private static bool IsUpcoming(VideoSummary video) => video.BroadcastState == VideoBroadcastState.Upcoming;
 
-    private static string? GetWatchUrl(VideoSummary video)
-    {
-        return string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
-    }
+    private static string? GetWatchUrl(VideoSummary video) =>
+        string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
 
     private void CopyLink(VideoSummary video)
     {
-        var link = GetWatchUrl(video);
-        if (!string.IsNullOrWhiteSpace(link))
+        if (GetWatchUrl(video) is { Length: > 0 } link)
             _clipboard.SetText(link);
-    }
-
-    private async Task PlayInternalAsync(VideoSummary video, bool alternate)
-    {
-        try
-        {
-            var task = alternate
-                ? _playback.PlayAlternateAsync(new PlaybackRequest([video]))
-                : _playback.PlayAsync(new PlaybackRequest([video]));
-            var result = await task.ConfigureAwait(false);
-            if (!PlaybackResult.IsSuccessStatus(result))
-                _notifications.ShowToast(result);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to start playback for video");
-            _notifications.ShowToast($"Could not start playback for “{video.Title}”.");
-        }
     }
 }

@@ -37,7 +37,8 @@ try
         RuntimeInformation.FrameworkDescription);
 
     var preferencesService = new FilePreferencesService();
-    var shortcutStore = new PreferencesShortcutOverrideStore(() => preferencesService);
+    var shortcutStore = new JsonShortcutOverrideStore(
+        Path.Combine(ApplicationPaths.ConfigAppDirectory, "shortcuts.json"));
 
     var builder = AdwaitaApplication.CreateBuilder(ApplicationMetadata.ApplicationId, args);
     builder.Services.AddSingleton<IPreferencesService>(preferencesService);
@@ -139,7 +140,7 @@ try
             {
                 ApplicationComposition.SweepStaleTemporaryFiles();
                 LogExternalDependencyVersions(initialPreferences);
-                if (PlaybackBackends.IsEmbedded(initialPreferences.PlaybackBackendKind))
+                if (initialPreferences.PlaybackBackendKind == PlaybackBackendKind.Embedded)
                     MpvEngine.Warmup();
                 clientProvider?.WarmupAsync(ct).FireAndForget(Log.Logger);
             }, ct);
@@ -235,68 +236,41 @@ internal abstract partial class Program
 
     private static void LogExternalDependencyVersions(AppPreferences preferences)
     {
-        if (PlaybackBackends.IsEmbedded(preferences.PlaybackBackendKind))
+        if (preferences.PlaybackBackendKind == PlaybackBackendKind.Embedded)
             return;
 
-        LogToolVersion("mpv", preferences.MpvExecutablePath, AppPreferences.DefaultMpvExecutablePath, "--version",
-            static output =>
-            {
-                var firstLine = output.Split('\n', 2)[0].Trim();
-                var tokens = firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (tokens.Length > 1 && tokens[0].Equals("mpv", StringComparison.OrdinalIgnoreCase))
-                    return tokens[1].TrimStart('v', 'V');
-
-                return firstLine.TrimStart('v', 'V');
-            });
-    }
-
-    private static void LogToolVersion(
-        string displayName,
-        string configuredPath,
-        string fallbackFileName,
-        string arguments,
-        Func<string, string> extractVersion)
-    {
-        var executablePath = string.IsNullOrWhiteSpace(configuredPath) ? fallbackFileName : configuredPath.Trim();
-        var version = ProbeToolVersion(executablePath, arguments, TimeSpan.FromSeconds(5), extractVersion);
-        if (version is null)
-        {
-            Log.Warning("{Tool} not found or failed to report a version", displayName);
-            return;
-        }
-
-        Log.Information("{Tool} version {Version}", displayName, version);
-    }
-
-    private static string? ProbeToolVersion(
-        string fileName,
-        string arguments,
-        TimeSpan timeout,
-        Func<string, string> extractVersion)
-    {
+        var executablePath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
+            ? AppPreferences.DefaultMpvExecutablePath
+            : preferences.MpvExecutablePath.Trim();
         try
         {
-            var startInfo = new ProcessStartInfo
+            var output = Process.RunAndCaptureText(new ProcessStartInfo
             {
-                FileName = fileName,
-                Arguments = arguments,
+                FileName = executablePath,
+                Arguments = "--version",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
-            };
+            }, TimeSpan.FromSeconds(5));
 
-            var output = Process.RunAndCaptureText(startInfo, timeout);
-            if (output.ExitStatus is not { ExitCode: 0, Canceled: false, Signal: null } ||
-                string.IsNullOrWhiteSpace(output.StandardOutput))
-                return null;
+            if (output.ExitStatus is { ExitCode: 0, Canceled: false, Signal: null } &&
+                !string.IsNullOrWhiteSpace(output.StandardOutput))
+            {
+                var firstLine = output.StandardOutput.Split('\n', 2)[0].Trim();
+                var tokens = firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var version = (tokens.Length > 1 && tokens[0].Equals("mpv", StringComparison.OrdinalIgnoreCase)
+                    ? tokens[1]
+                    : firstLine).TrimStart('v', 'V');
+                if (!string.IsNullOrWhiteSpace(version))
+                {
+                    Log.Information("mpv version {Version}", version);
+                    return;
+                }
+            }
+        }
+        catch { }
 
-            var version = extractVersion(output.StandardOutput);
-            return string.IsNullOrWhiteSpace(version) ? null : version;
-        }
-        catch
-        {
-            return null;
-        }
+        Log.Warning("mpv not found or failed to report a version");
     }
 }

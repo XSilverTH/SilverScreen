@@ -1,9 +1,7 @@
 using Giral;
-using GObject;
 using Gtk;
 using SilverScreen.Common;
 using SilverScreen.Core.Player;
-using Object = GObject.Object;
 
 namespace SilverScreen.Player.Prompts;
 
@@ -31,13 +29,8 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
         HideRevealerImmediate(PlayerSponsorblockRevealer);
         SyncStackVisibility();
 
-        SignalHandler<Object, Object.NotifySignalArgs> onResumeNotify = (_, _) =>
-            HideIfCollapsed(PlayerResumeRevealer);
-        SignalHandler<Object, Object.NotifySignalArgs> onSkipNotify = (_, _) =>
-            HideIfCollapsed(PlayerSponsorblockRevealer);
-
-        Object.NotifySignal.Connect(PlayerResumeRevealer, onResumeNotify, detail: "child-revealed");
-        Object.NotifySignal.Connect(PlayerSponsorblockRevealer, onSkipNotify, detail: "child-revealed");
+        PlayerResumeRevealer.BindAutoHideRevealer(Lifetime);
+        PlayerSponsorblockRevealer.BindAutoHideRevealer(Lifetime);
 
         ViewBindings.For(viewModel).Observe(static vm => vm.Prompt, ApplyPrompt);
 
@@ -45,8 +38,6 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
         {
             CancelDelay(ref _resumeHideDelay);
             CancelDelay(ref _skipHideDelay);
-            Object.NotifySignal.Disconnect(PlayerResumeRevealer, onResumeNotify);
-            Object.NotifySignal.Disconnect(PlayerSponsorblockRevealer, onSkipNotify);
         });
     }
 
@@ -110,14 +101,9 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
         });
     }
 
-    private void SyncStackVisibility()
-    {
-        var visible = PlayerSponsorblockRevealer.GetVisible() || PlayerResumeRevealer.GetVisible();
-        Root.SetVisible(visible);
-        if (Root.GetParent() is not ViewHost host) return;
-        host.SetVisible(visible);
-        host.CanTarget = visible;
-    }
+    private void SyncStackVisibility() =>
+        Root.SetHostVisible(PlayerSponsorblockRevealer.GetVisible() || PlayerResumeRevealer.GetVisible(),
+            syncCanTarget: true);
 
     private void SetSkipButtonColor(string category)
     {
@@ -150,12 +136,6 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
     {
         revealer.RevealChild = false;
         if (!revealer.ChildRevealed)
-            revealer.SetVisible(false);
-    }
-
-    private static void HideIfCollapsed(Revealer revealer)
-    {
-        if (revealer is { ChildRevealed: false, RevealChild: false })
             revealer.SetVisible(false);
     }
 

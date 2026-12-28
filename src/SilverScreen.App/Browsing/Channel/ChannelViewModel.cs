@@ -10,14 +10,7 @@ using SilverScreen.Core.Queue;
 
 namespace SilverScreen.Browsing.Channel;
 
-public enum ChannelSection
-{
-    Videos,
-    Playlists,
-    Live,
-    Posts,
-    Channels
-}
+public enum ChannelSection { Videos, Playlists, Live, Posts, Channels }
 
 public sealed record ChannelViewState(
     string? Url,
@@ -74,21 +67,9 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
     private readonly INotificationService? _notificationService;
     private readonly IQueueService? _queueService;
     private readonly ISessionService? _sessionService;
-    private ChannelSection _activeSection = ChannelSection.Videos;
-    private string? _avatarUrl;
-    private string? _bannerUrl;
     private long _channelGeneration;
-    private string? _channelId;
-    private string? _description;
     private bool _disposed;
-    private string? _handle;
-    private bool _isSubscribed;
-    private bool _isSubscriptionBusy;
-    private string _name = string.Empty;
-    private bool _offlineOnly;
-    private ChannelVideoSort _sort = ChannelVideoSort.Newest;
-    private long? _subscriberCount;
-    private string? _url;
+    private ChannelMeta _meta = ChannelMeta.Empty;
     private EventHandler<VideoListPresentationState>? _videoListStateChanged;
 
     public ChannelViewModel(
@@ -106,7 +87,7 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
         _engine = new PagedFeedEngine(
             FetchChannelPageAsync,
-            (_, _, state) => MapStatus(state),
+            static (_, _, state) => MapStatus(state),
             defaultTitle: "Channel");
 
         _engine.EngineStateChanged += OnEngineStateChanged;
@@ -133,18 +114,6 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
     public string? AvatarUrl => State.AvatarUrl;
     public string? BannerUrl => State.BannerUrl;
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        if (_libraryService is not null)
-            _libraryService.LibraryChanged -= OnLibraryChanged;
-        _engine.StateChanged -= OnEnginePresentationStateChanged;
-        _engine.EngineStateChanged -= OnEngineStateChanged;
-        _engine.Dispose();
-    }
-
     public bool HasMore => State is { OfflineOnly: false, HasMore: true };
 
     VideoListPresentationState IVideoListSource.State => BuildPresentationState(_engine.State);
@@ -155,24 +124,29 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
         remove => _videoListStateChanged -= value;
     }
 
-    public Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize)
+    public event EventHandler<ChannelViewState>? StateChanged;
+
+    public void Dispose()
     {
-        return State.Url is null
-            ? Task.CompletedTask
-            : LoadAsync(State.Url, State.Name, State.Sort, count);
+        if (_disposed) return;
+        _disposed = true;
+        if (_libraryService is not null) _libraryService.LibraryChanged -= OnLibraryChanged;
+        _engine.StateChanged -= OnEnginePresentationStateChanged;
+        _engine.EngineStateChanged -= OnEngineStateChanged;
+        _engine.Dispose();
     }
+
+    public Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize) =>
+        State.Url is null ? Task.CompletedTask : LoadAsync(State.Url, State.Name, State.Sort, count);
 
     public Task LoadMoreAsync(int count = VideoFeedConstants.DefaultPageSize)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return _engine.LoadMoreAsync(count);
     }
 
-    public event EventHandler<ChannelViewState>? StateChanged;
-
     public async Task OpenChannelAsync(string channelUrl, string fallbackName,
-        int count = VideoFeedConstants.DefaultPageSize,
-        ChannelSection initialSection = ChannelSection.Videos)
+        int count = VideoFeedConstants.DefaultPageSize, ChannelSection initialSection = ChannelSection.Videos)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelUrl);
         if (channelUrl.Contains("UC0000000000000000000000", StringComparison.OrdinalIgnoreCase))
@@ -181,8 +155,7 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
             return;
         }
 
-        await LoadAsync(channelUrl, fallbackName, ChannelVideoSort.Newest, count, initialSection)
-            .ConfigureAwait(false);
+        await LoadAsync(channelUrl, fallbackName, ChannelVideoSort.Newest, count, initialSection).ConfigureAwait(false);
     }
 
     public Task SetSortSelection(uint selected, int count = VideoFeedConstants.DefaultPageSize)
@@ -194,22 +167,16 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
             2 => ChannelVideoSort.Popular,
             _ => throw new ArgumentOutOfRangeException(nameof(selected), selected, null)
         };
-        return SetSortAsync(sort, count);
-    }
-
-    private Task SetSortAsync(ChannelVideoSort sort, int count = VideoFeedConstants.DefaultPageSize)
-    {
         return State.Url is null ? Task.CompletedTask : LoadAsync(State.Url, State.Name, sort, count);
     }
 
     public void SetActiveSection(ChannelSection section)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_lock)
         {
-            if (_activeSection == section)
-                return;
-            _activeSection = section;
+            if (_meta.ActiveSection == section) return;
+            _meta = _meta with { ActiveSection = section };
         }
 
         State = State with { ActiveSection = section };
@@ -217,12 +184,11 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
     public void SetOfflineOnly(bool offlineOnly)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_lock)
         {
-            if (_offlineOnly == offlineOnly)
-                return;
-            _offlineOnly = offlineOnly;
+            if (_meta.OfflineOnly == offlineOnly) return;
+            _meta = _meta with { OfflineOnly = offlineOnly };
         }
 
         State = State with { OfflineOnly = offlineOnly };
@@ -231,9 +197,8 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
     public void QueueLatestUploads()
     {
-        ThrowIfDisposed();
-        if (_queueService is null)
-            return;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_queueService is null) return;
 
         var videos = State.Videos;
         if (videos.Count == 0)
@@ -244,113 +209,82 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
         foreach (var video in videos)
             _queueService.Add(video);
-
         _notificationService?.ShowToast(
             $"Added {videos.Count} video{(videos.Count == 1 ? string.Empty : "s")} to Watch Queue");
     }
 
     public ChannelNavigationState CaptureNavigationState()
     {
-        ThrowIfDisposed();
-        lock (_lock)
-        {
-            return new ChannelNavigationState(
-                _url,
-                _name,
-                _description,
-                _avatarUrl,
-                _subscriberCount,
-                _sort,
-                _engine.CaptureSnapshot(),
-                _channelId,
-                _isSubscribed,
-                _bannerUrl,
-                _handle,
-                _activeSection,
-                _offlineOnly);
-        }
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ChannelMeta m;
+        lock (_lock) m = _meta;
+        return new ChannelNavigationState(
+            m.Url, m.Name, m.Description, m.AvatarUrl, m.SubscriberCount, m.Sort,
+            _engine.CaptureSnapshot(), m.ChannelId, m.IsSubscribed, m.BannerUrl, m.Handle, m.ActiveSection, m.OfflineOnly);
     }
 
-    public void RestoreNavigationState(ChannelNavigationState navigationState)
+    public void RestoreNavigationState(ChannelNavigationState s)
     {
-        ArgumentNullException.ThrowIfNull(navigationState);
-        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(s);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_lock)
         {
-            _url = navigationState.Url;
-            _channelId = navigationState.ChannelId;
-            _name = navigationState.Name;
-            _description = navigationState.Description;
-            _avatarUrl = navigationState.AvatarUrl;
-            _bannerUrl = navigationState.BannerUrl;
-            _handle = navigationState.Handle;
-            _subscriberCount = navigationState.SubscriberCount;
-            _sort = navigationState.Sort;
-            _isSubscribed = navigationState.IsSubscribed;
-            _activeSection = navigationState.ActiveSection;
-            _offlineOnly = navigationState.OfflineOnly;
-            _isSubscriptionBusy = false;
+            _meta = new ChannelMeta(s.Url, s.ChannelId, s.Name, s.Description, s.AvatarUrl, s.BannerUrl, s.Handle,
+                s.SubscriberCount, s.Sort, s.IsSubscribed, false, s.ActiveSection, s.OfflineOnly);
             _channelGeneration++;
         }
 
         _engine.SetLoadingMessage(null);
-        _engine.RestoreSnapshot(navigationState.Feed);
+        _engine.RestoreSnapshot(s.Feed);
     }
 
     public async Task ToggleSubscriptionAsync(CancellationToken cancellationToken = default)
     {
-        ThrowIfDisposed();
-
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_sessionService is not null && !SessionGate.RequireSignedIn(_sessionService))
         {
             _notificationService?.ShowToast("Sign in to subscribe to channels.");
             return;
         }
 
-        string? target;
-        string channelName;
+        string target, channelName;
         bool currentlySubscribed;
         long generation;
-
         lock (_lock)
         {
-            if (_isSubscriptionBusy || string.IsNullOrWhiteSpace(_url) || !State.IsSuccess)
+            if (_meta.IsSubscriptionBusy || string.IsNullOrWhiteSpace(_meta.Url) || !State.IsSuccess)
                 return;
 
-            target = !string.IsNullOrWhiteSpace(_channelId) ? _channelId : _url;
-            channelName = string.IsNullOrWhiteSpace(_name) ? "channel" : _name;
-            currentlySubscribed = _isSubscribed;
+            target = !string.IsNullOrWhiteSpace(_meta.ChannelId) ? _meta.ChannelId : _meta.Url!;
+            channelName = string.IsNullOrWhiteSpace(_meta.Name) ? "channel" : _meta.Name;
+            currentlySubscribed = _meta.IsSubscribed;
             generation = _channelGeneration;
-            _isSubscriptionBusy = true;
+            _meta = _meta with { IsSubscribed = !currentlySubscribed, IsSubscriptionBusy = true };
         }
 
-        var optimisticSubscribed = !currentlySubscribed;
-        lock (_lock)
-        {
-            _isSubscribed = optimisticSubscribed;
-        }
-
-        State = State with { IsSubscribed = optimisticSubscribed, IsSubscriptionBusy = true };
+        State = State with { IsSubscribed = !currentlySubscribed, IsSubscriptionBusy = true };
 
         ChannelSubscriptionResult result;
         try
         {
             result = currentlySubscribed
-                ? await _channelService.UnsubscribeAsync(target!, cancellationToken).ConfigureAwait(false)
-                : await _channelService.SubscribeAsync(target!, cancellationToken).ConfigureAwait(false);
+                ? await _channelService.UnsubscribeAsync(target, cancellationToken).ConfigureAwait(false)
+                : await _channelService.SubscribeAsync(target, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            bool restoredSubscribed;
             lock (_lock)
             {
-                _isSubscriptionBusy = false;
-                if (generation == _channelGeneration)
-                    _isSubscribed = currentlySubscribed;
-                restoredSubscribed = generation == _channelGeneration ? _isSubscribed : State.IsSubscribed;
+                _meta = generation == _channelGeneration
+                    ? _meta with { IsSubscribed = currentlySubscribed, IsSubscriptionBusy = false }
+                    : _meta with { IsSubscriptionBusy = false };
             }
 
-            State = State with { IsSubscribed = restoredSubscribed, IsSubscriptionBusy = false };
+            State = State with
+            {
+                IsSubscribed = generation == _channelGeneration ? currentlySubscribed : State.IsSubscribed,
+                IsSubscriptionBusy = false
+            };
             return;
         }
         catch (Exception ex)
@@ -360,27 +294,26 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
                 currentlySubscribed ? "Could not unsubscribe from channel." : "Could not subscribe to channel.");
         }
 
-        bool isSubscribedAfter;
-        string? channelIdAfter;
+        ChannelMeta after;
         lock (_lock)
         {
-            _isSubscriptionBusy = false;
             if (generation == _channelGeneration)
-            {
-                _isSubscribed = result.IsSuccess ? result.IsSubscribed : currentlySubscribed;
-                if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.ChannelId))
-                    _channelId = result.ChannelId;
-            }
-
-            isSubscribedAfter = generation == _channelGeneration ? _isSubscribed : State.IsSubscribed;
-            channelIdAfter = generation == _channelGeneration ? _channelId : State.ChannelId;
+                _meta = _meta with
+                {
+                    IsSubscriptionBusy = false,
+                    IsSubscribed = result.IsSuccess ? result.IsSubscribed : currentlySubscribed,
+                    ChannelId = result.IsSuccess && !string.IsNullOrWhiteSpace(result.ChannelId) ? result.ChannelId : _meta.ChannelId
+                };
+            else
+                _meta = _meta with { IsSubscriptionBusy = false };
+            after = _meta;
         }
 
         State = State with
         {
-            IsSubscribed = isSubscribedAfter,
+            IsSubscribed = generation == _channelGeneration ? after.IsSubscribed : State.IsSubscribed,
             IsSubscriptionBusy = false,
-            ChannelId = channelIdAfter
+            ChannelId = generation == _channelGeneration ? after.ChannelId : State.ChannelId
         };
 
         if (result.IsSuccess)
@@ -392,194 +325,111 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
     }
 
     private async Task LoadAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
-        int count = VideoFeedConstants.DefaultPageSize,
-        ChannelSection? initialSection = null)
+        int count = VideoFeedConstants.DefaultPageSize, ChannelSection? initialSection = null)
     {
-        ThrowIfDisposed();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         bool identityChanged;
         lock (_lock)
         {
-            var urlChanged = !string.Equals(_url, channelUrl, StringComparison.Ordinal);
-            identityChanged = urlChanged || _sort != sort;
+            var urlChanged = !string.Equals(_meta.Url, channelUrl, StringComparison.Ordinal);
+            identityChanged = urlChanged || _meta.Sort != sort;
             if (urlChanged)
             {
-                _channelId = null;
-                _description = null;
-                _avatarUrl = null;
-                _subscriberCount = null;
-                _bannerUrl = null;
-                _handle = null;
-                _isSubscribed = false;
-                _isSubscriptionBusy = false;
-                _activeSection = initialSection ?? ChannelSection.Videos;
-                _offlineOnly = false;
+                _meta = ChannelMeta.Empty with
+                {
+                    Url = channelUrl,
+                    Name = fallbackName,
+                    Sort = sort,
+                    ActiveSection = initialSection ?? ChannelSection.Videos
+                };
                 _channelGeneration++;
             }
-            else if (initialSection is { } requestedSection)
+            else
             {
-                _activeSection = requestedSection;
+                _meta = _meta with
+                {
+                    Url = channelUrl,
+                    Name = fallbackName,
+                    Sort = sort,
+                    ActiveSection = initialSection ?? _meta.ActiveSection
+                };
             }
-
-            _url = channelUrl;
-            _name = fallbackName;
-            _sort = sort;
         }
 
-        if (identityChanged)
-            _engine.Reset();
-
+        if (identityChanged) _engine.Reset();
         _engine.SetLoadingMessage(null);
         await _engine.RefreshAsync(count).ConfigureAwait(false);
     }
 
     private async Task<FeedPageResult> FetchChannelPageAsync(string? token, int count, CancellationToken ct)
     {
-        string? url;
-        string name;
-        ChannelVideoSort sort;
+        ChannelMeta m;
         long requestGeneration;
         lock (_lock)
         {
-            url = _url;
-            name = _name;
-            sort = _sort;
+            m = _meta;
             requestGeneration = _channelGeneration;
         }
 
-        if (url is null)
+        if (m.Url is null)
             return FeedPageResult.Empty;
 
-        var page = await _channelService.GetChannelAsync(url, name, sort, token, count, ct).ConfigureAwait(false);
-
+        var page = await _channelService.GetChannelAsync(m.Url, m.Name, m.Sort, token, count, ct).ConfigureAwait(false);
         if (!page.IsSuccess)
-            return new FeedPageResult(
-                page.Videos,
-                null,
-                page.IsSuccess,
-                page.StatusMessage);
+            return new FeedPageResult(page.Videos, null, false, page.StatusMessage);
+
         lock (_lock)
         {
-            if (ct.IsCancellationRequested || requestGeneration != _channelGeneration)
-                return new FeedPageResult(page.Videos, page.NextContinuationToken, page.IsSuccess,
-                    page.StatusMessage);
-
-            if (!string.IsNullOrWhiteSpace(page.Url))
-                _url = page.Url;
-            if (!string.IsNullOrWhiteSpace(page.ChannelId))
-                _channelId = page.ChannelId;
-            if (page.IsSubscribed is { } isSubscribed)
-                _isSubscribed = isSubscribed;
-
-            if (token is null)
+            if (!ct.IsCancellationRequested && requestGeneration == _channelGeneration)
             {
-                _name = page.Name;
-                _description = page.Description;
-                _avatarUrl = page.AvatarUrl;
-                _bannerUrl = page.BannerUrl;
-                _handle = page.Handle;
-                _subscriberCount = page.SubscriberCount;
-            }
-            else
-            {
-                if (!string.IsNullOrWhiteSpace(page.Name))
-                    _name = page.Name;
-                if (!string.IsNullOrWhiteSpace(page.Description))
-                    _description = page.Description;
-                if (!string.IsNullOrWhiteSpace(page.AvatarUrl))
-                    _avatarUrl = page.AvatarUrl;
-                if (!string.IsNullOrWhiteSpace(page.BannerUrl))
-                    _bannerUrl = page.BannerUrl;
-                if (!string.IsNullOrWhiteSpace(page.Handle))
-                    _handle = page.Handle;
-                if (page.SubscriberCount.HasValue)
-                    _subscriberCount = page.SubscriberCount;
+                var isFirst = token is null;
+                _meta = _meta with
+                {
+                    Url = !string.IsNullOrWhiteSpace(page.Url) ? page.Url : _meta.Url,
+                    ChannelId = !string.IsNullOrWhiteSpace(page.ChannelId) ? page.ChannelId : _meta.ChannelId,
+                    IsSubscribed = page.IsSubscribed ?? _meta.IsSubscribed,
+                    Name = isFirst || !string.IsNullOrWhiteSpace(page.Name) ? page.Name : _meta.Name,
+                    Description = isFirst || !string.IsNullOrWhiteSpace(page.Description) ? page.Description : _meta.Description,
+                    AvatarUrl = isFirst || !string.IsNullOrWhiteSpace(page.AvatarUrl) ? page.AvatarUrl : _meta.AvatarUrl,
+                    BannerUrl = isFirst || !string.IsNullOrWhiteSpace(page.BannerUrl) ? page.BannerUrl : _meta.BannerUrl,
+                    Handle = isFirst || !string.IsNullOrWhiteSpace(page.Handle) ? page.Handle : _meta.Handle,
+                    SubscriberCount = isFirst || page.SubscriberCount.HasValue ? page.SubscriberCount : _meta.SubscriberCount
+                };
             }
         }
 
-        return new FeedPageResult(
-            page.Videos,
-            page.IsSuccess ? page.NextContinuationToken : null,
-            page.IsSuccess,
-            page.StatusMessage);
+        return new FeedPageResult(page.Videos, page.NextContinuationToken, true, page.StatusMessage);
     }
 
     private void OnEngineStateChanged(object? sender, FeedEngineState state)
     {
-        string? url;
-        string? channelId;
-        string name;
-        string? description;
-        string? avatarUrl;
-        string? bannerUrl;
-        string? handle;
-        long? subscriberCount;
-        ChannelVideoSort sort;
-        bool isSubscribed;
-        bool isSubscriptionBusy;
-        ChannelSection activeSection;
-        bool offlineOnly;
-
-        lock (_lock)
-        {
-            url = _url;
-            channelId = _channelId;
-            name = _name;
-            description = _description;
-            avatarUrl = _avatarUrl;
-            bannerUrl = _bannerUrl;
-            handle = _handle;
-            subscriberCount = _subscriberCount;
-            sort = _sort;
-            isSubscribed = _isSubscribed;
-            isSubscriptionBusy = _isSubscriptionBusy;
-            activeSection = _activeSection;
-            offlineOnly = _offlineOnly;
-        }
+        ChannelMeta m;
+        lock (_lock) m = _meta;
 
         var summary = state.IsLoading
-            ? $"Loading {name}…"
+            ? $"Loading {m.Name}…"
             : state.IsLoadingMore
                 ? "Loading more videos…"
                 : !state.IsSuccess || state.LastError != null
-                    ? state.IsLoadingMore ? "Could not load more channel videos." : "Could not load channel."
+                    ? "Could not load channel."
                     : state.StatusMessage ??
-                      $"Showing {state.Videos.Count} video{(state.Videos.Count == 1 ? string.Empty : "s")} from {name}.";
+                      $"Showing {state.Videos.Count} video{(state.Videos.Count == 1 ? string.Empty : "s")} from {m.Name}.";
 
         State = new ChannelViewState(
-            url,
-            name,
-            description,
-            avatarUrl,
-            subscriberCount,
-            state.Videos,
-            sort,
-            summary,
-            state.IsLoading,
+            m.Url, m.Name, m.Description, m.AvatarUrl, m.SubscriberCount,
+            state.Videos, m.Sort, summary, state.IsLoading,
             state is { IsSuccess: true, LastError: null },
-            state.IsLoadingMore,
-            state.HasMore,
-            channelId,
-            isSubscribed,
-            isSubscriptionBusy,
-            bannerUrl,
-            handle,
-            activeSection,
-            offlineOnly);
+            state.IsLoadingMore, state.HasMore, m.ChannelId, m.IsSubscribed, m.IsSubscriptionBusy,
+            m.BannerUrl, m.Handle, m.ActiveSection, m.OfflineOnly);
     }
 
-    private void OnEnginePresentationStateChanged(object? sender, VideoListPresentationState state)
-    {
+    private void OnEnginePresentationStateChanged(object? sender, VideoListPresentationState state) =>
         _videoListStateChanged?.Invoke(this, BuildPresentationState(state));
-    }
 
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
         bool offlineOnly;
-        lock (_lock)
-        {
-            offlineOnly = _offlineOnly;
-        }
-
+        lock (_lock) offlineOnly = _meta.OfflineOnly;
         if (offlineOnly && !_disposed)
             _videoListStateChanged?.Invoke(this, BuildPresentationState(_engine.State));
     }
@@ -587,11 +437,7 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
     private VideoListPresentationState BuildPresentationState(VideoListPresentationState source)
     {
         bool offlineOnly;
-        lock (_lock)
-        {
-            offlineOnly = _offlineOnly;
-        }
-
+        lock (_lock) offlineOnly = _meta.OfflineOnly;
         if (!offlineOnly || source.IsLoading)
             return source;
 
@@ -608,36 +454,23 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
                 Action: () => SetOfflineOnly(false))
             : source.Status;
 
-        return source with
-        {
-            Videos = filtered,
-            IsLoadingMore = false,
-            Status = status
-        };
+        return source with { Videos = filtered, IsLoadingMore = false, Status = status };
     }
 
-    private void ThrowIfDisposed()
+    private static VideoListStatus MapStatus(FeedEngineState state) =>
+        !state.IsSuccess || state.LastError != null
+            ? new VideoListStatus("Could not load channel",
+                "YouTube couldn’t load this channel. Try again in a moment.", "network-error-symbolic", true)
+            : new VideoListStatus("No videos found",
+                "This channel does not have any public videos available right now.", "applications-internet-symbolic");
+
+    private sealed record ChannelMeta(
+        string? Url, string? ChannelId, string Name, string? Description,
+        string? AvatarUrl, string? BannerUrl, string? Handle, long? SubscriberCount,
+        ChannelVideoSort Sort, bool IsSubscribed, bool IsSubscriptionBusy,
+        ChannelSection ActiveSection, bool OfflineOnly)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-    }
-
-    private static VideoListStatus MapStatus(FeedEngineState state)
-    {
-        if (!state.IsSuccess || state.LastError != null)
-        {
-            const string description = "YouTube couldn’t load this channel. Try again in a moment.";
-
-            return new VideoListStatus(
-                "Could not load channel",
-                description,
-                "network-error-symbolic",
-                true);
-        }
-
-        const string emptyDescription = "This channel does not have any public videos available right now.";
-        return new VideoListStatus(
-            "No videos found",
-            emptyDescription,
-            "applications-internet-symbolic");
+        public static ChannelMeta Empty { get; } = new(null, null, string.Empty, null, null, null, null, null,
+            ChannelVideoSort.Newest, false, false, ChannelSection.Videos, false);
     }
 }

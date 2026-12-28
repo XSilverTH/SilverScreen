@@ -20,7 +20,7 @@ namespace SilverScreen.Browsing.Channel;
 [View]
 public sealed partial class ChannelPlaylistCardView(
     IThumbnailService thumbnails,
-    IChannelPlaylistsService playlists,
+    IChannelService playlists,
     IPlaybackModeRoutingService playback,
     IQueueService queue,
     IDownloadService? downloads = null,
@@ -48,31 +48,14 @@ public sealed partial class ChannelPlaylistCardView(
             notifications);
         _contextMenu.AttachTo(Card);
 
-        var click = GestureClick.New();
-        click.Button = 1;
-        SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = OnCardReleased;
-        click.OnReleased += onReleased;
-        Card.AddController(click);
-
-        var rightClick = GestureClick.New();
-        rightClick.Button = 3;
-        SignalHandler<GestureClick, GestureClick.PressedSignalArgs> onRightClick = OnCardRightClicked;
-        rightClick.OnPressed += onRightClick;
-        Card.AddController(rightClick);
-
-        var keyController = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = OnKeyPressed;
-        keyController.OnKeyPressed += onKey;
-        Card.AddController(keyController);
+        CardInputHelper.Attach(
+            Card, Lifetime,
+            onActivate: () => { if (TryGetViewModel(out var p)) ViewAsync.Run(ct => OpenPlaylistAsync(p, ct)); },
+            onContextMenu: (x, y) => { if (HasViewModel) _contextMenu?.ShowAt(x, y); },
+            onKeyboardContextMenu: () => { if (HasViewModel) _contextMenu?.ShowAt(); });
 
         Lifetime.OnRetire(() =>
         {
-            click.OnReleased -= onReleased;
-            Card.RemoveController(click);
-            rightClick.OnPressed -= onRightClick;
-            Card.RemoveController(rightClick);
-            keyController.OnKeyPressed -= onKey;
-            Card.RemoveController(keyController);
             _contextMenu.Dispose();
             _contextMenu = null;
         });
@@ -82,7 +65,7 @@ public sealed partial class ChannelPlaylistCardView(
     {
         var playlist = ViewModel;
         var title = string.IsNullOrWhiteSpace(playlist.Title) ? "Untitled playlist" : playlist.Title;
-        var countText = ChannelPlaylistRow.FormatItemCount(playlist.ItemCount);
+        var countText = ChannelFormatter.FormatItemCount(playlist.ItemCount);
 
         _contextMenu?.Dismiss();
         _contextMenu?.SetPlaylist(playlist);
@@ -153,39 +136,6 @@ public sealed partial class ChannelPlaylistCardView(
         {
             Logger.Warning(ex, "Failed to load thumbnail for channel playlist");
             return null;
-        }
-    }
-
-    private void OnCardReleased(GestureClick sender, GestureClick.ReleasedSignalArgs args)
-    {
-        if (TryGetViewModel(out var playlist))
-            ViewAsync.Run(ct => OpenPlaylistAsync(playlist, ct));
-    }
-
-    private void OnCardRightClicked(GestureClick sender, GestureClick.PressedSignalArgs args)
-    {
-        if (!HasViewModel)
-            return;
-        sender.SetState(EventSequenceState.Claimed);
-        _contextMenu?.ShowAt((int)args.X, (int)args.Y);
-    }
-
-    private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)
-    {
-        if (IsRetired || !TryGetViewModel(out var playlist))
-            return false;
-
-        switch (args.Keyval)
-        {
-            case Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space:
-                ViewAsync.Run(ct => OpenPlaylistAsync(playlist, ct));
-                return true;
-            case Constants.KEY_Menu:
-            case Constants.KEY_F10 when (args.State & ModifierType.ShiftMask) != 0:
-                _contextMenu?.ShowAt();
-                return true;
-            default:
-                return false;
         }
     }
 

@@ -1,6 +1,7 @@
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Channel;
+using SilverScreen.Core.Domain;
 using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.YouTube;
 using YoutubeAPI;
@@ -9,6 +10,7 @@ using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.ValueTypes;
 using ApiChannelVideoSort = YoutubeAPI.Models.Enums.ChannelVideoSort;
+using LiveBroadcastState = YoutubeAPI.Models.Enums.LiveBroadcastState;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
 
 namespace SilverScreen.Infrastructure.Browsing.Channel;
@@ -104,6 +106,109 @@ public sealed class YoutubeApiChannelService(
         CancellationToken cancellationToken = default)
     {
         return SetSubscriptionAsync(channelIdOrUrl, false, cancellationToken);
+    }
+
+    public async Task<ChannelTabPage<VideoSummary>> GetLivePageAsync(
+        string channel, string? continuationToken, CancellationToken cancellationToken)
+    {
+        var channels = _clientProvider.GetClient().Channels;
+        var page = continuationToken is null
+            ? await channels.GetLiveStreamsPageAsync(
+                ChannelReference.Parse(channel), ApiChannelVideoSort.Newest, cancellationToken).ConfigureAwait(false)
+            : await channels.GetLiveStreamsPageAsync(ChannelLiveStreamsContinuation.Import(continuationToken),
+                cancellationToken).ConfigureAwait(false);
+
+        return new ChannelTabPage<VideoSummary>(page.Items.Select(MapBroadcast).ToArray(), page.Next?.Export());
+    }
+
+    public async Task<ChannelTabPage<ChannelPlaylist>> GetPlaylistsPageAsync(
+        string channel, string? continuationToken, CancellationToken cancellationToken)
+    {
+        var client = _clientProvider.GetClient().Channels;
+        var page = continuationToken is null
+            ? await client.GetPlaylistsPageAsync(channel, cancellationToken).ConfigureAwait(false)
+            : await client
+                .GetPlaylistsPageAsync(ChannelPlaylistsContinuation.Import(continuationToken), cancellationToken)
+                .ConfigureAwait(false);
+
+        var playlists = new ChannelPlaylist[page.Items.Count];
+        for (var i = 0; i < playlists.Length; i++)
+        {
+            var playlist = page.Items[i];
+            playlists[i] = new ChannelPlaylist(playlist.Id.Value, playlist.Title, playlist.ItemCount,
+                ThumbnailResolutionSelector.SelectCardThumbnail(playlist.Thumbnails));
+        }
+
+        return new ChannelTabPage<ChannelPlaylist>(playlists, page.Next?.Export());
+    }
+
+    public async Task<ChannelTabPage<ChannelPlaylistItem>?> GetPlaylistItemsPageAsync(
+        string playlistId, string? continuationToken, CancellationToken cancellationToken)
+    {
+        var client = _clientProvider.GetClient().Playlists;
+        try
+        {
+            var page = continuationToken is null
+                ? await client.GetItemsPageAsync(playlistId, cancellationToken).ConfigureAwait(false)
+                : await client.GetItemsPageAsync(PlaylistItemsContinuation.Import(continuationToken), cancellationToken)
+                    .ConfigureAwait(false);
+
+            var items = new ChannelPlaylistItem[page.Items.Count];
+            for (var i = 0; i < items.Length; i++)
+            {
+                var item = page.Items[i];
+                var video = item is { IsAvailable: true, Video: { } playable }
+                    ? YoutubeApiFeedHelpers.MapVideo(playable)
+                    : null;
+                items[i] = new ChannelPlaylistItem(item.DisplayTitle, video, item.UnavailableReason);
+            }
+
+            return new ChannelTabPage<ChannelPlaylistItem>(items, page.Next?.Export());
+        }
+        catch (YouTubeException ex) when (continuationToken is null &&
+                                          ex is ResourceNotFoundException or ResourceUnavailableException
+                                              or PermissionDeniedException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<ChannelTabPage<FeaturedChannel>> GetFeaturedChannelsPageAsync(
+        string channel, string? continuationToken, CancellationToken cancellationToken = default)
+    {
+        var client = _clientProvider.GetClient().Channels;
+        var page = continuationToken is null
+            ? await client.GetFeaturedChannelsPageAsync(channel, cancellationToken).ConfigureAwait(false)
+            : await client.GetFeaturedChannelsPageAsync(FeaturedChannelsContinuation.Import(continuationToken),
+                cancellationToken).ConfigureAwait(false);
+
+        var items = page.Items;
+        var channels = new FeaturedChannel[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            channels[i] = new FeaturedChannel(item.Title, item.Url.AbsoluteUri, item.Handle,
+                ThumbnailResolutionSelector.SelectAvatarThumbnail(item.Thumbnails), item.SubscriberCount);
+        }
+
+        return new ChannelTabPage<FeaturedChannel>(channels, page.Next?.Export());
+    }
+
+    internal static VideoSummary MapBroadcast(ApiVideoSummary broadcast)
+    {
+        var video = YoutubeApiFeedHelpers.MapVideo(broadcast);
+        return video with
+        {
+            ChannelName = video.ChannelName == broadcast.Channel.Id.Value ? string.Empty : video.ChannelName,
+            BroadcastState = broadcast.LiveState switch
+            {
+                LiveBroadcastState.Live => VideoBroadcastState.Live,
+                LiveBroadcastState.Upcoming => VideoBroadcastState.Upcoming,
+                LiveBroadcastState.Ended => VideoBroadcastState.Replay,
+                _ => VideoBroadcastState.None
+            },
+            ScheduledStartTime = broadcast.ScheduledStartTime
+        };
     }
 
     private async Task<ChannelSubscriptionResult> SetSubscriptionAsync(

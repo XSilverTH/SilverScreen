@@ -49,6 +49,16 @@ internal static class ChannelFormatter
         return lines.Length == 0 ? null : string.Join(" — ", lines);
     }
 
+    public static string? FormatItemCount(int? count)
+    {
+        return count switch
+        {
+            null => null,
+            1 => "1 video",
+            _ => $"{count:N0} videos"
+        };
+    }
+
     public static string? GetRssFeedUrl(string? channelId)
     {
         return string.IsNullOrWhiteSpace(channelId)

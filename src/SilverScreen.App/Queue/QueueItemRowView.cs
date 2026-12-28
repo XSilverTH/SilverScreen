@@ -2,7 +2,6 @@ using Gio;
 using Giral;
 using GObject;
 using Gtk;
-using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Queue;
@@ -12,13 +11,11 @@ namespace SilverScreen.Queue;
 [View]
 public sealed partial class QueueItemRowView(
     QueueViewModel queueViewModel,
-    QueueRowCoordinator coordinator,
     IThumbnailService thumbnails)
     : View<Box, QueueItem>
 {
     private const int ThumbnailWidth = 96;
     private const int ThumbnailHeight = 54;
-    private static readonly ILogger Logger = Log.ForContext<QueueItemRowView>();
 
     private ItemContext? _itemContext;
     private SimpleAction? _moveDownAction;
@@ -27,23 +24,22 @@ public sealed partial class QueueItemRowView(
 
     protected override void OnInitialized()
     {
-        var detailsClick = GestureClick.New();
         SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onClicked = (_, _) => RequestPlay();
-        detailsClick.OnReleased += onClicked;
-        Details.AddController(detailsClick);
+        AttachClick(Details);
+        AttachClick(Thumbnail);
+        return;
 
-        var thumbnailClick = GestureClick.New();
-        thumbnailClick.OnReleased += onClicked;
-        Thumbnail.AddController(thumbnailClick);
-
-        Lifetime.OnRetire(() =>
+        void AttachClick(Widget target)
         {
-            detailsClick.OnReleased -= onClicked;
-            Details.RemoveController(detailsClick);
-
-            thumbnailClick.OnReleased -= onClicked;
-            Thumbnail.RemoveController(thumbnailClick);
-        });
+            var click = GestureClick.New();
+            click.OnReleased += onClicked;
+            target.AddController(click);
+            Lifetime.OnRetire(() =>
+            {
+                click.OnReleased -= onClicked;
+                target.RemoveController(click);
+            });
+        }
     }
 
     protected override void OnItemInitialized(ItemContext itemContext)
@@ -92,41 +88,28 @@ public sealed partial class QueueItemRowView(
 
         BindingLifetime.OnRetire(() =>
         {
-            _playNowAction = null;
-            _moveUpAction = null;
-            _moveDownAction = null;
+            _playNowAction = _moveUpAction = _moveDownAction = null;
             ThumbnailPicture.SetPaintable(null);
             ThumbnailStack.VisibleChildName = MediaStackState.Loading;
-            Position.SetText(string.Empty);
-            Title.SetText(string.Empty);
-            Channel.SetText(string.Empty);
-            DurationPill.SetText(string.Empty);
-            Position.SetVisible(true);
-            PlayingIcon.SetVisible(false);
-            WatchedProgress.SetVisible(false);
-            Root.RemoveCssClass("now-playing");
-            Root.RemoveCssClass("played");
         });
     }
 
     private void UpdatePositionAndPlaybackState()
     {
-        if (IsRetired || _itemContext is not { } ctx || ctx.Index < 0)
+        if (IsRetired || _itemContext is not { Index: >= 0 } ctx)
             return;
 
         var index = ctx.Index;
-        var count = ctx.Count;
         var currentPlayingIndex = queueViewModel.State.CurrentPlayingIndex;
 
         Position.SetText((index + 1).ToString());
-        _playNowAction?.Enabled = coordinator.PlayRequested is not null && index != currentPlayingIndex;
+        _playNowAction?.Enabled = index != currentPlayingIndex;
         _moveUpAction?.Enabled = index > 0;
-        _moveDownAction?.Enabled = index < count - 1;
+        _moveDownAction?.Enabled = index < ctx.Count - 1;
 
         var isPlaying = index == currentPlayingIndex;
         Position.SetVisible(!isPlaying);
         PlayingIcon.SetVisible(isPlaying);
-
         Root.SetCssClass("now-playing", isPlaying);
         Root.SetCssClass("played", !isPlaying && currentPlayingIndex >= 0 && index < currentPlayingIndex);
     }
@@ -134,18 +117,18 @@ public sealed partial class QueueItemRowView(
     private void RequestPlay()
     {
         if (TryGetViewModel(out var item) && _itemContext is { Index: >= 0 } ctx)
-            coordinator.PlayRequested?.Invoke(item.Id, ctx.Index);
+            queueViewModel.PlayItem(item.Id, ctx.Index);
     }
 
     private void MoveBy(int delta)
     {
         if (TryGetViewModel(out var item) && _itemContext is { Index: >= 0 } ctx)
-            coordinator.MoveRequested?.Invoke(item.Id, ctx.Index + delta);
+            queueViewModel.Move(item.Id, ctx.Index + delta);
     }
 
     private void OnRemoveButtonClicked()
     {
         if (TryGetViewModel(out var item))
-            coordinator.RemoveRequested?.Invoke(item.Id);
+            queueViewModel.Remove(item.Id);
     }
 }

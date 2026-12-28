@@ -118,11 +118,9 @@ Gtk.Box DownloadJobRowView {
     spacing: 2;
     valign: center;
 
-    Gtk.Button play_button {
-      icon-name: "media-playback-start-symbolic";
-      tooltip-text: "Play";
+    Gtk.Button primary_action_button {
       visible: false;
-      clicked => $OnPlayClicked();
+      clicked => $OnPrimaryActionClicked();
 
       styles [
         "flat",
@@ -131,76 +129,10 @@ Gtk.Box DownloadJobRowView {
       ]
     }
 
-    Gtk.Button open_folder_button {
-      icon-name: "folder-open-symbolic";
-      tooltip-text: "Open folder";
-      visible: false;
-      clicked => $OnOpenFolderClicked();
-
-      styles [
-        "flat",
-        "circular",
-        "downloads-row-action",
-      ]
-    }
-
-    Gtk.Button pause_button {
-      icon-name: "media-playback-pause-symbolic";
-      tooltip-text: "Pause download";
-      visible: false;
-      clicked => $OnPauseClicked();
-
-      styles [
-        "flat",
-        "circular",
-        "downloads-row-action",
-      ]
-    }
-
-    Gtk.Button resume_button {
-      icon-name: "media-playback-start-symbolic";
-      tooltip-text: "Resume download";
-      visible: false;
-      clicked => $OnResumeClicked();
-
-      styles [
-        "flat",
-        "circular",
-        "downloads-row-action",
-      ]
-    }
-
-    Gtk.Button retry_button {
-      icon-name: "view-refresh-symbolic";
-      tooltip-text: "Retry download";
-      visible: false;
-      clicked => $OnRetryClicked();
-
-      styles [
-        "flat",
-        "circular",
-        "downloads-row-action",
-      ]
-    }
-
-    Gtk.Button cancel_button {
+    Gtk.Button secondary_action_button {
       icon-name: "window-close-symbolic";
-      tooltip-text: "Cancel download";
       visible: false;
-      clicked => $OnCancelClicked();
-
-      styles [
-        "flat",
-        "circular",
-        "downloads-row-action",
-      ]
-    }
-
-    Gtk.Button remove_button {
-      icon-name: "window-close-symbolic";
-      tooltip-text: "Dismiss";
-      visible: false;
-      clicked => $OnRemoveClicked();
+      clicked => $OnSecondaryActionClicked();
 
       styles [
         "flat",

@@ -28,6 +28,7 @@ public sealed partial class PostCardView(
     INavigationService navigation,
     IPlaybackModeRoutingService playback,
     IQueueService queue,
+    PlayerLinkRouter linkRouter,
     INotificationService? notifications = null)
     : View<Bin, PostCardState>
 {
@@ -49,20 +50,13 @@ public sealed partial class PostCardView(
     private readonly List<Texture> _attachmentTextures = [];
 
     private CancellationTokenSource? _attachmentCts;
-    private CancellationTokenSource? _avatarCts;
-    private Texture? _avatarTexture;
     private string? _boundAttachmentSignature;
-    private string? _boundAvatarUrl;
     private string? _boundPostId;
     private bool _isBodyExpanded;
 
     protected override void OnInitialized()
     {
-        Lifetime.OnRetire(() =>
-        {
-            CancelAndReleaseAvatar();
-            ClearAttachmentWidgets();
-        });
+        Lifetime.OnRetire(ClearAttachmentWidgets);
     }
 
     protected override void OnViewModelBound()
@@ -113,64 +107,21 @@ public sealed partial class PostCardView(
         MenuGoChannelButton.Visible = canOpenAuthor;
         MenuChannelSeparator.Visible = canOpenAuthor;
 
-        UpdateAvatar(post.AuthorAvatarUrl);
-    }
-
-    private void UpdateAvatar(string? avatarUrl)
-    {
-        if (string.Equals(_boundAvatarUrl, avatarUrl, StringComparison.Ordinal))
-            return;
-
-        CancelAndReleaseAvatar();
-        _boundAvatarUrl = avatarUrl;
-
-        if (string.IsNullOrWhiteSpace(avatarUrl))
+        var hasAvatar = !string.IsNullOrWhiteSpace(post.AuthorAvatarUrl);
+        MediaStackState.Reset(PostAvatarStack, hasAvatar);
+        if (hasAvatar)
         {
-            PostAvatarStack.VisibleChildName = MediaStackState.Fallback;
-            return;
-        }
-
-        PostAvatarStack.VisibleChildName = MediaStackState.Loading;
-        _avatarCts = new CancellationTokenSource();
-        var ct = _avatarCts.Token;
-
-        LoadAvatarAsync(avatarUrl, ct).FireAndForget(Logger);
-    }
-
-    private async Task LoadAvatarAsync(string avatarUrl, CancellationToken ct)
-    {
-        try
-        {
-            var texture = await ImagePixbufLoader
-                .LoadTextureAsync(thumbnails, avatarUrl, AvatarSize, AvatarSize, ct)
-                .ConfigureAwait(false);
-            ViewAsync.Post(() =>
-            {
-                if (IsRetired || ct.IsCancellationRequested)
+            var avatarUrl = post.AuthorAvatarUrl!;
+            Bind(PostAvatarPicture, p => p.Paintable)
+                .FromAsync(ct => ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, AvatarSize, AvatarSize, ct))
+                .LatestWins()
+                .Owned()
+                .PendingValue(null)
+                .OnStateChanged(s =>
                 {
-                    texture?.Dispose();
-                    return;
-                }
-
-                _avatarTexture?.Dispose();
-                _avatarTexture = texture;
-                PostAvatarPicture.SetPaintable(texture);
-                PostAvatarStack.VisibleChildName = texture is not null
-                    ? MediaStackState.Picture
-                    : MediaStackState.Fallback;
-            });
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug(ex, "Failed to load post author avatar");
-            ViewAsync.Post(() =>
-            {
-                if (!IsRetired && !ct.IsCancellationRequested)
-                    PostAvatarStack.VisibleChildName = MediaStackState.Fallback;
-            });
+                    if (!IsRetired)
+                        MediaStackState.Apply(PostAvatarStack, s, PostAvatarPicture.Paintable is not null);
+                });
         }
     }
 
@@ -203,41 +154,28 @@ public sealed partial class PostCardView(
     {
         var post = state.Post;
 
-        // Like button
         PostLikeIcon.SetFromResource(post.IsLiked
             ? "/giral/SilverScreen/Assets/liked-symbolic.svg"
             : "/giral/SilverScreen/Assets/like-symbolic.svg");
-        if (post.IsLiked)
-            PostLikeButton.AddCssClass("accent");
-        else
-            PostLikeButton.RemoveCssClass("accent");
+        PostLikeButton.SetCssClass("accent", post.IsLiked);
         PostLikeButton.TooltipText = post.IsLiked ? "Remove like" : "Like post";
         PostLikeButton.Sensitive = !state.IsMutatingVote;
 
         var likeText = PostFormatting.FormatCompactCount(post.LikeCount);
         PostLikeCountLabel.Visible = !string.IsNullOrEmpty(likeText);
-        if (!string.IsNullOrEmpty(likeText))
-            PostLikeCountLabel.SetText(likeText);
+        if (!string.IsNullOrEmpty(likeText)) PostLikeCountLabel.SetText(likeText);
 
-        // Dislike button
         PostDislikeIcon.SetFromResource(post.IsDisliked
             ? "/giral/SilverScreen/Assets/disliked-symbolic.svg"
             : "/giral/SilverScreen/Assets/dislike-symbolic.svg");
-        if (post.IsDisliked)
-            PostDislikeButton.AddCssClass("accent");
-        else
-            PostDislikeButton.RemoveCssClass("accent");
+        PostDislikeButton.SetCssClass("accent", post.IsDisliked);
         PostDislikeButton.TooltipText = post.IsDisliked ? "Remove dislike" : "Dislike post";
         PostDislikeButton.Sensitive = !state.IsMutatingVote;
 
-        // Comments button
         var commentCountText = PostFormatting.FormatCompactCount(post.CommentCount);
         PostCommentsCountLabel.SetText(string.IsNullOrEmpty(commentCountText) ? "Comments" : commentCountText);
         PostCommentsButton.Visible = true;
-        if (state.IsCommentsOpen)
-            PostCommentsButton.AddCssClass("accent");
-        else
-            PostCommentsButton.RemoveCssClass("accent");
+        PostCommentsButton.SetCssClass("accent", state.IsCommentsOpen);
         PostCommentsButton.TooltipText = state.IsCommentsOpen ? "Hide comments" : "View comments";
     }
 
@@ -443,37 +381,12 @@ public sealed partial class PostCardView(
 
     private Stack CreateImageStack(YouTubePostImage image, CancellationToken ct)
     {
-        var stack = Stack.New();
-        stack.Hexpand = true;
-        stack.Vexpand = true;
-        stack.TransitionType = StackTransitionType.Crossfade;
-        stack.TransitionDuration = 150;
-
-        var skeleton = Bin.New();
-        skeleton.Hexpand = true;
-        skeleton.Vexpand = true;
-        skeleton.AddCssClass("media-skeleton");
-        stack.AddNamed(skeleton, MediaStackState.Loading);
-
-        var picture = Picture.New();
-        picture.ContentFit = ContentFit.Contain;
-        picture.CanShrink = true;
-        picture.Hexpand = true;
-        picture.Vexpand = true;
+        var (stack, picture) = MediaStackFactory.Create(
+            0, 0, "image-missing-symbolic", fallbackPixelSize: 32, contentFit: ContentFit.Contain);
+        stack.Hexpand = stack.Vexpand = picture.Hexpand = picture.Vexpand = true;
         picture.AlternativeText = "Post image";
-        stack.AddNamed(picture, MediaStackState.Picture);
-
-        var fallbackIcon = Image.NewFromIconName("image-missing-symbolic");
-        fallbackIcon.PixelSize = 32;
-        fallbackIcon.Halign = Align.Center;
-        fallbackIcon.Valign = Align.Center;
-        fallbackIcon.AddCssClass("media-fallback-icon");
-        stack.AddNamed(fallbackIcon, MediaStackState.Fallback);
-
-        stack.VisibleChildName = MediaStackState.Loading;
         LoadAttachmentImageAsync(image.Url, stack, picture, InlineDecodeWidth, InlineDecodeHeight, true, ct)
             .FireAndForget(Logger);
-
         return stack;
     }
 
@@ -967,53 +880,22 @@ public sealed partial class PostCardView(
     }
 
     private Stack CreateSmallImageStack(
-        string? imageUrl,
-        int width,
-        int height,
-        string? cssClass,
-        CancellationToken ct,
-        ContentFit fit = ContentFit.Cover,
-        string fallbackIconName = "image-missing-symbolic")
+        string? imageUrl, int width, int height, string? cssClass, CancellationToken ct,
+        ContentFit fit = ContentFit.Cover, string fallbackIconName = "image-missing-symbolic")
     {
-        var stack = Stack.New();
-        stack.WidthRequest = width;
-        stack.HeightRequest = height;
+        var skeletonCss = string.Equals(cssClass, "post-author-avatar", StringComparison.Ordinal)
+            ? "media-skeleton-circle"
+            : null;
+        var (stack, picture) = MediaStackFactory.Create(
+            width, height, fallbackIconName,
+            fallbackPixelSize: Math.Min(20, Math.Min(width, height) / 2),
+            stackCssClass: cssClass, skeletonCssClass: skeletonCss, contentFit: fit);
         stack.Overflow = Overflow.Hidden;
-        stack.TransitionType = StackTransitionType.Crossfade;
-        stack.TransitionDuration = 150;
-        if (!string.IsNullOrWhiteSpace(cssClass))
-            stack.AddCssClass(cssClass);
-
-        var skeleton = Bin.New();
-        skeleton.AddCssClass("media-skeleton");
-        if (string.Equals(cssClass, "post-author-avatar", StringComparison.Ordinal))
-            skeleton.AddCssClass("media-skeleton-circle");
-        stack.AddNamed(skeleton, MediaStackState.Loading);
-
-        var picture = Picture.New();
-        picture.ContentFit = fit;
-        picture.CanShrink = true;
-        picture.WidthRequest = width;
-        picture.HeightRequest = height;
-        stack.AddNamed(picture, MediaStackState.Picture);
-
-        var fallback = Image.NewFromIconName(fallbackIconName);
-        fallback.PixelSize = Math.Min(20, Math.Min(width, height) / 2);
-        fallback.Halign = Align.Center;
-        fallback.Valign = Align.Center;
-        fallback.AddCssClass("media-fallback-icon");
-        stack.AddNamed(fallback, MediaStackState.Fallback);
 
         if (string.IsNullOrWhiteSpace(imageUrl))
-        {
             stack.VisibleChildName = MediaStackState.Fallback;
-        }
         else
-        {
-            stack.VisibleChildName = MediaStackState.Loading;
-            LoadAttachmentImageAsync(imageUrl, stack, picture, width * 2, height * 2, false, ct)
-                .FireAndForget(Logger);
-        }
+            LoadAttachmentImageAsync(imageUrl, stack, picture, width * 2, height * 2, false, ct).FireAndForget(Logger);
 
         return stack;
     }
@@ -1130,62 +1012,11 @@ public sealed partial class PostCardView(
         interactions.OpenComments(state.Post);
     }
 
-    private bool OnBodyActivateLink(Label sender, Label.ActivateLinkSignalArgs args)
-    {
-        var uri = args.Uri;
-        if (string.IsNullOrWhiteSpace(uri))
-            return true;
+    private bool OnBodyActivateLink(Label sender, Label.ActivateLinkSignalArgs args) =>
+        linkRouter.Activate(args.Uri);
 
-        if (uri.StartsWith(RichLabelMarkup.HashtagScheme, StringComparison.Ordinal))
-        {
-            var tag = uri[RichLabelMarkup.HashtagScheme.Length..];
-            if (!string.IsNullOrWhiteSpace(tag))
-                navigation.NavigateToSearch(tag);
-            return true;
-        }
-
-        var parsed = YouTubeUrlParser.Parse(uri);
-        switch (parsed)
-        {
-            case YouTubeUrlParseResult.Video(var videoId):
-                playback.PlayAsync(new PlaybackRequest([
-                        VideoSummary.CreatePlaceholder(videoId, false, parsed.CanonicalWatchUrl)
-                    ]))
-                    .FireAndForget(Logger);
-                return true;
-            case YouTubeUrlParseResult.Shorts(var videoId):
-                playback.PlayAsync(new PlaybackRequest([
-                        VideoSummary.CreatePlaceholder(videoId, true, parsed.CanonicalWatchUrl)
-                    ]))
-                    .FireAndForget(Logger);
-                return true;
-            case YouTubeUrlParseResult.Channel(var channelPath):
-                navigation.NavigateToChannel($"https://www.youtube.com/{channelPath.Trim('/')}");
-                return true;
-            case YouTubeUrlParseResult.Post(var postId):
-                navigation.NavigateToPost(postId);
-                return true;
-            default:
-                LaunchExternalUrlAsync(uri).FireAndForget(Logger);
-                return true;
-        }
-    }
-
-    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default)
-    {
-        return UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
-    }
-
-    private void CancelAndReleaseAvatar()
-    {
-        _avatarCts?.Cancel();
-        _avatarCts?.Dispose();
-        _avatarCts = null;
-
-        PostAvatarPicture.SetPaintable(null);
-        _avatarTexture?.Dispose();
-        _avatarTexture = null;
-    }
+    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default) =>
+        UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
 
     private void ClearAttachmentWidgets()
     {

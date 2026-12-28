@@ -6,31 +6,20 @@ using SilverScreen.Core.Common;
 
 namespace SilverScreen.Infrastructure.Account.Session;
 
-/// <summary>
-///     Implements <see cref="ICookieSecretStore" /> using the Freedesktop Secret Service API via
-///     managed D-Bus bindings (<see cref="SecretService" />).
-/// </summary>
-internal sealed class DBusCookieSecretStore : ICookieSecretStore
+/// <summary>Implements <see cref="ICookieSecretStore" /> via the Freedesktop Secret Service D-Bus API.</summary>
+internal sealed class DBusCookieSecretStore(Func<Task<SecretService>> secretServiceFactory) : ICookieSecretStore
 {
-    private const string ApplicationAttribute = "application";
-    private const string ApplicationValue = ApplicationPaths.Name;
-    private const string CredentialAttribute = "credential";
-    private const string CredentialValue = "youtube-manual-session";
     private const string Label = ApplicationPaths.Name + " YouTube session";
     private const string ContentType = "application/octet-stream";
     private const string DefaultCollectionAlias = "default";
-
     private static readonly ILogger Logger = Log.ForContext<DBusCookieSecretStore>();
-    private readonly Func<Task<SecretService>> _secretServiceFactory;
+
+    private readonly Func<Task<SecretService>> _secretServiceFactory =
+        secretServiceFactory ?? throw new ArgumentNullException(nameof(secretServiceFactory));
 
     public DBusCookieSecretStore()
         : this(() => SecretService.ConnectAsync(EncryptionType.Dh))
     {
-    }
-
-    internal DBusCookieSecretStore(Func<Task<SecretService>> secretServiceFactory)
-    {
-        _secretServiceFactory = secretServiceFactory ?? throw new ArgumentNullException(nameof(secretServiceFactory));
     }
 
     public async Task<byte[]?> LoadAsync()
@@ -38,59 +27,51 @@ internal sealed class DBusCookieSecretStore : ICookieSecretStore
         byte[]? secret = null;
         try
         {
-            var secretService = await ConnectSecretServiceAsync().ConfigureAwait(false);
-            var lookupAttributes = CreateLookupAttributes();
-            var (unlocked, locked) = await secretService.SearchItemsAsync(lookupAttributes).ConfigureAwait(false);
+            var service = await ConnectAsync().ConfigureAwait(false);
+            var (unlocked, locked) = await service.SearchItemsAsync(CreateLookupAttributes()).ConfigureAwait(false);
 
-            Item? targetItem = null;
+            Item? target = null;
             if (unlocked.Length > 0)
             {
-                targetItem = await SelectNewestItemAsync(unlocked).ConfigureAwait(false);
+                target = unlocked[0];
             }
             else if (locked.Length > 0)
             {
-                targetItem = await SelectNewestItemAsync(locked).ConfigureAwait(false);
-                if (await targetItem.IsLockedAsync().ConfigureAwait(false))
+                target = locked[0];
+                if (await target.IsLockedAsync().ConfigureAwait(false))
                 {
-                    await targetItem.UnlockAsync().ConfigureAwait(false);
-                    if (await targetItem.IsLockedAsync().ConfigureAwait(false))
-                        throw new SessionPersistenceException(
-                            "The Secret Service item is locked and could not be unlocked.");
+                    await target.UnlockAsync().ConfigureAwait(false);
+                    if (await target.IsLockedAsync().ConfigureAwait(false))
+                        throw new SessionPersistenceException("The Secret Service item is locked and could not be unlocked.");
                 }
             }
 
-            if (targetItem is null) return null;
+            if (target is null)
+                return null;
 
-            secret = await targetItem.GetSecretAsync().ConfigureAwait(false);
+            secret = await target.GetSecretAsync().ConfigureAwait(false);
             return secret;
-        }
-        catch (SessionPersistenceException)
-        {
-            if (secret is not null) CryptographicOperations.ZeroMemory(secret);
-
-            throw;
         }
         catch (Exception ex)
         {
             if (secret is not null) CryptographicOperations.ZeroMemory(secret);
-
-            throw new SessionPersistenceException(ex);
+            throw ex is SessionPersistenceException ? ex : new SessionPersistenceException(ex);
         }
     }
 
     public async Task SaveAsync(byte[] secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
-
         try
         {
-            await SaveInternalAsync(secret).ConfigureAwait(false);
+            var service = await ConnectAsync().ConfigureAwait(false);
+            var collection = await GetOrCreateCollectionAsync(service).ConfigureAwait(false);
+            var item = await collection.CreateItemAsync(Label, CreateLookupAttributes(), secret, ContentType, true)
+                .ConfigureAwait(false);
+            if (item is null)
+                throw new SessionPersistenceException("Failed to store secret item in Secret Service (prompt dismissed or rejected).");
         }
-        catch (SessionPersistenceException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SessionPersistenceException)
         {
             throw new SessionPersistenceException(ex);
         }
@@ -104,83 +85,52 @@ internal sealed class DBusCookieSecretStore : ICookieSecretStore
     {
         try
         {
-            var secretService = await ConnectSecretServiceAsync().ConfigureAwait(false);
-            var lookupAttributes = CreateLookupAttributes();
-            var (unlocked, locked) = await secretService.SearchItemsAsync(lookupAttributes).ConfigureAwait(false);
-
-            foreach (var item in unlocked.Concat(locked)) await item.DeleteAsync().ConfigureAwait(false);
+            var service = await ConnectAsync().ConfigureAwait(false);
+            var (unlocked, locked) = await service.SearchItemsAsync(CreateLookupAttributes()).ConfigureAwait(false);
+            foreach (var item in unlocked.Concat(locked))
+                await item.DeleteAsync().ConfigureAwait(false);
         }
-        catch (SessionPersistenceException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SessionPersistenceException)
         {
             throw new SessionPersistenceException(ex);
         }
     }
 
-    private async Task SaveInternalAsync(byte[] secret)
-    {
-        var secretService = await ConnectSecretServiceAsync().ConfigureAwait(false);
-        var collection = await GetOrCreateCollectionAsync(secretService).ConfigureAwait(false);
-        var lookupAttributes = CreateLookupAttributes();
-
-        var item = await collection.CreateItemAsync(Label, lookupAttributes, secret, ContentType, true)
-            .ConfigureAwait(false);
-        if (item is null)
-            throw new SessionPersistenceException(
-                "Failed to store secret item in Secret Service (prompt dismissed or rejected).");
-    }
-
-    private async Task<SecretService> ConnectSecretServiceAsync()
+    private async Task<SecretService> ConnectAsync()
     {
         try
         {
             return await _secretServiceFactory().ConfigureAwait(false);
         }
-        catch (SessionPersistenceException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SessionPersistenceException)
         {
             throw new SessionPersistenceException("Failed to connect to the Secret Service over D-Bus.", ex);
         }
     }
 
-    private static async Task<Collection> GetOrCreateCollectionAsync(SecretService secretService)
+    private static async Task<Collection> GetOrCreateCollectionAsync(SecretService service)
     {
         Collection? collection = null;
-
-        try
-        {
-            collection = await secretService.GetDefaultCollectionAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to retrieve default Secret Service collection by alias");
-        }
+        try { collection = await service.GetDefaultCollectionAsync().ConfigureAwait(false); }
+        catch (Exception ex) { Logger.Warning(ex, "Failed to retrieve default Secret Service collection by alias"); }
 
         if (collection is null)
+        {
             try
             {
-                var collections = await secretService.GetAllCollectionsAsync().ConfigureAwait(false);
+                var collections = await service.GetAllCollectionsAsync().ConfigureAwait(false);
                 if (collections.Length > 0) collection = collections[0];
             }
-            catch (Exception ex)
-            {
-                Logger.Warning(ex, "Failed to retrieve all Secret Service collections");
-            }
+            catch (Exception ex) { Logger.Warning(ex, "Failed to retrieve all Secret Service collections"); }
+        }
 
-        collection ??= await secretService.CreateCollectionAsync("Default", DefaultCollectionAlias)
-            .ConfigureAwait(false);
-
+        collection ??= await service.CreateCollectionAsync("Default", DefaultCollectionAlias).ConfigureAwait(false);
         if (collection is null)
-            throw new SessionPersistenceException(
-                "No Secret Service collection is available and default collection could not be created.");
+            throw new SessionPersistenceException("No Secret Service collection is available and default collection could not be created.");
 
-        if (!await collection.IsLockedAsync().ConfigureAwait(false)) return collection;
+        if (!await collection.IsLockedAsync().ConfigureAwait(false))
+            return collection;
+
         await collection.UnlockAsync().ConfigureAwait(false);
         if (await collection.IsLockedAsync().ConfigureAwait(false))
             throw new SessionPersistenceException("The Secret Service collection is locked and could not be unlocked.");
@@ -188,43 +138,9 @@ internal sealed class DBusCookieSecretStore : ICookieSecretStore
         return collection;
     }
 
-    private static async Task<Item> SelectNewestItemAsync(Item[] items)
+    private static Dictionary<string, string> CreateLookupAttributes() => new()
     {
-        if (items.Length == 1) return items[0];
-
-        var newest = items[0];
-        var newestTime = DateTimeOffset.MinValue;
-        try
-        {
-            newestTime = await newest.GetModifiedAsync().ConfigureAwait(false);
-        }
-        catch
-        {
-            // Ignore failure to query modification timestamp
-        }
-
-        for (var i = 1; i < items.Length; i++)
-            try
-            {
-                var mod = await items[i].GetModifiedAsync().ConfigureAwait(false);
-                if (mod <= newestTime) continue;
-                newest = items[i];
-                newestTime = mod;
-            }
-            catch
-            {
-                // Ignore failure to query modification timestamp
-            }
-
-        return newest;
-    }
-
-    private static Dictionary<string, string> CreateLookupAttributes()
-    {
-        return new Dictionary<string, string>
-        {
-            { ApplicationAttribute, ApplicationValue },
-            { CredentialAttribute, CredentialValue }
-        };
-    }
+        ["application"] = ApplicationPaths.Name,
+        ["credential"] = "youtube-manual-session"
+    };
 }

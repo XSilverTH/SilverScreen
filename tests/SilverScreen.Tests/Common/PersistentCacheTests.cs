@@ -71,8 +71,8 @@ public sealed class PersistentCacheTests : IDisposable
         session.SetManualSession("cookies-a", SessionCookieFormat.NetscapeCookiesText);
         var clientProvider = new YouTubeClientProvider(session, Path.Combine(_tempDir, "bootstrap.json"));
 
-        var sessionHash = PersistentCacheFile.TryGetActiveSessionHash(session)!;
-        PersistentCacheFile.WriteAtomically(
+        var sessionHash = AtomicJsonFile.TryGetActiveSessionHash(session)!;
+        AtomicJsonFile.TryWrite(
             cachePath,
             new PersistedAccountProfile(sessionHash, "Alice", "https://example.com/a.jpg", DateTimeOffset.UtcNow),
             AccountProfileCacheJsonContext.Default.PersistedAccountProfile);

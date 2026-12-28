@@ -84,7 +84,7 @@ public sealed partial class ChannelLiveView : View<Bin>, IFeatureScope, IChannel
     public static void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<IVideoListSource>(static sp =>
-            new ChannelLiveFeed(sp.GetRequiredService<IChannelLiveService>()));
+            new ChannelLiveFeed(sp.GetRequiredService<IChannelService>()));
     }
 
     protected override void OnInitialized()

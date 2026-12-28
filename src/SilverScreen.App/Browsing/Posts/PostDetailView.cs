@@ -31,30 +31,9 @@ public sealed partial class PostDetailView(
     private bool IsLoading =>
         ViewModel.State.IsLoading || commentsViewModel.State.Status == CommentsViewStatus.Loading;
 
-    public static void ConfigureServices(IServiceCollection services)
-    {
-        services.AddScoped<PostDetailViewModel>();
-        services.AddScoped<IPostInteractionHandler>(static sp => sp.GetRequiredService<PostDetailViewModel>());
-        services.AddScoped<IYouTubeCommentService>(static sp =>
-            sp.GetRequiredService<IPostService>().CreatePostCommentService());
-        services.AddScoped<CommentsViewModel>(static sp => new CommentsViewModel(
-            sp.GetRequiredService<IYouTubeCommentService>(),
-            sp.GetService<IPreferencesService>(),
-            sp.GetService<INotificationService>()));
-        services.AddScoped<PlayerLinkRouter>(static sp =>
-        {
-            var vm = sp.GetRequiredService<PostDetailViewModel>();
-            var nav = sp.GetRequiredService<INavigationService>();
-            var playback = sp.GetRequiredService<IPlaybackModeRoutingService>();
-            return new PlayerLinkRouter(
-                static _ => { },
-                video => playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger),
-                (url, name) => nav.NavigateToChannel(url, name),
-                tag => nav.NavigateToSearch("#" + tag),
-                vm.OpenExternalLink,
-                postId => nav.NavigateToPost(postId));
-        });
-    }
+    public static void ConfigureServices(IServiceCollection services) =>
+        PostCommentsFeature.RegisterPostCommentsAndLinks<PostDetailViewModel>(
+            services, static vm => vm.OpenExternalLink);
 
     public object SaveState()
     {

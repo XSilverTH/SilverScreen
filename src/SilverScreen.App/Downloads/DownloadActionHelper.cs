@@ -36,10 +36,7 @@ public sealed record DownloadOptionsResult(
     DownloadOptions Options,
     DownloadPreset? SavedPreset = null);
 
-/// <summary>
-///     Shared adaptive download menu/trigger coordinator used across video cards,
-///     the embedded player header bar, and the Watch Queue footer.
-/// </summary>
+/// <summary>Shared adaptive download menu/trigger coordinator.</summary>
 public static class DownloadActionHelper
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(DownloadActionHelper));
@@ -47,8 +44,7 @@ public static class DownloadActionHelper
     public static DownloadTriggerBehavior GetBehavior(AppPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        var count = preferences.DownloadPresets.Length;
-        return count switch
+        return preferences.DownloadPresets.Length switch
         {
             0 => DownloadTriggerBehavior.OpenDialog,
             1 when !preferences.ShowCustomDownloadOption => DownloadTriggerBehavior.ImmediatePreset,
@@ -57,17 +53,12 @@ public static class DownloadActionHelper
     }
 
     public static void HandleButtonTrigger(
-        Widget anchorWidget,
-        ViewContext context,
-        Func<IReadOnlyList<VideoSummary>> getVideos,
-        IPreferencesService preferencesService,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        ref PresetPopoverHandle? popoverHandle)
+        Widget anchorWidget, ViewContext context, Func<IReadOnlyList<VideoSummary>> getVideos,
+        IPreferencesService preferencesService, IDownloadService downloadService,
+        INotificationService? notifications, ref PresetPopoverHandle? popoverHandle)
     {
         var videos = getVideos();
-        if (videos.Count == 0)
-            return;
+        if (videos.Count == 0) return;
 
         var prefs = preferencesService.GetPreferences();
         switch (GetBehavior(prefs))
@@ -75,13 +66,10 @@ public static class DownloadActionHelper
             case DownloadTriggerBehavior.OpenDialog:
                 PresentOptionsDialog(anchorWidget, context, videos, downloadService, notifications);
                 break;
-
             case DownloadTriggerBehavior.ImmediatePreset:
                 var preset = prefs.DownloadPresets[0];
-                EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications)
-                    .FireAndForget(Logger);
+                EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications).FireAndForget(Logger);
                 break;
-
             case DownloadTriggerBehavior.ShowPresetMenu:
                 ShowPresetPopover(anchorWidget, context, getVideos, preferencesService, downloadService, notifications,
                     ref popoverHandle);
@@ -90,206 +78,131 @@ public static class DownloadActionHelper
     }
 
     public static void PopulateMenuSection(
-        MenuBuilder menuBuilder,
-        ActionScope actions,
-        LifetimeScope routeLifetime,
-        AppPreferences preferences,
-        Func<IReadOnlyList<VideoSummary>> getVideos,
-        Widget parentWidget,
-        ViewContext context,
-        IDownloadService downloadService,
-        INotificationService? notifications)
-    {
-        var presets = preferences.DownloadPresets;
-        for (var i = 0; i < presets.Length; i++)
-        {
-            var preset = presets[i];
-            var actionName = $"dl-preset-{i}";
-            actions.Add(actionName, () =>
+        MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
+        AppPreferences preferences, Func<IReadOnlyList<VideoSummary>> getVideos,
+        Widget parentWidget, ViewContext context, IDownloadService downloadService,
+        INotificationService? notifications) =>
+        PopulatePresets(menuBuilder, actions, routeLifetime, preferences, "dl",
+            includeCustomWhenEmpty: false,
+            onPreset: preset =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications)
-                        .FireAndForget(Logger);
-            }, routeLifetime: routeLifetime);
-            menuBuilder.Item(preset.Name, $"{actions.Prefix}.{actionName}");
-        }
-
-        if (!preferences.ShowCustomDownloadOption) return;
-        {
-            actions.Add("dl-custom", () =>
+                    EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications).FireAndForget(Logger);
+            },
+            onCustom: () =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    PresentOptionsDialog(parentWidget, context, videos, downloadService,
-                        notifications);
-            }, routeLifetime: routeLifetime);
-            menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-custom");
-        }
-    }
+                    PresentOptionsDialog(parentWidget, context, videos, downloadService, notifications);
+            });
 
     public static void PopulatePlaylistMenuSection(
-        MenuBuilder menuBuilder,
-        ActionScope actions,
-        LifetimeScope routeLifetime,
-        AppPreferences preferences,
-        Func<DownloadPlaylistTarget?> getPlaylist,
-        Widget parentWidget,
-        ViewContext context,
-        IDownloadService downloadService,
-        INotificationService? notifications)
+        MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
+        AppPreferences preferences, Func<DownloadPlaylistTarget?> getPlaylist,
+        Widget parentWidget, ViewContext context, IDownloadService downloadService,
+        INotificationService? notifications) =>
+        PopulatePresets(menuBuilder, actions, routeLifetime, preferences, "dl-pl",
+            includeCustomWhenEmpty: true,
+            onPreset: preset =>
+            {
+                if (getPlaylist() is { } playlist)
+                    EnqueuePlaylistAsync(playlist, preset.Options, preset.Name, downloadService, notifications).FireAndForget(Logger);
+            },
+            onCustom: () =>
+            {
+                if (getPlaylist() is { } playlist)
+                    PresentPlaylistOptionsDialog(parentWidget, context, playlist, downloadService, notifications);
+            });
+
+    private static void PopulatePresets(
+        MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
+        AppPreferences preferences, string prefix, bool includeCustomWhenEmpty,
+        Action<DownloadPreset> onPreset, Action onCustom)
     {
         var presets = preferences.DownloadPresets;
         for (var i = 0; i < presets.Length; i++)
         {
             var preset = presets[i];
-            var actionName = $"dl-pl-preset-{i}";
-            actions.Add(actionName, () =>
-            {
-                if (getPlaylist() is { } playlist)
-                    EnqueuePlaylistAsync(playlist, preset.Options, preset.Name, downloadService, notifications)
-                        .FireAndForget(Logger);
-            }, routeLifetime: routeLifetime);
+            var actionName = $"{prefix}-preset-{i}";
+            actions.Add(actionName, () => onPreset(preset), routeLifetime: routeLifetime);
             menuBuilder.Item(preset.Name, $"{actions.Prefix}.{actionName}");
         }
 
-        if (!preferences.ShowCustomDownloadOption && presets.Length > 0)
+        if (!preferences.ShowCustomDownloadOption && (!includeCustomWhenEmpty || presets.Length > 0))
             return;
 
-        actions.Add("dl-pl-custom", () =>
-        {
-            if (getPlaylist() is { } playlist)
-                PresentPlaylistOptionsDialog(parentWidget, context, playlist, downloadService, notifications);
-        }, routeLifetime: routeLifetime);
-        menuBuilder.Item("Custom…", $"{actions.Prefix}.dl-pl-custom");
+        var customName = $"{prefix}-custom";
+        actions.Add(customName, onCustom, routeLifetime: routeLifetime);
+        menuBuilder.Item("Custom…", $"{actions.Prefix}.{customName}");
     }
 
     public static void PresentPlaylistOptionsDialog(
-        Widget parentWidget,
-        ViewContext context,
-        DownloadPlaylistTarget playlist,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        DownloadOptions? initialOptions = null)
-    {
-        PresentPlaylistOptionsDialogAsync(parentWidget, context, playlist, downloadService, notifications,
-                initialOptions)
-            .FireAndForget(Logger);
-    }
-
-    private static async Task PresentPlaylistOptionsDialogAsync(
-        Widget parentWidget,
-        ViewContext context,
-        DownloadPlaylistTarget playlist,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        DownloadOptions? initialOptions = null,
-        CancellationToken ct = default)
-    {
-        var result = await parentWidget
-            .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
-                context,
+        Widget parentWidget, ViewContext context, DownloadPlaylistTarget playlist,
+        IDownloadService downloadService, INotificationService? notifications,
+        DownloadOptions? initialOptions = null) =>
+        PresentDialogCoreAsync(parentWidget, context,
                 new DownloadOptionsRequest([], initialOptions, Playlist: playlist),
-                cancellationToken: ct);
-
-        if (result is { HasResponse: true, Value: { } confirmed })
-            await EnqueuePlaylistAsync(playlist, confirmed.Options, null, downloadService, notifications)
-                .ConfigureAwait(false);
-    }
-
-    public static async Task EnqueuePlaylistAsync(
-        DownloadPlaylistTarget playlist,
-        DownloadOptions options,
-        string? presetName,
-        IDownloadService downloadService,
-        INotificationService? notifications)
-    {
-        try
-        {
-            var result = await downloadService
-                .EnqueuePlaylistAsync(new PlaylistDownloadEnqueueRequest(
-                    playlist.PlaylistId,
-                    playlist.Title,
-                    playlist.ThumbnailUrl,
-                    playlist.ItemCount,
-                    options,
-                    presetName))
-                .ConfigureAwait(false);
-            notifications?.ShowToast(result.SummaryMessage);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning(ex, "Failed to enqueue playlist download");
-            notifications?.ShowToast("Could not start playlist download. Try again.");
-        }
-    }
+                opts => EnqueuePlaylistAsync(playlist, opts, null, downloadService, notifications))
+            .FireAndForget(Logger);
 
     public static void PresentOptionsDialog(
-        Widget parentWidget,
-        ViewContext context,
-        IReadOnlyList<VideoSummary> videos,
-        IDownloadService downloadService,
-        INotificationService? notifications,
+        Widget parentWidget, ViewContext context, IReadOnlyList<VideoSummary> videos,
+        IDownloadService downloadService, INotificationService? notifications,
         DownloadOptions? initialOptions = null)
     {
-        if (videos.Count == 0)
-            return;
-
-        PresentOptionsDialogAsync(parentWidget, context, videos, downloadService, notifications, initialOptions)
+        if (videos.Count == 0) return;
+        PresentDialogCoreAsync(parentWidget, context,
+                new DownloadOptionsRequest(videos, initialOptions),
+                opts => EnqueueAsync(videos, opts, null, downloadService, notifications))
             .FireAndForget(Logger);
     }
 
-    private static async Task PresentOptionsDialogAsync(
-        Widget parentWidget,
-        ViewContext context,
-        IReadOnlyList<VideoSummary> videos,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        DownloadOptions? initialOptions = null,
-        CancellationToken ct = default)
+    private static async Task PresentDialogCoreAsync(
+        Widget parentWidget, ViewContext context, DownloadOptionsRequest request,
+        Func<DownloadOptions, Task> onConfirmed, CancellationToken ct = default)
     {
-        if (videos.Count == 0)
-            return;
-
         var result = await parentWidget
             .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
-                context,
-                new DownloadOptionsRequest(videos, initialOptions),
-                cancellationToken: ct);
-
+                context, request, cancellationToken: ct);
         if (result is { HasResponse: true, Value: { } confirmed })
-            await EnqueueAsync(videos, confirmed.Options, null, downloadService, notifications).ConfigureAwait(false);
+            await onConfirmed(confirmed.Options).ConfigureAwait(false);
     }
 
-    public static async Task EnqueueAsync(
-        IReadOnlyList<VideoSummary> videos,
-        DownloadOptions options,
-        string? presetName,
-        IDownloadService downloadService,
-        INotificationService? notifications)
+    public static Task EnqueuePlaylistAsync(
+        DownloadPlaylistTarget playlist, DownloadOptions options, string? presetName,
+        IDownloadService downloadService, INotificationService? notifications) =>
+        EnqueueCoreAsync(
+            () => downloadService.EnqueuePlaylistAsync(new PlaylistDownloadEnqueueRequest(
+                playlist.PlaylistId, playlist.Title, playlist.ThumbnailUrl, playlist.ItemCount, options, presetName)),
+            notifications, "Could not start playlist download. Try again.");
+
+    public static Task EnqueueAsync(
+        IReadOnlyList<VideoSummary> videos, DownloadOptions options, string? presetName,
+        IDownloadService downloadService, INotificationService? notifications) =>
+        EnqueueCoreAsync(
+            () => downloadService.EnqueueAsync(new DownloadEnqueueRequest(videos, options, presetName)),
+            notifications, "Could not start download. Try again.");
+
+    private static async Task EnqueueCoreAsync(
+        Func<Task<DownloadEnqueueResult>> enqueue, INotificationService? notifications, string errorMessage)
     {
         try
         {
-            var result = await downloadService
-                .EnqueueAsync(new DownloadEnqueueRequest(videos, options, presetName))
-                .ConfigureAwait(false);
+            var result = await enqueue().ConfigureAwait(false);
             notifications?.ShowToast(result.SummaryMessage);
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to enqueue download");
-            notifications?.ShowToast("Could not start download. Try again.");
+            notifications?.ShowToast(errorMessage);
         }
     }
 
     private static void ShowPresetPopover(
-        Widget anchorWidget,
-        ViewContext context,
-        Func<IReadOnlyList<VideoSummary>> getVideos,
-        IPreferencesService preferencesService,
-        IDownloadService downloadService,
-        INotificationService? notifications,
-        ref PresetPopoverHandle? popoverHandle)
+        Widget anchorWidget, ViewContext context, Func<IReadOnlyList<VideoSummary>> getVideos,
+        IPreferencesService preferencesService, IDownloadService downloadService,
+        INotificationService? notifications, ref PresetPopoverHandle? popoverHandle)
     {
         popoverHandle?.Dispose();
         popoverHandle = null;
@@ -297,16 +210,8 @@ public static class DownloadActionHelper
         var scope = context.Lifetime.CreateChild();
         var actions = ActionScope.ForWidget(anchorWidget, "dlpop", scope, context.Dispatcher);
         var builder = NativeMenu.Create();
-        PopulateMenuSection(
-            builder,
-            actions,
-            scope,
-            preferencesService.GetPreferences(),
-            getVideos,
-            anchorWidget,
-            context,
-            downloadService,
-            notifications);
+        PopulateMenuSection(builder, actions, scope, preferencesService.GetPreferences(), getVideos,
+            anchorWidget, context, downloadService, notifications);
 
         var popover = PopoverMenu.NewFromModel(builder.Menu);
         popover.SetParent(anchorWidget);
@@ -314,30 +219,11 @@ public static class DownloadActionHelper
         popover.Popup();
     }
 
-    public static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        var kb = bytes / 1024.0;
-        if (kb < 1024) return $"{kb:0.#} KB";
-        var mb = kb / 1024.0;
-        if (mb < 1024) return $"{mb:0.#} MB";
-        var gb = mb / 1024.0;
-        return $"{gb:0.##} GB";
-    }
+    public static string FormatBytes(long bytes) => TimeFormatting.FormatBytes(bytes);
+    public static string FormatSpeed(double bytesPerSecond) =>
+        bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
+    public static string FormatEta(TimeSpan eta) => TimeFormatting.FormatClockDuration(eta, clampNegative: true);
 
-    public static string FormatSpeed(double bytesPerSecond)
-    {
-        return bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
-    }
-
-    public static string FormatEta(TimeSpan eta)
-    {
-        return eta.TotalHours >= 1
-            ? $"{(int)eta.TotalHours}:{eta.Minutes:00}:{eta.Seconds:00}"
-            : $"{(int)eta.TotalMinutes}:{eta.Seconds:00}";
-    }
-
-    /// <summary>Owns a transient preset popover and its scoped action lifetime.</summary>
     public sealed class PresetPopoverHandle : IDisposable
     {
         private PopoverMenu? _popover;
@@ -354,10 +240,8 @@ public static class DownloadActionHelper
             if (_popover is { } popover)
             {
                 _popover = null;
-                if (popover.Visible)
-                    popover.Popdown();
-                if (popover.GetParent() is not null)
-                    popover.Unparent();
+                if (popover.Visible) popover.Popdown();
+                if (popover.GetParent() is not null) popover.Unparent();
             }
 
             _scope?.Retire();

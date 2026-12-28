@@ -26,17 +26,26 @@ internal static class ChannelPlaylistActions
     }
 
     public static async Task<List<VideoSummary>> FetchAllPlayableVideosAsync(
-        IChannelPlaylistsService playlists,
+        IChannelService playlists,
         string playlistId,
-        CancellationToken ct)
+        CancellationToken ct,
+        IEnumerable<VideoSummary>? alreadyLoaded = null,
+        string? startToken = null)
     {
         var videos = new List<VideoSummary>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? token = null;
+        if (alreadyLoaded is not null)
+            foreach (var video in alreadyLoaded)
+                if (seen.Add(video.Id))
+                    videos.Add(video);
+
+        var token = startToken;
+        if (alreadyLoaded is not null && string.IsNullOrEmpty(token))
+            return videos;
 
         while (true)
         {
-            var page = await playlists.GetItemsPageAsync(playlistId, token, ct).ConfigureAwait(false);
+            var page = await playlists.GetPlaylistItemsPageAsync(playlistId, token, ct).ConfigureAwait(false);
             if (page is null)
                 break;
 
@@ -55,7 +64,7 @@ internal static class ChannelPlaylistActions
     public static async Task PlayAllAsync(
         ChannelPlaylist playlist,
         bool shuffle,
-        IChannelPlaylistsService playlists,
+        IChannelService playlists,
         IPlaybackModeRoutingService playback,
         INotificationService? notifications,
         CancellationToken ct)
@@ -81,7 +90,7 @@ internal static class ChannelPlaylistActions
 
     public static async Task AddAllToQueueAsync(
         ChannelPlaylist playlist,
-        IChannelPlaylistsService playlists,
+        IChannelService playlists,
         IQueueService queue,
         INotificationService? notifications,
         CancellationToken ct)
@@ -116,7 +125,7 @@ internal static class ChannelPlaylistActions
 /// </summary>
 internal sealed class ChannelPlaylistContextMenu(
     ViewContext context,
-    IChannelPlaylistsService playlists,
+    IChannelService playlists,
     IPlaybackModeRoutingService playback,
     IQueueService queue,
     TextClipboard clipboard,
