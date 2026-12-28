@@ -17,7 +17,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
 
     private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(10);
     private static readonly ILogger Logger = Log.ForContext<SponsorBlockService>();
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
     private readonly BoundedLruCache<string, IReadOnlyList<SponsorBlockSegment>> _cache;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -27,7 +27,11 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
     private readonly SingleflightGroup<string, IReadOnlyList<SponsorBlockSegment>> _inFlight =
         new(StringComparer.Ordinal);
 
-    public SponsorBlockService() : this(DefaultHttpClientFactory.Create(DefaultTimeout), true)
+    public SponsorBlockService(IHttpClientFactory httpClientFactory)
+        : this(
+            (httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
+                .CreateClient(HttpClientNames.SponsorBlock),
+            true)
     {
     }
 
@@ -91,8 +95,8 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         try
         {
             Logger.Information("Fetching SponsorBlock segments with categories {Categories}", selectedCategories);
-            var (statusCode, payload) = await DefaultHttpClientFactory.GetJsonAsync(
-                _httpClient, url, SponsorBlockJsonContext.Default.SponsorBlockVideoResponseArray,
+            var (statusCode, payload) = await _httpClient.GetJsonAsync(
+                url, SponsorBlockJsonContext.Default.SponsorBlockVideoResponseArray,
                 cancellationToken).ConfigureAwait(false);
             switch (statusCode)
             {

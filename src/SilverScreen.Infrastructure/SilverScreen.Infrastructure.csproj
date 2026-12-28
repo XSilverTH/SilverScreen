@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <PackageReference Include="Ace4896.DBus.Services.Secrets"/>
+        <PackageReference Include="Microsoft.Extensions.Http"/>
         <PackageReference Include="Serilog"/>
         <ProjectReference Include="..\..\lib\Hi3Helper.SharpDiscordRPC\DiscordRPC\DiscordRPC.csproj"/>
         <ProjectReference Include="..\..\lib\YoutubeAPI\YoutubeAPI\YoutubeAPI.csproj"/>

@@ -54,6 +54,7 @@ public static class ApplicationServiceCollectionExtensions
 
         // --- Application-wide singletons (domain & infrastructure) ---
         services.AddSingleton(configuration);
+        services.AddSilverScreenHttpClients();
         services.TryAddSingleton<IPreferencesService, FilePreferencesService>();
         services.AddSingleton<IWindowStateStore, PreferencesWindowStateStore>();
         services.AddSingleton<IQueueService, QueueService>();
@@ -89,10 +90,15 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IChannelLiveService, YoutubeApiChannelLiveService>();
         services.AddSingleton<IChannelFeaturedChannelsService, YoutubeApiChannelFeaturedChannelsService>();
         services.AddSingleton<IPostService, YoutubeApiPostService>();
-        services.AddSingleton<IVideoEngagementService, ReturnYouTubeDislikeService>();
+        services.AddSingleton<IVideoEngagementService>(static provider =>
+            new ReturnYouTubeDislikeService(
+                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<IPreferencesService>()));
         services.AddSingleton<IYouTubeRatingService, YoutubeApiRatingService>();
-        services.AddSingleton<ISponsorBlockService, SponsorBlockService>();
-        services.AddSingleton<IThumbnailService, ThumbnailCacheService>();
+        services.AddSingleton<ISponsorBlockService>(static provider =>
+            new SponsorBlockService(provider.GetRequiredService<IHttpClientFactory>()));
+        services.AddSingleton<IThumbnailService>(static provider =>
+            new ThumbnailCacheService(provider.GetRequiredService<IHttpClientFactory>()));
         services.AddSingleton<ILibraryService, JsonLibraryService>();
         services.AddSingleton<DownloadCoordinatorService>();
         services.AddSingleton<IDownloadService>(static provider =>

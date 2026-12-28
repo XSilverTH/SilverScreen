@@ -18,7 +18,7 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
     private const string VotesEndpoint = "https://returnyoutubedislikeapi.com/votes";
 
     private static readonly ILogger Logger = Log.ForContext<ReturnYouTubeDislikeService>();
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
 
     private readonly BoundedLruCache<string, VideoEngagement> _cache = new(MaxCachedVideos, StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
@@ -27,8 +27,14 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
     private readonly SingleflightGroup<string, VideoEngagement?> _inFlight = new(StringComparer.Ordinal);
     private readonly IPreferencesService? _preferencesService;
 
-    public ReturnYouTubeDislikeService(IPreferencesService preferencesService)
-        : this(DefaultHttpClientFactory.Create(DefaultTimeout), preferencesService, true)
+    public ReturnYouTubeDislikeService(
+        IHttpClientFactory httpClientFactory,
+        IPreferencesService preferencesService)
+        : this(
+            (httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
+                .CreateClient(HttpClientNames.ReturnYouTubeDislike),
+            preferencesService,
+            true)
     {
     }
 
@@ -97,8 +103,8 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
         try
         {
             var url = $"{VotesEndpoint}?videoId={Uri.EscapeDataString(videoId)}";
-            var (statusCode, payload) = await DefaultHttpClientFactory.GetJsonAsync(
-                _httpClient, url, ReturnYouTubeDislikeJsonContext.Default.ReturnYouTubeDislikeResponse,
+            var (statusCode, payload) = await _httpClient.GetJsonAsync(
+                url, ReturnYouTubeDislikeJsonContext.Default.ReturnYouTubeDislikeResponse,
                 cancellationToken).ConfigureAwait(false);
             if (statusCode is < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices)
             {

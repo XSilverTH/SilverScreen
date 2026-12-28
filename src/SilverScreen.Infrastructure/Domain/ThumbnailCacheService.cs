@@ -14,7 +14,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     private const int MaxConcurrentPrefetches = 4;
     private static readonly TimeSpan TouchDebounceInterval = TimeSpan.FromHours(1);
     private static readonly ILogger Logger = Log.ForContext<ThumbnailCacheService>();
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly HashSet<string> SafeExtensions =
     [
@@ -39,8 +39,12 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     private volatile bool _disposed;
     private volatile bool _initialized;
 
-    public ThumbnailCacheService()
-        : this(DefaultHttpClientFactory.Create(DefaultTimeout), GetDefaultCacheDirectory(), disposeHttpClient: true)
+    public ThumbnailCacheService(IHttpClientFactory httpClientFactory)
+        : this(
+            (httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
+                .CreateClient(HttpClientNames.Thumbnails),
+            GetDefaultCacheDirectory(),
+            disposeHttpClient: true)
     {
     }
 
