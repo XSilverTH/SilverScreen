@@ -81,9 +81,11 @@ dotnet publish src/SilverScreen.App/SilverScreen.App.csproj /p:DebugType=None /p
 
 ## Todo
 
-* Posting comments (reading them in the sidebar already works)
+* Full livestream support
 
-* Youtube playlist support
+* Full Youtube playlist support
+
+* Youtube Music
 
 ## License
 
