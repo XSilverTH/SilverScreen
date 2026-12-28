@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Gdk;
 using Giral;
 using GObject;
@@ -19,7 +19,7 @@ namespace SilverScreen.Player.Comments;
 ///     Feature-scoped presentation helpers shared between <see cref="CommentsView" /> and its recycled
 ///     <see cref="CommentRowView" /> rows.
 /// </summary>
-public sealed class CommentsRowContext : INotifyPropertyChanged
+public sealed class CommentsRowContext : ObservableObject
 {
     private readonly HashSet<CommentRowView> _activeRows = [];
 
@@ -34,30 +34,16 @@ public sealed class CommentsRowContext : INotifyPropertyChanged
     public Texture? ComposerAvatarTexture
     {
         get;
-        internal set
-        {
-            if (ReferenceEquals(field, value))
-                return;
-            field = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ComposerAvatarTexture)));
-        }
+        internal set => SetProperty(ref field, value, ReferenceEqualityComparer.Instance);
     }
 
     public string? HoveredCollapseTargetId
     {
         get;
-        internal set
-        {
-            if (string.Equals(field, value, StringComparison.Ordinal))
-                return;
-            field = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoveredCollapseTargetId)));
-        }
+        internal set => SetProperty(ref field, value, StringComparer.Ordinal);
     }
 
     internal IEnumerable<CommentRowView> ActiveRows => _activeRows;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void RegisterRow(CommentRowView row)
     {

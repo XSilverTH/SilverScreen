@@ -4,6 +4,7 @@
         <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
     </PropertyGroup>
     <ItemGroup>
+        <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2"/>
         <PackageVersion Include="GirCore.Adw-1" Version="0.8.1"/>
         <PackageVersion Include="Giral.Adwaita" Version="0.1.0-alpha.11"/>
         <PackageVersion Include="Serilog" Version="4.4.2"/>

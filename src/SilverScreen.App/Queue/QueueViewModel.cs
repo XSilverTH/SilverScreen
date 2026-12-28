@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
@@ -20,7 +20,7 @@ public sealed record QueuePresentationState(
     public bool CanPlay => IsVisible && !IsLaunching;
 }
 
-public sealed class QueueViewModel : INotifyPropertyChanged, IDisposable
+public sealed class QueueViewModel : ObservableObject, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<QueueViewModel>();
     private readonly IPlaybackService _playback;
@@ -56,9 +56,9 @@ public sealed class QueueViewModel : INotifyPropertyChanged, IDisposable
         private set
         {
             _state = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVisible)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPlay)));
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsVisible));
+            OnPropertyChanged(nameof(CanPlay));
             StateChanged?.Invoke(this, value);
         }
     }
@@ -75,8 +75,6 @@ public sealed class QueueViewModel : INotifyPropertyChanged, IDisposable
         _disposed = true;
         _queue.Changed -= OnQueueChanged;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public IReadOnlyList<VideoSummary> GetQueuedVideos()
     {

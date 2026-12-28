@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
@@ -25,7 +25,7 @@ public enum PreferencesPageId
     Shortcuts
 }
 
-public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
+public sealed class PreferencesViewModel : ObservableObject, IDisposable
 {
     public const string PersistenceErrorMessage = "Unable to save preferences. Your changes were not applied.";
     private static readonly ILogger Logger = Log.ForContext<PreferencesViewModel>();
@@ -301,8 +301,6 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
     public event EventHandler<string>? PersistenceError;
 
     // --- Text field commit methods (called on debounce / apply / browse / close) ---
@@ -403,11 +401,7 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
 
     private void SetDraft(ref string field, string? value, [CallerMemberName] string? propertyName = null)
     {
-        var next = value ?? string.Empty;
-        if (string.Equals(field, next, StringComparison.Ordinal))
-            return;
-        field = next;
-        OnPropertyChanged(propertyName);
+        SetProperty(ref field, value ?? string.Empty, StringComparer.Ordinal, propertyName);
     }
 
     private bool HasSponsorBlockCategory(string category)
@@ -470,11 +464,6 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         _mpvExecutablePathDraft = _preferences.MpvExecutablePath;
         _preferredSubtitleLanguageDraft = _preferences.PreferredSubtitleLanguage;
         _youTubeLanguageDraft = _preferences.YouTubeLanguage;
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Core.Account.Session;
@@ -65,7 +64,7 @@ public sealed record ChannelNavigationState(
     ChannelSection ActiveSection = ChannelSection.Videos,
     bool OfflineOnly = false);
 
-public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
+public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelViewModel>();
     private readonly IChannelService _channelService;
@@ -134,9 +133,6 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
 
     public string? AvatarUrl => State.AvatarUrl;
     public string? BannerUrl => State.BannerUrl;
-
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public void Dispose()
     {
@@ -618,11 +614,6 @@ public sealed class ChannelViewModel : INotifyPropertyChanged, IVideoListSource
             IsLoadingMore = false,
             Status = status
         };
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     private void ThrowIfDisposed()

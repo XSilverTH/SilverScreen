@@ -1,4 +1,4 @@
-using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
@@ -67,7 +67,7 @@ public sealed record CommentsViewState(
 public sealed class CommentsViewModel(
     IYouTubeCommentService comments,
     IPreferencesService? preferences = null,
-    INotificationService? notifications = null) : INotifyPropertyChanged, IDisposable
+    INotificationService? notifications = null) : ObservableObject, IDisposable
 {
     public const int InitialPageSize = 20;
     public const int PageSizeIncrement = InitialPageSize;
@@ -103,13 +103,10 @@ public sealed class CommentsViewModel(
 
         _disposed = true;
         CancelLoad();
-        PropertyChanged = null;
         StateChanged = null;
         ClearComments();
         _comments.Clear();
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public event EventHandler<CommentsViewState>? StateChanged;
 
@@ -1238,7 +1235,7 @@ public sealed class CommentsViewModel(
             IsPostingComment: _isPostingComment,
             PostCommentError: _postCommentError,
             PaginationError: _paginationError);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
+        OnPropertyChanged(nameof(State));
         StateChanged?.Invoke(this, State);
     }
 

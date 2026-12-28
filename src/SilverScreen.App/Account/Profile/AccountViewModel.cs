@@ -1,6 +1,5 @@
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
@@ -20,7 +19,7 @@ public enum AccountProfilePresentationStatus
     Unavailable
 }
 
-public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
+public sealed class AccountViewModel : ObservableObject, IDisposable
 {
     private const string InvalidCookiesErrorMessage =
         "That doesn't look like a cookies.txt file with valid YouTube login credentials — export Netscape-format cookies while logged into YouTube and paste the whole file contents.";
@@ -82,7 +81,11 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         !HasManualSession ? AccountProfilePresentationStatus.SignedOut : ProfileStatus;
 
     public bool HasManualSession => SessionGate.RequireSignedIn(_sessionService);
-    public string? ManualSessionError { get; private set; }
+    public string? ManualSessionError
+    {
+        get;
+        private set => SetProperty(ref field, value, StringComparer.Ordinal);
+    }
 
     public string DisplayName => _profile?.DisplayName ?? (string.IsNullOrWhiteSpace(Session.DisplayName)
         ? "YouTube session"
@@ -123,7 +126,6 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
             _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? StateChanged;
 
     public async Task<bool> SaveManualSessionAsync(string cookieContent)
@@ -178,10 +180,7 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
 
     private void SetManualSessionError(string? error)
     {
-        if (string.Equals(ManualSessionError, error, StringComparison.Ordinal))
-            return;
         ManualSessionError = error;
-        OnPropertyChanged(nameof(ManualSessionError));
     }
 
     public async Task ClearSessionAsync()
@@ -329,10 +328,5 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(PresentationStatus));
         OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
         StateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

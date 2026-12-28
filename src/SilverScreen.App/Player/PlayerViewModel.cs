@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
@@ -18,7 +17,7 @@ namespace SilverScreen.Player;
 ///     queue synchronization, quality/subtitle selection, and content sidecars
 ///     (video details, SponsorBlock, watch progress/resume, engagement/ratings).
 /// </summary>
-public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPlaybackController, IDisposable
+public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlaybackController, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerViewModel>();
 
@@ -361,7 +360,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         _osdState.Reset();
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<OsdDisplayModel>? OsdRequested;
     public event Action<TimeSpan>? StreamDelayDetected;
     public event Action<double, bool>? SeekPerformed;
@@ -1315,20 +1313,6 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         {
             if (!_disposed) action();
         });
-    }
-
-    private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return false;
-        field = value;
-        OnPropertyChanged(name);
-        return true;
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     private static int FindQualityOptionIndex(IReadOnlyList<QualityOption> options, string quality, bool isOffline)

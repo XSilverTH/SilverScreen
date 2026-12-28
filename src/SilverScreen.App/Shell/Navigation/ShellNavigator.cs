@@ -1,5 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Giral;
 using Serilog;
 using SilverScreen.Browsing.Channel;
@@ -64,7 +63,7 @@ public sealed class NavigationPageChangedEventArgs(
 ///     (over <see cref="Adw.NavigationView" />) and <see cref="DestinationSelector" />
 ///     (over <see cref="Adw.ViewStack" />), plus lazy player presentation.
 /// </summary>
-public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged, IDisposable
+public sealed class ShellNavigator : ObservableObject, INavigationService, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ShellNavigator>();
 
@@ -111,7 +110,6 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         DetachHosts();
         _backStack.Clear();
         PageChanged = null;
-        PropertyChanged = null;
     }
 
     public NavigationPage CurrentPage => CurrentEntry.Page;
@@ -182,8 +180,6 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         var target = _backStack.Pop();
         return NavigateInternal(target, false, true);
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void NotifyPrimaryViewReady(ShellPrimaryView primaryView)
     {
@@ -397,10 +393,5 @@ public sealed class ShellNavigator : INavigationService, INotifyPropertyChanged,
         OnPropertyChanged(nameof(BackTooltipText));
 
         PageChanged?.Invoke(this, new NavigationPageChangedEventArgs(previous, current, isBackNavigation));
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

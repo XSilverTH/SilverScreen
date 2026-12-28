@@ -1,5 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Account.Auth;
 using SilverScreen.Browsing.Components;
@@ -36,7 +35,7 @@ public sealed record SubscriptionsViewState(
         true);
 }
 
-public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListSource
+public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
 {
     private static readonly ILogger Logger = Log.ForContext<SubscriptionsViewModel>();
     private readonly INativeAuthService? _authService;
@@ -121,8 +120,6 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             VideoListStateChanged?.Invoke(this, ((IVideoListSource)this).State);
         }
     } = SubscriptionsViewState.Empty;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public void Dispose()
     {
@@ -678,11 +675,6 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
             AuthenticatedFeedStatus.AuthenticationRequired,
             SessionGate.SubscriptionsSignedOutMessage,
             false);
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     private void ThrowIfDisposed()

@@ -53,6 +53,7 @@
     <ItemGroup>
         <PackageReference Include="Giral.Adwaita" Condition="'$(_UsingLocalGiral)' != 'true'"/>
         <ProjectReference Include="$(GiralRepoPath)/src/Giral.Adwaita/Giral.Adwaita.csproj" Condition="'$(_UsingLocalGiral)' == 'true'"/>
+        <PackageReference Include="CommunityToolkit.Mvvm"/>
         <PackageReference Include="Serilog"/>
         <PackageReference Include="Serilog.Sinks.Console"/>
         <PackageReference Include="Serilog.Sinks.File"/>

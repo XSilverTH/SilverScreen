@@ -1,5 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
@@ -22,7 +21,7 @@ public sealed class PostDetailViewModel(
     INavigationService navigation,
     ISessionService? sessionService = null,
     INotificationService? notifications = null)
-    : INotifyPropertyChanged, IPostInteractionHandler, IDisposable
+    : ObservableObject, IPostInteractionHandler, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<PostDetailViewModel>();
     private readonly Lock _lock = new();
@@ -64,11 +63,8 @@ public sealed class PostDetailViewModel(
             CancelLoadUnsafe();
         }
 
-        PropertyChanged = null;
         StateChanged = null;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public Task ToggleLikeAsync(string postId)
     {
@@ -308,10 +304,5 @@ public sealed class PostDetailViewModel(
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _loadCts = null;
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

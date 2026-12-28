@@ -1,5 +1,4 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
@@ -29,7 +28,7 @@ public sealed record ChannelPostsSnapshot(
     string? StatusMessage);
 
 public sealed class ChannelPostsViewModel
-    : INotifyPropertyChanged, IPostInteractionHandler, IDisposable
+    : ObservableObject, IPostInteractionHandler, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelPostsViewModel>();
     private readonly Lock _lock = new();
@@ -91,11 +90,8 @@ public sealed class ChannelPostsViewModel
         }
 
         _postService.PostUpdated -= OnExternalPostUpdated;
-        PropertyChanged = null;
         StateChanged = null;
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public Task ToggleLikeAsync(string postId)
     {
@@ -507,10 +503,5 @@ public sealed class ChannelPostsViewModel
         _loadMoreCts?.Cancel();
         _loadMoreCts?.Dispose();
         _loadMoreCts = null;
-    }
-
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-    {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
