@@ -517,14 +517,18 @@ public sealed partial class PostCardView(
         for (var i = 0; i < quiz.Choices.Count; i++)
         {
             var choice = quiz.Choices[i];
-            var (buttonCss, fillKind, iconName, iconCss) =
-                isAnswered && choice.IsCorrect == true
-                    ? ("post-quiz-correct", PollFillKind.Correct, "emblem-ok-symbolic", "post-quiz-correct-icon")
-                    : choice.IsSelected && choice.IsCorrect == false
-                        ? ("post-quiz-wrong", PollFillKind.Wrong, "window-close-symbolic", "post-quiz-wrong-icon")
-                        : choice.IsSelected
-                            ? ("post-poll-selected", PollFillKind.Selected, null, null)
-                            : (null, PollFillKind.Neutral, null, null);
+            string? buttonCss = null;
+            var fillKind = PollFillKind.Neutral;
+            string? iconName = null;
+            string? iconCss = null;
+            if (isAnswered && choice.IsCorrect == true)
+                (buttonCss, fillKind, iconName, iconCss) =
+                    ("post-quiz-correct", PollFillKind.Correct, "emblem-ok-symbolic", "post-quiz-correct-icon");
+            else if (choice.IsSelected && choice.IsCorrect == false)
+                (buttonCss, fillKind, iconName, iconCss) =
+                    ("post-quiz-wrong", PollFillKind.Wrong, "window-close-symbolic", "post-quiz-wrong-icon");
+            else if (choice.IsSelected)
+                (buttonCss, fillKind) = ("post-poll-selected", PollFillKind.Selected);
 
             choices[i] = new ChoiceRowDescriptor(
                 choice.Text,
