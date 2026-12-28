@@ -2,7 +2,10 @@ namespace SilverScreen.Core.Account.Session;
 
 public interface ISessionService : ICookieFileProvider
 {
-    CookieFileLease? ICookieFileProvider.CreateCookieFile() => AcquireCookieFileLease();
+    CookieFileLease? ICookieFileProvider.CreateCookieFile()
+    {
+        return AcquireCookieFileLease();
+    }
 
     event EventHandler? SessionChanged;
 
@@ -11,12 +14,17 @@ public interface ISessionService : ICookieFileProvider
     ManualSessionCookies? GetManualSessionCookies();
     void SetManualSession(string cookieContent, SessionCookieFormat format);
 
-    Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format) =>
-        Task.Run(() => SetManualSession(cookieContent, format));
+    Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format)
+    {
+        return Task.Run(() => SetManualSession(cookieContent, format));
+    }
 
     void ClearSession();
 
-    Task ClearSessionAsync() => Task.Run(ClearSession);
+    Task ClearSessionAsync()
+    {
+        return Task.Run(ClearSession);
+    }
 
     CookieFileLease? AcquireCookieFileLease();
 }

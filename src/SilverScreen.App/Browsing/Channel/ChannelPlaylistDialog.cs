@@ -1,4 +1,3 @@
-using Adw;
 using Gdk;
 using Giral;
 using Giral.Adwaita;
@@ -26,16 +25,16 @@ public sealed partial class ChannelPlaylistDialog(
     private const int CoverWidth = 288;
     private const int CoverHeight = 162;
     private static readonly ILogger Logger = Log.ForContext<ChannelPlaylistDialog>();
-    private readonly List<ChannelPlaylistRowItem> _rows = [];
     private readonly NativeMemoryPressure _coverPressure = new();
-    private CollectionModel<ChannelPlaylistRowItem, string> _model = null!;
-    private CancellationTokenSource? _request;
-    private string? _next;
-    private bool _loaded;
+    private readonly List<ChannelPlaylistRowItem> _rows = [];
     private bool _failed;
-    private bool _unavailable;
+    private bool _loaded;
     private bool _loadingMoreCheckPending;
+    private CollectionModel<ChannelPlaylistRowItem, string> _model = null!;
+    private string? _next;
     private bool _playingAll;
+    private CancellationTokenSource? _request;
+    private bool _unavailable;
 
     protected override void OnInitialized()
     {
@@ -86,7 +85,7 @@ public sealed partial class ChannelPlaylistDialog(
         PlaylistScrolled.OnMap += onMap;
         Lifetime.OnRetire(() => PlaylistScrolled.OnMap -= onMap);
 
-        LoadPageAsync(append: false).FireAndForget(Logger);
+        LoadPageAsync(false).FireAndForget(Logger);
     }
 
     private void LoadCoverArtwork()
@@ -261,10 +260,8 @@ public sealed partial class ChannelPlaylistDialog(
             var videos = new List<VideoSummary>(_rows.Count);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in _rows)
-            {
                 if (row.Item.Video is { } video && seen.Add(video.Id))
                     videos.Add(video);
-            }
 
             var token = _next;
             while (!string.IsNullOrEmpty(token))
@@ -274,10 +271,8 @@ public sealed partial class ChannelPlaylistDialog(
                     break;
 
                 foreach (var item in page.Items)
-                {
                     if (item.Video is { } video && seen.Add(video.Id))
                         videos.Add(video);
-                }
 
                 if (string.IsNullOrEmpty(page.ContinuationToken) || page.ContinuationToken == token)
                     break;
@@ -302,13 +297,12 @@ public sealed partial class ChannelPlaylistDialog(
         {
             Logger.Warning(ex, "Failed to load remaining playlist items for Play All");
             await ViewAsync.InvokeAsync(() =>
-                notifications?.ShowToast("Could not load all playlist videos."), CancellationToken.None)
+                    notifications?.ShowToast("Could not load all playlist videos."), CancellationToken.None)
                 .ConfigureAwait(false);
         }
         finally
         {
             if (!IsRetired)
-            {
                 await ViewAsync.InvokeAsync(() =>
                 {
                     _playingAll = false;
@@ -317,12 +311,18 @@ public sealed partial class ChannelPlaylistDialog(
                     PlayAllLabel.SetText("Play All");
                     Render();
                 }, CancellationToken.None).ConfigureAwait(false);
-            }
         }
     }
 
-    private void OnRetryClicked() => LoadPageAsync(append: false).FireAndForget(Logger);
-    private void OnRetryMoreClicked() => LoadPageAsync(append: true).FireAndForget(Logger);
+    private void OnRetryClicked()
+    {
+        LoadPageAsync(false).FireAndForget(Logger);
+    }
+
+    private void OnRetryMoreClicked()
+    {
+        LoadPageAsync(true).FireAndForget(Logger);
+    }
 
     private void ScheduleCheckLoadMore()
     {
@@ -349,6 +349,6 @@ public sealed partial class ChannelPlaylistDialog(
 
         var prefetchDistance = Math.Max(450.0, vadj.PageSize * 1.1);
         if (vadj.Value + vadj.PageSize >= vadj.Upper - prefetchDistance)
-            LoadPageAsync(append: true).FireAndForget(Logger);
+            LoadPageAsync(true).FireAndForget(Logger);
     }
 }

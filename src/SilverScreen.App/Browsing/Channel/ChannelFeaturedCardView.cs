@@ -8,7 +8,6 @@ using SilverScreen.Common;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Shell.Navigation;
 using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Channel;

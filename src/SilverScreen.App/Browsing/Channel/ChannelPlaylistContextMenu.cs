@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Gdk;
 using Gio;
 using Giral;
@@ -12,7 +13,6 @@ using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Downloads;
-using SilverScreen.Player;
 using Menu = Gio.Menu;
 using Task = System.Threading.Tasks.Task;
 
@@ -20,8 +20,10 @@ namespace SilverScreen.Browsing.Channel;
 
 internal static class ChannelPlaylistActions
 {
-    public static string BuildPlaylistUrl(string playlistId) =>
-        $"https://www.youtube.com/playlist?list={Uri.EscapeDataString(playlistId)}";
+    public static string BuildPlaylistUrl(string playlistId)
+    {
+        return $"https://www.youtube.com/playlist?list={Uri.EscapeDataString(playlistId)}";
+    }
 
     public static async Task<List<VideoSummary>> FetchAllPlayableVideosAsync(
         IChannelPlaylistsService playlists,
@@ -39,10 +41,8 @@ internal static class ChannelPlaylistActions
                 break;
 
             foreach (var item in page.Items)
-            {
                 if (item.Video is { } video && seen.Add(video.Id))
                     videos.Add(video);
-            }
 
             if (string.IsNullOrEmpty(page.ContinuationToken) || page.ContinuationToken == token)
                 break;
@@ -68,7 +68,7 @@ internal static class ChannelPlaylistActions
         }
 
         if (shuffle && videos.Count > 1)
-            Random.Shared.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(videos));
+            Random.Shared.Shuffle(CollectionsMarshal.AsSpan(videos));
 
         await UiHelpers.PlayAndToastAsync(
                 playback,
@@ -127,11 +127,32 @@ internal sealed class ChannelPlaylistContextMenu(
     private static readonly ILogger Logger = Log.ForContext<ChannelPlaylistContextMenu>();
     private readonly Menu _menuModel = Menu.New();
     private ActionScope? _actions;
+    private bool _disposed;
     private LifetimeScope? _dynamicDownloadLifetime;
     private Widget? _parentWidget;
-    private PopoverMenu? _popoverMenu;
     private ChannelPlaylist? _playlist;
-    private bool _disposed;
+    private PopoverMenu? _popoverMenu;
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        if (preferences is not null)
+            preferences.PreferencesChanged -= OnPreferencesChanged;
+
+        _dynamicDownloadLifetime?.Retire();
+        _dynamicDownloadLifetime = null;
+
+        if (_popoverMenu is not null)
+        {
+            _popoverMenu.Popdown();
+            _popoverMenu.Unparent();
+            _popoverMenu.InsertActionGroup("playlist", null);
+            _popoverMenu = null;
+        }
+    }
 
     public void AttachTo(Widget parent)
     {
@@ -254,14 +275,16 @@ internal sealed class ChannelPlaylistContextMenu(
         _menuModel.AppendSection(null, shareSection);
     }
 
-    private DownloadPlaylistTarget? CreatePlaylistTarget() =>
-        _playlist is { } playlist
+    private DownloadPlaylistTarget? CreatePlaylistTarget()
+    {
+        return _playlist is { } playlist
             ? new DownloadPlaylistTarget(
                 playlist.Id,
                 string.IsNullOrWhiteSpace(playlist.Title) ? "Untitled playlist" : playlist.Title,
                 playlist.ThumbnailUrl,
                 playlist.ItemCount)
             : null;
+    }
 
     private void RunPlaylistAction(bool shuffle)
     {
@@ -289,26 +312,5 @@ internal sealed class ChannelPlaylistContextMenu(
             return;
 
         ChannelPlaylistActions.CopyPlaylistLink(playlist, clipboard, notifications);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-
-        if (preferences is not null)
-            preferences.PreferencesChanged -= OnPreferencesChanged;
-
-        _dynamicDownloadLifetime?.Retire();
-        _dynamicDownloadLifetime = null;
-
-        if (_popoverMenu is not null)
-        {
-            _popoverMenu.Popdown();
-            _popoverMenu.Unparent();
-            _popoverMenu.InsertActionGroup("playlist", null);
-            _popoverMenu = null;
-        }
     }
 }

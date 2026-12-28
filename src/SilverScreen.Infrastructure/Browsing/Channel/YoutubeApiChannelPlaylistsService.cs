@@ -13,7 +13,8 @@ public sealed class YoutubeApiChannelPlaylistsService(IYouTubeClientProvider cli
         var client = clientProvider.GetClient().Channels;
         var page = continuationToken is null
             ? await client.GetPlaylistsPageAsync(channel, cancellationToken).ConfigureAwait(false)
-            : await client.GetPlaylistsPageAsync(ChannelPlaylistsContinuation.Import(continuationToken), cancellationToken)
+            : await client
+                .GetPlaylistsPageAsync(ChannelPlaylistsContinuation.Import(continuationToken), cancellationToken)
                 .ConfigureAwait(false);
 
         var playlists = new ChannelPlaylist[page.Items.Count];
@@ -51,7 +52,8 @@ public sealed class YoutubeApiChannelPlaylistsService(IYouTubeClientProvider cli
             return new ChannelTabPage<ChannelPlaylistItem>(items, page.Next?.Export());
         }
         catch (YouTubeException ex) when (continuationToken is null &&
-                                          ex is (ResourceNotFoundException or ResourceUnavailableException or PermissionDeniedException))
+                                          ex is ResourceNotFoundException or ResourceUnavailableException
+                                              or PermissionDeniedException)
         {
             return null;
         }

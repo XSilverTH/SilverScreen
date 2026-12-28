@@ -31,10 +31,6 @@ public sealed class YoutubeApiPlaybackProgressService(IYouTubeClientProvider cli
                 .ConfigureAwait(false);
             return YoutubeApiFeedHelpers.MapPlaybackProgress(progress);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
         catch (YouTubeException ex)
         {
             Logger.Debug(ex, "Unable to load YouTube playback progress");

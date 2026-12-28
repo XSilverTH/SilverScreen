@@ -172,7 +172,8 @@ public static class DownloadActionHelper
         INotificationService? notifications,
         DownloadOptions? initialOptions = null)
     {
-        PresentPlaylistOptionsDialogAsync(parentWidget, context, playlist, downloadService, notifications, initialOptions)
+        PresentPlaylistOptionsDialogAsync(parentWidget, context, playlist, downloadService, notifications,
+                initialOptions)
             .FireAndForget(Logger);
     }
 

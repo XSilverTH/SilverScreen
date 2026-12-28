@@ -4,36 +4,35 @@ using Gtk;
 using Serilog;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
+using Spinner = Adw.Spinner;
 
 namespace SilverScreen.Browsing.Channel;
 
 internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
 {
-    internal sealed record Copy(string EmptyTitle, string EmptyDescription, string ErrorTitle, string IconName);
-
     private static readonly ILogger Logger = Log.ForContext<ChannelSectionList<T>>();
     private readonly AsyncScope _async;
     private readonly Copy _copy;
-    private readonly Func<string, string?, CancellationToken, Task<ChannelTabPage<T>>> _fetch;
     private readonly Func<T, CancellationToken, ListBoxRow> _createRow;
+    private readonly Func<string, string?, CancellationToken, Task<ChannelTabPage<T>>> _fetch;
+    private readonly Label _inlineError = Label.New(null);
+    private readonly List<T> _items = [];
     private readonly Func<T, string>? _key;
     private readonly HashSet<string>? _keys;
-    private readonly List<T> _items = [];
-    private readonly Stack _stack = Stack.New();
-    private readonly ListBox _rows = ListBox.New();
-    private readonly StatusPage _status = StatusPage.New();
-    private readonly Button _retry = Button.NewWithLabel("Retry");
     private readonly Button _more = Button.NewWithLabel("Load More");
-    private readonly Label _inlineError = Label.New(null);
-    private CancellationTokenSource? _request;
-    private CancellationTokenSource? _rowLifetime;
+    private readonly Button _retry = Button.NewWithLabel("Retry");
+    private readonly ListBox _rows = ListBox.New();
+    private readonly Stack _stack = Stack.New();
+    private readonly StatusPage _status = StatusPage.New();
     private string? _channel;
-    private string? _next;
-    private bool _loaded;
-    private bool _failed;
-    private bool _retryAppend;
     private bool _disposed;
+    private bool _failed;
+    private bool _loaded;
+    private string? _next;
+    private CancellationTokenSource? _request;
     private double _restoreScroll;
+    private bool _retryAppend;
+    private CancellationTokenSource? _rowLifetime;
 
     public ChannelSectionList(AsyncScope ui, Copy copy,
         Func<string, string?, CancellationToken, Task<ChannelTabPage<T>>> fetch,
@@ -58,7 +57,7 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
         _inlineError.AddCssClass("dim-label");
         content.Append(_inlineError);
         _more.Halign = Align.Center;
-        _more.OnClicked += (_, _) => LoadAsync(append: !_failed || _retryAppend).FireAndForget(Logger);
+        _more.OnClicked += (_, _) => LoadAsync(!_failed || _retryAppend).FireAndForget(Logger);
         content.Append(_more);
 
         var clamp = Clamp.New();
@@ -74,12 +73,12 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
             ui.Lifetime.OnRetire(() => adjustment.OnChanged -= ApplyRestoredScroll);
         }
 
-        var spinner = Adw.Spinner.New();
+        var spinner = Spinner.New();
         spinner.WidthRequest = spinner.HeightRequest = 32;
         spinner.Halign = spinner.Valign = Align.Center;
         _retry.Halign = Align.Center;
         _retry.AddCssClass("suggested-action");
-        _retry.OnClicked += (_, _) => LoadAsync(append: _retryAppend).FireAndForget(Logger);
+        _retry.OnClicked += (_, _) => LoadAsync(_retryAppend).FireAndForget(Logger);
         _status.Child = _retry;
         _stack.AddNamed(spinner, "loading");
         _stack.AddNamed(ScrolledWindow, "content");
@@ -100,13 +99,19 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
         RefreshAsync().FireAndForget(Logger);
     }
 
-    public Task RefreshAsync() => LoadAsync(append: false);
+    public Task RefreshAsync()
+    {
+        return LoadAsync(false);
+    }
 
-    public object? CaptureState() => _loaded && _channel is { } channel
-        ? new Snapshot(channel, [.. _items], _next, _restoreScroll > 0
-            ? _restoreScroll
-            : ScrolledWindow.Vadjustment?.Value ?? 0)
-        : null;
+    public object? CaptureState()
+    {
+        return _loaded && _channel is { } channel
+            ? new Snapshot(channel, [.. _items], _next, _restoreScroll > 0
+                ? _restoreScroll
+                : ScrolledWindow.Vadjustment?.Value ?? 0)
+            : null;
+    }
 
     public void RestoreState(object? state)
     {
@@ -124,6 +129,17 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
             if (ScrolledWindow.Vadjustment is { } adjustment)
                 ApplyRestoredScroll(adjustment, EventArgs.Empty);
         });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _request?.Cancel();
+        _request = null;
+        ClearRows();
+        RefreshLoadingChanged = null;
     }
 
     private async Task LoadAsync(bool append)
@@ -168,6 +184,7 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
                     _next = page.ContinuationToken == next ? null : page.ContinuationToken;
                     _loaded = true;
                 }
+
                 Render();
                 RefreshLoadingChanged?.Invoke(this, false);
             }, ct).ConfigureAwait(false);
@@ -193,11 +210,12 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
 
     private void Render()
     {
-        if (_items.Count == 0 && (IsLoading || !_loaded && !_failed))
+        if (_items.Count == 0 && (IsLoading || (!_loaded && !_failed)))
         {
             _stack.VisibleChildName = "loading";
             return;
         }
+
         if (_items.Count == 0 && (_next is null || _failed))
         {
             _status.IconName = _failed ? "network-error-symbolic" : _copy.IconName;
@@ -254,16 +272,7 @@ internal sealed class ChannelSectionList<T> : IChannelSectionView, IDisposable
         adjustment.Value = value;
     }
 
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _request?.Cancel();
-        _request = null;
-        ClearRows();
-        RefreshLoadingChanged = null;
-    }
+    internal sealed record Copy(string EmptyTitle, string EmptyDescription, string ErrorTitle, string IconName);
 
     private sealed record Snapshot(string Channel, T[] Items, string? Next, double Scroll);
 }

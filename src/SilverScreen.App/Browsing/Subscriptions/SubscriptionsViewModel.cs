@@ -162,7 +162,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
 
         if (!IsSessionActive())
         {
-            ResetSignedOutState(cancelInFlight: false);
+            ResetSignedOutState(false);
             return;
         }
 
@@ -395,9 +395,9 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         try
         {
             await FetchAndApplyChannelUploadsAsync(
-                channel, pageSize, channelToken,
-                () => !_disposed && !channelToken.IsCancellationRequested &&
-                      IsChannelGenerationCurrent(channelGeneration) && _selectedChannel == channel)
+                    channel, pageSize, channelToken,
+                    () => !_disposed && !channelToken.IsCancellationRequested &&
+                          IsChannelGenerationCurrent(channelGeneration) && _selectedChannel == channel)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (channelToken.IsCancellationRequested)
@@ -554,8 +554,8 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         }
 
         await FetchAndApplyChannelUploadsAsync(
-            activeChannel, _lastRequestedCount, cancellationToken,
-            () => IsRefreshCurrent(generation, cancellationToken) && _selectedChannel == activeChannel)
+                activeChannel, _lastRequestedCount, cancellationToken,
+                () => IsRefreshCurrent(generation, cancellationToken) && _selectedChannel == activeChannel)
             .ConfigureAwait(false);
     }
 
@@ -566,7 +566,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         Func<bool> isStillCurrent)
     {
         var page = await _channelService.GetChannelAsync(
-            channel.Url, channel.Title, ChannelVideoSort.Newest, null, pageSize, cancellationToken)
+                channel.Url, channel.Title, ChannelVideoSort.Newest, null, pageSize, cancellationToken)
             .ConfigureAwait(false);
 
         if (!isStillCurrent())
@@ -649,7 +649,7 @@ public sealed class SubscriptionsViewModel : INotifyPropertyChanged, IVideoListS
         }
         else
         {
-            ResetSignedOutState(cancelInFlight: true);
+            ResetSignedOutState(true);
         }
     }
 

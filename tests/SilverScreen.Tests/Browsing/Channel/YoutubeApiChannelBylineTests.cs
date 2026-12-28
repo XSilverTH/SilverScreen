@@ -28,29 +28,38 @@ public sealed class YoutubeApiChannelBylineTests
 
     private sealed class ClientProvider(YouTubeClient client) : IYouTubeClientProvider
     {
-        public YouTubeClient GetClient() => client;
-        public YouTubeClient GetAuthenticatedClient() => client;
+        public YouTubeClient GetClient()
+        {
+            return client;
+        }
+
+        public YouTubeClient GetAuthenticatedClient()
+        {
+            return client;
+        }
     }
 
     private sealed class ChannelHandler : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken)
         {
-            const string bootstrap = """<html>"INNERTUBE_API_KEY":"test-key","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20260828.01.00"</html>""";
+            const string bootstrap =
+                """<html>"INNERTUBE_API_KEY":"test-key","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20260828.01.00"</html>""";
             const string browse = """
-                {
-                  "header": {"pageHeaderRenderer": {"pageTitle": "LMG Clips"}},
-                  "metadata": {"channelMetadataRenderer": {"externalId": "UCFLFc8Lpbwt4jPtY1_Ai5yA"}},
-                  "contents": [
-                    {"videoRenderer": {"videoId": "testVideo01", "title": {"simpleText": "Clip"}}},
-                    {"videoRenderer": {"videoId": "testVideo02", "title": {"simpleText": "Broadcast"},
-                      "ownerText": {"runs": [{"text": "LMG Live", "navigationEndpoint": {
-                        "browseEndpoint": {"browseId": "UC1234567890123456789012"}
-                      }}]}
-                    }}
-                  ]
-                }
-                """;
+                                  {
+                                    "header": {"pageHeaderRenderer": {"pageTitle": "LMG Clips"}},
+                                    "metadata": {"channelMetadataRenderer": {"externalId": "UCFLFc8Lpbwt4jPtY1_Ai5yA"}},
+                                    "contents": [
+                                      {"videoRenderer": {"videoId": "testVideo01", "title": {"simpleText": "Clip"}}},
+                                      {"videoRenderer": {"videoId": "testVideo02", "title": {"simpleText": "Broadcast"},
+                                        "ownerText": {"runs": [{"text": "LMG Live", "navigationEndpoint": {
+                                          "browseEndpoint": {"browseId": "UC1234567890123456789012"}
+                                        }}]}
+                                      }}
+                                    ]
+                                  }
+                                  """;
             var content = (request.Method.Method, request.RequestUri!.AbsolutePath) switch
             {
                 ("GET", "/") => new StringContent(bootstrap, Encoding.UTF8, "text/html"),

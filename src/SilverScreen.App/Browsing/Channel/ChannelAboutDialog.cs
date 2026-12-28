@@ -69,10 +69,12 @@ public sealed partial class ChannelAboutDialog(INotificationService? notificatio
         AboutDetailsGroup.Visible = AboutHandleRow.Visible || AboutSubscribersRow.Visible;
     }
 
-    private Task OnChannelLinkActivated(CancellationToken ct) =>
-        string.IsNullOrWhiteSpace(_channelUrl)
+    private Task OnChannelLinkActivated(CancellationToken ct)
+    {
+        return string.IsNullOrWhiteSpace(_channelUrl)
             ? Task.CompletedTask
             : UiHelpers.OpenExternalUrlAsync(Root, _channelUrl, notifications);
+    }
 
     private void OnRssFeedActivated()
     {

@@ -11,6 +11,7 @@ using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Player.RichText;
+using Constants = Gdk.Constants;
 
 namespace SilverScreen.Player.Comments;
 
@@ -21,7 +22,10 @@ namespace SilverScreen.Player.Comments;
 public sealed class CommentsRowContext : INotifyPropertyChanged
 {
     private readonly HashSet<CommentRowView> _activeRows = [];
-    private readonly ConcurrentDictionary<string, (string Text, string Markup)> _markupCache = new(StringComparer.Ordinal);
+
+    private readonly ConcurrentDictionary<string, (string Text, string Markup)> _markupCache =
+        new(StringComparer.Ordinal);
+
     private readonly HashSet<string> _pendingEnterIds = new(StringComparer.Ordinal);
     internal double? CachedLineHeight { get; set; }
 
@@ -127,12 +131,12 @@ public sealed partial class CommentsView(
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
     private string? _stickyCollapseCommentId;
 
-    public event EventHandler? CloseRequested;
-
     public static void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<CommentsRowContext>();
     }
+
+    public event EventHandler? CloseRequested;
 
     public void SetSidebarVisible(bool visible)
     {
@@ -176,7 +180,7 @@ public sealed partial class CommentsView(
 
         var composerKeyController = EventControllerKey.New();
         ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onComposerKey =
-            static (_, args) => args.Keyval == Gdk.Constants.KEY_Escape;
+            static (_, args) => args.Keyval == Constants.KEY_Escape;
         composerKeyController.OnKeyPressed += onComposerKey;
         CommentsComposerText.AddController(composerKeyController);
         Lifetime.OnRetire(() =>
@@ -496,14 +500,12 @@ public sealed partial class CommentsView(
                 previousIds.Add(row.Comment.Id);
 
             foreach (var row in next)
-            {
                 if (row.Depth > 0 &&
                     !row.IsCollapsing &&
                     !previousIds.Contains(row.Comment.Id) &&
                     row.AncestorCommentIds is { Count: > 0 } ancestors &&
                     previousIds.Contains(ancestors[0]))
                     rowContext.MarkPendingEnter(row.Comment.Id);
-            }
         }
 
         _lastVisibleComments = next;

@@ -14,6 +14,9 @@ public sealed record AuthenticatedFeedResult(
     FeedPage FeedPage,
     string StatusMessage)
 {
-    public override string ToString() =>
-        $"Status: {Status}, VideoCount: {FeedPage.Videos.Count}, HasContinuation: {!string.IsNullOrEmpty(FeedPage.ContinuationToken)}, StatusMessage: {StatusMessage}";
+    public override string ToString()
+    {
+        return
+            $"Status: {Status}, VideoCount: {FeedPage.Videos.Count}, HasContinuation: {!string.IsNullOrEmpty(FeedPage.ContinuationToken)}, StatusMessage: {StatusMessage}";
+    }
 }

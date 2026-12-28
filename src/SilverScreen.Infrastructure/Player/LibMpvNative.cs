@@ -344,19 +344,14 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         }
     }
 
-    public int SetPropertyDouble(nint handle, string name, double value) =>
-        SetPropertyUnmanaged(handle, name, LibMpvFormat.Double, value);
-
-    public int SetPropertyFlag(nint handle, string name, bool value) =>
-        SetPropertyUnmanaged(handle, name, LibMpvFormat.Flag, value ? 1 : 0);
-
-    private int SetPropertyUnmanaged<T>(nint handle, string name, LibMpvFormat format, T value) where T : unmanaged
+    public int SetPropertyDouble(nint handle, string name, double value)
     {
-        var nativeName = Utf8(name);
-        fixed (byte* namePointer = nativeName)
-        {
-            return _setProperty(handle, namePointer, format, &value);
-        }
+        return SetPropertyUnmanaged(handle, name, LibMpvFormat.Double, value);
+    }
+
+    public int SetPropertyFlag(nint handle, string name, bool value)
+    {
+        return SetPropertyUnmanaged(handle, name, LibMpvFormat.Flag, value ? 1 : 0);
     }
 
     public int Command(nint handle, params string[] arguments)
@@ -478,22 +473,6 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         clear(0x00004000u);
     }
 
-    private nint ResolveGlProc(ref nint slot, ReadOnlySpan<byte> utf8NullTerminatedName)
-    {
-        if (slot != 0)
-            return slot;
-
-        fixed (byte* ptr = utf8NullTerminatedName)
-        {
-            slot = ResolveOpenGlProcAddress(ptr);
-        }
-
-        return slot != 0
-            ? slot
-            : throw new InvalidOperationException(
-                $"libepoxy could not resolve {Encoding.UTF8.GetString(utf8NullTerminatedName[..^1])}.");
-    }
-
     public int Render(nint context, int framebuffer, int width, int height)
     {
         var fbo = new LibMpvOpenGlFbo(framebuffer, width, height, 0);
@@ -532,6 +511,31 @@ internal sealed unsafe partial class LibMpvNative : ILibMpvNativeApi
         if (_mpvLibrary == 0) return;
         NativeLibrary.Free(_mpvLibrary);
         _mpvLibrary = 0;
+    }
+
+    private int SetPropertyUnmanaged<T>(nint handle, string name, LibMpvFormat format, T value) where T : unmanaged
+    {
+        var nativeName = Utf8(name);
+        fixed (byte* namePointer = nativeName)
+        {
+            return _setProperty(handle, namePointer, format, &value);
+        }
+    }
+
+    private nint ResolveGlProc(ref nint slot, ReadOnlySpan<byte> utf8NullTerminatedName)
+    {
+        if (slot != 0)
+            return slot;
+
+        fixed (byte* ptr = utf8NullTerminatedName)
+        {
+            slot = ResolveOpenGlProcAddress(ptr);
+        }
+
+        return slot != 0
+            ? slot
+            : throw new InvalidOperationException(
+                $"libepoxy could not resolve {Encoding.UTF8.GetString(utf8NullTerminatedName[..^1])}.");
     }
 
     private static (int ParamType, nint DisplayHandle) ResolveNativeDisplayParam()

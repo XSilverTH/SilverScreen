@@ -99,7 +99,8 @@ public static class YouTubeSocialLinkParser
         (SocialPlatform Platform, string? Display)? match = host switch
         {
             "youtube.com" or "m.youtube.com" or "music.youtube.com" => (SocialPlatform.YouTube, ParseYouTube(segments)),
-            "x.com" or "twitter.com" or "mobile.twitter.com" => (SocialPlatform.XTwitter, ParseSingleSegment(segments, XTwitterReserved)),
+            "x.com" or "twitter.com" or "mobile.twitter.com" => (SocialPlatform.XTwitter,
+                ParseSingleSegment(segments, XTwitterReserved)),
             "twitch.tv" or "m.twitch.tv" => (SocialPlatform.Twitch, ParseSingleSegment(segments, TwitchReserved)),
             "instagram.com" => (SocialPlatform.Instagram, ParseSingleSegment(segments, InstagramReserved)),
             "tiktok.com" or "m.tiktok.com" => (SocialPlatform.TikTok, ParseAtHandle(segments)),
@@ -123,10 +124,12 @@ public static class YouTubeSocialLinkParser
         return true;
     }
 
-    private static string NormalizeHost(string host) =>
-        host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+    private static string NormalizeHost(string host)
+    {
+        return host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
             ? host[4..].ToLowerInvariant()
             : host.ToLowerInvariant();
+    }
 
     private static string[] GetPathSegments(Uri uri)
     {
@@ -147,21 +150,32 @@ public static class YouTubeSocialLinkParser
         return null;
     }
 
-    private static string? ParseSingleSegment(string[] segments, HashSet<string> reserved) =>
-        segments.Length == 1 && !reserved.Contains(segments[0]) ? segments[0] : null;
-
-    private static string? ParseAtHandle(string[] segments) =>
-        segments.Length == 1 && segments[0].StartsWith('@') && segments[0].Length > 1 ? segments[0] : null;
-
-    private static string? ParseDiscordInvite(string[] segments) =>
-        segments.Length == 2 && segments[0].Equals("invite", StringComparison.OrdinalIgnoreCase) ? segments[1] : null;
-
-    private static string? ParseGitHub(string[] segments) => segments.Length switch
+    private static string? ParseSingleSegment(string[] segments, HashSet<string> reserved)
     {
-        1 when !GitHubReserved.Contains(segments[0]) => segments[0],
-        2 when !GitHubReserved.Contains(segments[0]) => $"{segments[0]}/{segments[1]}",
-        _ => null
-    };
+        return segments.Length == 1 && !reserved.Contains(segments[0]) ? segments[0] : null;
+    }
+
+    private static string? ParseAtHandle(string[] segments)
+    {
+        return segments.Length == 1 && segments[0].StartsWith('@') && segments[0].Length > 1 ? segments[0] : null;
+    }
+
+    private static string? ParseDiscordInvite(string[] segments)
+    {
+        return segments.Length == 2 && segments[0].Equals("invite", StringComparison.OrdinalIgnoreCase)
+            ? segments[1]
+            : null;
+    }
+
+    private static string? ParseGitHub(string[] segments)
+    {
+        return segments.Length switch
+        {
+            1 when !GitHubReserved.Contains(segments[0]) => segments[0],
+            2 when !GitHubReserved.Contains(segments[0]) => $"{segments[0]}/{segments[1]}",
+            _ => null
+        };
+    }
 
     private static string? ParseReddit(string[] segments)
     {
@@ -178,13 +192,20 @@ public static class YouTubeSocialLinkParser
         return null;
     }
 
-    private static string? ParseBluesky(string[] segments) =>
-        segments.Length == 2 && segments[0].Equals("profile", StringComparison.OrdinalIgnoreCase) ? segments[1] : null;
-
-    private static string? ParsePatreon(string[] segments) => segments.Length switch
+    private static string? ParseBluesky(string[] segments)
     {
-        1 when !PatreonReserved.Contains(segments[0]) => segments[0],
-        2 when segments[0].Equals("c", StringComparison.OrdinalIgnoreCase) => segments[1],
-        _ => null
-    };
+        return segments.Length == 2 && segments[0].Equals("profile", StringComparison.OrdinalIgnoreCase)
+            ? segments[1]
+            : null;
+    }
+
+    private static string? ParsePatreon(string[] segments)
+    {
+        return segments.Length switch
+        {
+            1 when !PatreonReserved.Contains(segments[0]) => segments[0],
+            2 when segments[0].Equals("c", StringComparison.OrdinalIgnoreCase) => segments[1],
+            _ => null
+        };
+    }
 }

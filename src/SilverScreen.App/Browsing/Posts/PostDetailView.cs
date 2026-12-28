@@ -9,7 +9,6 @@ using SilverScreen.Core.Player.Comments;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Player.Comments;
 using SilverScreen.Player.RichText;
-using SilverScreen.Shell.Navigation;
 
 namespace SilverScreen.Browsing.Posts;
 

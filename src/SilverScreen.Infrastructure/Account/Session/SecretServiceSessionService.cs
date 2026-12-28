@@ -3,6 +3,7 @@ using System.Text;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
+using SilverScreen.Infrastructure.Common;
 using YoutubeAPI;
 
 namespace SilverScreen.Infrastructure.Account.Session;
@@ -85,10 +86,15 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    public CookieFileLease? CreateCookieFile() => AcquireCookieFileLease();
+    public CookieFileLease? CreateCookieFile()
+    {
+        return AcquireCookieFileLease();
+    }
 
-    public void SetManualSession(string cookieContent, SessionCookieFormat format) =>
+    public void SetManualSession(string cookieContent, SessionCookieFormat format)
+    {
         SetManualSessionAsync(cookieContent, format).GetAwaiter().GetResult();
+    }
 
     public async Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format)
     {
@@ -135,7 +141,10 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    public void ClearSession() => ClearSessionAsync().GetAwaiter().GetResult();
+    public void ClearSession()
+    {
+        ClearSessionAsync().GetAwaiter().GetResult();
+    }
 
     public async Task ClearSessionAsync()
     {
@@ -179,7 +188,10 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    internal Task WaitForRestoreAsync() => _restoreTask;
+    internal Task WaitForRestoreAsync()
+    {
+        return _restoreTask;
+    }
 
     private async Task RestoreStoredCookiesAsync()
     {
@@ -271,7 +283,7 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
     {
         try
         {
-            Common.AtomicJsonFile.WriteRaw(_signOutIntentPath, static stream => stream.WriteByte((byte)'1'), 64);
+            AtomicJsonFile.WriteRaw(_signOutIntentPath, static stream => stream.WriteByte((byte)'1'), 64);
         }
         catch (Exception exception)
         {
@@ -292,10 +304,12 @@ public sealed class SecretServiceSessionService : ISessionService, ISecretServic
         }
     }
 
-    private static string GetSignOutIntentPath(string? tempRoot) =>
-        !string.IsNullOrWhiteSpace(tempRoot)
+    private static string GetSignOutIntentPath(string? tempRoot)
+    {
+        return !string.IsNullOrWhiteSpace(tempRoot)
             ? Path.Combine(tempRoot, $".{ApplicationPaths.Slug}-signed-out")
             : Path.Combine(ApplicationPaths.ConfigAppDirectory, "sign-out-intent");
+    }
 
     private static byte[] Encode(string cookieContent)
     {

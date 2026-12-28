@@ -36,20 +36,29 @@ public sealed class YoutubeApiPostCommentService(IYouTubeClientProvider clientPr
         return false;
     }
 
-    protected override PostId ParseTargetId(string canonicalId) => PostId.Parse(canonicalId);
+    protected override PostId ParseTargetId(string canonicalId)
+    {
+        return PostId.Parse(canonicalId);
+    }
 
     protected override Task<Page<CommentThread, PostCommentThreadsContinuation>> GetThreadsPageAsync(
         YouTubeClient client, PostId targetId, CommentSort sort, PostCommentThreadsContinuation? continuation,
-        CancellationToken cancellationToken) =>
-        continuation is null
+        CancellationToken cancellationToken)
+    {
+        return continuation is null
             ? client.Posts.GetCommentsPageAsync(targetId, sort, cancellationToken)
             : client.Posts.GetCommentsPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Page<Comment, CommentRepliesContinuation>> GetRepliesPageAsync(
-        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken) =>
-        client.Posts.GetCommentRepliesPageAsync(continuation, cancellationToken);
+        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken)
+    {
+        return client.Posts.GetCommentRepliesPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Comment> CreateTopLevelCommentAsync(
-        YouTubeClient client, PostId targetId, string text, CancellationToken cancellationToken) =>
-        client.Posts.CreateCommentAsync(targetId, text, cancellationToken);
+        YouTubeClient client, PostId targetId, string text, CancellationToken cancellationToken)
+    {
+        return client.Posts.CreateCommentAsync(targetId, text, cancellationToken);
+    }
 }

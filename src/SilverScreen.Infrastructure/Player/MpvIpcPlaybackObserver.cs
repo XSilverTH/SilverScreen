@@ -197,7 +197,8 @@ internal static class MpvIpcPlaybackProtocol
                 case "pause" when data.ValueKind is JsonValueKind.True or JsonValueKind.False:
                     state = state with { IsPaused = data.ValueKind == JsonValueKind.True, ObservedAt = observedAt };
                     return true;
-                case "playlist-pos" when data.ValueKind == JsonValueKind.Number && data.TryGetInt32(out var playlistPos):
+                case "playlist-pos"
+                    when data.ValueKind == JsonValueKind.Number && data.TryGetInt32(out var playlistPos):
                     state = state with { PlaylistIndex = playlistPos, ObservedAt = observedAt };
                     return true;
                 case "speed" when data.ValueKind == JsonValueKind.Number && data.TryGetDouble(out var speed) &&

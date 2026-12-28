@@ -103,6 +103,8 @@ public static partial class YouTubeChapterParser
         return sequence.Count >= 2 ? sequence : [];
     }
 
-    private static string CleanTitle(string raw) =>
-        raw.Trim().Trim('-', '–', '—', ':', '|', '•', '·').Trim();
+    private static string CleanTitle(string raw)
+    {
+        return raw.Trim().Trim('-', '–', '—', ':', '|', '•', '·').Trim();
+    }
 }

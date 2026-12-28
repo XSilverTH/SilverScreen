@@ -203,8 +203,10 @@ internal sealed class RichTextViewController
         return -(int)(metrics.GetDescent() * 0.82);
     }
 
-    private void UpdateLinkTagColor() =>
+    private void UpdateLinkTagColor()
+    {
         _linkTag.ForegroundRgba = UiHelpers.GetAccentColorRgba();
+    }
 
     private static string GetIconName(SocialPlatform platform)
     {

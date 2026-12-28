@@ -34,10 +34,15 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         Lifetime.OnRetire(() => _cue.CancelPending());
     }
 
-    public void UpdatePointer(double x, double y, double width, double height, bool commentsOpen, bool hasMedia) =>
+    public void UpdatePointer(double x, double y, double width, double height, bool commentsOpen, bool hasMedia)
+    {
         _cue?.UpdatePointer(x, y, width, height, hasMedia && !commentsOpen);
+    }
 
-    public void ClearPointer() => _cue?.ClearPointer();
+    public void ClearPointer()
+    {
+        _cue?.ClearPointer();
+    }
 
     private void SyncHostVisibility(bool visible)
     {
@@ -47,5 +52,8 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         host.CanTarget = visible;
     }
 
-    private void OnCueButtonClicked() => viewModel.SetCommentsOpen(true);
+    private void OnCueButtonClicked()
+    {
+        viewModel.SetCommentsOpen(true);
+    }
 }

@@ -172,8 +172,10 @@ public static class MpvTrackParser
 
     public static MpvSubtitleTrack[] WithSelectedSubtitle(
         IReadOnlyList<MpvSubtitleTrack> tracks,
-        long selectedTrackId) =>
-        [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
+        long selectedTrackId)
+    {
+        return [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
+    }
 
     public static int FindPreferredSubtitleIndex(
         IReadOnlyList<ResolvedSubtitleTrack> subtitles,
@@ -243,37 +245,54 @@ public static class MpvTrackParser
         return null;
     }
 
-    private static string? GetJsonString(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var prop) ? prop.GetString() : null;
+    private static string? GetJsonString(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var prop) ? prop.GetString() : null;
+    }
 
-    private static string? GetMetadataString(JsonElement element, string propertyName) =>
-        element.TryGetProperty("metadata", out var meta) && meta.TryGetProperty(propertyName, out var prop)
+    private static string? GetMetadataString(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty("metadata", out var meta) && meta.TryGetProperty(propertyName, out var prop)
             ? prop.GetString()
             : null;
+    }
 
-    private static int? GetJsonInt(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var prop) && prop.TryGetInt32(out var val) ? val : null;
+    private static int? GetJsonInt(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var prop) && prop.TryGetInt32(out var val) ? val : null;
+    }
 
-    private static double? GetJsonDouble(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var prop) && prop.TryGetDouble(out var val) && double.IsFinite(val)
+    private static double? GetJsonDouble(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var prop) && prop.TryGetDouble(out var val) &&
+               double.IsFinite(val)
             ? val
             : null;
+    }
 
-    private static bool GetJsonBool(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var prop) &&
-        (prop.ValueKind == JsonValueKind.True ||
-         (prop.ValueKind == JsonValueKind.String &&
-          string.Equals(prop.GetString(), "yes", StringComparison.OrdinalIgnoreCase)));
+    private static bool GetJsonBool(JsonElement element, string propertyName)
+    {
+        return element.TryGetProperty(propertyName, out var prop) &&
+               (prop.ValueKind == JsonValueKind.True ||
+                (prop.ValueKind == JsonValueKind.String &&
+                 string.Equals(prop.GetString(), "yes", StringComparison.OrdinalIgnoreCase)));
+    }
 
-    private static int? ParseInt(string? value) =>
-        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+    private static int? ParseInt(string? value)
+    {
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+    }
 
-    private static long? ParseLong(string? value) =>
-        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+    private static long? ParseLong(string? value)
+    {
+        return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+    }
 
-    private static double? ParseDouble(string? value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
-        double.IsFinite(parsed)
+    private static double? ParseDouble(string? value)
+    {
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+               double.IsFinite(parsed)
             ? parsed
             : null;
+    }
 }

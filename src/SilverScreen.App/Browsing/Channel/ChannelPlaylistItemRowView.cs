@@ -165,6 +165,7 @@ public sealed partial class ChannelPlaylistItemRowView(
             if (!string.IsNullOrEmpty(formatted))
                 parts.Add(formatted);
         }
+
         if (video.PublishedAt is { } publishedAt)
             parts.Add(VideoCardFormatting.FormatUploadAge(publishedAt, DateTimeOffset.Now));
         else if (video.ApproximateUploadDate is { } uploadDate)

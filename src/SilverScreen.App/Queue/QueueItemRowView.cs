@@ -1,4 +1,3 @@
-using Gdk;
 using Gio;
 using Giral;
 using GObject;

@@ -22,13 +22,37 @@ public sealed partial class MpvEngine : IMpvEngine
     private const double CacheTimeEmitIntervalMs = 250.0;
     private static readonly ILogger Logger = Log.ForContext<MpvEngine>();
 
+    private static readonly (string Name, string Value)[] RequiredOptions =
+    [
+        ("config", "no"), ("ytdl", "no"), ("vo", "libmpv"), ("hwdec", "auto-safe"),
+        ("volume-max", "100"), ("demuxer-max-bytes", "33554432"), ("demuxer-max-back-bytes", "16777216")
+    ];
+
+    private static readonly (string Name, string Value)[] OptionalOptions =
+    [
+        ("load-scripts", "no"), ("osc", "no"), ("osd-bar", "no"), ("sub-auto", "no"),
+        ("audio-file-auto", "no"), ("curl-max-request-size", "10485760"),
+        ("stream-lavf-o", "request_size=10485760"), ("ad-lavc-threads", "1")
+    ];
+
+    private static readonly (string Name, LibMpvFormat Format)[] ObservedProperties =
+    [
+        ("time-pos", LibMpvFormat.Double), ("duration", LibMpvFormat.Double), ("pause", LibMpvFormat.Flag),
+        ("eof-reached", LibMpvFormat.Flag), ("volume", LibMpvFormat.Double), ("mute", LibMpvFormat.Flag),
+        ("speed", LibMpvFormat.Double), ("seekable", LibMpvFormat.Flag), ("path", LibMpvFormat.String),
+        ("sid", LibMpvFormat.Int64), ("track-list/count", LibMpvFormat.Int64),
+        ("paused-for-cache", LibMpvFormat.Flag), ("cache-buffering-state", LibMpvFormat.Int64),
+        ("demuxer-cache-time", LibMpvFormat.Double), ("hwdec-current", LibMpvFormat.String)
+    ];
+
+    private readonly bool _asyncDispose;
+
     private readonly Channel<Action> _commands = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
     {
         SingleReader = true,
         SingleWriter = false
     });
 
-    private readonly bool _asyncDispose;
     private readonly List<(long VirtualId, MpvExternalSubtitle Subtitle)> _deferredSubtitles = [];
     private readonly Action<Action> _dispatch;
     private readonly Lock _gate = new();
@@ -42,8 +66,8 @@ public sealed partial class MpvEngine : IMpvEngine
     private Task? _eventPump;
     private string? _ffmpegVersion;
     private nint _handle;
-    private bool _initialized;
     private Task? _initTask;
+    private bool _initialized;
     private bool _isAvailable = true;
     private long _lastCacheTimeEmitTimestamp;
     private TimeSpan _lastEmittedBufferedUntil;
@@ -83,11 +107,6 @@ public sealed partial class MpvEngine : IMpvEngine
             EnsureInitialized();
         else
             _ = EnsureInitializedAsync();
-    }
-
-    public static void Warmup()
-    {
-        _ = LibMpvNative.IsAvailable();
     }
 
     private ILibMpvNativeApi Native => _lazyNative.Value;
@@ -162,56 +181,6 @@ public sealed partial class MpvEngine : IMpvEngine
             _ = Task.Run(CompleteNativeTeardown);
         else
             CompleteNativeTeardown();
-    }
-
-    private void CompleteNativeTeardown()
-    {
-        Task? initTask;
-        lock (_initLock)
-        {
-            initTask = _initTask;
-        }
-
-        if (initTask is not null)
-            try
-            {
-                initTask.GetAwaiter().GetResult();
-            }
-            catch
-            {
-            }
-
-        var handle = _handle;
-        if (Volatile.Read(ref _initialized) && _isAvailable && handle != 0)
-            try
-            {
-                Native.Command(handle, "stop");
-            }
-            catch
-            {
-            }
-
-        _commands.Writer.TryComplete();
-        try
-        {
-            _commandPump?.GetAwaiter().GetResult();
-        }
-        catch
-        {
-        }
-
-        if (handle != 0) Native.Wakeup(handle);
-        try
-        {
-            _eventPump?.GetAwaiter().GetResult();
-        }
-        catch
-        {
-        }
-
-        if (handle != 0) Native.Destroy(handle);
-        _handle = 0;
-        if (_lazyNative.IsValueCreated) _lazyNative.Value.Dispose();
     }
 
     public unsafe void InitializeRenderer()
@@ -385,38 +354,6 @@ public sealed partial class MpvEngine : IMpvEngine
             });
     }
 
-    private long ResetPlaybackStateLocked(MpvMediaSource? nextSource)
-    {
-        var generation = InvalidateLoadLocked();
-        _currentSource = nextSource;
-        _deferredSubtitles.Clear();
-        _pendingRendererResume = null;
-        _lastErrorMessage = null;
-        _lastHttpErrorStatus = null;
-        _lastEmittedPosition = TimeSpan.Zero;
-        _lastEmittedBufferedUntil = TimeSpan.Zero;
-        _lastTimePosEmitTimestamp = 0;
-        _lastCacheTimeEmitTimestamp = 0;
-        _state = _state with
-        {
-            Position = TimeSpan.Zero,
-            Duration = TimeSpan.Zero,
-            IsPaused = nextSource is null,
-            IsSeekable = nextSource is not null && _state.IsSeekable,
-            HasMedia = false,
-            IsLoading = nextSource is not null,
-            IsBuffering = false,
-            BufferingPercent = 0,
-            IsLive = nextSource?.IsLive ?? false,
-            SubtitleTracks = [],
-            Chapters = [],
-            IsEofReached = false,
-            BufferedUntil = TimeSpan.Zero,
-            IsNetworkStream = nextSource is not null && IsNetworkMediaSource(nextSource)
-        };
-        return generation;
-    }
-
     public void SetPaused(bool paused)
     {
         Enqueue(() => Check(Native.SetPropertyFlag(_handle, "pause", paused)));
@@ -534,6 +471,93 @@ public sealed partial class MpvEngine : IMpvEngine
 
         return MpvTrackParser.ReadStats(Native, _handle, snapshot, includeTracks, fallbackTitle,
             ref _mpvVersion, ref _ffmpegVersion);
+    }
+
+    public static void Warmup()
+    {
+        _ = LibMpvNative.IsAvailable();
+    }
+
+    private void CompleteNativeTeardown()
+    {
+        Task? initTask;
+        lock (_initLock)
+        {
+            initTask = _initTask;
+        }
+
+        if (initTask is not null)
+            try
+            {
+                initTask.GetAwaiter().GetResult();
+            }
+            catch
+            {
+            }
+
+        var handle = _handle;
+        if (Volatile.Read(ref _initialized) && _isAvailable && handle != 0)
+            try
+            {
+                Native.Command(handle, "stop");
+            }
+            catch
+            {
+            }
+
+        _commands.Writer.TryComplete();
+        try
+        {
+            _commandPump?.GetAwaiter().GetResult();
+        }
+        catch
+        {
+        }
+
+        if (handle != 0) Native.Wakeup(handle);
+        try
+        {
+            _eventPump?.GetAwaiter().GetResult();
+        }
+        catch
+        {
+        }
+
+        if (handle != 0) Native.Destroy(handle);
+        _handle = 0;
+        if (_lazyNative.IsValueCreated) _lazyNative.Value.Dispose();
+    }
+
+    private long ResetPlaybackStateLocked(MpvMediaSource? nextSource)
+    {
+        var generation = InvalidateLoadLocked();
+        _currentSource = nextSource;
+        _deferredSubtitles.Clear();
+        _pendingRendererResume = null;
+        _lastErrorMessage = null;
+        _lastHttpErrorStatus = null;
+        _lastEmittedPosition = TimeSpan.Zero;
+        _lastEmittedBufferedUntil = TimeSpan.Zero;
+        _lastTimePosEmitTimestamp = 0;
+        _lastCacheTimeEmitTimestamp = 0;
+        _state = _state with
+        {
+            Position = TimeSpan.Zero,
+            Duration = TimeSpan.Zero,
+            IsPaused = nextSource is null,
+            IsSeekable = nextSource is not null && _state.IsSeekable,
+            HasMedia = false,
+            IsLoading = nextSource is not null,
+            IsBuffering = false,
+            BufferingPercent = 0,
+            IsLive = nextSource?.IsLive ?? false,
+            SubtitleTracks = [],
+            Chapters = [],
+            IsEofReached = false,
+            BufferedUntil = TimeSpan.Zero,
+            IsNetworkStream = nextSource is not null && IsNetworkMediaSource(nextSource)
+        };
+        return generation;
     }
 
     internal static long? ComputeTargetDelayMicroseconds(long targetTime, long nowUs, long? nowNs)
@@ -1099,29 +1123,6 @@ public sealed partial class MpvEngine : IMpvEngine
             Logger.Warning(ex, "Failed to load subtitle track {Language} ({Label})", sub.LanguageCode, title);
         }
     }
-
-    private static readonly (string Name, string Value)[] RequiredOptions =
-    [
-        ("config", "no"), ("ytdl", "no"), ("vo", "libmpv"), ("hwdec", "auto-safe"),
-        ("volume-max", "100"), ("demuxer-max-bytes", "33554432"), ("demuxer-max-back-bytes", "16777216")
-    ];
-
-    private static readonly (string Name, string Value)[] OptionalOptions =
-    [
-        ("load-scripts", "no"), ("osc", "no"), ("osd-bar", "no"), ("sub-auto", "no"),
-        ("audio-file-auto", "no"), ("curl-max-request-size", "10485760"),
-        ("stream-lavf-o", "request_size=10485760"), ("ad-lavc-threads", "1")
-    ];
-
-    private static readonly (string Name, LibMpvFormat Format)[] ObservedProperties =
-    [
-        ("time-pos", LibMpvFormat.Double), ("duration", LibMpvFormat.Double), ("pause", LibMpvFormat.Flag),
-        ("eof-reached", LibMpvFormat.Flag), ("volume", LibMpvFormat.Double), ("mute", LibMpvFormat.Flag),
-        ("speed", LibMpvFormat.Double), ("seekable", LibMpvFormat.Flag), ("path", LibMpvFormat.String),
-        ("sid", LibMpvFormat.Int64), ("track-list/count", LibMpvFormat.Int64),
-        ("paused-for-cache", LibMpvFormat.Flag), ("cache-buffering-state", LibMpvFormat.Int64),
-        ("demuxer-cache-time", LibMpvFormat.Double), ("hwdec-current", LibMpvFormat.String)
-    ];
 
     private unsafe void HandleLogMessage(nint data)
     {

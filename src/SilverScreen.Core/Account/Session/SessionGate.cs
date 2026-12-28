@@ -37,8 +37,10 @@ public static class SessionGate
     public const string SubscriptionsEmptyTitle = "No subscriptions";
     public const string SubscriptionsEmptyMessage = "Channels you subscribe to on YouTube will appear here.";
 
-    public static bool RequireSignedIn(ISessionService? sessionService) =>
-        TryGetActiveManualCookies(sessionService, out _);
+    public static bool RequireSignedIn(ISessionService? sessionService)
+    {
+        return TryGetActiveManualCookies(sessionService, out _);
+    }
 
     public static bool TryGetActiveManualCookies(ISessionService? sessionService, out ManualSessionCookies? cookies)
     {
@@ -57,7 +59,9 @@ public static class SessionGate
         return true;
     }
 
-    public static bool IsAuthInvalid(AuthenticatedFeedStatus status) =>
-        status is AuthenticatedFeedStatus.AuthenticationRequired
+    public static bool IsAuthInvalid(AuthenticatedFeedStatus status)
+    {
+        return status is AuthenticatedFeedStatus.AuthenticationRequired
             or AuthenticatedFeedStatus.AuthenticationRejected;
+    }
 }

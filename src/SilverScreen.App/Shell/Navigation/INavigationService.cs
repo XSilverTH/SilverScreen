@@ -26,7 +26,10 @@ public interface INavigationService
     bool NavigateToChannel(string channelUrl, string? channelName = null);
 
     /// <summary>Navigates to the standalone post detail view for the specified post.</summary>
-    bool NavigateToPost(string postId, YouTubePost? initialPost = null) => false;
+    bool NavigateToPost(string postId, YouTubePost? initialPost = null)
+    {
+        return false;
+    }
 
     /// <summary>Navigates to the search view with the specified search query.</summary>
     bool NavigateToSearch(string query);

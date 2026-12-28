@@ -19,10 +19,15 @@ public sealed record PlaybackRequest(
     /// <summary>Start position clamped into the snapshot. 0 when the snapshot is empty.</summary>
     public int EffectiveStartIndex => Videos.IsDefaultOrEmpty ? 0 : Math.Clamp(StartIndex, 0, Videos.Length - 1);
 
-    public static string? BuildWatchUrl(string videoId) =>
-        LooksLikeYouTubeVideoId(videoId)
+    public static string? BuildWatchUrl(string videoId)
+    {
+        return LooksLikeYouTubeVideoId(videoId)
             ? $"https://www.youtube.com/watch?v={Uri.EscapeDataString(videoId)}"
             : null;
+    }
 
-    public static bool LooksLikeYouTubeVideoId(string id) => YouTubeUrlParser.IsValidVideoId(id);
+    public static bool LooksLikeYouTubeVideoId(string id)
+    {
+        return YouTubeUrlParser.IsValidVideoId(id);
+    }
 }

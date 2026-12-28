@@ -40,6 +40,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private readonly Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
         Task<ApiDownloadResult>> _executeDownloadAsync;
+
     private readonly Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
         CancellationToken, Task<DownloadBatchResult>>? _executePlaylistDownloadAsync;
 
@@ -67,8 +68,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             CreateClientExecutor(clientProvider ?? throw new ArgumentNullException(nameof(clientProvider))),
             thumbnailService,
             sponsorBlockService,
-            enablePostProcessing: true,
-            executePlaylistDownloadAsync: CreatePlaylistClientExecutor(clientProvider))
+            true,
+            CreatePlaylistClientExecutor(clientProvider))
     {
     }
 
@@ -140,8 +141,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     }
 
     public event EventHandler? JobsChanged;
-    public event EventHandler<DownloadJobEventArgs>? JobCompleted;
-    public event EventHandler<DownloadJobEventArgs>? JobFailed;
 
     public Task<DownloadEnqueueResult> EnqueueAsync(
         DownloadEnqueueRequest request,
@@ -242,7 +241,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 string.Empty,
                 TimeSpan.Zero,
                 request.ThumbnailUrl ?? string.Empty,
-                IsShort: false);
+                false);
 
             _jobs.Insert(0, new CoreDownloadJob(
                 Guid.NewGuid(),
@@ -383,7 +382,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         return Task.CompletedTask;
     }
 
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences) => ScheduleProcessing();
+    public event EventHandler<DownloadJobEventArgs>? JobCompleted;
+    public event EventHandler<DownloadJobEventArgs>? JobFailed;
+
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
+        ScheduleProcessing();
+    }
 
     private void ScheduleProcessing()
     {
@@ -471,7 +476,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             }
 
             var result = await ExecuteWithCodecFallbackAsync(
-                initialJob, forceOverwrite, progress => ApplyProgress(jobId, progress), cancellationToken)
+                    initialJob, forceOverwrite, progress => ApplyProgress(jobId, progress), cancellationToken)
                 .ConfigureAwait(false);
 
             if (options.SubtitleMode == DownloadSubtitleMode.Embedded && result.Sidecars.Count > 0)
@@ -507,7 +512,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     : options.Quality.GetTargetHeight();
                 var actualExt = Path.GetExtension(resolvedPath).TrimStart('.');
                 await FinalizeLibraryEntryAsync(
-                    initialJob, resolvedPath, actualHeight, actualExt, previousEntry, sponsorSegments)
+                        initialJob, resolvedPath, actualHeight, actualExt, previousEntry, sponsorSegments)
                     .ConfigureAwait(false);
             }
 
@@ -577,8 +582,9 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     }
 
     private static Func<CoreDownloadJob, ApiDownloadOptions, Action<ApiDownloadProgress>, CancellationToken,
-        Task<ApiDownloadResult>> CreateClientExecutor(IYouTubeClientProvider clientProvider) =>
-        async (job, options, onProgress, ct) =>
+        Task<ApiDownloadResult>> CreateClientExecutor(IYouTubeClientProvider clientProvider)
+    {
+        return async (job, options, onProgress, ct) =>
         {
             var ytJob = clientProvider.GetClient().Downloads.CreateJob(job.Video.Id, options);
             ytJob.ProgressChanged += onProgress;
@@ -592,10 +598,13 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 ytJob.ProgressChanged -= onProgress;
             }
         };
+    }
 
     private static Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
-        CancellationToken, Task<DownloadBatchResult>> CreatePlaylistClientExecutor(IYouTubeClientProvider clientProvider) =>
-        async (job, options, batchOptions, onProgress, ct) =>
+        CancellationToken, Task<DownloadBatchResult>> CreatePlaylistClientExecutor(
+        IYouTubeClientProvider clientProvider)
+    {
+        return async (job, options, batchOptions, onProgress, ct) =>
         {
             var batch = clientProvider.GetClient().Downloads.CreatePlaylist(job.PlaylistId!, options, batchOptions);
             batch.ProgressChanged += onProgress;
@@ -609,6 +618,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                 batch.ProgressChanged -= onProgress;
             }
         };
+    }
 
     private async Task RunPlaylistJobAsync(CoreDownloadJob initialJob, CancellationToken cancellationToken)
     {
@@ -722,13 +732,11 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             {
                 double itemSum = 0;
                 foreach (var item in progress.Items)
-                {
                     itemSum += item.State == DownloadState.Completed
                         ? 1.0
                         : item.TotalBytes is > 0
                             ? Math.Clamp((double)item.BytesDownloaded / item.TotalBytes.Value, 0, 1)
                             : 0;
-                }
 
                 fraction = Math.Clamp(itemSum / progress.Total.Value, 0, 1);
             }
@@ -959,10 +967,15 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         return true;
     }
 
-    private static CoreDownloadJob WithIdleStatus(CoreDownloadJob job, DownloadJobStatus status, string statusText) =>
-        job with { Status = status, SpeedBytesPerSecond = null, Eta = null, StatusText = statusText };
+    private static CoreDownloadJob WithIdleStatus(CoreDownloadJob job, DownloadJobStatus status, string statusText)
+    {
+        return job with { Status = status, SpeedBytesPerSecond = null, Eta = null, StatusText = statusText };
+    }
 
-    private int FindJobIndexLocked(Guid jobId) => _jobs.FindIndex(j => j.Id == jobId);
+    private int FindJobIndexLocked(Guid jobId)
+    {
+        return _jobs.FindIndex(j => j.Id == jobId);
+    }
 
     private void LoadQueueFromDisk()
     {
@@ -1020,10 +1033,12 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             .Where(file => Path.GetFileName(file).Contains(idToken, StringComparison.Ordinal));
     }
 
-    private static bool IsPartFile(string fileName) =>
-        fileName.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
-        fileName.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase) ||
-        fileName.Contains(".part", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPartFile(string fileName)
+    {
+        return fileName.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ||
+               fileName.EndsWith(".part.json", StringComparison.OrdinalIgnoreCase) ||
+               fileName.Contains(".part", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string? ResolveOutputFilePath(string? finalFilePath, string targetDirectory, string videoId)
     {

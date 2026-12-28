@@ -11,19 +11,28 @@ public sealed record PlayerErrorInfo(
 
 public static partial class PlayerErrorClassifier
 {
-    [GeneratedRegex(@"\b(?:failed|unable|could not|cannot|can't|error).{0,40}\b(?:opengl|egl|glx)\b|\b(?:opengl|egl|glx)\b.{0,40}\b(?:failed|unable|could not|cannot|error)\b|\bglarea\b.{0,40}\b(?:failed|unable|error|context)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"\b(?:failed|unable|could not|cannot|can't|error).{0,40}\b(?:opengl|egl|glx)\b|\b(?:opengl|egl|glx)\b.{0,40}\b(?:failed|unable|could not|cannot|error)\b|\bglarea\b.{0,40}\b(?:failed|unable|error|context)\b",
+        RegexOptions.CultureInvariant)]
     private static partial Regex GraphicsContextPattern();
 
-    [GeneratedRegex(@"\b(?:network is unreachable|connection (?:refused|timed out|reset|failed)|(?:connect|connection) to .{1,100} (?:failed|refused|timed out)|could not resolve host|name or service not known|no route to host|host is unreachable|handshake failed|network error while resolving video streams|timed out resolving video streams|^timed out\b|^timeout\b)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"\b(?:network is unreachable|connection (?:refused|timed out|reset|failed)|(?:connect|connection) to .{1,100} (?:failed|refused|timed out)|could not resolve host|name or service not known|no route to host|host is unreachable|handshake failed|network error while resolving video streams|timed out resolving video streams|^timed out\b|^timeout\b)\b",
+        RegexOptions.CultureInvariant)]
     private static partial Regex ConnectionPattern();
 
-    [GeneratedRegex(@"\b(?:sign in|log ?in|authentication required|age-restricted|not a bot|bot verification)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:sign in|log ?in|authentication required|age-restricted|not a bot|bot verification)\b",
+        RegexOptions.CultureInvariant)]
     private static partial Regex SignInPattern();
 
-    [GeneratedRegex(@"\b(?:video unavailable|private video|video has been removed|removed by the uploader|not available in your country|geo-blocked|geo-restricted|premieres in)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"\b(?:video unavailable|private video|video has been removed|removed by the uploader|not available in your country|geo-blocked|geo-restricted|premieres in)\b",
+        RegexOptions.CultureInvariant)]
     private static partial Regex UnavailablePattern();
 
-    [GeneratedRegex(@"\b(?:extractor|cipher solver|n-token|manifest expired|stream manifest|format not found|failed to extract|stream extraction|expired stream)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"\b(?:extractor|cipher solver|n-token|manifest expired|stream manifest|format not found|failed to extract|stream extraction|expired stream)\b",
+        RegexOptions.CultureInvariant)]
     private static partial Regex ExtractionPattern();
 
     [GeneratedRegex(@"\bhttp(?:/[\d.]+)?\s+(?:error\s+)?(?:403|410)\b", RegexOptions.CultureInvariant)]

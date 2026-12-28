@@ -45,14 +45,18 @@ public enum PlaybackBackendKind
 
 public static class ThemeModes
 {
-    public static string ToPersistedString(this ThemeMode mode) =>
-        Enum.IsDefined(mode) ? mode.ToString() : "System";
+    public static string ToPersistedString(this ThemeMode mode)
+    {
+        return Enum.IsDefined(mode) ? mode.ToString() : "System";
+    }
 
-    public static ThemeMode Parse(string? value) =>
-        Enum.TryParse<ThemeMode>(value.AsSpan().Trim(), true, out var parsed) &&
-        Enum.IsDefined(parsed)
+    public static ThemeMode Parse(string? value)
+    {
+        return Enum.TryParse<ThemeMode>(value.AsSpan().Trim(), true, out var parsed) &&
+               Enum.IsDefined(parsed)
             ? parsed
             : ThemeMode.System;
+    }
 }
 
 public static class VideoQualities
@@ -63,21 +67,27 @@ public static class VideoQualities
     extension(VideoQuality quality)
     {
         /// <summary>Gets the maximum vertical resolution represented by a fixed quality, or null for Best.</summary>
-        public int? GetTargetHeight() => quality switch
+        public int? GetTargetHeight()
         {
-            VideoQuality.P4320 => 4320,
-            VideoQuality.P2160 => 2160,
-            VideoQuality.P1440 => 1440,
-            VideoQuality.P1080 => 1080,
-            VideoQuality.P720 => 720,
-            VideoQuality.P480 => 480,
-            VideoQuality.P360 => 360,
-            VideoQuality.P240 => 240,
-            VideoQuality.P144 => 144,
-            _ => null
-        };
+            return quality switch
+            {
+                VideoQuality.P4320 => 4320,
+                VideoQuality.P2160 => 2160,
+                VideoQuality.P1440 => 1440,
+                VideoQuality.P1080 => 1080,
+                VideoQuality.P720 => 720,
+                VideoQuality.P480 => 480,
+                VideoQuality.P360 => 360,
+                VideoQuality.P240 => 240,
+                VideoQuality.P144 => 144,
+                _ => null
+            };
+        }
 
-        public string ToPersistedString() => quality.GetTargetHeight() is { } h ? $"{h}p" : "Best";
+        public string ToPersistedString()
+        {
+            return quality.GetTargetHeight() is { } h ? $"{h}p" : "Best";
+        }
     }
 
     public static VideoQuality Parse(string? value)
@@ -128,21 +138,27 @@ public static class PreferredVideoCodecs
 {
     extension(PreferredVideoCodec codec)
     {
-        public string ToPersistedString() => codec switch
+        public string ToPersistedString()
         {
-            PreferredVideoCodec.Av1 => "AV1",
-            PreferredVideoCodec.Vp9 => "VP9",
-            PreferredVideoCodec.H264 => "H.264",
-            _ => "Any"
-        };
+            return codec switch
+            {
+                PreferredVideoCodec.Av1 => "AV1",
+                PreferredVideoCodec.Vp9 => "VP9",
+                PreferredVideoCodec.H264 => "H.264",
+                _ => "Any"
+            };
+        }
 
-        public string ToDisplayString() => codec switch
+        public string ToDisplayString()
         {
-            PreferredVideoCodec.Av1 => "AV1",
-            PreferredVideoCodec.Vp9 => "VP9",
-            PreferredVideoCodec.H264 => "H.264 / AVC",
-            _ => "No preference"
-        };
+            return codec switch
+            {
+                PreferredVideoCodec.Av1 => "AV1",
+                PreferredVideoCodec.Vp9 => "VP9",
+                PreferredVideoCodec.H264 => "H.264 / AVC",
+                _ => "No preference"
+            };
+        }
 
         public bool MatchesStreamCodec(string? codecName)
         {
@@ -185,27 +201,59 @@ public static class PreferredVideoCodecs
 public sealed class ThemeModeConverter : PersistedEnumJsonConverter<ThemeMode>
 {
     protected override ThemeMode DefaultValue => ThemeMode.System;
-    protected override ThemeMode ParseValue(string? value) => ThemeModes.Parse(value);
-    protected override string FormatValue(ThemeMode value) => value.ToPersistedString();
+
+    protected override ThemeMode ParseValue(string? value)
+    {
+        return ThemeModes.Parse(value);
+    }
+
+    protected override string FormatValue(ThemeMode value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class VideoQualityConverter : PersistedEnumJsonConverter<VideoQuality>
 {
     protected override VideoQuality DefaultValue => VideoQuality.Best;
-    protected override VideoQuality ParseValue(string? value) => VideoQualities.Parse(value);
-    protected override string FormatValue(VideoQuality value) => value.ToPersistedString();
+
+    protected override VideoQuality ParseValue(string? value)
+    {
+        return VideoQualities.Parse(value);
+    }
+
+    protected override string FormatValue(VideoQuality value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PreferredVideoCodecConverter : PersistedEnumJsonConverter<PreferredVideoCodec>
 {
     protected override PreferredVideoCodec DefaultValue => PreferredVideoCodec.Any;
-    protected override PreferredVideoCodec ParseValue(string? value) => PreferredVideoCodecs.Parse(value);
-    protected override string FormatValue(PreferredVideoCodec value) => value.ToPersistedString();
+
+    protected override PreferredVideoCodec ParseValue(string? value)
+    {
+        return PreferredVideoCodecs.Parse(value);
+    }
+
+    protected override string FormatValue(PreferredVideoCodec value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PlaybackBackendKindConverter : PersistedEnumJsonConverter<PlaybackBackendKind>
 {
     protected override PlaybackBackendKind DefaultValue => PlaybackBackendKind.Embedded;
-    protected override PlaybackBackendKind ParseValue(string? value) => PlaybackBackends.Parse(value);
-    protected override string FormatValue(PlaybackBackendKind value) => value.ToPersistedString();
+
+    protected override PlaybackBackendKind ParseValue(string? value)
+    {
+        return PlaybackBackends.Parse(value);
+    }
+
+    protected override string FormatValue(PlaybackBackendKind value)
+    {
+        return value.ToPersistedString();
+    }
 }

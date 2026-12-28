@@ -16,11 +16,15 @@ public static class PlaybackStatsFormatter
         if (extraBlankLine) sb.AppendLine();
     }
 
-    private static void AppendRow(StringBuilder sb, string label, string formattedValueMarkup) =>
+    private static void AppendRow(StringBuilder sb, string label, string formattedValueMarkup)
+    {
         sb.AppendLine($"  <span foreground=\"#9a9996\">{label}:</span> {formattedValueMarkup}");
+    }
 
-    private static void AppendBoldRow(StringBuilder sb, string label, string value, bool escape = false) =>
+    private static void AppendBoldRow(StringBuilder sb, string label, string value, bool escape = false)
+    {
         AppendRow(sb, label, $"<b>{(escape ? Escape(value) : value)}</b>");
+    }
 
     private static string FormatBitrate(double? bitsPerSec)
     {
@@ -82,8 +86,10 @@ public static class PlaybackStatsFormatter
         return $"{(ms >= 0 ? "+" : "")}{ms:0.00} ms";
     }
 
-    private static string FormatDroppedFrames(long? total, long? vo, long? mistimed) =>
-        $"{total ?? 0} (VO: {vo ?? 0}, Mistimed: {mistimed ?? 0})";
+    private static string FormatDroppedFrames(long? total, long? vo, long? mistimed)
+    {
+        return $"{total ?? 0} (VO: {vo ?? 0}, Mistimed: {mistimed ?? 0})";
+    }
 
     private static string FormatCache(double? seconds, long? bytes)
     {
@@ -105,12 +111,13 @@ public static class PlaybackStatsFormatter
     public static string FormatOverviewPageMarkup(PlaybackStats stats, string accentColor = "#78aeed")
     {
         var sb = new StringBuilder();
-        AppendHeader(sb, accentColor, "[1/4] Overview", extraBlankLine: true);
+        AppendHeader(sb, accentColor, "[1/4] Overview", true);
 
         AppendHeader(sb, accentColor, "File");
         if (!string.IsNullOrWhiteSpace(stats.Title))
-            AppendBoldRow(sb, "Title", stats.Title, escape: true);
-        AppendRow(sb, "Format", $"<b>{Escape(stats.FileFormat ?? "—")}</b> (Demuxer: <b>{Escape(stats.Demuxer ?? "—")}</b>)");
+            AppendBoldRow(sb, "Title", stats.Title, true);
+        AppendRow(sb, "Format",
+            $"<b>{Escape(stats.FileFormat ?? "—")}</b> (Demuxer: <b>{Escape(stats.Demuxer ?? "—")}</b>)");
         if (stats.FileSize is > 0 || !string.IsNullOrWhiteSpace(stats.ProtocolOrUrl))
         {
             var sizeStr = stats.FileSize is > 0 ? FormatBytes(stats.FileSize) : null;
@@ -120,7 +127,8 @@ public static class PlaybackStatsFormatter
                     : "file/local"
                 : null;
             if (sizeStr != null && protoStr != null)
-                AppendRow(sb, "Size", $"<b>{sizeStr}</b> • <span foreground=\"#9a9996\">Source:</span> <b>{protoStr}</b>");
+                AppendRow(sb, "Size",
+                    $"<b>{sizeStr}</b> • <span foreground=\"#9a9996\">Source:</span> <b>{protoStr}</b>");
             else if (sizeStr != null)
                 AppendBoldRow(sb, "Size", sizeStr);
             else if (protoStr != null)
@@ -141,11 +149,12 @@ public static class PlaybackStatsFormatter
         }
 
         AppendBoldRow(sb, "Resolution",
-            FormatResolution(stats.VideoWidth, stats.VideoHeight, stats.DisplayWidth, stats.DisplayHeight, stats.AspectRatio));
+            FormatResolution(stats.VideoWidth, stats.VideoHeight, stats.DisplayWidth, stats.DisplayHeight,
+                stats.AspectRatio));
         AppendBoldRow(sb, "Frame Rate", FormatFps(stats.ContainerFps, stats.EstimatedFps));
         AppendBoldRow(sb, "Bitrate", FormatBitrate(stats.VideoBitrate));
         if (!string.IsNullOrWhiteSpace(stats.PixelFormat))
-            AppendBoldRow(sb, "Pixel Format", stats.PixelFormat, escape: true);
+            AppendBoldRow(sb, "Pixel Format", stats.PixelFormat, true);
         if (!string.IsNullOrWhiteSpace(stats.ColorMatrix) || !string.IsNullOrWhiteSpace(stats.ColorLevels) ||
             !string.IsNullOrWhiteSpace(stats.Primaries))
         {
@@ -165,13 +174,15 @@ public static class PlaybackStatsFormatter
             stats.AudioFormat
         }.Where(static s => s != null);
         var aDetails = string.Join(", ", aParts);
-        AppendRow(sb, "Codec", $"<b>{Escape(stats.AudioCodec ?? "—")}</b>{(aDetails.Length > 0 ? $" ({aDetails})" : "")}");
+        AppendRow(sb, "Codec",
+            $"<b>{Escape(stats.AudioCodec ?? "—")}</b>{(aDetails.Length > 0 ? $" ({aDetails})" : "")}");
         AppendBoldRow(sb, "Bitrate", FormatBitrate(stats.AudioBitrate));
         sb.AppendLine();
 
         AppendHeader(sb, accentColor, "Performance");
         AppendBoldRow(sb, "A/V Sync", FormatAvSync(stats.AvSyncDifference));
-        AppendBoldRow(sb, "Dropped Frames", FormatDroppedFrames(stats.DroppedFrames, stats.VoDroppedFrames, stats.MistimedFrames));
+        AppendBoldRow(sb, "Dropped Frames",
+            FormatDroppedFrames(stats.DroppedFrames, stats.VoDroppedFrames, stats.MistimedFrames));
         AppendBoldRow(sb, "Demuxer Cache", FormatCache(stats.CacheDuration, stats.CacheBytes));
         sb.AppendLine();
 
@@ -182,7 +193,7 @@ public static class PlaybackStatsFormatter
             string.Create(CultureInfo.InvariantCulture,
                 $"<b>{stats.Speed:0.00}×</b> • <span foreground=\"#9a9996\">Volume:</span> <b>{(int)stats.Volume}%</b> (Muted: {mutedStr})"));
         if (!string.IsNullOrWhiteSpace(stats.SubtitleTrack))
-            AppendBoldRow(sb, "Subtitles", stats.SubtitleTrack, escape: true);
+            AppendBoldRow(sb, "Subtitles", stats.SubtitleTrack, true);
 
         return sb.ToString().TrimEnd();
     }
@@ -190,11 +201,13 @@ public static class PlaybackStatsFormatter
     public static string FormatPerformancePageMarkup(PlaybackStats stats, string accentColor = "#78aeed")
     {
         var sb = new StringBuilder();
-        AppendHeader(sb, accentColor, "[2/4] Performance and timings", extraBlankLine: true);
+        AppendHeader(sb, accentColor, "[2/4] Performance and timings", true);
 
         AppendHeader(sb, accentColor, "Rendering");
-        AppendBoldRow(sb, "Estimated Output FPS", stats.EstimatedFps is > 0 ? $"{stats.EstimatedFps.Value:0.00} fps" : "—");
-        AppendBoldRow(sb, "Container Frame Rate", stats.ContainerFps is > 0 ? $"{stats.ContainerFps.Value:0.00} fps" : "—");
+        AppendBoldRow(sb, "Estimated Output FPS",
+            stats.EstimatedFps is > 0 ? $"{stats.EstimatedFps.Value:0.00} fps" : "—");
+        AppendBoldRow(sb, "Container Frame Rate",
+            stats.ContainerFps is > 0 ? $"{stats.ContainerFps.Value:0.00} fps" : "—");
         if (stats.VsyncRatio is not null)
             AppendBoldRow(sb, "Vsync Ratio", stats.VsyncRatio.Value.ToString("0.000", CultureInfo.InvariantCulture));
         AppendBoldRow(sb, "Decoder Dropped Frames", (stats.DroppedFrames ?? 0).ToString());
@@ -214,8 +227,8 @@ public static class PlaybackStatsFormatter
         AppendHeader(sb, accentColor, "Cache");
         AppendBoldRow(sb, "Buffered Duration", stats.CacheDuration is > 0 ? $"{stats.CacheDuration.Value:0.0} s" : "—");
         AppendBoldRow(sb, "Buffered Data", FormatBytes(stats.CacheBytes));
-        AppendBoldRow(sb, "Demuxer Engine", stats.Demuxer ?? "—", escape: true);
-        AppendBoldRow(sb, "Container Format", stats.FileFormat ?? "—", escape: true);
+        AppendBoldRow(sb, "Demuxer Engine", stats.Demuxer ?? "—", true);
+        AppendBoldRow(sb, "Container Format", stats.FileFormat ?? "—", true);
 
         return sb.ToString().TrimEnd();
     }
@@ -223,11 +236,11 @@ public static class PlaybackStatsFormatter
     public static string FormatTracksPageMarkup(PlaybackStats stats, string accentColor = "#78aeed")
     {
         var sb = new StringBuilder();
-        AppendHeader(sb, accentColor, "[3/4] Tracks", extraBlankLine: true);
+        AppendHeader(sb, accentColor, "[3/4] Tracks", true);
 
         AppendTrackSection(sb, accentColor, "Video", "video", stats.Tracks,
-            emptyLine: BuildFallbackVideoTrackLine(stats),
-            formatTrack: static track =>
+            BuildFallbackVideoTrackLine(stats),
+            static track =>
             {
                 var dim = track is { Width: > 0, Height: > 0 } ? $" ({track.Width}×{track.Height})" : "";
                 var fps = track.Fps is > 0 ? $" @ {track.Fps.Value:0.00} fps" : "";
@@ -238,8 +251,8 @@ public static class PlaybackStatsFormatter
         sb.AppendLine();
 
         AppendTrackSection(sb, accentColor, "Audio", "audio", stats.Tracks,
-            emptyLine: BuildFallbackAudioTrackLine(stats),
-            formatTrack: static track =>
+            BuildFallbackAudioTrackLine(stats),
+            static track =>
             {
                 var title = !string.IsNullOrWhiteSpace(track.Title) ? $" - {Escape(track.Title)}" :
                     !string.IsNullOrWhiteSpace(track.Language) ? $" - {Escape(track.Language)}" : "";
@@ -298,7 +311,8 @@ public static class PlaybackStatsFormatter
         }
 
         if (tracks.Count > displayed)
-            sb.AppendLine($"  <span foreground=\"#9a9996\">… and {tracks.Count - displayed} more {pluralLabel} tracks</span>");
+            sb.AppendLine(
+                $"  <span foreground=\"#9a9996\">… and {tracks.Count - displayed} more {pluralLabel} tracks</span>");
     }
 
     private static string BuildFallbackVideoTrackLine(PlaybackStats stats)
@@ -306,7 +320,8 @@ public static class PlaybackStatsFormatter
         var res = stats is { VideoWidth: > 0, VideoHeight: > 0 } ? $"{stats.VideoWidth}×{stats.VideoHeight}" : null;
         var fps = stats.ContainerFps is > 0 ? $"@{stats.ContainerFps.Value:0.00} fps" : null;
         var details = string.Join(" ", new[] { res, fps }.Where(static s => s != null));
-        return $"  <b>[#1]</b> <b>{Escape(stats.VideoCodec ?? "—")}</b> {details} <span foreground=\"#33d17a\"><b>[Active]</b></span>";
+        return
+            $"  <b>[#1]</b> <b>{Escape(stats.VideoCodec ?? "—")}</b> {details} <span foreground=\"#33d17a\"><b>[Active]</b></span>";
     }
 
     private static string BuildFallbackAudioTrackLine(PlaybackStats stats)
@@ -315,32 +330,37 @@ public static class PlaybackStatsFormatter
         var ch = stats.AudioChannelLayout ?? (stats.AudioChannels is > 0 ? $"{stats.AudioChannels.Value} ch" : null);
         var details = string.Join(", ", new[] { sr, ch }.Where(static s => s != null));
         var detailsStr = details.Length > 0 ? $" ({details})" : "";
-        return $"  <b>[#1]</b> <b>{Escape(stats.AudioCodec ?? "—")}</b>{detailsStr} <span foreground=\"#33d17a\"><b>[Active]</b></span>";
+        return
+            $"  <b>[#1]</b> <b>{Escape(stats.AudioCodec ?? "—")}</b>{detailsStr} <span foreground=\"#33d17a\"><b>[Active]</b></span>";
     }
 
     public static string FormatEnginePageMarkup(PlaybackStats stats, string accentColor = "#78aeed")
     {
         var sb = new StringBuilder();
-        AppendHeader(sb, accentColor, "[4/4] System", extraBlankLine: true);
+        AppendHeader(sb, accentColor, "[4/4] System", true);
 
         AppendHeader(sb, accentColor, "Media");
         AppendBoldRow(sb, "Player Engine", "libmpv");
         if (!string.IsNullOrWhiteSpace(stats.MpvVersion))
-            AppendBoldRow(sb, "mpv Version", stats.MpvVersion, escape: true);
+            AppendBoldRow(sb, "mpv Version", stats.MpvVersion, true);
         if (!string.IsNullOrWhiteSpace(stats.FfmpegVersion))
-            AppendBoldRow(sb, "FFmpeg / libavcodec", stats.FfmpegVersion, escape: true);
-        AppendBoldRow(sb, "Video Output", stats.VoBackend ?? "libmpv (OpenGL / libepoxy)", escape: true);
+            AppendBoldRow(sb, "FFmpeg / libavcodec", stats.FfmpegVersion, true);
+        AppendBoldRow(sb, "Video Output", stats.VoBackend ?? "libmpv (OpenGL / libepoxy)", true);
         if (!string.IsNullOrWhiteSpace(stats.HwDec))
-            AppendBoldRow(sb, "Hardware Decoder", stats.HwDec, escape: true);
+            AppendBoldRow(sb, "Hardware Decoder", stats.HwDec, true);
         sb.AppendLine();
 
         AppendHeader(sb, accentColor, "Application");
         AppendBoldRow(sb, "App", "SilverScreen");
         AppendBoldRow(sb, "Framework", $"GTK 4 / Libadwaita / {Escape(RuntimeInformation.FrameworkDescription)}");
-        AppendBoldRow(sb, "Platform", $"{Escape(Environment.OSVersion.VersionString)} ({RuntimeInformation.ProcessArchitecture})");
+        AppendBoldRow(sb, "Platform",
+            $"{Escape(Environment.OSVersion.VersionString)} ({RuntimeInformation.ProcessArchitecture})");
 
         return sb.ToString().TrimEnd();
     }
 
-    private static string Escape(string text) => SecurityElement.Escape(text);
+    private static string Escape(string text)
+    {
+        return SecurityElement.Escape(text);
+    }
 }

@@ -20,10 +20,13 @@ public sealed partial class DownloadOptionsDialog(
 {
     private static readonly ILogger Logger = Log.ForContext<DownloadOptionsDialog>();
     private static readonly VideoQuality[] QualityChoices = [.. VideoQualities.All];
+
     private static readonly PreferredVideoCodec[] CodecChoices =
         [PreferredVideoCodec.Any, PreferredVideoCodec.Av1, PreferredVideoCodec.Vp9, PreferredVideoCodec.H264];
+
     private static readonly DownloadSubtitleMode[] SubtitleChoices =
         [DownloadSubtitleMode.None, DownloadSubtitleMode.Embedded, DownloadSubtitleMode.Sidecar];
+
     private static readonly SponsorBlockDownloadMode[] SponsorBlockChoices =
         [SponsorBlockDownloadMode.MarkAsChapters, SponsorBlockDownloadMode.Strip, SponsorBlockDownloadMode.Off];
 
@@ -215,14 +218,20 @@ public sealed partial class DownloadOptionsDialog(
             SubtitleLanguage = ((Editable)SubtitleLangRow).GetText(),
             EmbedMetadata = EmbedMetadataRow.Active,
             EmbedThumbnail = EmbedThumbnailRow.Active,
-            SponsorBlockMode = AtIndex(SponsorBlockChoices, SponsorblockRow.Selected, SponsorBlockDownloadMode.MarkAsChapters)
+            SponsorBlockMode = AtIndex(SponsorBlockChoices, SponsorblockRow.Selected,
+                SponsorBlockDownloadMode.MarkAsChapters)
         }.Normalized();
     }
 
-    private static uint IndexOf<T>(T[] choices, T value) => (uint)Math.Max(0, Array.IndexOf(choices, value));
+    private static uint IndexOf<T>(T[] choices, T value)
+    {
+        return (uint)Math.Max(0, Array.IndexOf(choices, value));
+    }
 
-    private static T AtIndex<T>(T[] choices, uint index, T fallback) =>
-        index < choices.Length ? choices[(int)index] : fallback;
+    private static T AtIndex<T>(T[] choices, uint index, T fallback)
+    {
+        return index < choices.Length ? choices[(int)index] : fallback;
+    }
 
     private void OnPresetNameChanged()
     {

@@ -6,8 +6,10 @@ namespace SilverScreen.Infrastructure.Common;
 /// <summary>Atomic file writes, sequential JSON reads, and best-effort file deletion.</summary>
 internal static class AtomicJsonFile
 {
-    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo) =>
+    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo)
+    {
         WriteRaw(filePath, stream => JsonSerializer.Serialize(stream, value, typeInfo));
+    }
 
     public static void WriteRaw(string filePath, Action<FileStream> writeContent, int bufferSize = 4096)
     {

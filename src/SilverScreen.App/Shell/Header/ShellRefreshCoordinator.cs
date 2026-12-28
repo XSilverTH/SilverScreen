@@ -18,10 +18,15 @@ public sealed class ShellRefreshCoordinator : IShellRefreshCoordinator
         return reg;
     }
 
-    public Task RefreshActivePageAsync() =>
-        _registrations.Count > 0 ? _registrations[^1].RefreshHandler() : Task.CompletedTask;
+    public Task RefreshActivePageAsync()
+    {
+        return _registrations.Count > 0 ? _registrations[^1].RefreshHandler() : Task.CompletedTask;
+    }
 
-    public void NotifyLoadingChanged() => LoadingChanged?.Invoke(this, IsLoading);
+    public void NotifyLoadingChanged()
+    {
+        LoadingChanged?.Invoke(this, IsLoading);
+    }
 
     private void Remove(Registration reg)
     {

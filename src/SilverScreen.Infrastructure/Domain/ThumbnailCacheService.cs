@@ -111,8 +111,12 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     }
 
     public async Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
-        CancellationToken cancellationToken = default) =>
-        video.IsShort ? null : await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken = default)
+    {
+        return video.IsShort
+            ? null
+            : await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl,
         CancellationToken cancellationToken = default)
@@ -126,7 +130,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         var cachePath = GetCachePath(uri);
         if (File.Exists(cachePath))
         {
-            RecordAccess(cachePath, isNewEntry: false);
+            RecordAccess(cachePath, false);
             Logger.Debug("Thumbnail cache hit");
             return new ThumbnailResult(cachePath, true);
         }
@@ -197,7 +201,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     {
         if (File.Exists(cachePath))
         {
-            RecordAccess(cachePath, isNewEntry: false);
+            RecordAccess(cachePath, false);
             Logger.Debug("Thumbnail cache hit");
             return new ThumbnailResult(cachePath, true);
         }
@@ -250,12 +254,12 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
             if (File.Exists(cachePath))
             {
                 AtomicJsonFile.TryDelete(temporaryPath);
-                RecordAccess(cachePath, isNewEntry: false);
+                RecordAccess(cachePath, false);
                 return new ThumbnailResult(cachePath, true);
             }
 
             File.Move(temporaryPath, cachePath);
-            RecordAccess(cachePath, isNewEntry: true);
+            RecordAccess(cachePath, true);
             return new ThumbnailResult(cachePath, false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -263,7 +267,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
             AtomicJsonFile.TryDelete(temporaryPath);
             if (File.Exists(cachePath))
             {
-                RecordAccess(cachePath, isNewEntry: false);
+                RecordAccess(cachePath, false);
                 return new ThumbnailResult(cachePath, true);
             }
 
@@ -272,12 +276,16 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         }
     }
 
-    private static string GetDefaultCacheDirectory() =>
-        Path.Combine(ApplicationPaths.CacheAppDirectory, "thumbnails");
+    private static string GetDefaultCacheDirectory()
+    {
+        return Path.Combine(ApplicationPaths.CacheAppDirectory, "thumbnails");
+    }
 
-    private string GetCachePath(Uri uri) =>
-        Path.Combine(CacheDirectory,
+    private string GetCachePath(Uri uri)
+    {
+        return Path.Combine(CacheDirectory,
             $"{PersistentCacheFile.ComputeSha256Hex(uri.AbsoluteUri, lowerCase: true)}{GetSafeExtension(uri)}");
+    }
 
     private static bool TryCreateHttpUri(string thumbnailUrl, out Uri uri)
     {
@@ -346,7 +354,6 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
                     var tmpCutoff = DateTime.UtcNow.AddMinutes(-5);
                     var entries = new List<CacheEntry>();
                     foreach (var fileInfo in new DirectoryInfo(CacheDirectory).EnumerateFiles())
-                    {
                         try
                         {
                             if (fileInfo.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
@@ -361,7 +368,6 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
                         }
-                    }
 
                     entries.Sort(static (a, b) => a.LastTouchedUtc.CompareTo(b.LastTouchedUtc));
 

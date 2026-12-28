@@ -27,15 +27,22 @@ public sealed class YoutubeApiHistoryService(ISessionService sessionService, IYo
 
     public Task<AuthenticatedFeedResult> LoadFirstPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadFirstPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadFirstPageCoreAsync(count, cancellationToken);
+    }
 
     public Task<AuthenticatedFeedResult> LoadNextPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadNextPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadNextPageCoreAsync(count, cancellationToken);
+    }
 
-    protected override HistoryContinuation ImportContinuation(string token) => HistoryContinuation.Import(token);
+    protected override HistoryContinuation ImportContinuation(string token)
+    {
+        return HistoryContinuation.Import(token);
+    }
 
     protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         HistoryContinuation? continuation,

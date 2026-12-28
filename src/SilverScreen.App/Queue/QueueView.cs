@@ -25,10 +25,10 @@ public sealed partial class QueueView(
 {
     private static readonly ILogger Logger = Log.ForContext<QueueView>();
     private DownloadActionHelper.PresetPopoverHandle? _downloadPopover;
+    private bool _isQueuePlaybackActive;
 
     private CollectionModel<QueueItem, Guid>? _queueModel;
     private Action<int>? _trackJumpRequested;
-    private bool _isQueuePlaybackActive;
 
     public Action<int>? TrackJumpRequested
     {

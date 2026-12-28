@@ -253,15 +253,14 @@ public sealed class PagedFeedEngineTests
     public async Task FailedRefresh_WithClearExistingFalse_PreservesExistingVideos()
     {
         var page = 1;
-        using var engine = new PagedFeedEngine(
-            (_, _, _) =>
-            {
-                if (page != 1)
-                    return Task.FromResult(FeedPageResult.Failed("Server error"));
+        using var engine = new PagedFeedEngine((_, _, _) =>
+        {
+            if (page != 1)
+                return Task.FromResult(FeedPageResult.Failed("Server error"));
 
-                page++;
-                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            });
+            page++;
+            return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
+        });
 
         await engine.RefreshAsync();
         Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));
@@ -277,15 +276,14 @@ public sealed class PagedFeedEngineTests
     public async Task FailedRefresh_WithClearExistingTrue_ClearsExistingVideos()
     {
         var page = 1;
-        using var engine = new PagedFeedEngine(
-            (_, _, _) =>
-            {
-                if (page != 1)
-                    return Task.FromResult(FeedPageResult.Failed("Auth required", true));
+        using var engine = new PagedFeedEngine((_, _, _) =>
+        {
+            if (page != 1)
+                return Task.FromResult(FeedPageResult.Failed("Auth required", true));
 
-                page++;
-                return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
-            });
+            page++;
+            return Task.FromResult(new FeedPageResult([CreateVideo("1"), CreateVideo("2")]));
+        });
 
         await engine.RefreshAsync();
         Assert.Equal(["1", "2"], engine.Videos.Select(v => v.Id));

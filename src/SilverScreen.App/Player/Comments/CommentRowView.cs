@@ -13,6 +13,7 @@ using SilverScreen.Core.Player.Comments;
 using SilverScreen.Player.RichText;
 using AnimatedImage = Giral.Controls.AnimatedImage;
 using Constants = Pango.Constants;
+using Spinner = Adw.Spinner;
 
 namespace SilverScreen.Player.Comments;
 
@@ -478,7 +479,7 @@ public sealed partial class CommentRowView(
 
         CommentEditSlot.SetVisible(false);
         if (_editControls is { } editControls)
-            ResetInlineComposer(editControls, suppressBuffer: false);
+            ResetInlineComposer(editControls, false);
 
         CommentDeleteConfirmSlot.SetVisible(false);
         if (_deleteConfirmControls is { } deleteControls)
@@ -497,7 +498,7 @@ public sealed partial class CommentRowView(
         if (_replyControls is { } replyControls)
         {
             ApplyReplyAvatar(null);
-            ResetInlineComposer(replyControls, suppressBuffer: true);
+            ResetInlineComposer(replyControls, true);
         }
     }
 
@@ -1523,18 +1524,20 @@ public sealed partial class CommentRowView(
         return _gifControls;
     }
 
-    private InlineComposerControls EnsureEditControls() =>
-        _editControls ??= CreateInlineComposer(
+    private InlineComposerControls EnsureEditControls()
+    {
+        return _editControls ??= CreateInlineComposer(
             CommentEditSlot.SetChild,
             "Save",
-            minHeight: 54,
-            maxHeight: 140,
-            includeAvatar: false,
-            placeholderText: null,
-            containerCssClass: null,
-            onBufferChanged: OnEditBufferChanged,
-            onCancel: OnEditCancelClicked,
-            onSubmit: OnEditSaveClicked);
+            54,
+            140,
+            false,
+            null,
+            null,
+            OnEditBufferChanged,
+            OnEditCancelClicked,
+            OnEditSaveClicked);
+    }
 
     private DeleteConfirmControls EnsureDeleteConfirmControls()
     {
@@ -1555,7 +1558,7 @@ public sealed partial class CommentRowView(
         cancelButton.OnClicked += onCancel;
 
         var (confirmButton, confirmStack, onConfirm) = CreateLoadingActionButton(
-            "Delete", "destructive-action", initiallySensitive: true, OnDeleteConfirmClicked);
+            "Delete", "destructive-action", true, OnDeleteConfirmClicked);
 
         box.Append(promptLabel);
         box.Append(cancelButton);
@@ -1572,18 +1575,20 @@ public sealed partial class CommentRowView(
         return _deleteConfirmControls;
     }
 
-    private InlineComposerControls EnsureReplyControls() =>
-        _replyControls ??= CreateInlineComposer(
+    private InlineComposerControls EnsureReplyControls()
+    {
+        return _replyControls ??= CreateInlineComposer(
             CommentReplyRevealer.SetChild,
             "Reply",
-            minHeight: 44,
-            maxHeight: 120,
-            includeAvatar: true,
-            placeholderText: "Add a reply…",
-            containerCssClass: "comment-reply-box",
-            onBufferChanged: OnReplyBufferChanged,
-            onCancel: OnReplyCancelClicked,
-            onSubmit: OnReplySubmitClicked);
+            44,
+            120,
+            true,
+            "Add a reply…",
+            "comment-reply-box",
+            OnReplyBufferChanged,
+            OnReplyCancelClicked,
+            OnReplySubmitClicked);
+    }
 
     private InlineComposerControls CreateInlineComposer(
         Action<Widget> attach,
@@ -1693,7 +1698,7 @@ public sealed partial class CommentRowView(
         cancelButton.OnClicked += cancelHandler;
 
         var (submitButton, submitStack, submitHandler) = CreateLoadingActionButton(
-            submitLabel, "suggested-action", initiallySensitive: false, onSubmit);
+            submitLabel, "suggested-action", false, onSubmit);
 
         actionsBox.Append(cancelButton);
         actionsBox.Append(submitButton);
@@ -1748,7 +1753,7 @@ public sealed partial class CommentRowView(
         stack.SetHhomogeneous(true);
         stack.SetVhomogeneous(true);
         stack.AddNamed(Label.New(label), "idle");
-        var spinner = Adw.Spinner.New();
+        var spinner = Spinner.New();
         spinner.SetSizeRequest(14, 14);
         spinner.SetHalign(Align.Center);
         spinner.SetValign(Align.Center);

@@ -15,10 +15,10 @@ namespace SilverScreen.Infrastructure.Player;
 public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisposable
 {
     internal const int MaxCachedVideos = 100;
+    private const string VotesEndpoint = "https://returnyoutubedislikeapi.com/votes";
 
     private static readonly ILogger Logger = Log.ForContext<ReturnYouTubeDislikeService>();
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(20);
-    private const string VotesEndpoint = "https://returnyoutubedislikeapi.com/votes";
 
     private readonly BoundedLruCache<string, VideoEngagement> _cache = new(MaxCachedVideos, StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();

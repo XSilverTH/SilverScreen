@@ -22,7 +22,8 @@ public sealed class YoutubeApiChannelFeaturedChannelsService(IYouTubeClientProvi
         {
             var item = items[i];
             var avatar = ThumbnailResolutionSelector.SelectAvatarThumbnail(item.Thumbnails);
-            channels[i] = new FeaturedChannel(item.Title, item.Url.AbsoluteUri, item.Handle, avatar, item.SubscriberCount);
+            channels[i] = new FeaturedChannel(item.Title, item.Url.AbsoluteUri, item.Handle, avatar,
+                item.SubscriberCount);
         }
 
         return new ChannelTabPage<FeaturedChannel>(channels, page.Next?.Export());

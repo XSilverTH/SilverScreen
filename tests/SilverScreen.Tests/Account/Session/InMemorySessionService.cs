@@ -43,7 +43,10 @@ public sealed class InMemorySessionService(string? tempRoot = null) : ISessionSe
         }
     }
 
-    public CookieFileLease? CreateCookieFile() => AcquireCookieFileLease();
+    public CookieFileLease? CreateCookieFile()
+    {
+        return AcquireCookieFileLease();
+    }
 
     public void SetManualSession(string cookieContent, SessionCookieFormat format)
     {

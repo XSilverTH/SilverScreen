@@ -521,10 +521,12 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         }
     }
 
-    private static YouTubeVideoAttribute[] MapAttributes(IReadOnlyList<VideoAttributeItem>? attributes) =>
-        attributes?.Select(static a => new YouTubeVideoAttribute(
+    private static YouTubeVideoAttribute[] MapAttributes(IReadOnlyList<VideoAttributeItem>? attributes)
+    {
+        return attributes?.Select(static a => new YouTubeVideoAttribute(
             a.Title, a.Subtitle, a.SecondarySubtitle,
             a.ImageUrl?.ToString(), a.TargetUrl?.ToString(), a.IsPortrait)).ToArray() ?? [];
+    }
 
     private static ResolvedMedia? TrySelectMedia(
         StreamManifest manifest,

@@ -306,10 +306,15 @@ public sealed class VideoCardContextMenu : IDisposable
         PlayInternalAsync(video, true).FireAndForget(Logger);
     }
 
-    private static bool IsUpcoming(VideoSummary video) => video.BroadcastState == VideoBroadcastState.Upcoming;
+    private static bool IsUpcoming(VideoSummary video)
+    {
+        return video.BroadcastState == VideoBroadcastState.Upcoming;
+    }
 
-    private static string? GetWatchUrl(VideoSummary video) =>
-        string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+    private static string? GetWatchUrl(VideoSummary video)
+    {
+        return string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+    }
 
     private void CopyLink(VideoSummary video)
     {

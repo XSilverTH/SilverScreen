@@ -1,5 +1,4 @@
 using Gdk;
-using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Common;
@@ -151,8 +150,10 @@ internal static class PostFormatting
     public const int CollapseCharThreshold = 420;
     public const int CollapseLineThreshold = 7;
 
-    public static string FormatCompactCount(long? count) =>
-        count is { } value and > 0 ? PresentationFormatting.FormatCompactNumber(value) : string.Empty;
+    public static string FormatCompactCount(long? count)
+    {
+        return count is { } value and > 0 ? PresentationFormatting.FormatCompactNumber(value) : string.Empty;
+    }
 
     public static string FormatPublishedLine(YouTubePost post)
     {
@@ -203,10 +204,8 @@ internal static class PostFormatting
 
         var newlines = 0;
         foreach (var ch in text)
-        {
             if (ch == '\n' && ++newlines >= CollapseLineThreshold)
                 return true;
-        }
 
         return false;
     }
@@ -257,8 +256,8 @@ internal static class PostFormatting
             return false;
 
         return url.Contains(".gif", StringComparison.OrdinalIgnoreCase) ||
-               url.Contains("-rw", StringComparison.OrdinalIgnoreCase) &&
-               url.Contains("gif", StringComparison.OrdinalIgnoreCase);
+               (url.Contains("-rw", StringComparison.OrdinalIgnoreCase) &&
+                url.Contains("gif", StringComparison.OrdinalIgnoreCase));
     }
 
     private static int FindWordBoundary(string text, int maxLength)

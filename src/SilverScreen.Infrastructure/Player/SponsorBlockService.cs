@@ -13,17 +13,19 @@ namespace SilverScreen.Infrastructure.Player;
 public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
 {
     internal const int MaxCachedRequests = 100;
+    private const string SkipSegmentsEndpoint = "https://sponsor.ajay.app/api/skipSegments";
 
     private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(10);
     private static readonly ILogger Logger = Log.ForContext<SponsorBlockService>();
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
-    private const string SkipSegmentsEndpoint = "https://sponsor.ajay.app/api/skipSegments";
 
     private readonly BoundedLruCache<string, IReadOnlyList<SponsorBlockSegment>> _cache;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly bool _disposeHttpClient;
     private readonly HttpClient _httpClient;
-    private readonly SingleflightGroup<string, IReadOnlyList<SponsorBlockSegment>> _inFlight = new(StringComparer.Ordinal);
+
+    private readonly SingleflightGroup<string, IReadOnlyList<SponsorBlockSegment>> _inFlight =
+        new(StringComparer.Ordinal);
 
     public SponsorBlockService() : this(DefaultHttpClientFactory.Create(DefaultTimeout), true)
     {
@@ -155,9 +157,11 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
         return $"{videoId}\n{string.Join(',', sorted)}";
     }
 
-    private static bool IsValidTimeRange(double start, double end) =>
-        double.IsFinite(start) && double.IsFinite(end) &&
-        start >= 0 && end > start && end <= TimeSpan.MaxValue.TotalSeconds;
+    private static bool IsValidTimeRange(double start, double end)
+    {
+        return double.IsFinite(start) && double.IsFinite(end) &&
+               start >= 0 && end > start && end <= TimeSpan.MaxValue.TotalSeconds;
+    }
 }
 
 internal sealed record SponsorBlockVideoResponse(
@@ -168,8 +172,7 @@ internal sealed record SponsorBlockVideoResponse(
 
 internal sealed record SponsorBlockSkipSegment(
     double[]? Segment,
-    [property: JsonPropertyName("UUID")]
-    string? Id,
+    [property: JsonPropertyName("UUID")] string? Id,
     string? Category,
     string? ActionType);
 

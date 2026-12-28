@@ -184,7 +184,10 @@ public sealed class RuntimeDependencyDiagnostics
         return null;
     }
 
-    private static bool IsExecutableAvailable(string executablePath) => TryFindExecutable(executablePath) is not null;
+    private static bool IsExecutableAvailable(string executablePath)
+    {
+        return TryFindExecutable(executablePath) is not null;
+    }
 
     private static bool IsExecutableFile(string path)
     {

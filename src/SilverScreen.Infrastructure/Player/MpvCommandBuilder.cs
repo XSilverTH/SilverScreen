@@ -64,8 +64,10 @@ public static class MpvCommandBuilder
         return new MpvPlaybackCommand(options.MpvExecutablePath, arguments);
     }
 
-    private static bool IsLocalFileTarget(string? target) =>
-        !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
+    private static bool IsLocalFileTarget(string? target)
+    {
+        return !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
+    }
 
     public static IReadOnlyList<string> GetPlaybackUrls(PlaybackRequest request)
     {

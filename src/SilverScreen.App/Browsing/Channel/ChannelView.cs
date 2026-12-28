@@ -12,7 +12,6 @@ using SilverScreen.Core.Player.Comments;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Player.Comments;
 using SilverScreen.Player.RichText;
-using SilverScreen.Shell.Navigation;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -204,13 +203,16 @@ public sealed partial class ChannelView(
         GetSectionView(state.ActiveSection)?.SetChannel(args.Url, state.Name);
     }
 
-    private IChannelSectionView? GetSectionView(ChannelSection section) => section switch
+    private IChannelSectionView? GetSectionView(ChannelSection section)
     {
-        ChannelSection.Playlists => ChannelPlaylistsHost.MountedView as IChannelSectionView,
-        ChannelSection.Live => ChannelLiveHost.MountedView as IChannelSectionView,
-        ChannelSection.Channels => ChannelFeaturedChannelsHost.MountedView as IChannelSectionView,
-        _ => null
-    };
+        return section switch
+        {
+            ChannelSection.Playlists => ChannelPlaylistsHost.MountedView as IChannelSectionView,
+            ChannelSection.Live => ChannelLiveHost.MountedView as IChannelSectionView,
+            ChannelSection.Channels => ChannelFeaturedChannelsHost.MountedView as IChannelSectionView,
+            _ => null
+        };
+    }
 
     private void AttachSection(ChannelSection section, ChannelHeaderView? header)
     {

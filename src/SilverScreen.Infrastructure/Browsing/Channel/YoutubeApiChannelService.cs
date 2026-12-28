@@ -10,7 +10,6 @@ using YoutubeAPI.Models.Continuations;
 using YoutubeAPI.Models.ValueTypes;
 using ApiChannelVideoSort = YoutubeAPI.Models.Enums.ChannelVideoSort;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
-using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 
 namespace SilverScreen.Infrastructure.Browsing.Channel;
 
@@ -95,13 +94,17 @@ public sealed class YoutubeApiChannelService(
 
     public Task<ChannelSubscriptionResult> SubscribeAsync(
         string channelIdOrUrl,
-        CancellationToken cancellationToken = default) =>
-        SetSubscriptionAsync(channelIdOrUrl, true, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return SetSubscriptionAsync(channelIdOrUrl, true, cancellationToken);
+    }
 
     public Task<ChannelSubscriptionResult> UnsubscribeAsync(
         string channelIdOrUrl,
-        CancellationToken cancellationToken = default) =>
-        SetSubscriptionAsync(channelIdOrUrl, false, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return SetSubscriptionAsync(channelIdOrUrl, false, cancellationToken);
+    }
 
     private async Task<ChannelSubscriptionResult> SetSubscriptionAsync(
         string channelIdOrUrl,
@@ -332,21 +335,27 @@ public sealed class YoutubeApiChannelService(
             handle);
     }
 
-    private static ApiChannelVideoSort ToApiSort(ChannelVideoSort sort) => sort switch
+    private static ApiChannelVideoSort ToApiSort(ChannelVideoSort sort)
     {
-        ChannelVideoSort.Newest => ApiChannelVideoSort.Newest,
-        ChannelVideoSort.Oldest => ApiChannelVideoSort.Oldest,
-        ChannelVideoSort.Popular => ApiChannelVideoSort.Popular,
-        _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
-    };
+        return sort switch
+        {
+            ChannelVideoSort.Newest => ApiChannelVideoSort.Newest,
+            ChannelVideoSort.Oldest => ApiChannelVideoSort.Oldest,
+            ChannelVideoSort.Popular => ApiChannelVideoSort.Popular,
+            _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
+        };
+    }
 
-    private static ChannelVideoSort ToCoreSort(ApiChannelVideoSort sort) => sort switch
+    private static ChannelVideoSort ToCoreSort(ApiChannelVideoSort sort)
     {
-        ApiChannelVideoSort.Newest => ChannelVideoSort.Newest,
-        ApiChannelVideoSort.Oldest => ChannelVideoSort.Oldest,
-        ApiChannelVideoSort.Popular => ChannelVideoSort.Popular,
-        _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
-    };
+        return sort switch
+        {
+            ApiChannelVideoSort.Newest => ChannelVideoSort.Newest,
+            ApiChannelVideoSort.Oldest => ChannelVideoSort.Oldest,
+            ApiChannelVideoSort.Popular => ChannelVideoSort.Popular,
+            _ => throw new ArgumentOutOfRangeException(nameof(sort), sort, "Unknown channel video sort.")
+        };
+    }
 
     private sealed record CachedChannelMetadata(
         YouTubeClient Client,

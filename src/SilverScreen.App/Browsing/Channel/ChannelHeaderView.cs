@@ -10,11 +10,11 @@ public sealed partial class ChannelHeaderView : View<Revealer>
 {
     private const double CollapseThreshold = 50.0, TopRevealThreshold = 1.0, TopHoverZoneThreshold = 40.0;
     private const long LayoutStabilizationMs = 350;
+    private readonly Dictionary<ChannelSection, Adjustment> _adjustments = [];
+    private Adjustment? _activeVadjustment;
     private bool _isHeaderCollapsed, _isUserScrollingUp;
     private long _lastHeaderStateChangeTicks, _lastScrollDownTicks, _lastUserScrollTicks;
     private double _lastScrollY;
-    private Adjustment? _activeVadjustment;
-    private readonly Dictionary<ChannelSection, Adjustment> _adjustments = [];
 
     public void AttachVideoList(VideoListView videoList)
     {

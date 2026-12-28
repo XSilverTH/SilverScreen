@@ -6,7 +6,10 @@ using SilverScreen.Queue;
 
 namespace SilverScreen.Shell.Header;
 
-/// <summary>Shell <see cref="Adw.HeaderBar" /> hosting navigation, search, account, queue, downloads, and refresh controls.</summary>
+/// <summary>
+///     Shell <see cref="Adw.HeaderBar" /> hosting navigation, search, account, queue, downloads, and refresh
+///     controls.
+/// </summary>
 [View(Composable = true)]
 public sealed partial class ShellHeaderBarView(
     ShellNavigator navigator,
@@ -38,13 +41,20 @@ public sealed partial class ShellHeaderBarView(
     }
 
     /// <summary>Controls visibility of the title view switcher during responsive breakpoint shifts.</summary>
-    public void SetTitleWidgetRevealed(bool revealed) =>
+    public void SetTitleWidgetRevealed(bool revealed)
+    {
         Root.TitleWidget = revealed ? HeaderViewSwitcher : null;
+    }
 
-    public void OpenSearch() => SearchButton.Popup();
+    public void OpenSearch()
+    {
+        SearchButton.Popup();
+    }
 
-    private void OnRefreshLoadingChanged(object? sender, bool isLoading) =>
+    private void OnRefreshLoadingChanged(object? sender, bool isLoading)
+    {
         ViewAsync.Post(() => UpdateRefreshState(isLoading));
+    }
 
     private void UpdateRefreshState(bool isLoading)
     {

@@ -36,7 +36,8 @@ public sealed record NavigationEntry(NavigationPage Page, object? Parameter = nu
         NavigationPage.Channel => Parameter is ChannelNavigationArgs c && !string.IsNullOrWhiteSpace(c.Name)
             ? c.Name
             : "Channel",
-        NavigationPage.Post => Parameter is PostNavigationArgs p && !string.IsNullOrWhiteSpace(p.InitialPost?.AuthorName)
+        NavigationPage.Post => Parameter is PostNavigationArgs p &&
+                               !string.IsNullOrWhiteSpace(p.InitialPost?.AuthorName)
             ? $"{p.InitialPost.AuthorName} — Post"
             : "Post",
         NavigationPage.Player => "Player",

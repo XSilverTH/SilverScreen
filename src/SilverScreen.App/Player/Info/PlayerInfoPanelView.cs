@@ -1,6 +1,5 @@
 using System.Globalization;
 using Gdk;
-using GdkPixbuf;
 using Giral;
 using Giral.Adwaita;
 using GObject;
@@ -33,10 +32,10 @@ public sealed partial class PlayerInfoPanelView(
     private readonly List<Texture> _loadedTextures = [];
     private ChannelPickerPopover? _channelPicker;
     private EdgeHoverCueController? _cue;
+    private string? _currentVideoId;
     private RichTextViewController? _descriptionController;
     private CancellationTokenSource? _metadataCts;
     private CollectionModel<string, string>? _tagsModel;
-    private string? _currentVideoId;
 
     public Widget CueWidget => PlayerInfoCueButton;
     public bool IsOpen => viewModel.IsInfoPanelOpen;
@@ -177,14 +176,30 @@ public sealed partial class PlayerInfoPanelView(
         }
     }
 
-    public void UpdatePointer(double x, double y, double width, double height, bool hasMedia) =>
+    public void UpdatePointer(double x, double y, double width, double height, bool hasMedia)
+    {
         _cue?.UpdatePointer(x, y, width, height, hasMedia && !IsOpen);
+    }
 
-    public void ClearPointer() => _cue?.ClearPointer();
+    public void ClearPointer()
+    {
+        _cue?.ClearPointer();
+    }
 
-    private void OnBackdropClicked() => viewModel.SetInfoPanelOpen(false);
-    private void OnCloseButtonClicked() => viewModel.SetInfoPanelOpen(false);
-    private void OnCueButtonClicked() => viewModel.SetInfoPanelOpen(true);
+    private void OnBackdropClicked()
+    {
+        viewModel.SetInfoPanelOpen(false);
+    }
+
+    private void OnCloseButtonClicked()
+    {
+        viewModel.SetInfoPanelOpen(false);
+    }
+
+    private void OnCueButtonClicked()
+    {
+        viewModel.SetInfoPanelOpen(true);
+    }
 
     private void OnChannelButtonClicked()
     {
@@ -283,8 +298,10 @@ public sealed partial class PlayerInfoPanelView(
         PopulateTagsSection(details);
     }
 
-    private IReadOnlyList<VideoChannel> GetEffectiveChannels() =>
-        viewModel.CurrentVideo is { Channels.Count: > 0 } video ? video.Channels : [];
+    private IReadOnlyList<VideoChannel> GetEffectiveChannels()
+    {
+        return viewModel.CurrentVideo is { Channels.Count: > 0 } video ? video.Channels : [];
+    }
 
     private void UpdateChannelButtonState()
     {

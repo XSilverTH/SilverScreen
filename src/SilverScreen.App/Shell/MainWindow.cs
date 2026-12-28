@@ -14,6 +14,7 @@ using SilverScreen.Queue;
 using ApplicationWindow = Adw.ApplicationWindow;
 using Object = GObject.Object;
 using PreferencesDialog = SilverScreen.Preferences.PreferencesDialog;
+using TimeSpan = System.TimeSpan;
 
 namespace SilverScreen.Shell;
 
@@ -30,7 +31,7 @@ public sealed partial class MainWindow(
     : Window<ApplicationWindow>
 {
     private static readonly ILogger Logger = Log.ForContext<MainWindow>();
-    private static readonly System.TimeSpan IdlePlayerUnloadDelay = System.TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan IdlePlayerUnloadDelay = TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _playerLifecycleGate = new(1, 1);
     private EmbeddedPlayerView? _embeddedPlayer;
     private ScopedDelay? _idlePlayerUnloadDelay;

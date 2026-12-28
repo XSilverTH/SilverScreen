@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace SilverScreen.Core.Common;
 
 public union YouTubeUrlParseResult(
@@ -204,7 +206,7 @@ public static class YouTubeUrlParser
         }
     }
 
-    public static bool TryCreateHttpUri(string? url, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    public static bool TryCreateHttpUri(string? url, [NotNullWhen(true)] out Uri? uri)
     {
         uri = null;
         return !string.IsNullOrWhiteSpace(url) &&

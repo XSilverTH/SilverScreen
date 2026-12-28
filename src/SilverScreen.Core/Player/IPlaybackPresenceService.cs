@@ -8,8 +8,10 @@ public sealed record PlaybackPresenceState(
     double Speed,
     DateTimeOffset ObservedAt)
 {
-    public static PlaybackPresenceState CreateInitial(DateTimeOffset observedAt) =>
-        new(0, TimeSpan.Zero, TimeSpan.Zero, true, 1, observedAt);
+    public static PlaybackPresenceState CreateInitial(DateTimeOffset observedAt)
+    {
+        return new PlaybackPresenceState(0, TimeSpan.Zero, TimeSpan.Zero, true, 1, observedAt);
+    }
 }
 
 public interface IPlaybackPresenceService : IDisposable

@@ -442,8 +442,9 @@ public sealed class DesktopMediaIntegration(
 
                     await TryAcquireDbusInhibitAsync(
                         generation,
-                        async () => (true, await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
-                            .ConfigureAwait(false)),
+                        async () => (true,
+                            await inhibitScreenSaverAsync(ApplicationMetadata.ApplicationName, InhibitReason)
+                                .ConfigureAwait(false)),
                         newCookie => _screenSaverCookie = newCookie,
                         unInhibitScreenSaverAsync,
                         () => _screenSaverAvailable = false,
@@ -755,16 +756,25 @@ public sealed class DesktopMediaIntegration(
         IMediaPlayer2Handler, IMediaPlayer2Properties,
         IPlayerHandler, IPlayerProperties
     {
-        private static ValueTask Run(Action action)
+        ValueTask IMediaPlayer2Handler.RaiseAsync()
         {
-            action();
+            return Run(owner.Raise);
+        }
+
+        ValueTask IMediaPlayer2Handler.QuitAsync()
+        {
             return default;
         }
 
-        ValueTask IMediaPlayer2Handler.RaiseAsync() => Run(owner.Raise);
-        ValueTask IMediaPlayer2Handler.QuitAsync() => default;
-        ValueTask IMediaPlayer2Handler.HandleGetPropertyAsync(IMediaPlayer2Handler.GetPropertyContext context) => context.Handle(this);
-        ValueTask IMediaPlayer2Handler.HandleGetAllPropertiesAsync(IMediaPlayer2Handler.GetAllPropertiesContext context) => context.Handle(this);
+        ValueTask IMediaPlayer2Handler.HandleGetPropertyAsync(IMediaPlayer2Handler.GetPropertyContext context)
+        {
+            return context.Handle(this);
+        }
+
+        ValueTask IMediaPlayer2Handler.HandleGetAllPropertiesAsync(IMediaPlayer2Handler.GetAllPropertiesContext context)
+        {
+            return context.Handle(this);
+        }
 
         bool IMediaPlayer2Properties.CanQuit => false;
         bool IMediaPlayer2Properties.CanRaise => true;
@@ -774,23 +784,64 @@ public sealed class DesktopMediaIntegration(
         string[] IMediaPlayer2Properties.SupportedUriSchemes => ["http", "https"];
         string[] IMediaPlayer2Properties.SupportedMimeTypes => ["video/mp4", "video/webm"];
 
-        ValueTask IPlayerHandler.NextAsync() => Run(() => owner.GetController()?.NextVideo());
-        ValueTask IPlayerHandler.PreviousAsync() => Run(() => owner.GetController()?.PreviousVideo());
-        ValueTask IPlayerHandler.PauseAsync() => Run(() => owner.GetController()?.SetPaused(true));
-        ValueTask IPlayerHandler.PlayPauseAsync() => Run(() => owner.GetController()?.TogglePause());
-        ValueTask IPlayerHandler.StopAsync() => Run(() => owner.GetController()?.Stop());
-        ValueTask IPlayerHandler.PlayAsync() => Run(() => owner.GetController()?.SetPaused(false));
-        ValueTask IPlayerHandler.SeekAsync(long offset) => Run(() => owner.GetController()?.SeekRelative(offset / 1_000_000d));
-
-        ValueTask IPlayerHandler.SetPositionAsync(ObjectPath trackId, long position) => Run(() =>
+        ValueTask IPlayerHandler.NextAsync()
         {
-            if (trackId == owner.GetSnapshot().TrackId)
-                owner.GetController()?.SeekAbsolute(Math.Max(0, position) / 1_000_000d);
-        });
+            return Run(() => owner.GetController()?.NextVideo());
+        }
 
-        ValueTask IPlayerHandler.HandleGetPropertyAsync(IPlayerHandler.GetPropertyContext context) => context.Handle(this);
-        ValueTask IPlayerHandler.HandleGetAllPropertiesAsync(IPlayerHandler.GetAllPropertiesContext context) => context.Handle(this);
-        ValueTask IPlayerHandler.HandleSetPropertyAsync(IPlayerHandler.SetPropertyContext context) => context.Handle(this);
+        ValueTask IPlayerHandler.PreviousAsync()
+        {
+            return Run(() => owner.GetController()?.PreviousVideo());
+        }
+
+        ValueTask IPlayerHandler.PauseAsync()
+        {
+            return Run(() => owner.GetController()?.SetPaused(true));
+        }
+
+        ValueTask IPlayerHandler.PlayPauseAsync()
+        {
+            return Run(() => owner.GetController()?.TogglePause());
+        }
+
+        ValueTask IPlayerHandler.StopAsync()
+        {
+            return Run(() => owner.GetController()?.Stop());
+        }
+
+        ValueTask IPlayerHandler.PlayAsync()
+        {
+            return Run(() => owner.GetController()?.SetPaused(false));
+        }
+
+        ValueTask IPlayerHandler.SeekAsync(long offset)
+        {
+            return Run(() => owner.GetController()?.SeekRelative(offset / 1_000_000d));
+        }
+
+        ValueTask IPlayerHandler.SetPositionAsync(ObjectPath trackId, long position)
+        {
+            return Run(() =>
+            {
+                if (trackId == owner.GetSnapshot().TrackId)
+                    owner.GetController()?.SeekAbsolute(Math.Max(0, position) / 1_000_000d);
+            });
+        }
+
+        ValueTask IPlayerHandler.HandleGetPropertyAsync(IPlayerHandler.GetPropertyContext context)
+        {
+            return context.Handle(this);
+        }
+
+        ValueTask IPlayerHandler.HandleGetAllPropertiesAsync(IPlayerHandler.GetAllPropertiesContext context)
+        {
+            return context.Handle(this);
+        }
+
+        ValueTask IPlayerHandler.HandleSetPropertyAsync(IPlayerHandler.SetPropertyContext context)
+        {
+            return context.Handle(this);
+        }
 
         string IPlayerProperties.PlaybackStatus => owner.GetSnapshot().PlaybackStatus;
         string IPlayerProperties.LoopStatus => "None";
@@ -820,7 +871,16 @@ public sealed class DesktopMediaIntegration(
         bool IPlayerProperties.CanSeek => owner.GetSnapshot().CanSeek;
         bool IPlayerProperties.CanControl => true;
 
-        public void PublishInitialState() => PublishChanges(DesktopPlaybackSnapshot.Stopped, owner.GetSnapshot());
+        private static ValueTask Run(Action action)
+        {
+            action();
+            return default;
+        }
+
+        public void PublishInitialState()
+        {
+            PublishChanges(DesktopPlaybackSnapshot.Stopped, owner.GetSnapshot());
+        }
 
         public void PublishChanges(DesktopPlaybackSnapshot previous, DesktopPlaybackSnapshot current)
         {

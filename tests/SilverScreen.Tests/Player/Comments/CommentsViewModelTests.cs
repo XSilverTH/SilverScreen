@@ -532,7 +532,7 @@ public sealed class CommentsViewModelTests
             viewModel.State.VisibleComments.Select(r => r.Comment.Id));
 
         // Child collapse marks only nested as IsCollapsing, then removes it
-        viewModel.BeginCollapseReplies("reply1", animationDurationMs: 25);
+        viewModel.BeginCollapseReplies("reply1", 25);
         Assert.Equal([false, false, true, false],
             viewModel.State.VisibleComments.Select(r => r.IsCollapsing));
 
@@ -541,7 +541,7 @@ public sealed class CommentsViewModelTests
             viewModel.State.VisibleComments.Select(r => r.Comment.Id));
 
         // Parent collapse marks reply1 and reply2 as IsCollapsing, then removes them
-        viewModel.BeginCollapseReplies("root", animationDurationMs: 25);
+        viewModel.BeginCollapseReplies("root", 25);
         Assert.Equal([false, true, true],
             viewModel.State.VisibleComments.Select(r => r.IsCollapsing));
 

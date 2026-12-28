@@ -35,7 +35,10 @@ public sealed class PlaybackCoordinator(
         }
     }
 
-    public CookieFileLease? AcquireCookieFileLease() => cookieFiles?.CreateCookieFile();
+    public CookieFileLease? AcquireCookieFileLease()
+    {
+        return cookieFiles?.CreateCookieFile();
+    }
 
     public long RegisterActivePlayback(PlaybackRequest request)
     {
@@ -116,8 +119,10 @@ public sealed class PlaybackCoordinator(
         }
     }
 
-    public static VideoSummary? GetVideoAt(PlaybackRequest? request, int index) =>
-        request is not null && index >= 0 && index < request.Videos.Length ? request.Videos[index] : null;
+    public static VideoSummary? GetVideoAt(PlaybackRequest? request, int index)
+    {
+        return request is not null && index >= 0 && index < request.Videos.Length ? request.Videos[index] : null;
+    }
 
     private static int ResolveCurrentIndex(PlaybackRequest request, int stateIndex, string? currentVideoId)
     {
@@ -134,8 +139,10 @@ public sealed class PlaybackCoordinator(
     private static void TryDisposeTelemetry(
         IYouTubePlaybackTelemetrySession? telemetry,
         long playbackId,
-        string operation) =>
+        string operation)
+    {
         TrySafe(() => telemetry?.Dispose(), $"dispose playback telemetry ({operation})", playbackId);
+    }
 
     private static void TrySafe(Action action, string operation, long? playbackId = null)
     {

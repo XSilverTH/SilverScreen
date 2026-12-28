@@ -10,8 +10,10 @@ internal sealed class ChannelLiveFeed(IChannelLiveService service) : PagedFeedEn
 {
     private static readonly VideoListStatus EmptyStatus = new(
         "No live streams", "This channel has no live streams to show.", "video-display-symbolic");
+
     private static readonly VideoListStatus ErrorStatus = new(
-        "Could not load live streams", "Check your connection and try again.", "network-error-symbolic", ShowRetry: true);
+        "Could not load live streams", "Check your connection and try again.", "network-error-symbolic", true);
+
     private string _channelName = string.Empty;
 
     public void SetChannel(string channel, string name)
@@ -21,7 +23,10 @@ internal sealed class ChannelLiveFeed(IChannelLiveService service) : PagedFeedEn
         Configure((token, _, ct) => FetchPageAsync(channel, token, ct));
     }
 
-    public void UpdateChannelName(string name) => Volatile.Write(ref _channelName, name);
+    public void UpdateChannelName(string name)
+    {
+        Volatile.Write(ref _channelName, name);
+    }
 
     private async Task<FeedPageResult> FetchPageAsync(string channel, string? token, CancellationToken ct)
     {

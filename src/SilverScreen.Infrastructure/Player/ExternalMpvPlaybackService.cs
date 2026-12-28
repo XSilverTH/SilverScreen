@@ -158,10 +158,15 @@ public sealed class ExternalMpvPlaybackService(
         };
     }
 
-    internal long RegisterActivePlayback(PlaybackRequest request) => _coordinator.RegisterActivePlayback(request);
+    internal long RegisterActivePlayback(PlaybackRequest request)
+    {
+        return _coordinator.RegisterActivePlayback(request);
+    }
 
-    internal void UpdateActivePlayback(long playbackId, PlaybackPresenceState state) =>
+    internal void UpdateActivePlayback(long playbackId, PlaybackPresenceState state)
+    {
         _coordinator.UpdateActivePlayback(playbackId, state);
+    }
 
     private void AttachObserver(long playbackId, MpvIpcPlaybackObserver observer)
     {

@@ -591,7 +591,7 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         if (index < 0 || index >= videos.Length)
             return;
 
-        PresentAsync(new PlaybackRequest(videos, index, IsQueuePlayback: true)).FireAndForget(Logger);
+        PresentAsync(new PlaybackRequest(videos, index, true)).FireAndForget(Logger);
     }
 
     public void PlayPlaylistIndex(int index)
@@ -691,7 +691,8 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
         {
             var updatedVideo = current with { LocalFilePath = nextLocalPath };
             CurrentVideo = updatedVideo;
-            UpdateActiveRequest(Request with { Videos = Request.Videos.SetItem(index, updatedVideo), StartIndex = index }, index);
+            UpdateActiveRequest(
+                Request with { Videos = Request.Videos.SetItem(index, updatedVideo), StartIndex = index }, index);
         }
 
         _activeQuality = option.Quality;
@@ -1111,12 +1112,12 @@ public sealed partial class PlayerViewModel : INotifyPropertyChanged, IDesktopPl
             if (matchedIndex < 0)
             {
                 var nextIndex = Math.Clamp(CurrentPlaylistIndex, 0, newVideos.Length - 1);
-                UpdateActiveRequest(new PlaybackRequest(newVideos, nextIndex, IsQueuePlayback: true), nextIndex);
+                UpdateActiveRequest(new PlaybackRequest(newVideos, nextIndex, true), nextIndex);
                 PlayPlaylistIndex(nextIndex);
                 return;
             }
 
-            UpdateActiveRequest(new PlaybackRequest(newVideos, matchedIndex, IsQueuePlayback: true), matchedIndex);
+            UpdateActiveRequest(new PlaybackRequest(newVideos, matchedIndex, true), matchedIndex);
             CurrentPlaylistIndex = matchedIndex;
             CurrentVideo = newVideos[matchedIndex];
             _engine.SetKeepOpen(!ShouldAutoAdvance());

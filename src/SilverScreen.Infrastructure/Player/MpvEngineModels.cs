@@ -71,7 +71,11 @@ public interface IMpvEngine : IDisposable
     event EventHandler<string>? EngineError;
     event EventHandler<TimeSpan>? StreamDelayDetected;
 
-    Task EnsureInitializedAsync() => Task.CompletedTask;
+    Task EnsureInitializedAsync()
+    {
+        return Task.CompletedTask;
+    }
+
     void InitializeRenderer();
     long? GetNextFrameDelayMicroseconds();
     void Render(int width, int height);

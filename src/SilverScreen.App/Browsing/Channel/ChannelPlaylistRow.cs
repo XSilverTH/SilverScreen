@@ -14,12 +14,15 @@ internal static class ChannelPlaylistRow
     private const int ThumbnailHeight = 54;
     private static readonly ILogger Logger = Log.ForContext(typeof(ChannelPlaylistRow));
 
-    public static string? FormatItemCount(int? count) => count switch
+    public static string? FormatItemCount(int? count)
     {
-        null => null,
-        1 => "1 video",
-        _ => $"{count:N0} videos"
-    };
+        return count switch
+        {
+            null => null,
+            1 => "1 video",
+            _ => $"{count:N0} videos"
+        };
+    }
 
     public static ActionRow Create(string title, string? subtitle)
     {
@@ -86,7 +89,8 @@ internal static class ChannelPlaylistRow
     private static async Task LoadThumbnailAsync(string url, IThumbnailService thumbnails, AsyncScope ui,
         Stack stack, Picture picture, CancellationToken ct)
     {
-        using var texture = await ImagePixbufLoader.LoadTextureAsync(thumbnails, url, ThumbnailWidth * 2, ThumbnailHeight * 2, ct)
+        using var texture = await ImagePixbufLoader
+            .LoadTextureAsync(thumbnails, url, ThumbnailWidth * 2, ThumbnailHeight * 2, ct)
             .ConfigureAwait(false);
         await ui.InvokeAsync(() =>
         {

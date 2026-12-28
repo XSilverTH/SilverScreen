@@ -14,36 +14,16 @@ namespace SilverScreen.Browsing.Channel;
 public sealed partial class ChannelLiveView : View<Bin>, IFeatureScope, IChannelSectionView
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelLiveView>();
-    private ChannelLiveFeed _feed = null!;
-    private VideoListView _list = null!;
     private string? _channel;
     private string _channelName = string.Empty;
-    private string? _preRefreshContinuation;
+    private ChannelLiveFeed _feed = null!;
+    private VideoListView _list = null!;
     private double? _pendingScroll;
+    private string? _preRefreshContinuation;
 
     public ScrolledWindow ScrolledWindow => _list.ScrolledWindow;
     public bool IsLoading => _list.IsLoading;
     public event EventHandler<bool>? RefreshLoadingChanged;
-
-    public static void ConfigureServices(IServiceCollection services)
-    {
-        services.AddScoped<IVideoListSource>(static sp => new ChannelLiveFeed(sp.GetRequiredService<IChannelLiveService>()));
-    }
-
-    protected override void OnInitialized()
-    {
-        _feed = (ChannelLiveFeed)Context.Services.GetRequiredService<IVideoListSource>();
-        _list = (VideoListView)VideoListHost.MountedView!;
-        _list.RefreshLoadingChanged += OnLoadingChanged;
-        SignalHandler<Widget> onMap = (_, _) => ApplyPendingScroll();
-        ScrolledWindow.OnMap += onMap;
-        Lifetime.OnRetire(() =>
-        {
-            ScrolledWindow.OnMap -= onMap;
-            _list.RefreshLoadingChanged -= OnLoadingChanged;
-            _feed.Dispose();
-        });
-    }
 
     public void SetChannel(string channel, string name)
     {
@@ -99,6 +79,27 @@ public sealed partial class ChannelLiveView : View<Bin>, IFeatureScope, IChannel
         _pendingScroll = saved.Scroll;
         if (ScrolledWindow.GetMapped())
             ApplyPendingScroll();
+    }
+
+    public static void ConfigureServices(IServiceCollection services)
+    {
+        services.AddScoped<IVideoListSource>(static sp =>
+            new ChannelLiveFeed(sp.GetRequiredService<IChannelLiveService>()));
+    }
+
+    protected override void OnInitialized()
+    {
+        _feed = (ChannelLiveFeed)Context.Services.GetRequiredService<IVideoListSource>();
+        _list = (VideoListView)VideoListHost.MountedView!;
+        _list.RefreshLoadingChanged += OnLoadingChanged;
+        SignalHandler<Widget> onMap = (_, _) => ApplyPendingScroll();
+        ScrolledWindow.OnMap += onMap;
+        Lifetime.OnRetire(() =>
+        {
+            ScrolledWindow.OnMap -= onMap;
+            _list.RefreshLoadingChanged -= OnLoadingChanged;
+            _feed.Dispose();
+        });
     }
 
     private void ConfigureChannel(string channel, string name)

@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
-using SilverScreen.Shell.Navigation;
 
 namespace SilverScreen.Browsing.Posts;
 
@@ -33,14 +32,14 @@ public sealed class ChannelPostsViewModel
     : INotifyPropertyChanged, IPostInteractionHandler, IDisposable
 {
     private static readonly ILogger Logger = Log.ForContext<ChannelPostsViewModel>();
-    private readonly IPostService _postService;
-    private readonly INavigationService _navigation;
-    private readonly ISessionService? _sessionService;
-    private readonly INotificationService? _notifications;
     private readonly Lock _lock = new();
     private readonly HashSet<string> _mutatingPollPostIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _mutatingVotePostIds = new(StringComparer.Ordinal);
+    private readonly INavigationService _navigation;
+    private readonly INotificationService? _notifications;
+    private readonly IPostService _postService;
     private readonly List<YouTubePost> _posts = [];
+    private readonly ISessionService? _sessionService;
     private string? _activeCommentsPostId;
     private string? _channelUrl;
     private bool _disposed;
@@ -80,16 +79,7 @@ public sealed class ChannelPostsViewModel
     } = ChannelPostsViewState.Empty;
 
     public bool IsBusy => State.IsLoading || State.IsLoadingMore;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public event EventHandler<ChannelPostsViewState>? StateChanged;
     public Action<string>? OpenExternalLinkRequested { get; set; }
-
-    public void OpenExternalLink(string url)
-    {
-        if (!string.IsNullOrWhiteSpace(url))
-            OpenExternalLinkRequested?.Invoke(url);
-    }
 
     public void Dispose()
     {
@@ -103,6 +93,75 @@ public sealed class ChannelPostsViewModel
         _postService.PostUpdated -= OnExternalPostUpdated;
         PropertyChanged = null;
         StateChanged = null;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public Task ToggleLikeAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, _mutatingVotePostIds, "Sign in to like posts.",
+            static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
+            (id, original) => _postService.SetLikeAsync(id, !original.IsLiked));
+    }
+
+    public Task ToggleDislikeAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, _mutatingVotePostIds, "Sign in to dislike posts.",
+            static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
+            (id, original) => _postService.SetDislikeAsync(id, !original.IsDisliked));
+    }
+
+    public Task VotePollAsync(string postId, int choiceIndex)
+    {
+        return ExecuteMutationAsync(
+            postId, _mutatingPollPostIds, "Sign in to vote in polls.",
+            p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
+            (id, _) => _postService.VotePollAsync(id, choiceIndex));
+    }
+
+    public Task UnvotePollAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, _mutatingPollPostIds, "Sign in to vote in polls.",
+            static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
+            (id, _) => _postService.UnvotePollAsync(id));
+    }
+
+    public Task AnswerQuizAsync(string postId, int choiceIndex)
+    {
+        return ExecuteMutationAsync(
+            postId, _mutatingPollPostIds, "Sign in to answer quizzes.",
+            p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
+            (id, _) => _postService.AnswerQuizAsync(id, choiceIndex));
+    }
+
+    public void OpenComments(YouTubePost post)
+    {
+        if (_disposed) return;
+        lock (_lock)
+        {
+            _activeCommentsPostId = string.Equals(_activeCommentsPostId, post.Id, StringComparison.Ordinal)
+                ? null
+                : post.Id;
+        }
+
+        PublishState();
+    }
+
+    public void OpenPost(YouTubePost post)
+    {
+        if (!_disposed)
+            _navigation.NavigateToPost(post.Id, post);
+    }
+
+    public event EventHandler<ChannelPostsViewState>? StateChanged;
+
+    public void OpenExternalLink(string url)
+    {
+        if (!string.IsNullOrWhiteSpace(url))
+            OpenExternalLinkRequested?.Invoke(url);
     }
 
     private void OnExternalPostUpdated(object? sender, YouTubePost updated)
@@ -279,44 +338,6 @@ public sealed class ChannelPostsViewModel
         PublishState();
     }
 
-    public Task ToggleLikeAsync(string postId) => ExecuteMutationAsync(
-        postId, _mutatingVotePostIds, "Sign in to like posts.",
-        static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
-        (id, original) => _postService.SetLikeAsync(id, !original.IsLiked));
-
-    public Task ToggleDislikeAsync(string postId) => ExecuteMutationAsync(
-        postId, _mutatingVotePostIds, "Sign in to dislike posts.",
-        static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
-        (id, original) => _postService.SetDislikeAsync(id, !original.IsDisliked));
-
-    public Task VotePollAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
-        postId, _mutatingPollPostIds, "Sign in to vote in polls.",
-        p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
-        (id, _) => _postService.VotePollAsync(id, choiceIndex));
-
-    public Task UnvotePollAsync(string postId) => ExecuteMutationAsync(
-        postId, _mutatingPollPostIds, "Sign in to vote in polls.",
-        static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
-        (id, _) => _postService.UnvotePollAsync(id));
-
-    public Task AnswerQuizAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
-        postId, _mutatingPollPostIds, "Sign in to answer quizzes.",
-        p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
-        (id, _) => _postService.AnswerQuizAsync(id, choiceIndex));
-
-    public void OpenComments(YouTubePost post)
-    {
-        if (_disposed) return;
-        lock (_lock)
-        {
-            _activeCommentsPostId = string.Equals(_activeCommentsPostId, post.Id, StringComparison.Ordinal)
-                ? null
-                : post.Id;
-        }
-
-        PublishState();
-    }
-
     public void CloseComments()
     {
         lock (_lock)
@@ -326,12 +347,6 @@ public sealed class ChannelPostsViewModel
         }
 
         PublishState();
-    }
-
-    public void OpenPost(YouTubePost post)
-    {
-        if (!_disposed)
-            _navigation.NavigateToPost(post.Id, post);
     }
 
     private async Task ExecuteMutationAsync(
@@ -452,8 +467,10 @@ public sealed class ChannelPostsViewModel
         PublishState();
     }
 
-    private int FindPostIndexUnsafe(string postId) =>
-        _posts.FindIndex(p => string.Equals(p.Id, postId, StringComparison.Ordinal));
+    private int FindPostIndexUnsafe(string postId)
+    {
+        return _posts.FindIndex(p => string.Equals(p.Id, postId, StringComparison.Ordinal));
+    }
 
     private void PublishState()
     {
@@ -468,9 +485,9 @@ public sealed class ChannelPostsViewModel
                     post,
                     _mutatingVotePostIds.Contains(post.Id),
                     _mutatingPollPostIds.Contains(post.Id),
-                    IsDetailView: false,
-                    IsOnAuthorChannel: true,
-                    IsCommentsOpen: string.Equals(_activeCommentsPostId, post.Id, StringComparison.Ordinal));
+                    false,
+                    true,
+                    string.Equals(_activeCommentsPostId, post.Id, StringComparison.Ordinal));
             }
 
             next = new ChannelPostsViewState(
@@ -492,6 +509,8 @@ public sealed class ChannelPostsViewModel
         _loadMoreCts = null;
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
 }

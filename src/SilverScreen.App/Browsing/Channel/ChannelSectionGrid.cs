@@ -5,43 +5,37 @@ using Gtk;
 using Serilog;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
+using Spinner = Adw.Spinner;
 
 namespace SilverScreen.Browsing.Channel;
 
 internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
     where T : class
 {
-    internal sealed record Copy(
-        string EmptyTitle,
-        string EmptyDescription,
-        string ErrorTitle,
-        string LoadingMoreLabel,
-        string IconName);
-
     private static readonly ILogger Logger = Log.ForContext<ChannelSectionGrid<T>>();
     private readonly AsyncScope _async;
     private readonly Copy _copy;
+    private readonly Label _errorLabel = Label.New(null);
+    private readonly Revealer _errorRevealer = Revealer.New();
     private readonly Func<string, string?, CancellationToken, Task<ChannelTabPage<T>>> _fetch;
+    private readonly GridView _grid = GridView.New(null, null);
+    private readonly List<T> _items = [];
     private readonly Func<T, string> _key;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
-    private readonly List<T> _items = [];
-    private readonly CollectionModel<T, string> _model;
-    private readonly Stack _stack = Stack.New();
-    private readonly GridView _grid = GridView.New(null, null);
     private readonly Revealer _loadingMoreRevealer = Revealer.New();
-    private readonly Revealer _errorRevealer = Revealer.New();
-    private readonly Label _errorLabel = Label.New(null);
-    private readonly StatusPage _status = StatusPage.New();
+    private readonly CollectionModel<T, string> _model;
     private readonly Button _retry = Button.NewWithLabel("Retry");
-    private CancellationTokenSource? _request;
+    private readonly Stack _stack = Stack.New();
+    private readonly StatusPage _status = StatusPage.New();
     private string? _channel;
-    private string? _next;
-    private bool _loaded;
-    private bool _failed;
-    private bool _retryAppend;
     private bool _disposed;
+    private bool _failed;
     private bool _loadMoreCheckPending;
+    private bool _loaded;
+    private string? _next;
+    private CancellationTokenSource? _request;
     private double _restoreScroll;
+    private bool _retryAppend;
 
     public ChannelSectionGrid(
         AsyncScope ui,
@@ -102,13 +96,13 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
 
         BuildPaginationOverlays(overlay);
 
-        var spinner = Adw.Spinner.New();
+        var spinner = Spinner.New();
         spinner.WidthRequest = spinner.HeightRequest = 32;
         spinner.Halign = spinner.Valign = Align.Center;
 
         _retry.Halign = Align.Center;
         _retry.AddCssClass("suggested-action");
-        _retry.OnClicked += (_, _) => LoadAsync(append: _retryAppend).FireAndForget(Logger);
+        _retry.OnClicked += (_, _) => LoadAsync(_retryAppend).FireAndForget(Logger);
         _status.Child = _retry;
 
         _stack.Hexpand = true;
@@ -132,13 +126,19 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         RefreshAsync().FireAndForget(Logger);
     }
 
-    public Task RefreshAsync() => LoadAsync(append: false);
+    public Task RefreshAsync()
+    {
+        return LoadAsync(false);
+    }
 
-    public object? CaptureState() => _loaded && _channel is { } channel
-        ? new Snapshot(channel, [.. _items], _next, _restoreScroll > 0
-            ? _restoreScroll
-            : ScrolledWindow.Vadjustment?.Value ?? 0)
-        : null;
+    public object? CaptureState()
+    {
+        return _loaded && _channel is { } channel
+            ? new Snapshot(channel, [.. _items], _next, _restoreScroll > 0
+                ? _restoreScroll
+                : ScrolledWindow.Vadjustment?.Value ?? 0)
+            : null;
+    }
 
     public void RestoreState(object? state)
     {
@@ -158,6 +158,17 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         });
     }
 
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _request?.Cancel();
+        _request = null;
+        ClearItems();
+        RefreshLoadingChanged = null;
+    }
+
     private void BuildPaginationOverlays(Overlay overlay)
     {
         _loadingMoreRevealer.Halign = Align.Center;
@@ -172,7 +183,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         loadingPill.CanFocus = false;
         loadingPill.AddCssClass("pagination-loading-pill");
 
-        var pillSpinner = Adw.Spinner.New();
+        var pillSpinner = Spinner.New();
         pillSpinner.WidthRequest = pillSpinner.HeightRequest = 16;
         pillSpinner.Valign = Align.Center;
         loadingPill.Append(pillSpinner);
@@ -203,7 +214,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         errorPill.Append(_errorLabel);
 
         var retryMoreButton = Button.NewWithLabel("Retry");
-        retryMoreButton.OnClicked += (_, _) => LoadAsync(append: true).FireAndForget(Logger);
+        retryMoreButton.OnClicked += (_, _) => LoadAsync(true).FireAndForget(Logger);
         errorPill.Append(retryMoreButton);
 
         _errorRevealer.Child = errorPill;
@@ -252,6 +263,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
                     _next = page.ContinuationToken == next ? null : page.ContinuationToken;
                     _loaded = true;
                 }
+
                 Render();
                 RefreshLoadingChanged?.Invoke(this, false);
                 if (page is not null && _next is not null)
@@ -332,7 +344,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
 
         var prefetchDistance = Math.Max(600.0, vadj.PageSize * 1.1);
         if (vadj.Value + vadj.PageSize >= vadj.Upper - prefetchDistance)
-            LoadAsync(append: true).FireAndForget(Logger);
+            LoadAsync(true).FireAndForget(Logger);
     }
 
     private void Reset(string channel)
@@ -368,16 +380,12 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         adjustment.Value = value;
     }
 
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _request?.Cancel();
-        _request = null;
-        ClearItems();
-        RefreshLoadingChanged = null;
-    }
+    internal sealed record Copy(
+        string EmptyTitle,
+        string EmptyDescription,
+        string ErrorTitle,
+        string LoadingMoreLabel,
+        string IconName);
 
     private sealed record Snapshot(string Channel, T[] Items, string? Next, double Scroll);
 }

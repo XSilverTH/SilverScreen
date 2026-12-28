@@ -1,4 +1,3 @@
-using System.Net;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using SilverScreen.Core.Account.Session;

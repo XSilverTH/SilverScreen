@@ -65,11 +65,30 @@ public sealed partial class ChannelControlsBarView(ChannelViewModel viewModel)
             target.Active = true;
     }
 
-    private void OnSectionVideosToggled() => SelectSection(SectionVideosButton, ChannelSection.Videos);
-    private void OnSectionPlaylistsToggled() => SelectSection(SectionPlaylistsButton, ChannelSection.Playlists);
-    private void OnSectionLiveToggled() => SelectSection(SectionLiveButton, ChannelSection.Live);
-    private void OnSectionPostsToggled() => SelectSection(SectionPostsButton, ChannelSection.Posts);
-    private void OnSectionChannelsToggled() => SelectSection(SectionChannelsButton, ChannelSection.Channels);
+    private void OnSectionVideosToggled()
+    {
+        SelectSection(SectionVideosButton, ChannelSection.Videos);
+    }
+
+    private void OnSectionPlaylistsToggled()
+    {
+        SelectSection(SectionPlaylistsButton, ChannelSection.Playlists);
+    }
+
+    private void OnSectionLiveToggled()
+    {
+        SelectSection(SectionLiveButton, ChannelSection.Live);
+    }
+
+    private void OnSectionPostsToggled()
+    {
+        SelectSection(SectionPostsButton, ChannelSection.Posts);
+    }
+
+    private void OnSectionChannelsToggled()
+    {
+        SelectSection(SectionChannelsButton, ChannelSection.Channels);
+    }
 
     private void SelectSection(ToggleButton button, ChannelSection section)
     {

@@ -76,8 +76,10 @@ public sealed partial class AccountHeaderButtonView(
         BindingLifetime.OnRetire(() => AccountAvatarPicture.CustomImage = null!);
     }
 
-    private void UpdatePausedIndicator(bool isPaused) =>
+    private void UpdatePausedIndicator(bool isPaused)
+    {
         AccountAvatarStack.SetCssClass("account-watch-history-paused", isPaused);
+    }
 
     private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
     {

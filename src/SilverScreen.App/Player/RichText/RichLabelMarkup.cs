@@ -74,8 +74,9 @@ internal static class RichLabelMarkup
         return builder.ToString();
     }
 
-    internal static string ResolveHref(YouTubeRichTextToken token) =>
-        token.Kind switch
+    internal static string ResolveHref(YouTubeRichTextToken token)
+    {
+        return token.Kind switch
         {
             YouTubeRichTextKind.Url => token.Value,
             YouTubeRichTextKind.Timestamp =>
@@ -84,6 +85,7 @@ internal static class RichLabelMarkup
             YouTubeRichTextKind.Mention => "https://www.youtube.com/@" + token.Value,
             _ => token.Value
         };
+    }
 
     private static void AppendSegments(StringBuilder builder, IReadOnlyList<YouTubeRichTextSegment> segments)
     {

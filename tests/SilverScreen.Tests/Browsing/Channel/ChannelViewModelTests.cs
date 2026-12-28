@@ -1,4 +1,3 @@
-using System.Net;
 using Adw;
 using SilverScreen.Browsing.Channel;
 using SilverScreen.Core.Account.Session;
@@ -291,20 +290,6 @@ public sealed class ChannelViewModelTests
         public TaskCompletionSource OldRequestStarted { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void CompleteOldRequest()
-        {
-            _oldResponse.SetResult(new ChannelPage(
-                "https://www.youtube.com/@old",
-                "Old Channel",
-                "Old description",
-                "https://example.com/old.jpg",
-                21L,
-                [new VideoSummary("old-id", "Old video", "Old Channel", TimeSpan.FromMinutes(1), "", false)],
-                ChannelVideoSort.Newest,
-                "Loaded old",
-                NextContinuationToken: "old-next"));
-        }
-
         public Task<ChannelPage> GetChannelAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
             string? continuationToken, int count, CancellationToken cancellationToken)
         {
@@ -320,11 +305,27 @@ public sealed class ChannelViewModelTests
                 continuationToken is null ? "New description" : null,
                 continuationToken is null ? "https://example.com/new.jpg" : null,
                 continuationToken is null ? 84L : null,
-                [new VideoSummary(continuationToken is null ? "new-id" : "more-id", "New video",
-                    "New Channel", TimeSpan.FromMinutes(1), "", false, ChannelUrl: channelUrl)],
+                [
+                    new VideoSummary(continuationToken is null ? "new-id" : "more-id", "New video",
+                        "New Channel", TimeSpan.FromMinutes(1), "", false, ChannelUrl: channelUrl)
+                ],
                 sort,
                 "Loaded new",
                 NextContinuationToken: continuationToken is null ? "new-next" : null));
+        }
+
+        public void CompleteOldRequest()
+        {
+            _oldResponse.SetResult(new ChannelPage(
+                "https://www.youtube.com/@old",
+                "Old Channel",
+                "Old description",
+                "https://example.com/old.jpg",
+                21L,
+                [new VideoSummary("old-id", "Old video", "Old Channel", TimeSpan.FromMinutes(1), "", false)],
+                ChannelVideoSort.Newest,
+                "Loaded old",
+                NextContinuationToken: "old-next"));
         }
     }
 

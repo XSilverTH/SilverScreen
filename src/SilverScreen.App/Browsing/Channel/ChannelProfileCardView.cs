@@ -214,11 +214,15 @@ public sealed partial class ChannelProfileCardView(
         notifications?.ShowToast("RSS feed URL copied");
     }
 
-    private Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct) =>
-        LoadImageAsync(avatarUrl, AvatarSize, AvatarSize, "channel avatar", ct);
+    private Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
+    {
+        return LoadImageAsync(avatarUrl, AvatarSize, AvatarSize, "channel avatar", ct);
+    }
 
-    private Task<Paintable?> LoadBannerAsync(string? bannerUrl, CancellationToken ct) =>
-        LoadImageAsync(bannerUrl, BannerDecodeWidth, BannerDecodeHeight, "channel banner", ct);
+    private Task<Paintable?> LoadBannerAsync(string? bannerUrl, CancellationToken ct)
+    {
+        return LoadImageAsync(bannerUrl, BannerDecodeWidth, BannerDecodeHeight, "channel banner", ct);
+    }
 
     private async Task<Paintable?> LoadImageAsync(
         string? url, int width, int height, string label, CancellationToken ct)

@@ -1,17 +1,23 @@
 using Adw;
 using Gdk;
+using Gio;
 using Giral;
 using Gtk;
 using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
-using SilverScreen.Player;
-using SilverScreen.Shell.Notifications;
+using Action = System.Action;
+using Task = System.Threading.Tasks.Task;
+using UriLauncher = Gtk.UriLauncher;
+using Window = Gtk.Window;
 
 namespace SilverScreen.Common;
 
-/// <summary>Shared SilverScreen UI helpers for links, popovers, CSS toggling, theme colors, playback toasts, and dispatcher marshaling.</summary>
+/// <summary>
+///     Shared SilverScreen UI helpers for links, popovers, CSS toggling, theme colors, playback toasts, and
+///     dispatcher marshaling.
+/// </summary>
 internal static class UiHelpers
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(UiHelpers));
@@ -87,8 +93,8 @@ internal static class UiHelpers
 
         try
         {
-            var launcher = Gtk.UriLauncher.New(url);
-            await launcher.LaunchAsync(anchor?.GetRoot() as Gtk.Window);
+            var launcher = UriLauncher.New(url);
+            await launcher.LaunchAsync(anchor?.GetRoot() as Window);
         }
         catch (Exception ex)
         {
@@ -132,7 +138,7 @@ internal static class UiHelpers
 
     public static void ShowContextMenuAt(
         ref PopoverMenu? menu,
-        Gio.Menu model,
+        Menu model,
         Widget anchor,
         int x,
         int y,
@@ -174,7 +180,6 @@ internal readonly record struct DownloadJobsSummary(
         var pausedProgressSum = 0.0;
 
         foreach (var job in jobs)
-        {
             if (job.IsActive)
             {
                 active++;
@@ -200,7 +205,6 @@ internal readonly record struct DownloadJobsSummary(
                         break;
                 }
             }
-        }
 
         return new DownloadJobsSummary(
             active,

@@ -10,13 +10,18 @@ namespace SilverScreen.Infrastructure.YouTube;
 /// <summary>Shared helpers for mapping authenticated YoutubeAPI feed items and playback progress.</summary>
 internal static class YoutubeApiFeedHelpers
 {
-    public static bool IsAuthenticationFailure(YouTubeException exception) =>
-        exception is AuthenticationRequiredException or AuthenticationExpiredException or PermissionDeniedException;
+    public static bool IsAuthenticationFailure(YouTubeException exception)
+    {
+        return exception is AuthenticationRequiredException or AuthenticationExpiredException
+            or PermissionDeniedException;
+    }
 
-    public static YouTubePlaybackProgress? MapPlaybackProgress(ApiPlaybackProgress? progress) =>
-        progress is null
+    public static YouTubePlaybackProgress? MapPlaybackProgress(ApiPlaybackProgress? progress)
+    {
+        return progress is null
             ? null
             : new YouTubePlaybackProgress(progress.WatchedFraction, progress.ResumePosition, progress.IsCompleted);
+    }
 
     public static EquatableArray<VideoChannel> MapChannels(IReadOnlyList<ApiChannelSummary>? channels)
     {
@@ -52,7 +57,8 @@ internal static class YoutubeApiFeedHelpers
         var channelTitle = channel.Title;
         if (string.IsNullOrWhiteSpace(channelTitle))
             channelTitle = fallbackChannelName ?? string.Empty;
-        else if (fallbackChannelName is not null && string.Equals(channelTitle, channel.Id.Value, StringComparison.Ordinal))
+        else if (fallbackChannelName is not null &&
+                 string.Equals(channelTitle, channel.Id.Value, StringComparison.Ordinal))
             channelTitle = fallbackChannelName;
         var channels = MapChannels(video.Channels);
         return new VideoSummary(

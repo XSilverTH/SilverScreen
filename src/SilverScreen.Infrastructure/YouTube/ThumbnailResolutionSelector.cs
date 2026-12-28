@@ -14,9 +14,9 @@ public static class ThumbnailResolutionSelector
         if (thumbnails is null || thumbnails.Count == 0) return string.Empty;
 
         var selected =
-            SelectByWidth(thumbnails, PreferredMinCardWidth, PreferredMaxCardWidth, preferLargest: false) ??
-            SelectByWidth(thumbnails, AcceptableMinCardWidth, PreferredMinCardWidth - 1, preferLargest: true) ??
-            SelectByWidth(thumbnails, AcceptableMinCardWidth, int.MaxValue, preferLargest: false) ??
+            SelectByWidth(thumbnails, PreferredMinCardWidth, PreferredMaxCardWidth, false) ??
+            SelectByWidth(thumbnails, AcceptableMinCardWidth, PreferredMinCardWidth - 1, true) ??
+            SelectByWidth(thumbnails, AcceptableMinCardWidth, int.MaxValue, false) ??
             SelectLargestImage(thumbnails);
         return selected?.Url.ToString() ?? string.Empty;
     }
@@ -26,8 +26,8 @@ public static class ThumbnailResolutionSelector
         if (thumbnails is null || thumbnails.Count == 0) return null;
 
         var selected =
-            SelectByWidth(thumbnails, 80, 200, preferLargest: false) ??
-            SelectByWidth(thumbnails, 80, int.MaxValue, preferLargest: false) ??
+            SelectByWidth(thumbnails, 80, 200, false) ??
+            SelectByWidth(thumbnails, 80, int.MaxValue, false) ??
             thumbnails[0];
         return selected.Url.ToString();
     }
@@ -37,8 +37,8 @@ public static class ThumbnailResolutionSelector
         if (banners is null || banners.Count == 0) return null;
 
         var selected =
-            SelectByWidth(banners, 1060, 1800, preferLargest: false) ??
-            SelectByWidth(banners, 1060, int.MaxValue, preferLargest: false) ??
+            SelectByWidth(banners, 1060, 1800, false) ??
+            SelectByWidth(banners, 1060, int.MaxValue, false) ??
             SelectLargestImage(banners);
         return selected?.Url.ToString();
     }
@@ -47,8 +47,8 @@ public static class ThumbnailResolutionSelector
     {
         if (images is null || images.Count == 0) return null;
 
-        return SelectByWidth(images, 640, 1280, preferLargest: true) ??
-               SelectByWidth(images, 640, int.MaxValue, preferLargest: false) ??
+        return SelectByWidth(images, 640, 1280, true) ??
+               SelectByWidth(images, 640, int.MaxValue, false) ??
                SelectLargestImage(images);
     }
 

@@ -29,8 +29,10 @@ internal static class VideoCardFormatting
         return duration.Length == 0 ? "Replay" : $"Replay · {duration}";
     }
 
-    public static string FormatScheduledStart(DateTimeOffset start) =>
-        $"Scheduled for {start.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}";
+    public static string FormatScheduledStart(DateTimeOffset start)
+    {
+        return $"Scheduled for {start.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}";
+    }
 
     public static string FormatUploadAge(DateOnly uploadDate, DateOnly today)
     {
@@ -61,12 +63,15 @@ internal static class VideoCardFormatting
         return count == 1 ? $"1 {unit} ago" : $"{count} {unit}s ago";
     }
 
-    public static string FormatViewCount(long viewCount) => viewCount switch
+    public static string FormatViewCount(long viewCount)
     {
-        < 0 => string.Empty,
-        1 => "1 view",
-        _ => $"{PresentationFormatting.FormatCompactNumber(viewCount)} views"
-    };
+        return viewCount switch
+        {
+            < 0 => string.Empty,
+            1 => "1 view",
+            _ => $"{PresentationFormatting.FormatCompactNumber(viewCount)} views"
+        };
+    }
 
     public static string FormatExactViewCount(long viewCount)
     {

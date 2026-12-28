@@ -1,5 +1,4 @@
 using Adw;
-using Cairo;
 using Gdk;
 using Giral;
 using Giral.Adwaita;
@@ -15,8 +14,8 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Queue;
 using SilverScreen.Player.RichText;
-using SilverScreen.Shell.Navigation;
 using AnimatedImage = Giral.Controls.AnimatedImage;
+using Context = Cairo.Context;
 using Spinner = Adw.Spinner;
 using WrapMode = Pango.WrapMode;
 
@@ -266,7 +265,7 @@ public sealed partial class PostCardView(
         _attachmentCts = new CancellationTokenSource();
         var ct = _attachmentCts.Token;
 
-        Widget? built = attachment switch
+        var built = attachment switch
         {
             ImagePostAttachment image => BuildSingleImageWidget(image, ct),
             MultiImagePostAttachment multi => BuildMultiImageGalleryWidget(multi, ct),
@@ -297,7 +296,8 @@ public sealed partial class PostCardView(
         return attachment switch
         {
             ImagePostAttachment img => $"img:{postId}:{img.Image.Url}",
-            MultiImagePostAttachment multi => $"multi:{postId}:{multi.Images.Count}:{multi.Images.FirstOrDefault()?.Url}",
+            MultiImagePostAttachment multi =>
+                $"multi:{postId}:{multi.Images.Count}:{multi.Images.FirstOrDefault()?.Url}",
             VideoPostAttachment vid => $"vid:{postId}:{vid.Video.Id}",
             PlaylistPostAttachment pl => $"pl:{postId}:{pl.PlaylistId}",
             SharedPostAttachment sh => $"sh:{postId}:{sh.OriginalPost.Id}",
@@ -409,7 +409,7 @@ public sealed partial class PostCardView(
         {
             if (currentIndex <= 0) return;
             var target = carousel.GetNthPage((uint)(currentIndex - 1));
-            carousel.ScrollTo(target, animate: true);
+            carousel.ScrollTo(target, true);
         };
         prevButton.OnClicked += onPrev;
 
@@ -417,7 +417,7 @@ public sealed partial class PostCardView(
         {
             if (currentIndex >= images.Count - 1) return;
             var target = carousel.GetNthPage((uint)(currentIndex + 1));
-            carousel.ScrollTo(target, animate: true);
+            carousel.ScrollTo(target, true);
         };
         nextButton.OnClicked += onNext;
 
@@ -471,7 +471,7 @@ public sealed partial class PostCardView(
         stack.AddNamed(fallbackIcon, MediaStackState.Fallback);
 
         stack.VisibleChildName = MediaStackState.Loading;
-        LoadAttachmentImageAsync(image.Url, stack, picture, InlineDecodeWidth, InlineDecodeHeight, allowAnimation: true, ct)
+        LoadAttachmentImageAsync(image.Url, stack, picture, InlineDecodeWidth, InlineDecodeHeight, true, ct)
             .FireAndForget(Logger);
 
         return stack;
@@ -489,16 +489,16 @@ public sealed partial class PostCardView(
         {
             var choice = poll.Choices[i];
             choices[i] = new ChoiceRowDescriptor(
-                Text: choice.Text,
-                ImageUrl: poll.IsImagePoll ? choice.ImageUrl : null,
-                Sensitive: !isMutating,
-                ButtonCssClass: choice.IsSelected ? "post-poll-selected" : null,
-                FillKind: choice.IsSelected ? PollFillKind.Selected : PollFillKind.Neutral,
-                FillFraction: showResults && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
-                IconName: choice.IsSelected ? "object-select-symbolic" : null,
-                IconCssClass: choice.IsSelected ? "post-poll-selected-icon" : null,
-                PercentageText: showResults ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
-                OnClick: () =>
+                choice.Text,
+                poll.IsImagePoll ? choice.ImageUrl : null,
+                !isMutating,
+                choice.IsSelected ? "post-poll-selected" : null,
+                choice.IsSelected ? PollFillKind.Selected : PollFillKind.Neutral,
+                showResults && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
+                choice.IsSelected ? "object-select-symbolic" : null,
+                choice.IsSelected ? "post-poll-selected-icon" : null,
+                showResults ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
+                () =>
                 {
                     if (choice.IsSelected)
                         interactions.UnvotePollAsync(postId).FireAndForget(Logger);
@@ -523,20 +523,20 @@ public sealed partial class PostCardView(
                     : choice.IsSelected && choice.IsCorrect == false
                         ? ("post-quiz-wrong", PollFillKind.Wrong, "window-close-symbolic", "post-quiz-wrong-icon")
                         : choice.IsSelected
-                            ? ("post-poll-selected", PollFillKind.Selected, (string?)null, (string?)null)
-                            : ((string?)null, PollFillKind.Neutral, (string?)null, (string?)null);
+                            ? ("post-poll-selected", PollFillKind.Selected, null, null)
+                            : (null, PollFillKind.Neutral, null, null);
 
             choices[i] = new ChoiceRowDescriptor(
-                Text: choice.Text,
-                ImageUrl: null,
-                Sensitive: !isMutating && (!isAnswered || choice.CanSelect),
-                ButtonCssClass: buttonCss,
-                FillKind: fillKind,
-                FillFraction: isAnswered && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
-                IconName: iconName,
-                IconCssClass: iconCss,
-                PercentageText: isAnswered ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
-                OnClick: () => interactions.AnswerQuizAsync(postId, choice.Index).FireAndForget(Logger));
+                choice.Text,
+                null,
+                !isMutating && (!isAnswered || choice.CanSelect),
+                buttonCss,
+                fillKind,
+                isAnswered && choice.VoteRatio is { } ratio ? Math.Clamp(ratio, 0.0, 1.0) : 0.0,
+                iconName,
+                iconCss,
+                isAnswered ? PostFormatting.FormatPercentage(choice.VoteRatio, choice.VotePercentage) : null,
+                () => interactions.AnswerQuizAsync(postId, choice.Index).FireAndForget(Logger));
         }
 
         return BuildChoicePollWidget(choices, quiz.TotalVotes, quiz.TotalVotesText,
@@ -663,26 +663,6 @@ public sealed partial class PostCardView(
         return container;
     }
 
-    private readonly record struct ChoiceRowDescriptor(
-        string Text,
-        string? ImageUrl,
-        bool Sensitive,
-        string? ButtonCssClass,
-        PollFillKind FillKind,
-        double FillFraction,
-        string? IconName,
-        string? IconCssClass,
-        string? PercentageText,
-        Action OnClick);
-
-    private enum PollFillKind
-    {
-        Neutral,
-        Selected,
-        Correct,
-        Wrong
-    }
-
     private static DrawingArea CreatePollFillArea(double fraction, PollFillKind kind)
     {
         var area = DrawingArea.New();
@@ -701,7 +681,7 @@ public sealed partial class PostCardView(
 
     private static void DrawPollFill(
         DrawingArea area,
-        Cairo.Context cr,
+        Context cr,
         int width,
         int height,
         double fraction,
@@ -753,7 +733,7 @@ public sealed partial class PostCardView(
         thumbOverlay.Overflow = Overflow.Hidden;
         thumbOverlay.AddCssClass("post-embedded-thumb");
         thumbOverlay.SetChild(CreateSmallImageStack(
-            thumbnailUrl, EmbeddedThumbWidth, EmbeddedThumbHeight, null, ct, ContentFit.Cover));
+            thumbnailUrl, EmbeddedThumbWidth, EmbeddedThumbHeight, null, ct));
 
         if (badgeOverlay is not null)
         {
@@ -1027,7 +1007,7 @@ public sealed partial class PostCardView(
         else
         {
             stack.VisibleChildName = MediaStackState.Loading;
-            LoadAttachmentImageAsync(imageUrl, stack, picture, width * 2, height * 2, allowAnimation: false, ct)
+            LoadAttachmentImageAsync(imageUrl, stack, picture, width * 2, height * 2, false, ct)
                 .FireAndForget(Logger);
         }
 
@@ -1041,10 +1021,12 @@ public sealed partial class PostCardView(
         int decodeWidth,
         int decodeHeight,
         bool allowAnimation,
-        CancellationToken ct) =>
-        PostMediaLoader.LoadIntoStackAsync(
+        CancellationToken ct)
+    {
+        return PostMediaLoader.LoadIntoStackAsync(
             thumbnails, url, null, stack, picture, decodeWidth, decodeHeight, allowAnimation,
             () => !IsRetired, ViewAsync.Post, _attachmentTextures.Add, _attachmentAnimations.Add, ct);
+    }
 
     private void AttachClickGesture(Widget widget, Action onClick)
     {
@@ -1162,11 +1144,15 @@ public sealed partial class PostCardView(
         switch (parsed)
         {
             case YouTubeUrlParseResult.Video(var videoId):
-                playback.PlayAsync(new PlaybackRequest([VideoSummary.CreatePlaceholder(videoId, false, parsed.CanonicalWatchUrl)]))
+                playback.PlayAsync(new PlaybackRequest([
+                        VideoSummary.CreatePlaceholder(videoId, false, parsed.CanonicalWatchUrl)
+                    ]))
                     .FireAndForget(Logger);
                 return true;
             case YouTubeUrlParseResult.Shorts(var videoId):
-                playback.PlayAsync(new PlaybackRequest([VideoSummary.CreatePlaceholder(videoId, true, parsed.CanonicalWatchUrl)]))
+                playback.PlayAsync(new PlaybackRequest([
+                        VideoSummary.CreatePlaceholder(videoId, true, parsed.CanonicalWatchUrl)
+                    ]))
                     .FireAndForget(Logger);
                 return true;
             case YouTubeUrlParseResult.Channel(var channelPath):
@@ -1181,8 +1167,10 @@ public sealed partial class PostCardView(
         }
     }
 
-    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default) =>
-        UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
+    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default)
+    {
+        return UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
+    }
 
     private void CancelAndReleaseAvatar()
     {
@@ -1217,5 +1205,25 @@ public sealed partial class PostCardView(
         foreach (var texture in _attachmentTextures)
             texture.Dispose();
         _attachmentTextures.Clear();
+    }
+
+    private readonly record struct ChoiceRowDescriptor(
+        string Text,
+        string? ImageUrl,
+        bool Sensitive,
+        string? ButtonCssClass,
+        PollFillKind FillKind,
+        double FillFraction,
+        string? IconName,
+        string? IconCssClass,
+        string? PercentageText,
+        Action OnClick);
+
+    private enum PollFillKind
+    {
+        Neutral,
+        Selected,
+        Correct,
+        Wrong
     }
 }

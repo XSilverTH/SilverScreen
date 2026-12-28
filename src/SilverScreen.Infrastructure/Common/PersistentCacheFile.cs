@@ -15,14 +15,18 @@ internal static class PersistentCacheFile
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(PersistentCacheFile));
 
-    public static string? TryGetActiveSessionHash(ISessionService sessionService) =>
-        SessionGate.TryGetActiveManualCookies(sessionService, out var cookies) &&
-        cookies is { Format: SessionCookieFormat.NetscapeCookiesText }
+    public static string? TryGetActiveSessionHash(ISessionService sessionService)
+    {
+        return SessionGate.TryGetActiveManualCookies(sessionService, out var cookies) &&
+               cookies is { Format: SessionCookieFormat.NetscapeCookiesText }
             ? HashSessionCookies(cookies.Content)
             : null;
+    }
 
-    public static string HashSessionCookies(string cookieContent) =>
-        ComputeSha256Hex(cookieContent, zeroBuffer: true);
+    public static string HashSessionCookies(string cookieContent)
+    {
+        return ComputeSha256Hex(cookieContent, true);
+    }
 
     public static string ComputeSha256Hex(string input, bool zeroBuffer = false, bool lowerCase = false)
     {
@@ -84,5 +88,8 @@ internal static class PersistentCacheFile
         }
     }
 
-    public static void Delete(string filePath) => AtomicJsonFile.TryDelete(filePath);
+    public static void Delete(string filePath)
+    {
+        AtomicJsonFile.TryDelete(filePath);
+    }
 }

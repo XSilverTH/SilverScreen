@@ -109,7 +109,10 @@ public sealed class HistoryViewModel : IVideoListSource
         }
     }
 
-    private bool IsSessionActive() => SessionGate.RequireSignedIn(_sessionService);
+    private bool IsSessionActive()
+    {
+        return SessionGate.RequireSignedIn(_sessionService);
+    }
 
     private VideoListStatus MapStatus(FeedEngineState state)
     {

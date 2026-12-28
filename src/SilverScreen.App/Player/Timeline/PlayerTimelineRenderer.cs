@@ -194,7 +194,8 @@ internal static class PlayerTimelineRenderer
             : null;
 
         var activeFraction = drag > 0.01 ? progressFraction : model.HoverFraction;
-        var layout = ComputeTrackLayout(model.Chapters, model.IsLive, trackWidth, hover, drag, interaction, activeFraction);
+        var layout = ComputeTrackLayout(model.Chapters, model.IsLive, trackWidth, hover, drag, interaction,
+            activeFraction);
         var troughAlpha = model.CanSeek || model.IsLive
             ? Lerp(0.22, Lerp(0.28, 0.32, drag), interaction)
             : 0.16;
@@ -448,7 +449,10 @@ internal static class PlayerTimelineRenderer
         }
     }
 
-    private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+    private static double Lerp(double a, double b, double t)
+    {
+        return a + (b - a) * t;
+    }
 
     private static TrackLayout ComputeTrackLayout(
         IReadOnlyList<TimelineChapterSegment> chapters,

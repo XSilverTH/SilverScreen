@@ -5,14 +5,11 @@ using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Core.Common;
-using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Comments;
 using SilverScreen.Infrastructure.Account.Session;
 using SilverScreen.Infrastructure.Browsing.Posts;
 using SilverScreen.Player.RichText;
-using SilverScreen.Shell.Navigation;
-using SilverScreen.Shell.Notifications;
 using YoutubeAPI.Models.Channels;
 using YoutubeAPI.Models.Common;
 using YoutubeAPI.Models.Playlists;
@@ -29,6 +26,14 @@ using ApiUnknownAttachment = YoutubeAPI.Models.Posts.UnknownPostAttachment;
 using ApiVideoAttachment = YoutubeAPI.Models.Posts.VideoPostAttachment;
 using ApiVideoStats = YoutubeAPI.Models.Common.VideoStatistics;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
+using ImagePostAttachment = SilverScreen.Core.Browsing.Posts.ImagePostAttachment;
+using MultiImagePostAttachment = SilverScreen.Core.Browsing.Posts.MultiImagePostAttachment;
+using PlaylistPostAttachment = SilverScreen.Core.Browsing.Posts.PlaylistPostAttachment;
+using PollPostAttachment = SilverScreen.Core.Browsing.Posts.PollPostAttachment;
+using QuizPostAttachment = SilverScreen.Core.Browsing.Posts.QuizPostAttachment;
+using SharedPostAttachment = SilverScreen.Core.Browsing.Posts.SharedPostAttachment;
+using UnknownPostAttachment = SilverScreen.Core.Browsing.Posts.UnknownPostAttachment;
+using VideoPostAttachment = SilverScreen.Core.Browsing.Posts.VideoPostAttachment;
 
 namespace SilverScreen.Tests.Browsing.Posts;
 
@@ -45,8 +50,8 @@ public sealed class PostsViewModelsAndFormattingTests
         var service = new FakePostService
         {
             OnGetChannelPosts = (_, token) => token is null
-                ? Task.FromResult(new YouTubePostsPage([post1], "tok-2", true))
-                : Task.FromResult(new YouTubePostsPage([post1, post2], null, true))
+                ? Task.FromResult(new YouTubePostsPage([post1], "tok-2"))
+                : Task.FromResult(new YouTubePostsPage([post1, post2]))
         };
         var nav = new ShellNavigator();
         using var vm = new ChannelPostsViewModel(service, nav);
@@ -69,16 +74,17 @@ public sealed class PostsViewModelsAndFormattingTests
     [Fact]
     public async Task ChannelPostsViewModel_LikeToggleUpdatesOptimisticallyAndRollsBackOnError()
     {
-        var post = CreatePost(SamplePostId, "Hello", likeCount: 10, isLiked: false);
+        var post = CreatePost(SamplePostId, "Hello", 10);
         var session = CreateSignedInSession();
         var notifications = new CapturingNotificationService();
         var fail = false;
         var service = new FakePostService
         {
-            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post], null, true)),
+            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post])),
             OnSetLike = (_, like) => fail
                 ? Task.FromResult(new YouTubePostActionResult(false, ErrorMessage: "Network failed"))
-                : Task.FromResult(new YouTubePostActionResult(true, post with { IsLiked = like, LikeCount = like ? 11 : 10 }))
+                : Task.FromResult(new YouTubePostActionResult(true,
+                    post with { IsLiked = like, LikeCount = like ? 11 : 10 }))
         };
         using var vm = new ChannelPostsViewModel(service, new ShellNavigator(), session, notifications);
         await vm.EnsureLoadedAsync("https://www.youtube.com/@creator");
@@ -97,28 +103,28 @@ public sealed class PostsViewModelsAndFormattingTests
     [Fact]
     public async Task ChannelPostsViewModel_PollVoteAndUnvoteUpdateState()
     {
-        var poll = new Core.Browsing.Posts.PollPostAttachment(
+        var poll = new PollPostAttachment(
             false,
             100,
             "100 votes",
             [
-                new YouTubePollChoice(0, "Option A", null, false, null, null, CanSelect: true),
-                new YouTubePollChoice(1, "Option B", null, false, null, null, CanSelect: true)
+                new YouTubePollChoice(0, "Option A", null, false, null, null, true),
+                new YouTubePollChoice(1, "Option B", null, false, null, null, true)
             ]);
         var post = CreatePost(SamplePostId, "Vote!", attachment: poll);
-        var votedPoll = new Core.Browsing.Posts.PollPostAttachment(
+        var votedPoll = new PollPostAttachment(
             false,
             101,
             "101 votes",
             [
                 new YouTubePollChoice(0, "Option A", null, true, 0.72, "72%", CanDeselect: true),
-                new YouTubePollChoice(1, "Option B", null, false, 0.28, "28%", CanSelect: true)
+                new YouTubePollChoice(1, "Option B", null, false, 0.28, "28%", true)
             ]);
         var votedPost = post with { Attachment = votedPoll };
 
         var service = new FakePostService
         {
-            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post], null, true)),
+            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post])),
             OnVotePoll = (_, _) => Task.FromResult(new YouTubePostActionResult(true, votedPost)),
             OnUnvotePoll = _ => Task.FromResult(new YouTubePostActionResult(true, post))
         };
@@ -126,12 +132,12 @@ public sealed class PostsViewModelsAndFormattingTests
         await vm.EnsureLoadedAsync("https://www.youtube.com/@creator");
 
         await vm.VotePollAsync(SamplePostId, 0);
-        var afterVote = Assert.IsType<Core.Browsing.Posts.PollPostAttachment>(vm.State.Posts[0].Post.Attachment);
+        var afterVote = Assert.IsType<PollPostAttachment>(vm.State.Posts[0].Post.Attachment);
         Assert.Equal(0, afterVote.SelectedChoice?.Index);
         Assert.Equal("72%", afterVote.Choices[0].VotePercentage);
 
         await vm.UnvotePollAsync(SamplePostId);
-        var afterUnvote = Assert.IsType<Core.Browsing.Posts.PollPostAttachment>(vm.State.Posts[0].Post.Attachment);
+        var afterUnvote = Assert.IsType<PollPostAttachment>(vm.State.Posts[0].Post.Attachment);
         Assert.Null(afterUnvote.SelectedChoice);
     }
 
@@ -144,7 +150,7 @@ public sealed class PostsViewModelsAndFormattingTests
         var likeCalled = false;
         var service = new FakePostService
         {
-            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post], null, true)),
+            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post])),
             OnSetLike = (_, _) =>
             {
                 likeCalled = true;
@@ -162,10 +168,10 @@ public sealed class PostsViewModelsAndFormattingTests
     [Fact]
     public async Task ChannelPostsViewModel_SyncsExternalPostUpdates()
     {
-        var post = CreatePost(SamplePostId, "Hello", likeCount: 5, isLiked: false);
+        var post = CreatePost(SamplePostId, "Hello", 5);
         var service = new FakePostService
         {
-            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post], null, true))
+            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post]))
         };
         using var vm = new ChannelPostsViewModel(service, new ShellNavigator());
         await vm.EnsureLoadedAsync("https://www.youtube.com/@creator");
@@ -183,7 +189,7 @@ public sealed class PostsViewModelsAndFormattingTests
         var post2 = CreatePost(SamplePostId2, "Second");
         var service = new FakePostService
         {
-            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post1, post2], null, true))
+            OnGetChannelPosts = (_, _) => Task.FromResult(new YouTubePostsPage([post1, post2]))
         };
         using var nav = new ShellNavigator();
         using var vm = new ChannelPostsViewModel(service, nav);
@@ -241,13 +247,13 @@ public sealed class PostsViewModelsAndFormattingTests
         var imgPost = new ApiPost(postId, author, postId.ToUri(), "Img", "1d ago", null, 12, 3, false, false,
             new ApiImageAttachment([thumb]));
         var mappedImg = YoutubeApiPostMapper.Map(imgPost);
-        var imgAtt = Assert.IsType<Core.Browsing.Posts.ImagePostAttachment>(mappedImg.Attachment);
+        var imgAtt = Assert.IsType<ImagePostAttachment>(mappedImg.Attachment);
         Assert.Equal("https://example.com/img.jpg", imgAtt.Image.Url);
 
         // Multi-image gallery
         var multiPost = imgPost with { Attachment = new ApiMultiImageAttachment([[thumb], [thumb]]) };
         var mappedMulti = YoutubeApiPostMapper.Map(multiPost);
-        var multiAtt = Assert.IsType<Core.Browsing.Posts.MultiImagePostAttachment>(mappedMulti.Attachment);
+        var multiAtt = Assert.IsType<MultiImagePostAttachment>(mappedMulti.Attachment);
         Assert.Equal(2, multiAtt.Images.Count);
 
         // Poll
@@ -257,7 +263,7 @@ public sealed class PostsViewModelsAndFormattingTests
                 [new PollChoice(0, "Yes", [], true, 0.8, "80%", true, true)])
         };
         var mappedPoll = YoutubeApiPostMapper.Map(pollPost);
-        var pollAtt = Assert.IsType<Core.Browsing.Posts.PollPostAttachment>(mappedPoll.Attachment);
+        var pollAtt = Assert.IsType<PollPostAttachment>(mappedPoll.Attachment);
         Assert.Single(pollAtt.Choices);
         Assert.Equal("80%", pollAtt.Choices[0].VotePercentage);
 
@@ -265,10 +271,10 @@ public sealed class PostsViewModelsAndFormattingTests
         var quizPost = imgPost with
         {
             Attachment = new ApiQuizAttachment(10, "10 votes",
-                [new QuizChoice(0, "42", true, "Life, the universe, and everything.", true, 0.9, "90%", false)])
+                [new QuizChoice(0, "42", true, "Life, the universe, and everything.", true, 0.9, "90%")])
         };
         var mappedQuiz = YoutubeApiPostMapper.Map(quizPost);
-        var quizAtt = Assert.IsType<Core.Browsing.Posts.QuizPostAttachment>(mappedQuiz.Attachment);
+        var quizAtt = Assert.IsType<QuizPostAttachment>(mappedQuiz.Attachment);
         Assert.Equal("Life, the universe, and everything.", quizAtt.Explanation);
 
         // Embedded video
@@ -281,7 +287,7 @@ public sealed class PostsViewModelsAndFormattingTests
                 "1d ago", null, false, new ApiVideoStats(1000, null, null)))
         };
         var mappedVideo = YoutubeApiPostMapper.Map(videoPost);
-        var videoAtt = Assert.IsType<Core.Browsing.Posts.VideoPostAttachment>(mappedVideo.Attachment);
+        var videoAtt = Assert.IsType<VideoPostAttachment>(mappedVideo.Attachment);
         Assert.Equal("dQw4w9WgXcQ", videoAtt.Video.Id);
 
         // Embedded playlist
@@ -294,19 +300,19 @@ public sealed class PostsViewModelsAndFormattingTests
                 author, 12, [thumb]))
         };
         var mappedPl = YoutubeApiPostMapper.Map(plPost);
-        var plAtt = Assert.IsType<Core.Browsing.Posts.PlaylistPostAttachment>(mappedPl.Attachment);
+        var plAtt = Assert.IsType<PlaylistPostAttachment>(mappedPl.Attachment);
         Assert.Equal(12, plAtt.VideoCount);
 
         // Shared post
         var sharedPost = imgPost with { Attachment = new ApiSharedPostAttachment(imgPost) };
         var mappedShared = YoutubeApiPostMapper.Map(sharedPost);
-        var sharedAtt = Assert.IsType<Core.Browsing.Posts.SharedPostAttachment>(mappedShared.Attachment);
+        var sharedAtt = Assert.IsType<SharedPostAttachment>(mappedShared.Attachment);
         Assert.Equal(SamplePostId, sharedAtt.OriginalPost.Id);
 
         // Unknown attachment
         var unkPost = imgPost with { Attachment = new ApiUnknownAttachment("futureRenderer") };
         var mappedUnk = YoutubeApiPostMapper.Map(unkPost);
-        var unkAtt = Assert.IsType<Core.Browsing.Posts.UnknownPostAttachment>(mappedUnk.Attachment);
+        var unkAtt = Assert.IsType<UnknownPostAttachment>(mappedUnk.Attachment);
         Assert.Equal("futureRenderer", unkAtt.RendererName);
     }
 
@@ -327,10 +333,10 @@ public sealed class PostsViewModelsAndFormattingTests
                 new YouTubePostTextRun("Check out "),
                 new YouTubePostTextRun("#SilverScreen", IsHashtag: true),
                 new YouTubePostTextRun(" and "),
-                new YouTubePostTextRun("example.com", Url: "https://example.com")
+                new YouTubePostTextRun("example.com", "https://example.com")
             ]);
 
-        var markup = PostFormatting.BuildBodyMarkup(post, collapsed: false);
+        var markup = PostFormatting.BuildBodyMarkup(post, false);
         Assert.Contains("href=\"hashtag:SilverScreen\"", markup);
         Assert.Contains("href=\"https://example.com\"", markup);
     }
@@ -437,8 +443,6 @@ public sealed class PostsViewModelsAndFormattingTests
 
         public event EventHandler<YouTubePost>? PostUpdated;
 
-        public void EmitPostUpdated(YouTubePost post) => PostUpdated?.Invoke(this, post);
-
         public Task<YouTubePostsPage> GetChannelPostsAsync(string channelUrl, string? continuationToken = null,
             CancellationToken cancellationToken = default)
         {
@@ -488,35 +492,60 @@ public sealed class PostsViewModelsAndFormattingTests
                    ?? Task.FromResult(new YouTubePostActionResult(true));
         }
 
-        public IYouTubeCommentService CreatePostCommentService() => new NoOpCommentService();
+        public IYouTubeCommentService CreatePostCommentService()
+        {
+            return new NoOpCommentService();
+        }
+
+        public void EmitPostUpdated(YouTubePost post)
+        {
+            PostUpdated?.Invoke(this, post);
+        }
     }
 
     private sealed class NoOpCommentService : IYouTubeCommentService
     {
         public Task<YouTubeCommentsResult> LoadFirstPageAsync(string videoId, YouTubeCommentSort sort, int count = 20,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new YouTubeCommentsResult([], true, "No comments."));
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new YouTubeCommentsResult([], true, "No comments."));
+        }
 
         public Task<YouTubeCommentsResult> LoadNextPageAsync(int count = 20,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new YouTubeCommentsResult([], true, "No more comments."));
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new YouTubeCommentsResult([], true, "No more comments."));
+        }
     }
 
     private sealed class CapturingNotificationService : INotificationService
     {
         public List<string> Messages { get; } = [];
-        public void ShowToast(string message) => Messages.Add(message);
+
+        public void ShowToast(string message)
+        {
+            Messages.Add(message);
+        }
     }
 
     private sealed class NoOpSearchService : ISearchService
     {
-        public Task<SearchResultPage> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult(new SearchResultPage([], null, true));
+        public Task<SearchResultPage> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new SearchResultPage([]));
+        }
     }
 
     private sealed class NoOpPlaybackService : IPlaybackService
     {
-        public Task<string> PlayAsync(PlaybackRequest request) => Task.FromResult("Playing");
-        public Task<string> PlayAlternateAsync(PlaybackRequest request) => Task.FromResult("Playing");
+        public Task<string> PlayAsync(PlaybackRequest request)
+        {
+            return Task.FromResult("Playing");
+        }
+
+        public Task<string> PlayAlternateAsync(PlaybackRequest request)
+        {
+            return Task.FromResult("Playing");
+        }
     }
 }

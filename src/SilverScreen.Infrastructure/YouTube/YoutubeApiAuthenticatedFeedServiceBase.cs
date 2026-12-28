@@ -1,8 +1,8 @@
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
-using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 using YoutubeAPI.Exceptions;
+using VideoSummary = SilverScreen.Core.Domain.VideoSummary;
 
 namespace SilverScreen.Infrastructure.YouTube;
 
@@ -39,6 +39,11 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation> : ID
     protected abstract string SuccessMessage { get; }
     protected abstract string LoadErrorMessage { get; }
 
+    public void Dispose()
+    {
+        SessionService.SessionChanged -= OnSessionChanged;
+    }
+
     protected abstract TContinuation ImportContinuation(string token);
 
     protected abstract Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
@@ -47,11 +52,6 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation> : ID
         bool isFirstPage,
         HashSet<string> knownVideoIds,
         CancellationToken cancellationToken);
-
-    public void Dispose()
-    {
-        SessionService.SessionChanged -= OnSessionChanged;
-    }
 
     protected async Task<AuthenticatedFeedResult> LoadFirstPageCoreAsync(
         int count,
@@ -207,7 +207,10 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation> : ID
         }
     }
 
-    protected bool IsSessionActive() => SessionGate.RequireSignedIn(SessionService);
+    protected bool IsSessionActive()
+    {
+        return SessionGate.RequireSignedIn(SessionService);
+    }
 
     protected void InvalidateAndClearCachedResults()
     {
@@ -247,5 +250,8 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation> : ID
         }
     }
 
-    private void OnSessionChanged(object? sender, EventArgs e) => InvalidateAndClearCachedResults();
+    private void OnSessionChanged(object? sender, EventArgs e)
+    {
+        InvalidateAndClearCachedResults();
+    }
 }

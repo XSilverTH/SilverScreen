@@ -110,9 +110,6 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         && IsWatchHistoryTrackingEnabled
         && IsWatchHistoryPaused;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public event EventHandler? StateChanged;
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -125,6 +122,9 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         if (_watchHistoryPause is not null)
             _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
     }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public event EventHandler? StateChanged;
 
     public async Task<bool> SaveManualSessionAsync(string cookieContent)
     {
@@ -331,6 +331,8 @@ public sealed class AccountViewModel : INotifyPropertyChanged, IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
 }

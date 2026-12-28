@@ -41,27 +41,6 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
     protected abstract string UnavailableMessage { get; }
     protected abstract string DisabledMessage { get; }
 
-    protected abstract bool TryParseTargetId(string value, out TTargetId targetId, out string canonicalId);
-    protected abstract TTargetId ParseTargetId(string canonicalId);
-
-    protected abstract Task<Page<CommentThread, TThreadContinuation>> GetThreadsPageAsync(
-        YouTubeClient client,
-        TTargetId targetId,
-        CommentSort sort,
-        TThreadContinuation? continuation,
-        CancellationToken cancellationToken);
-
-    protected abstract Task<Page<Comment, CommentRepliesContinuation>> GetRepliesPageAsync(
-        YouTubeClient client,
-        CommentRepliesContinuation continuation,
-        CancellationToken cancellationToken);
-
-    protected abstract Task<Comment> CreateTopLevelCommentAsync(
-        YouTubeClient client,
-        TTargetId targetId,
-        string text,
-        CancellationToken cancellationToken);
-
     public void Dispose()
     {
         if (_disposed)
@@ -488,6 +467,27 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
         }
     }
 
+    protected abstract bool TryParseTargetId(string value, out TTargetId targetId, out string canonicalId);
+    protected abstract TTargetId ParseTargetId(string canonicalId);
+
+    protected abstract Task<Page<CommentThread, TThreadContinuation>> GetThreadsPageAsync(
+        YouTubeClient client,
+        TTargetId targetId,
+        CommentSort sort,
+        TThreadContinuation? continuation,
+        CancellationToken cancellationToken);
+
+    protected abstract Task<Page<Comment, CommentRepliesContinuation>> GetRepliesPageAsync(
+        YouTubeClient client,
+        CommentRepliesContinuation continuation,
+        CancellationToken cancellationToken);
+
+    protected abstract Task<Comment> CreateTopLevelCommentAsync(
+        YouTubeClient client,
+        TTargetId targetId,
+        string text,
+        CancellationToken cancellationToken);
+
     private async Task<YouTubeCommentsResult> FetchThreadPageAsync(
         TTargetId targetId,
         YouTubeCommentSort sort,
@@ -572,14 +572,17 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
         }
     }
 
-    private string MapMutationError(Exception exception, string verb, string targetId) => exception switch
+    private string MapMutationError(Exception exception, string verb, string targetId)
     {
-        AuthenticationRequiredException => $"Sign in to YouTube to {verb} a comment.",
-        AuthenticationExpiredException => $"Your YouTube session expired. Sign in again to {verb} comments.",
-        CommentsUnavailableException => DisabledMessage,
-        RateLimitedException => "You are making requests too quickly. Try again shortly.",
-        _ => LogAndFallback(exception, verb, targetId)
-    };
+        return exception switch
+        {
+            AuthenticationRequiredException => $"Sign in to YouTube to {verb} a comment.",
+            AuthenticationExpiredException => $"Your YouTube session expired. Sign in again to {verb} comments.",
+            CommentsUnavailableException => DisabledMessage,
+            RateLimitedException => "You are making requests too quickly. Try again shortly.",
+            _ => LogAndFallback(exception, verb, targetId)
+        };
+    }
 
     private string LogAndFallback(Exception exception, string verb, string targetId)
     {
@@ -727,7 +730,10 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
         }
     }
 
-    private static YouTubeCommentsResult Failure(string statusMessage) => new([], false, statusMessage);
+    private static YouTubeCommentsResult Failure(string statusMessage)
+    {
+        return new YouTubeCommentsResult([], false, statusMessage);
+    }
 }
 
 /// <summary>Loads video comment-thread pages and retains YoutubeAPI continuation state between requests.</summary>
@@ -754,20 +760,29 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
         return false;
     }
 
-    protected override VideoId ParseTargetId(string canonicalId) => VideoId.Parse(canonicalId);
+    protected override VideoId ParseTargetId(string canonicalId)
+    {
+        return VideoId.Parse(canonicalId);
+    }
 
     protected override Task<Page<CommentThread, CommentThreadsContinuation>> GetThreadsPageAsync(
         YouTubeClient client, VideoId targetId, CommentSort sort, CommentThreadsContinuation? continuation,
-        CancellationToken cancellationToken) =>
-        continuation is null
+        CancellationToken cancellationToken)
+    {
+        return continuation is null
             ? client.Videos.Comments.GetThreadsPageAsync(targetId, sort, cancellationToken)
             : client.Videos.Comments.GetThreadsPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Page<Comment, CommentRepliesContinuation>> GetRepliesPageAsync(
-        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken) =>
-        client.Videos.Comments.GetRepliesPageAsync(continuation, cancellationToken);
+        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken)
+    {
+        return client.Videos.Comments.GetRepliesPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Comment> CreateTopLevelCommentAsync(
-        YouTubeClient client, VideoId targetId, string text, CancellationToken cancellationToken) =>
-        client.Videos.Comments.CreateAsync(targetId, text, cancellationToken);
+        YouTubeClient client, VideoId targetId, string text, CancellationToken cancellationToken)
+    {
+        return client.Videos.Comments.CreateAsync(targetId, text, cancellationToken);
+    }
 }

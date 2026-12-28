@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
-using SilverScreen.Shell.Navigation;
 
 namespace SilverScreen.Browsing.Posts;
 
@@ -54,16 +53,7 @@ public sealed class PostDetailViewModel(
     } = PostDetailViewState.Empty;
 
     public PostCardState? PostCard => State.PostCard;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public event EventHandler<PostDetailViewState>? StateChanged;
     public Action<string>? OpenExternalLinkRequested { get; set; }
-
-    public void OpenExternalLink(string url)
-    {
-        if (!string.IsNullOrWhiteSpace(url))
-            OpenExternalLinkRequested?.Invoke(url);
-    }
 
     public void Dispose()
     {
@@ -76,6 +66,73 @@ public sealed class PostDetailViewModel(
 
         PropertyChanged = null;
         StateChanged = null;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public Task ToggleLikeAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, false, "Sign in to like posts.",
+            static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
+            (id, original) => postService.SetLikeAsync(id, !original.IsLiked));
+    }
+
+    public Task ToggleDislikeAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, false, "Sign in to dislike posts.",
+            static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
+            (id, original) => postService.SetDislikeAsync(id, !original.IsDisliked));
+    }
+
+    public Task VotePollAsync(string postId, int choiceIndex)
+    {
+        return ExecuteMutationAsync(
+            postId, true, "Sign in to vote in polls.",
+            p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
+            (id, _) => postService.VotePollAsync(id, choiceIndex));
+    }
+
+    public Task UnvotePollAsync(string postId)
+    {
+        return ExecuteMutationAsync(
+            postId, true, "Sign in to vote in polls.",
+            static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
+            (id, _) => postService.UnvotePollAsync(id));
+    }
+
+    public Task AnswerQuizAsync(string postId, int choiceIndex)
+    {
+        return ExecuteMutationAsync(
+            postId, true, "Sign in to answer quizzes.",
+            p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
+            (id, _) => postService.AnswerQuizAsync(id, choiceIndex));
+    }
+
+    public void OpenComments(YouTubePost post)
+    {
+        if (_disposed) return;
+        lock (_lock)
+        {
+            _isCommentsOpen = !_isCommentsOpen;
+        }
+
+        PublishState();
+    }
+
+    public void OpenPost(YouTubePost post)
+    {
+        if (!_disposed && !string.Equals(post.Id, _postId, StringComparison.Ordinal))
+            navigation.NavigateToPost(post.Id, post);
+    }
+
+    public event EventHandler<PostDetailViewState>? StateChanged;
+
+    public void OpenExternalLink(string url)
+    {
+        if (!string.IsNullOrWhiteSpace(url))
+            OpenExternalLinkRequested?.Invoke(url);
     }
 
     public Task LoadAsync(string postId, YouTubePost? initialPost = null)
@@ -168,42 +225,6 @@ public sealed class PostDetailViewModel(
         PublishState();
     }
 
-    public Task ToggleLikeAsync(string postId) => ExecuteMutationAsync(
-        postId, isPoll: false, "Sign in to like posts.",
-        static p => PostMutationsHelper.ApplyOptimisticLike(p, !p.IsLiked),
-        (id, original) => postService.SetLikeAsync(id, !original.IsLiked));
-
-    public Task ToggleDislikeAsync(string postId) => ExecuteMutationAsync(
-        postId, isPoll: false, "Sign in to dislike posts.",
-        static p => PostMutationsHelper.ApplyOptimisticDislike(p, !p.IsDisliked),
-        (id, original) => postService.SetDislikeAsync(id, !original.IsDisliked));
-
-    public Task VotePollAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
-        postId, isPoll: true, "Sign in to vote in polls.",
-        p => PostMutationsHelper.ApplyOptimisticPollVote(p, choiceIndex),
-        (id, _) => postService.VotePollAsync(id, choiceIndex));
-
-    public Task UnvotePollAsync(string postId) => ExecuteMutationAsync(
-        postId, isPoll: true, "Sign in to vote in polls.",
-        static p => PostMutationsHelper.ApplyOptimisticPollVote(p, null),
-        (id, _) => postService.UnvotePollAsync(id));
-
-    public Task AnswerQuizAsync(string postId, int choiceIndex) => ExecuteMutationAsync(
-        postId, isPoll: true, "Sign in to answer quizzes.",
-        p => PostMutationsHelper.ApplyOptimisticQuizAnswer(p, choiceIndex),
-        (id, _) => postService.AnswerQuizAsync(id, choiceIndex));
-
-    public void OpenComments(YouTubePost post)
-    {
-        if (_disposed) return;
-        lock (_lock)
-        {
-            _isCommentsOpen = !_isCommentsOpen;
-        }
-
-        PublishState();
-    }
-
     public void SetCommentsOpen(bool open)
     {
         lock (_lock)
@@ -213,12 +234,6 @@ public sealed class PostDetailViewModel(
         }
 
         PublishState();
-    }
-
-    public void OpenPost(YouTubePost post)
-    {
-        if (!_disposed && !string.Equals(post.Id, _postId, StringComparison.Ordinal))
-            navigation.NavigateToPost(post.Id, post);
     }
 
     private async Task ExecuteMutationAsync(
@@ -281,7 +296,7 @@ public sealed class PostDetailViewModel(
             var card = _post is null
                 ? null
                 : new PostCardState(_post, _isMutatingVote, _isMutatingPoll,
-                    IsDetailView: true, IsOnAuthorChannel: false, IsCommentsOpen: _isCommentsOpen);
+                    true, false, _isCommentsOpen);
             next = new PostDetailViewState(_postId, card, _isLoading, _isSuccess, _errorMessage, _isCommentsOpen);
         }
 
@@ -295,6 +310,8 @@ public sealed class PostDetailViewModel(
         _loadCts = null;
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
 }

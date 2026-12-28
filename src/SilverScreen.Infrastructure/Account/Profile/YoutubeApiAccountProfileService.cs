@@ -149,21 +149,26 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
     {
         Logger.Warning(
             "YouTube account profile request failed ({FailureCategory}; {ExceptionClass}). Stored session locally present: {StoredSessionPresent}. Session is retained; no automatic logout was performed. Failure details: {FailureDetails}",
-            category, exception.GetType().Name, PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null,
+            category, exception.GetType().Name,
+            PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null,
             DiagnosticSanitizer.Sanitize(exception.ToString()));
     }
 
-    private static string ClassifyFailure(YouTubeException exception) => exception switch
+    private static string ClassifyFailure(YouTubeException exception)
     {
-        AuthenticationRequiredException or AuthenticationExpiredException => "authentication rejection",
-        YouTubeProtocolException => "protocol",
-        YouTubeRequestException => "request",
-        _ => "YouTube API"
-    };
+        return exception switch
+        {
+            AuthenticationRequiredException or AuthenticationExpiredException => "authentication rejection",
+            YouTubeProtocolException => "protocol",
+            YouTubeRequestException => "request",
+            _ => "YouTube API"
+        };
+    }
 
     private void SaveCachedProfile(string sessionHash, AccountProfile profile)
     {
-        var entry = new PersistedAccountProfile(sessionHash, profile.DisplayName, profile.AvatarUrl, DateTimeOffset.UtcNow);
+        var entry = new PersistedAccountProfile(sessionHash, profile.DisplayName, profile.AvatarUrl,
+            DateTimeOffset.UtcNow);
         lock (_cacheLock)
         {
             _cachedEntry = entry;

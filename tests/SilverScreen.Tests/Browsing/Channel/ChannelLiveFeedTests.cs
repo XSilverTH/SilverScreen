@@ -12,8 +12,8 @@ public sealed class ChannelLiveFeedTests
         var upcoming = Broadcast("upcoming", VideoBroadcastState.Upcoming);
         using var feed = new ChannelLiveFeed(new LiveService(token => token switch
         {
-            null => new([], "page-2"),
-            "page-2" => new([upcoming]),
+            null => new ChannelTabPage<VideoSummary>([], "page-2"),
+            "page-2" => new ChannelTabPage<VideoSummary>([upcoming]),
             _ => throw new InvalidOperationException()
         }));
         feed.SetChannel("@creator", "Creator");
@@ -32,9 +32,9 @@ public sealed class ChannelLiveFeedTests
         var failOnce = true;
         var service = new LiveService(token => token switch
         {
-            null => new([live], "next-page"),
+            null => new ChannelTabPage<VideoSummary>([live], "next-page"),
             "next-page" when failOnce => throw new IOException("Connection lost"),
-            "next-page" => new([live, replay]),
+            "next-page" => new ChannelTabPage<VideoSummary>([live, replay]),
             _ => throw new InvalidOperationException()
         });
         using var original = new ChannelLiveFeed(service);
@@ -58,13 +58,17 @@ public sealed class ChannelLiveFeedTests
         Assert.False(restored.HasMore);
     }
 
-    private static VideoSummary Broadcast(string id, VideoBroadcastState state) =>
-        new(id, id, "Creator", TimeSpan.Zero, string.Empty, false) { BroadcastState = state };
+    private static VideoSummary Broadcast(string id, VideoBroadcastState state)
+    {
+        return new VideoSummary(id, id, "Creator", TimeSpan.Zero, string.Empty, false) { BroadcastState = state };
+    }
 
     private sealed class LiveService(Func<string?, ChannelTabPage<VideoSummary>> getPage) : IChannelLiveService
     {
         public Task<ChannelTabPage<VideoSummary>> GetLivePageAsync(
-            string channel, string? continuationToken, CancellationToken cancellationToken) =>
-            Task.FromResult(getPage(continuationToken));
+            string channel, string? continuationToken, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(getPage(continuationToken));
+        }
     }
 }

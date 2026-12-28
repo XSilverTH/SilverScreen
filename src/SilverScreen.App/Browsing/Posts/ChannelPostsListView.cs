@@ -89,14 +89,16 @@ public sealed partial class ChannelPostsListView(ChannelPostsViewModel viewModel
             {
                 PostsStatusPage.IconName = "network-error-symbolic";
                 PostsStatusPage.Title = "Could not load posts";
-                PostsStatusPage.Description = state.StatusMessage ?? "YouTube couldn’t load channel posts. Try again in a moment.";
+                PostsStatusPage.Description =
+                    state.StatusMessage ?? "YouTube couldn’t load channel posts. Try again in a moment.";
                 PostsRetryButton.Visible = true;
             }
             else
             {
                 PostsStatusPage.IconName = "chat-message-new-symbolic";
                 PostsStatusPage.Title = "No posts yet";
-                PostsStatusPage.Description = state.StatusMessage ?? "This channel hasn’t published any community posts yet.";
+                PostsStatusPage.Description =
+                    state.StatusMessage ?? "This channel hasn’t published any community posts yet.";
                 PostsRetryButton.Visible = false;
             }
 

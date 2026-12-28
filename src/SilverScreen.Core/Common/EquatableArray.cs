@@ -196,7 +196,6 @@ public sealed class EquatableArrayStringJsonConverter : JsonConverter<EquatableA
 
         var list = new List<string>();
         while (reader.Read())
-        {
             switch (reader.TokenType)
             {
                 case JsonTokenType.EndArray:
@@ -211,7 +210,6 @@ public sealed class EquatableArrayStringJsonConverter : JsonConverter<EquatableA
                 default:
                     throw new JsonException($"Expected String token, got {reader.TokenType}");
             }
-        }
 
         throw new JsonException("Expected EndArray token, but reached end of input");
     }

@@ -153,8 +153,15 @@ public sealed partial class AccountPopoverView(
         AccountStack.VisibleChildName = "manual";
     }
 
-    private void OnRetryClicked() => ViewModel.RefreshProfile();
-    private void OnSignOutClicked() => ViewModel.ClearSessionAsync().FireAndForget(Logger);
+    private void OnRetryClicked()
+    {
+        ViewModel.RefreshProfile();
+    }
+
+    private void OnSignOutClicked()
+    {
+        ViewModel.ClearSessionAsync().FireAndForget(Logger);
+    }
 
     private void OnManualCancelClicked()
     {

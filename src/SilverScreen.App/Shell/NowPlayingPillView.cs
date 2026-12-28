@@ -7,7 +7,6 @@ using SilverScreen.Common;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
-using SilverScreen.Player.Timeline;
 using Object = GObject.Object;
 
 namespace SilverScreen.Shell;
@@ -27,10 +26,10 @@ public sealed partial class NowPlayingPillView(
     private const int ThumbnailDecodeWidth = 96;
     private const int ThumbnailDecodeHeight = 54;
     private static readonly ILogger Logger = Log.ForContext<NowPlayingPillView>();
-
-    private Texture? _thumbnailTexture;
     private string? _loadedThumbnailKey;
     private CancellationTokenSource? _thumbnailCts;
+
+    private Texture? _thumbnailTexture;
 
     protected override void OnInitialized()
     {
@@ -214,7 +213,7 @@ public sealed partial class NowPlayingPillView(
         try
         {
             var texture = await ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
-                thumbnails, video, ThumbnailDecodeWidth, ThumbnailDecodeHeight, cancellationToken: ct)
+                    thumbnails, video, ThumbnailDecodeWidth, ThumbnailDecodeHeight, cancellationToken: ct)
                 .ConfigureAwait(false);
             ViewAsync.Post(() =>
             {

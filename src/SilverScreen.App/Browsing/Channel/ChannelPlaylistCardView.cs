@@ -13,7 +13,6 @@ using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
-using SilverScreen.Player;
 using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Channel;

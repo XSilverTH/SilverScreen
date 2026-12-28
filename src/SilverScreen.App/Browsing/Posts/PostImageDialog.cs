@@ -31,8 +31,8 @@ public sealed partial class PostImageDialog(
     private IReadOnlyList<YouTubePostImage> _images = [];
     private bool _initialized;
     private CancellationTokenSource? _loadCts;
-    private int _pendingIndex;
     private IReadOnlyList<YouTubePostImage>? _pendingImages;
+    private int _pendingIndex;
 
     protected override void OnInitialized()
     {
@@ -102,7 +102,7 @@ public sealed partial class PostImageDialog(
         }
 
         if (initialPage is not null && _currentIndex > 0)
-            ImageCarousel.ScrollTo(initialPage, animate: false);
+            ImageCarousel.ScrollTo(initialPage, false);
 
         IndicatorDots.Visible = images.Count > 1;
         UpdateNavigationChrome();
@@ -150,7 +150,7 @@ public sealed partial class PostImageDialog(
 
         PostMediaLoader.LoadIntoStackAsync(
                 thumbnails, image.BestFullUrl, image.Url, stack, picture,
-                MaxDecodeWidth, MaxDecodeHeight, allowAnimation: true,
+                MaxDecodeWidth, MaxDecodeHeight, true,
                 () => !IsRetired, ViewAsync.Post, _textures.Add, _animations.Add, ct)
             .FireAndForget(Logger);
         return stack;
@@ -185,7 +185,7 @@ public sealed partial class PostImageDialog(
             return;
 
         var page = ImageCarousel.GetNthPage((uint)target);
-        ImageCarousel.ScrollTo(page, animate: true);
+        ImageCarousel.ScrollTo(page, true);
     }
 
     private bool OnKeyPressed(EventControllerKey sender, EventControllerKey.KeyPressedSignalArgs args)

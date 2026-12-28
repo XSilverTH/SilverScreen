@@ -64,9 +64,15 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
         evicted?.Dispose();
     }
 
-    public YouTubeClient GetClient() => GetClient(false);
+    public YouTubeClient GetClient()
+    {
+        return GetClient(false);
+    }
 
-    public YouTubeClient GetAuthenticatedClient() => GetClient(true);
+    public YouTubeClient GetAuthenticatedClient()
+    {
+        return GetClient(true);
+    }
 
     /// <summary>Pre-warms the current session's YoutubeAPI client in the background.</summary>
     public Task WarmupAsync(CancellationToken cancellationToken = default)
@@ -187,8 +193,10 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
         return client;
     }
 
-    private static string TruncateHash(string sessionKey) =>
-        sessionKey.Length > LoggedHashPrefixLength ? sessionKey[..LoggedHashPrefixLength] : sessionKey;
+    private static string TruncateHash(string sessionKey)
+    {
+        return sessionKey.Length > LoggedHashPrefixLength ? sessionKey[..LoggedHashPrefixLength] : sessionKey;
+    }
 
     private sealed record CachedClient(string SessionKey, YouTubeClient Client, bool IsAuthenticated);
 }

@@ -34,13 +34,17 @@ public sealed class YoutubeApiSubscriptionsService(
 
     public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadFirstPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadFirstPageCoreAsync(count, cancellationToken);
+    }
 
     public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadNextPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadNextPageCoreAsync(count, cancellationToken);
+    }
 
     public async Task<SubscribedChannelsResult> LoadSubscribedChannelsAsync(
         CancellationToken cancellationToken = default)
@@ -89,8 +93,10 @@ public sealed class YoutubeApiSubscriptionsService(
         }
     }
 
-    protected override SubscriptionsContinuation ImportContinuation(string token) =>
-        SubscriptionsContinuation.Import(token);
+    protected override SubscriptionsContinuation ImportContinuation(string token)
+    {
+        return SubscriptionsContinuation.Import(token);
+    }
 
     protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         SubscriptionsContinuation? continuation,

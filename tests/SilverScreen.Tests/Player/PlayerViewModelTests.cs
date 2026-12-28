@@ -1,4 +1,3 @@
-using System.Net;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
@@ -55,7 +54,7 @@ public sealed class PlayerViewModelTests : IDisposable
         const string cookiePath = "/tmp/test-cookies.txt";
         var cookieDisposed = false;
         _coordinator.CookieProvider.CookieFileFactory = () =>
-            new CookieFileLease(cookiePath, onDisposed: () => cookieDisposed = true);
+            new CookieFileLease(cookiePath, () => cookieDisposed = true);
 
         var v1 = CreateVideo("dQw4w9WgXcQ", "First");
         var v2 = CreateVideo("abc123_X-yZ", "Second");

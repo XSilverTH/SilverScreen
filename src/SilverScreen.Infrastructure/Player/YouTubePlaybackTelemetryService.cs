@@ -14,12 +14,12 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
 {
     private static readonly ILogger Logger = Log.ForContext<YouTubePlaybackTelemetryService>();
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(15);
-    private readonly Lock _lock = new();
-    private readonly HashSet<TelemetrySession> _sessions = [];
     private readonly TimeProvider _clock;
     private readonly Func<VideoId, CancellationToken, Task<IPlaybackReporter>>? _createReporter;
+    private readonly Lock _lock = new();
     private readonly IPreferencesService _preferences;
     private readonly ISessionService _sessionService;
+    private readonly HashSet<TelemetrySession> _sessions = [];
     private readonly IWatchHistoryPauseState? _watchHistoryPause;
     private bool _disposed;
 
@@ -104,9 +104,15 @@ public sealed class YouTubePlaybackTelemetryService : IYouTubePlaybackTelemetryS
         DisableConsentOnAllSessions();
     }
 
-    private void DisableConsentOnAllSessions() => ForEachSession(static session => session.DisableConsent());
+    private void DisableConsentOnAllSessions()
+    {
+        ForEachSession(static session => session.DisableConsent());
+    }
 
-    private void OnSessionChanged(object? sender, EventArgs e) => ForEachSession(static session => session.Cancel());
+    private void OnSessionChanged(object? sender, EventArgs e)
+    {
+        ForEachSession(static session => session.Cancel());
+    }
 
     private void ForEachSession(Action<TelemetrySession> action)
     {

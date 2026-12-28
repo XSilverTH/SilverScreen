@@ -55,18 +55,23 @@ public sealed class YoutubeApiRatingService(
     }
 
     public Task<bool> SubmitVoteAsync(
-        string videoId, VideoVote vote, CancellationToken cancellationToken = default) => vote switch
+        string videoId, VideoVote vote, CancellationToken cancellationToken = default)
     {
-        VideoVote.Like => SetRatingAsync(videoId, VideoRating.Like, cancellationToken),
-        VideoVote.Dislike => SetRatingAsync(videoId, VideoRating.Dislike, cancellationToken),
-        _ => Task.FromResult(false)
-    };
+        return vote switch
+        {
+            VideoVote.Like => SetRatingAsync(videoId, VideoRating.Like, cancellationToken),
+            VideoVote.Dislike => SetRatingAsync(videoId, VideoRating.Dislike, cancellationToken),
+            _ => Task.FromResult(false)
+        };
+    }
 
     public Task<bool> RemoveVoteAsync(
-        string videoId, VideoVote vote, CancellationToken cancellationToken = default) =>
-        vote is VideoVote.Like or VideoVote.Dislike
+        string videoId, VideoVote vote, CancellationToken cancellationToken = default)
+    {
+        return vote is VideoVote.Like or VideoVote.Dislike
             ? SetRatingAsync(videoId, VideoRating.None, cancellationToken)
             : Task.FromResult(false);
+    }
 
     private async Task<bool> SetRatingAsync(
         string videoId, VideoRating rating, CancellationToken cancellationToken)
@@ -92,5 +97,8 @@ public sealed class YoutubeApiRatingService(
         }
     }
 
-    private bool HasAuthenticatedSession() => PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null;
+    private bool HasAuthenticatedSession()
+    {
+        return PersistentCacheFile.TryGetActiveSessionHash(_sessionService) is not null;
+    }
 }

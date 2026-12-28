@@ -218,16 +218,20 @@ public sealed partial class PlayerControlsBarView(
         listItem.SetAccessibleLabel(isDownloaded ? $"{text} (Downloaded)" : text);
     }
 
-    private void ApplyQualityOptions() =>
+    private void ApplyQualityOptions()
+    {
         Suppress(ref _suppressQualityNotification, () =>
         {
             var labels = viewModel.QualityOptions.Select(static o => o.Label).ToArray();
             PlayerQualityModel.Splice(0, PlayerQualityModel.GetNItems(), labels);
             ApplySelectedQualityIndexCore();
         });
+    }
 
-    private void ApplySelectedQualityIndex() =>
+    private void ApplySelectedQualityIndex()
+    {
         Suppress(ref _suppressQualityNotification, ApplySelectedQualityIndexCore);
+    }
 
     private void ApplySelectedQualityIndexCore()
     {

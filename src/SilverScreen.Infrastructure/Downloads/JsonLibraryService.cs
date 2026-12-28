@@ -62,15 +62,22 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
 
     public event EventHandler? LibraryChanged;
 
-    public LibraryEntry? TryGetEntry(string videoId) =>
-        TryGetEntryWithDirectory(videoId, out var entry, out _) ? entry : null;
+    public LibraryEntry? TryGetEntry(string videoId)
+    {
+        return TryGetEntryWithDirectory(videoId, out var entry, out _) ? entry : null;
+    }
 
-    public LibraryEntry? TryGetPlayableEntry(string videoId) =>
-        TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir) && entry.IsFileAvailable(libraryDir)
+    public LibraryEntry? TryGetPlayableEntry(string videoId)
+    {
+        return TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir) && entry.IsFileAvailable(libraryDir)
             ? entry
             : null;
+    }
 
-    public bool ContainsPlayable(string videoId) => TryGetPlayableEntry(videoId) is not null;
+    public bool ContainsPlayable(string videoId)
+    {
+        return TryGetPlayableEntry(videoId) is not null;
+    }
 
     public string? TryGetThumbnailPath(string videoId)
     {
@@ -211,8 +218,10 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         }
     }
 
-    private static string ResolveDirectory(string? configuredDirectory) =>
-        Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDirectory)
+    private static string ResolveDirectory(string? configuredDirectory)
+    {
+        return Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDirectory)
             ? AppPreferences.GetDefaultLibraryDirectory()
             : configuredDirectory.Trim());
+    }
 }

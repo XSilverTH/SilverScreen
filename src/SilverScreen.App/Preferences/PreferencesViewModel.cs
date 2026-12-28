@@ -410,8 +410,10 @@ public sealed class PreferencesViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(propertyName);
     }
 
-    private bool HasSponsorBlockCategory(string category) =>
-        _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+    private bool HasSponsorBlockCategory(string category)
+    {
+        return _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+    }
 
     private void SetSponsorBlockCategory(string category, bool enabled, [CallerMemberName] string propertyName = "")
     {

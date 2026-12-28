@@ -25,13 +25,15 @@ internal static class DefaultHttpClientFactory
         AutomaticDecompression = DecompressionMethods.All
     };
 
-    public static HttpClient Create(TimeSpan timeout) =>
-        new(SharedHandler, false)
+    public static HttpClient Create(TimeSpan timeout)
+    {
+        return new HttpClient(SharedHandler, false)
         {
             Timeout = timeout,
             DefaultRequestVersion = HttpVersion.Version20,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
         };
+    }
 
     public static async Task<(HttpStatusCode StatusCode, T? Payload)> GetJsonAsync<T>(
         HttpClient httpClient,

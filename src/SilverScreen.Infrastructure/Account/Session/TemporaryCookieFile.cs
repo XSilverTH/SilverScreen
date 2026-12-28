@@ -41,6 +41,7 @@ public static partial class TemporaryCookieFile
     private const uint UnixRegularFile = 0x8000;
     private const uint UnixSocket = 0xC000;
     private static readonly TimeSpan DefaultStaleAge = TimeSpan.FromHours(1);
+
     private static readonly ConcurrentDictionary<string, byte> ActiveLeaseDirectories =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
@@ -121,7 +122,9 @@ public static partial class TemporaryCookieFile
 
             using (var stream = new FileStream(cookieFilePath, options))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            {
                 writer.Write(cookieContent);
+            }
 
             ActiveLeaseDirectories.TryAdd(directoryPath, 0);
             Logger.Debug("Created temporary cookie lease at {CookieFilePath}", cookieFilePath);

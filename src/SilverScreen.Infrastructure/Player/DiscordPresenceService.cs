@@ -30,10 +30,25 @@ internal sealed class DiscordRpcClientAdapter : IDiscordRpcClient
     public event EventHandler? Ready;
     public event EventHandler? ConnectionFailed;
 
-    public bool Initialize() => _client.Initialize();
-    public void SetPresence(RichPresence presence) => _client.SetPresence(presence);
-    public void ClearPresence() => _client.ClearPresence();
-    public void Dispose() => _client.Dispose();
+    public bool Initialize()
+    {
+        return _client.Initialize();
+    }
+
+    public void SetPresence(RichPresence presence)
+    {
+        _client.SetPresence(presence);
+    }
+
+    public void ClearPresence()
+    {
+        _client.ClearPresence();
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+    }
 }
 
 public sealed class DiscordPresenceService : IPlaybackPresenceService
@@ -104,12 +119,14 @@ public sealed class DiscordPresenceService : IPlaybackPresenceService
             _disposed = true;
             _preferencesService.PreferencesChanged -= OnPreferencesChanged;
             _cachedActivity = null;
-            DetachClientLocked(clearPresence: true);
+            DetachClientLocked(true);
         }
     }
 
-    private void OnPreferencesChanged(object? sender, AppPreferences preferences) =>
+    private void OnPreferencesChanged(object? sender, AppPreferences preferences)
+    {
         ApplyEnabledState(preferences.DiscordRichPresenceEnabled);
+    }
 
     private void ApplyEnabledState(bool enabled)
     {
@@ -119,7 +136,7 @@ public sealed class DiscordPresenceService : IPlaybackPresenceService
             _enabled = enabled;
             if (!enabled)
             {
-                DetachClientLocked(clearPresence: true);
+                DetachClientLocked(true);
                 return;
             }
 
@@ -330,8 +347,10 @@ internal static class DiscordPresenceFormatter
         return presence;
     }
 
-    private static TimeSpan ScaleForSpeed(TimeSpan value, double speed) =>
-        TimeSpan.FromTicks((long)(value.Ticks / speed));
+    private static TimeSpan ScaleForSpeed(TimeSpan value, double speed)
+    {
+        return TimeSpan.FromTicks((long)(value.Ticks / speed));
+    }
 
     private static bool TryGetAssetImageUrl(string? value, out string url)
     {
@@ -356,8 +375,10 @@ internal static class DiscordPresenceFormatter
         return true;
     }
 
-    private static string? TrimOptional(string? value, int limit) =>
-        string.IsNullOrWhiteSpace(value) ? null : TrimToUtf16(value.Trim(), limit);
+    private static string? TrimOptional(string? value, int limit)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : TrimToUtf16(value.Trim(), limit);
+    }
 
     private static string TrimToUtf16(string value, int limit)
     {

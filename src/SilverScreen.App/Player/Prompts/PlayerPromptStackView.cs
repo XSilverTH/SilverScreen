@@ -159,7 +159,10 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
             revealer.SetVisible(false);
     }
 
-    private void OnSponsorBlockSkipButtonClicked() => viewModel.TrySkipManualSegment();
+    private void OnSponsorBlockSkipButtonClicked()
+    {
+        viewModel.TrySkipManualSegment();
+    }
 
     private void OnResumeButtonClicked()
     {
@@ -169,5 +172,8 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
             viewModel.TryResume();
     }
 
-    private void OnRevealerVisibleChanged() => SyncStackVisibility();
+    private void OnRevealerVisibleChanged()
+    {
+        SyncStackVisibility();
+    }
 }
