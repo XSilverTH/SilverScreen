@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Security;
 using System.Text;
 using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Common;
@@ -13,7 +13,6 @@ internal static class RichLabelMarkup
 {
     public const string SeekScheme = "seek:";
     public const string HashtagScheme = "hashtag:";
-    private static readonly SearchValues<char> XmlEscapeChars = SearchValues.Create("&<>\"'");
 
     public static string Build(string? text)
     {
@@ -39,9 +38,9 @@ internal static class RichLabelMarkup
             }
 
             builder.Append("<a href=\"");
-            AppendEscapedText(builder, href);
+            builder.Append(SecurityElement.Escape(href));
             builder.Append("\">");
-            AppendEscapedText(builder, run.Text);
+            builder.Append(SecurityElement.Escape(run.Text));
             builder.Append("</a>");
         }
 
@@ -93,46 +92,16 @@ internal static class RichLabelMarkup
         {
             if (segment.Link is null)
             {
-                AppendEscapedText(builder, segment.Text);
+                builder.Append(SecurityElement.Escape(segment.Text));
                 continue;
             }
 
             var href = ResolveHref(segment.Link);
             builder.Append("<a href=\"");
-            AppendEscapedText(builder, href);
+            builder.Append(SecurityElement.Escape(href));
             builder.Append("\">");
-            AppendEscapedText(builder, segment.Text);
+            builder.Append(SecurityElement.Escape(segment.Text));
             builder.Append("</a>");
-        }
-    }
-
-    private static void AppendEscapedText(StringBuilder builder, string text)
-    {
-        var span = text.AsSpan();
-        while (!span.IsEmpty)
-        {
-            var nextSpecial = span.IndexOfAny(XmlEscapeChars);
-            switch (nextSpecial)
-            {
-                case < 0:
-                    builder.Append(span);
-                    return;
-                case > 0:
-                    builder.Append(span[..nextSpecial]);
-                    break;
-            }
-
-            builder.Append(span[nextSpecial] switch
-            {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;",
-                '"' => "&quot;",
-                '\'' => "&apos;",
-                _ => string.Empty
-            });
-
-            span = span[(nextSpecial + 1)..];
         }
     }
 }
