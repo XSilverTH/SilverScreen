@@ -322,6 +322,28 @@ Gtk.Box PlayerControlsBarView {
             }
           }
 
+          Gtk.Box player_audio_track_row {
+            orientation: horizontal;
+            spacing: 12;
+            visible: false;
+
+            Gtk.Label {
+              label: "Audio track";
+              xalign: 0;
+              hexpand: true;
+            }
+
+            Gtk.DropDown player_audio_track_dropdown {
+              notify::selected => $OnAudioTrackDropdownSelected();
+
+              model: Gtk.StringList player_audio_track_model {
+                strings: [
+                  "Default",
+                ];
+              };
+            }
+          }
+
           Gtk.Box {
             orientation: horizontal;
             spacing: 12;

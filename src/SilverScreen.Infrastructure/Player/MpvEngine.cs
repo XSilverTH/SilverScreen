@@ -40,7 +40,7 @@ public sealed partial class MpvEngine : IMpvEngine
         ("time-pos", LibMpvFormat.Double), ("duration", LibMpvFormat.Double), ("pause", LibMpvFormat.Flag),
         ("eof-reached", LibMpvFormat.Flag), ("volume", LibMpvFormat.Double), ("mute", LibMpvFormat.Flag),
         ("speed", LibMpvFormat.Double), ("seekable", LibMpvFormat.Flag), ("path", LibMpvFormat.String),
-        ("sid", LibMpvFormat.Int64), ("track-list/count", LibMpvFormat.Int64),
+        ("sid", LibMpvFormat.Int64), ("aid", LibMpvFormat.Int64), ("track-list/count", LibMpvFormat.Int64),
         ("paused-for-cache", LibMpvFormat.Flag), ("cache-buffering-state", LibMpvFormat.Int64),
         ("demuxer-cache-time", LibMpvFormat.Double), ("hwdec-current", LibMpvFormat.String)
     ];
@@ -54,6 +54,7 @@ public sealed partial class MpvEngine : IMpvEngine
     });
 
     private readonly List<(long VirtualId, MpvExternalSubtitle Subtitle)> _deferredSubtitles = [];
+    private readonly List<ExternalAudioSlot> _externalAudioSlots = [];
     private readonly Action<Action> _dispatch;
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
@@ -295,13 +296,29 @@ public sealed partial class MpvEngine : IMpvEngine
                     ]
                     : _currentSource.ExternalSubtitles;
 
+                var selectedAudioTrack = _state.AudioTracks.FirstOrDefault(static t => t.IsSelected);
+                var updatedAudioTracks = selectedAudioTrack is not null &&
+                                         _currentSource.ExternalAudioTracks is { Count: > 0 } audioTracks
+                    ? audioTracks
+                        .Select(a => a with
+                        {
+                            IsSelected = string.Equals(a.TrackId, selectedAudioTrack.TrackId,
+                                StringComparison.OrdinalIgnoreCase)
+                        })
+                        .ToArray()
+                    : _currentSource.ExternalAudioTracks;
+                var updatedAudioUri = updatedAudioTracks?.FirstOrDefault(static a => a.IsSelected)?.Url ??
+                                      _currentSource.AudioUri;
+
                 _pendingRendererResume = _currentSource with
                 {
+                    AudioUri = updatedAudioUri,
                     StartPosition = _state.Position,
                     StartPaused = _state.IsPaused,
                     RestoreVolume = _state.Volume,
                     RestoreSpeed = _state.Speed,
-                    ExternalSubtitles = updatedSubs
+                    ExternalSubtitles = updatedSubs,
+                    ExternalAudioTracks = updatedAudioTracks
                 };
             }
         }
@@ -428,6 +445,51 @@ public sealed partial class MpvEngine : IMpvEngine
             trackId == 0 ? "no" : trackId.ToString(CultureInfo.InvariantCulture))));
     }
 
+    public void SelectAudioTrack(long trackId)
+    {
+        if (trackId == 0)
+            return;
+
+        if (trackId < 0)
+        {
+            MpvExternalAudioTrack? deferred = null;
+            long generation;
+            lock (_gate)
+            {
+                if (IsDisposing) return;
+                generation = _loadGeneration;
+                for (var i = 0; i < _externalAudioSlots.Count; i++)
+                {
+                    var slot = _externalAudioSlots[i];
+                    if (slot.NativeId.HasValue || slot.VirtualId != trackId)
+                        continue;
+
+                    if (slot.IsLoading)
+                        return;
+
+                    _externalAudioSlots[i] = slot with { IsLoading = true };
+                    deferred = slot.Track;
+                    break;
+                }
+            }
+
+            if (deferred is null || string.IsNullOrWhiteSpace(deferred.Url))
+                return;
+
+            var audio = deferred;
+            Enqueue(() =>
+            {
+                if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+                    return;
+                TryAddExternalAudio(audio, trackId, generation);
+            });
+            return;
+        }
+
+        Enqueue(() => Check(Native.SetPropertyString(_handle, "aid",
+            trackId.ToString(CultureInfo.InvariantCulture))));
+    }
+
     public void SetKeepOpen(bool keepOpen)
     {
         if (_handle == 0 || IsDisposing) return;
@@ -533,6 +595,7 @@ public sealed partial class MpvEngine : IMpvEngine
         var generation = InvalidateLoadLocked();
         _currentSource = nextSource;
         _deferredSubtitles.Clear();
+        _externalAudioSlots.Clear();
         _pendingRendererResume = null;
         _lastErrorMessage = null;
         _lastHttpErrorStatus = null;
@@ -552,6 +615,7 @@ public sealed partial class MpvEngine : IMpvEngine
             BufferingPercent = 0,
             IsLive = nextSource?.IsLive ?? false,
             SubtitleTracks = [],
+            AudioTracks = [],
             Chapters = [],
             IsEofReached = false,
             BufferedUntil = TimeSpan.Zero,
@@ -798,6 +862,7 @@ public sealed partial class MpvEngine : IMpvEngine
     {
         _lastReportedHwdec = null;
         var nativeSubtitleTracks = MpvTrackParser.ReadSubtitleTracks(Native, _handle);
+        var nativeAudioTracks = MpvTrackParser.ReadAudioTracks(Native, _handle);
         var chapters = MpvTrackParser.ReadChapters(Native, _handle);
 
         MpvMediaSource? source;
@@ -811,6 +876,7 @@ public sealed partial class MpvEngine : IMpvEngine
             source = _currentSource;
             generation = Volatile.Read(ref _loadGeneration);
             _deferredSubtitles.Clear();
+            _externalAudioSlots.Clear();
 
             if (source?.ExternalSubtitles is { Count: > 0 } externalSubs)
             {
@@ -830,12 +896,51 @@ public sealed partial class MpvEngine : IMpvEngine
                 }
             }
 
+            if (source?.ExternalAudioTracks is { Count: > 0 } externalAudio)
+            {
+                var initialNativeId = nativeAudioTracks.FirstOrDefault(static t => t.IsSelected)?.Id ??
+                                      nativeAudioTracks.FirstOrDefault()?.Id;
+                long nextAudioVirtualId = -1;
+                var matchedInitial = false;
+
+                for (var i = 0; i < externalAudio.Count; i++)
+                {
+                    var track = externalAudio[i];
+                    if (string.IsNullOrWhiteSpace(track.Url)) continue;
+
+                    var isInitial = !matchedInitial &&
+                                    (track.IsSelected ||
+                                     string.Equals(track.Url, source.AudioUri, StringComparison.Ordinal));
+                    if (isInitial)
+                    {
+                        matchedInitial = true;
+                        _externalAudioSlots.Add(new ExternalAudioSlot(
+                            nextAudioVirtualId--,
+                            initialNativeId,
+                            i,
+                            track,
+                            false));
+                    }
+                    else
+                    {
+                        _externalAudioSlots.Add(new ExternalAudioSlot(
+                            nextAudioVirtualId--,
+                            null,
+                            i,
+                            track,
+                            false));
+                    }
+                }
+            }
+
             var mergedSubtitles = MergeSubtitleTracksLocked(nativeSubtitleTracks);
+            var mergedAudioTracks = MergeAudioTracksLocked(nativeAudioTracks);
             _state = _state with
             {
                 HasMedia = true,
                 IsLive = source?.IsLive ?? _state.IsLive,
                 SubtitleTracks = mergedSubtitles,
+                AudioTracks = mergedAudioTracks,
                 Chapters = chapters
             };
         }
@@ -945,7 +1050,7 @@ public sealed partial class MpvEngine : IMpvEngine
                 LogHardwareDecodingStatus();
                 return;
             case "track-list/count":
-                RefreshSubtitleTracks();
+                RefreshTracks();
                 return;
         }
 
@@ -1036,6 +1141,13 @@ public sealed partial class MpvEngine : IMpvEngine
                         MpvTrackParser.WithSelectedSubtitle(_state.SubtitleTracks, *(long*)property.Data)
                     };
                     break;
+                case "aid" when property.Format == LibMpvFormat.Int64:
+                    _state = _state with
+                    {
+                        AudioTracks =
+                        MpvTrackParser.WithSelectedAudio(_state.AudioTracks, *(long*)property.Data)
+                    };
+                    break;
                 case "paused-for-cache" when property.Format == LibMpvFormat.Flag:
                     _state = _state with { IsBuffering = *(int*)property.Data != 0 };
                     break;
@@ -1073,7 +1185,7 @@ public sealed partial class MpvEngine : IMpvEngine
             PublishState();
     }
 
-    private void RefreshSubtitleTracks()
+    private void RefreshTracks()
     {
         long generation;
         lock (_gate)
@@ -1082,14 +1194,123 @@ public sealed partial class MpvEngine : IMpvEngine
             generation = _loadGeneration;
         }
 
-        var tracks = MpvTrackParser.ReadSubtitleTracks(Native, _handle);
+        var subtitleTracks = MpvTrackParser.ReadSubtitleTracks(Native, _handle);
+        var audioTracks = MpvTrackParser.ReadAudioTracks(Native, _handle);
         lock (_gate)
         {
             if (!_state.HasMedia || generation != _loadGeneration) return;
-            _state = _state with { SubtitleTracks = MergeSubtitleTracksLocked(tracks) };
+            _state = _state with
+            {
+                SubtitleTracks = MergeSubtitleTracksLocked(subtitleTracks),
+                AudioTracks = MergeAudioTracksLocked(audioTracks)
+            };
         }
 
         PublishState();
+    }
+
+    private List<MpvAudioTrack> MergeAudioTracksLocked(List<MpvAudioTrack> nativeTracks)
+    {
+        if (_externalAudioSlots.Count == 0)
+            return nativeTracks;
+
+        var nativeById = new Dictionary<long, MpvAudioTrack>(nativeTracks.Count);
+        foreach (var native in nativeTracks)
+            nativeById[native.Id] = native;
+
+        var claimedNativeIds = new HashSet<long>();
+        foreach (var slot in _externalAudioSlots)
+        {
+            if (slot.NativeId is { } nativeId && nativeById.ContainsKey(nativeId))
+                claimedNativeIds.Add(nativeId);
+        }
+
+        for (var i = 0; i < _externalAudioSlots.Count; i++)
+        {
+            var slot = _externalAudioSlots[i];
+            if (slot.NativeId is { } existingId && nativeById.ContainsKey(existingId))
+                continue;
+            if (!slot.IsLoading && slot.NativeId is null)
+                continue;
+
+            MpvAudioTrack? matched = null;
+            foreach (var candidate in nativeTracks)
+            {
+                if (claimedNativeIds.Contains(candidate.Id))
+                    continue;
+
+                if (string.Equals(candidate.Label, slot.Track.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(slot.Track.LanguageCode) &&
+                     string.Equals(candidate.Language, slot.Track.LanguageCode, StringComparison.OrdinalIgnoreCase)))
+                {
+                    matched = candidate;
+                    break;
+                }
+            }
+
+            matched ??= nativeTracks.FirstOrDefault(t => !claimedNativeIds.Contains(t.Id));
+            if (matched is not null)
+            {
+                claimedNativeIds.Add(matched.Id);
+                _externalAudioSlots[i] = slot with { NativeId = matched.Id, IsLoading = false };
+            }
+        }
+
+        var merged = new List<MpvAudioTrack>(_externalAudioSlots.Count);
+        foreach (var slot in _externalAudioSlots.OrderBy(static s => s.Order))
+        {
+            if (slot.NativeId is { } nativeId && nativeById.TryGetValue(nativeId, out var native))
+            {
+                merged.Add(new MpvAudioTrack(
+                    native.Id,
+                    slot.Track.TrackId,
+                    slot.Track.LanguageCode,
+                    slot.Track.DisplayName,
+                    native.IsSelected,
+                    slot.Track.IsDefault,
+                    slot.Track.IsAutoDubbed));
+            }
+            else
+            {
+                merged.Add(new MpvAudioTrack(
+                    slot.VirtualId,
+                    slot.Track.TrackId,
+                    slot.Track.LanguageCode,
+                    slot.Track.DisplayName,
+                    slot.IsLoading,
+                    slot.Track.IsDefault,
+                    slot.Track.IsAutoDubbed));
+            }
+        }
+
+        return merged;
+    }
+
+    private void TryAddExternalAudio(MpvExternalAudioTrack track, long virtualId, long generation)
+    {
+        var title = string.IsNullOrWhiteSpace(track.DisplayName) ? track.LanguageCode : track.DisplayName;
+        try
+        {
+            Check(Native.Command(_handle, "async", "audio-add", track.Url, "select", title, track.LanguageCode));
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to load audio track {Language} ({Label})", track.LanguageCode, title);
+            lock (_gate)
+            {
+                if (generation == _loadGeneration)
+                {
+                    for (var i = 0; i < _externalAudioSlots.Count; i++)
+                    {
+                        if (_externalAudioSlots[i].VirtualId == virtualId)
+                        {
+                            _externalAudioSlots[i] = _externalAudioSlots[i] with { IsLoading = false };
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private List<MpvSubtitleTrack> MergeSubtitleTracksLocked(List<MpvSubtitleTrack> nativeTracks)
@@ -1342,6 +1563,13 @@ public sealed partial class MpvEngine : IMpvEngine
         return Uri.TryCreate(source.VideoUri, UriKind.Absolute, out var uri) &&
                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
+
+    private sealed record ExternalAudioSlot(
+        long VirtualId,
+        long? NativeId,
+        int Order,
+        MpvExternalAudioTrack Track,
+        bool IsLoading);
 
     private sealed class MpvEngineException(string message) : Exception(message);
 }

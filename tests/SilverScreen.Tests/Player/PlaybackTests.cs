@@ -49,7 +49,7 @@ public sealed class PlaybackTests
             Assert.Contains($"--audio-file={audioUrl}", arguments);
             Assert.Contains($"--user-agent={userAgent}", arguments);
             Assert.DoesNotContain(PlaybackRequest.BuildWatchUrl(videoId), arguments);
-            Assert.Equal((videoId, (string?)null), Assert.Single(resolver.StockResolveCalls));
+            Assert.Equal((videoId, (string?)null, (string?)null), Assert.Single(resolver.StockResolveCalls));
             Assert.Empty(resolver.ResolveCalls);
         }
         finally

@@ -8,8 +8,8 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
 {
     private readonly ConcurrentDictionary<string, ResolvedMedia> _byId = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ResolvedMedia> _forceRefreshById = new(StringComparer.Ordinal);
-    public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh)> ResolveCalls { get; } = [];
-    public ConcurrentQueue<(string VideoId, string? Quality)> StockResolveCalls { get; } = [];
+    public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh, string? PreferredAudioTrack)> ResolveCalls { get; } = [];
+    public ConcurrentQueue<(string VideoId, string? Quality, string? PreferredAudioTrack)> StockResolveCalls { get; } = [];
     public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
     public ConcurrentQueue<string> InvalidatedIds { get; } = [];
     public TaskCompletionSource? ResolutionStarted { get; init; }
@@ -21,9 +21,10 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
         string videoId,
         string? preferredQuality = null,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? preferredAudioTrack = null)
     {
-        ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh));
+        ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh, preferredAudioTrack));
         if (ResolutionGate is not null)
         {
             ResolutionStarted!.TrySetResult();
@@ -48,9 +49,10 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
     public Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
         string videoId,
         string? preferredQuality = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? preferredAudioTrack = null)
     {
-        StockResolveCalls.Enqueue((videoId, preferredQuality));
+        StockResolveCalls.Enqueue((videoId, preferredQuality, preferredAudioTrack));
         return Task.FromResult<YouTubeMediaResolutionResult>(StockMedia is { } media
             ? new YouTubeMediaResolutionResult.Success(media)
             : new YouTubeMediaResolutionResult.Failure("Stock media is unavailable."));

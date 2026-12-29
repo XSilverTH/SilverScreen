@@ -30,6 +30,30 @@ public static class MpvTrackParser
         return tracks;
     }
 
+    internal static List<MpvAudioTrack> ReadAudioTracks(ILibMpvNativeApi native, nint handle)
+    {
+        var selectedTrackId = ParseLong(native.GetPropertyString(handle, "aid")) ?? 0;
+        var allTracks = ReadAllTracks(native, handle);
+        var tracks = new List<MpvAudioTrack>();
+        foreach (var track in allTracks)
+        {
+            if (!string.Equals(track.Type, "audio", StringComparison.Ordinal))
+                continue;
+
+            var label = FormatAudioLabel(track.Title, track.Language, track.Id);
+            var language = track.Language ?? string.Empty;
+            tracks.Add(new MpvAudioTrack(
+                track.Id,
+                string.IsNullOrWhiteSpace(language) ? track.Id.ToString(CultureInfo.InvariantCulture) : language,
+                language,
+                label,
+                track.IsSelected || track.Id == selectedTrackId,
+                track.IsDefault));
+        }
+
+        return tracks;
+    }
+
     internal static List<MpvChapter> ReadChapters(ILibMpvNativeApi native, nint handle)
     {
         var chapterCount = ParseInt(native.GetPropertyString(handle, "chapter-list/count")) ?? 0;
@@ -157,6 +181,7 @@ public static class MpvTrackParser
                 state.IsMuted,
                 state.IsPaused,
                 state.SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Label,
+                state.AudioTracks.FirstOrDefault(static t => t.IsSelected)?.Label ??
                 GetString(native, handle, "current-tracks/audio/title", "current-tracks/audio/lang"),
                 includeTracks ? ReadAllTracks(native, handle) : [],
                 cachedMpvVersion ??= native.GetPropertyString(handle, "mpv-version"),
@@ -172,6 +197,13 @@ public static class MpvTrackParser
 
     public static MpvSubtitleTrack[] WithSelectedSubtitle(
         IReadOnlyList<MpvSubtitleTrack> tracks,
+        long selectedTrackId)
+    {
+        return [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
+    }
+
+    public static MpvAudioTrack[] WithSelectedAudio(
+        IReadOnlyList<MpvAudioTrack> tracks,
         long selectedTrackId)
     {
         return [.. tracks.Select(track => track with { IsSelected = track.Id == selectedTrackId })];
@@ -214,6 +246,17 @@ public static class MpvTrackParser
     {
         if (string.IsNullOrWhiteSpace(title))
             return string.IsNullOrWhiteSpace(language) ? $"Subtitle {trackId}" : language;
+
+        return string.IsNullOrWhiteSpace(language) ||
+               string.Equals(title, language, StringComparison.OrdinalIgnoreCase)
+            ? title
+            : $"{title} ({language})";
+    }
+
+    internal static string FormatAudioLabel(string? title, string? language, long trackId)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return string.IsNullOrWhiteSpace(language) ? $"Audio {trackId}" : language;
 
         return string.IsNullOrWhiteSpace(language) ||
                string.Equals(title, language, StringComparison.OrdinalIgnoreCase)

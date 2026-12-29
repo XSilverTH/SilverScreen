@@ -68,7 +68,7 @@ Adw.PreferencesPage PlaybackPreferencesPage {
   }
 
   Adw.PreferencesGroup {
-    title: "Video and Subtitles";
+    title: "Video, Audio, and Subtitles";
 
     Adw.ComboRow quality_row {
       title: "Default video quality";
@@ -78,6 +78,11 @@ Adw.PreferencesPage PlaybackPreferencesPage {
     Adw.ComboRow preferred_codec_row {
       title: "Preferred video codec";
       subtitle: "Prefer a specific format when multiple streams are available";
+    }
+
+    Adw.EntryRow audio_language_row {
+      title: "Audio language code (e.g. en, es, ja)";
+      tooltip-text: "Leave blank to use the video’s original audio track";
     }
 
     Adw.EntryRow subtitle_language_row {

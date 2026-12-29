@@ -4,9 +4,27 @@ namespace SilverScreen.Infrastructure.Player;
 
 public sealed record MpvSubtitleTrack(long Id, string Language, string Label, bool IsSelected);
 
+public sealed record MpvAudioTrack(
+    long Id,
+    string TrackId,
+    string Language,
+    string Label,
+    bool IsSelected,
+    bool IsDefault = false,
+    bool IsAutoDubbed = false);
+
 public sealed record MpvChapter(TimeSpan Start, string Title);
 
 public sealed record MpvExternalSubtitle(string Url, string LanguageCode, string DisplayName, bool IsSelected);
+
+public sealed record MpvExternalAudioTrack(
+    string Url,
+    string TrackId,
+    string LanguageCode,
+    string DisplayName,
+    bool IsSelected,
+    bool IsDefault = false,
+    bool IsAutoDubbed = false);
 
 public sealed record MpvMediaSource(
     string VideoUri,
@@ -19,7 +37,8 @@ public sealed record MpvMediaSource(
     bool StartPaused = false,
     double? RestoreVolume = null,
     double? RestoreSpeed = null,
-    IReadOnlyList<MpvExternalSubtitle>? ExternalSubtitles = null);
+    IReadOnlyList<MpvExternalSubtitle>? ExternalSubtitles = null,
+    IReadOnlyList<MpvExternalAudioTrack>? ExternalAudioTracks = null);
 
 public sealed record MpvState(
     TimeSpan Position,
@@ -38,8 +57,11 @@ public sealed record MpvState(
     IReadOnlyList<MpvChapter> Chapters,
     bool IsEofReached = false,
     TimeSpan BufferedUntil = default,
-    bool IsNetworkStream = false)
+    bool IsNetworkStream = false,
+    IReadOnlyList<MpvAudioTrack>? AudioTracks = null)
 {
+    public IReadOnlyList<MpvAudioTrack> AudioTracks { get; init; } = AudioTracks ?? [];
+
     public static MpvState Idle { get; } = new(
         TimeSpan.Zero, TimeSpan.Zero, true, false, 100, 1,
         false, false, false, false, 0, false, [], [], false, TimeSpan.Zero);
@@ -93,6 +115,7 @@ public interface IMpvEngine : IDisposable
     void ToggleMute();
     void SetSpeed(double speed);
     void SelectSubtitleTrack(long trackId);
+    void SelectAudioTrack(long trackId);
     void SetKeepOpen(bool keepOpen);
     PlaybackStats? GetPlaybackStats(bool includeTracks = false, string? fallbackTitle = null);
 }

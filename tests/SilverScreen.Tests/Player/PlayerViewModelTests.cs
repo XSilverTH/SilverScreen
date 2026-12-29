@@ -540,6 +540,36 @@ public sealed class PlayerViewModelTests : IDisposable
         Assert.Empty(_vm.ReplayHeatmap);
     }
 
+    [Fact]
+    public async Task SelectAudioTrack_UpdatesSelectionAndPreservesTrackAcrossQualitySwitch()
+    {
+        await _vm.PresentAsync(new PlaybackRequest([CreateVideo("dQw4w9WgXcQ", "Audio Test")]));
+        _vm.NotifyRendererReady();
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 1, TimeSpan.FromSeconds(2)));
+
+        var audioTracks = new MpvAudioTrack[]
+        {
+            new(-1, "en.3", "en", "English", false, false, true),
+            new(1, "ja.4", "ja", "Japanese original", true, true, false)
+        };
+        _engine.EmitState(PlayingState(30, 120) with { AudioTracks = audioTracks });
+
+        Assert.Equal(2, _vm.AudioTracks.Count);
+        Assert.True(_vm.AudioTracks[1].IsSelected);
+
+        _vm.SelectAudioTrack(-1);
+        Assert.Equal([-1L], _engine.SelectedAudioTrackIds);
+        Assert.True(_vm.AudioTracks[0].IsSelected);
+        Assert.False(_vm.AudioTracks[1].IsSelected);
+
+        _vm.SelectQuality(new QualityOption("720p", "720p", false));
+        Assert.True(SpinWait.SpinUntil(() => _engine.LoadedSources.Count == 2, TimeSpan.FromSeconds(2)));
+
+        var lastCall = _mediaResolver.ResolveCalls.Last();
+        Assert.Equal("720p", lastCall.Quality);
+        Assert.Equal("en.3", lastCall.PreferredAudioTrack);
+    }
+
     private static VideoSummary CreateVideo(string id, string title)
     {
         return new VideoSummary(id, title, "Channel", TimeSpan.FromMinutes(3), "https://img.example.com/t.jpg", false);
@@ -555,6 +585,7 @@ public sealed class PlayerViewModelTests : IDisposable
     {
         public List<MpvMediaSource> LoadedSources { get; } = [];
         public List<double> AbsoluteSeeks { get; } = [];
+        public List<long> SelectedAudioTrackIds { get; } = [];
         public int StopCalls { get; private set; }
         public int ToggleMuteCalls { get; private set; }
         public int TogglePauseCalls { get; private set; }
@@ -638,6 +669,11 @@ public sealed class PlayerViewModelTests : IDisposable
 
         public void SelectSubtitleTrack(long trackId)
         {
+        }
+
+        public void SelectAudioTrack(long trackId)
+        {
+            SelectedAudioTrackIds.Add(trackId);
         }
 
         public void SetKeepOpen(bool keepOpen)

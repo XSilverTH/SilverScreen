@@ -13,6 +13,7 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
 {
     private static readonly ILogger Logger = Log.ForContext<PlaybackPreferencesPage>();
 
+    private ScopedCoalescer<string>? _audioLanguageCommit;
     private ScopedCoalescer<string>? _mpvPathCommit;
     private ScopedOperation<string, ExecutablePathStatus>? _pathValidation;
     private ScopedCoalescer<string>? _subtitleLanguageCommit;
@@ -22,6 +23,10 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
         _mpvPathCommit = ViewAsync.Debounce<string>(
             TimeSpan.FromMilliseconds(350),
             _ => ViewModel.CommitMpvExecutablePath());
+
+        _audioLanguageCommit = ViewAsync.Debounce<string>(
+            TimeSpan.FromMilliseconds(350),
+            _ => ViewModel.CommitPreferredAudioLanguage());
 
         _subtitleLanguageCommit = ViewAsync.Debounce<string>(
             TimeSpan.FromMilliseconds(350),
@@ -74,6 +79,14 @@ public sealed partial class PlaybackPreferencesPage(PreferencesViewModel viewMod
         Bind(PreferredCodecRow.AsEnum<PreferredVideoCodec>(static c => c.ToDisplayString()))
             .From(vm => vm.PreferredCodec)
             .TwoWay();
+
+        Bind(AudioLanguageRow, r => r.Text_)
+            .From(vm => vm.PreferredAudioLanguage)
+            .TwoWay();
+
+        Observe(ViewModel, vm => vm.PreferredAudioLanguage,
+            value => _audioLanguageCommit?.Publish(value),
+            false);
 
         Bind(SubtitleLanguageRow, r => r.Text_)
             .From(vm => vm.PreferredSubtitleLanguage)

@@ -49,7 +49,8 @@ public static class YouTubeStreamSelector
         StreamManifest manifest,
         string? preferredQuality = null,
         PreferredVideoCodec preferredCodec = PreferredVideoCodec.Any,
-        YouTubeVideoDetails? details = null)
+        YouTubeVideoDetails? details = null,
+        string? preferredAudioTrack = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
@@ -64,7 +65,7 @@ public static class YouTubeStreamSelector
                 ? manifest.HlsManifestUrl
                 : manifest.DashManifestUrl;
             if (!string.IsNullOrWhiteSpace(liveUrl))
-                return BuildResult(liveUrl, null, normalizedQuality, manifest, details, subtitles, true);
+                return BuildResult(liveUrl, null, normalizedQuality, manifest, details, subtitles, [], true);
         }
 
         var maxTargetHeight = VideoQualities.ParseTargetHeight(normalizedQuality);
@@ -72,7 +73,10 @@ public static class YouTubeStreamSelector
         var audioOnly = FilterValidStreams(manifest.AudioOnlyStreams);
         var muxed = FilterValidStreams(manifest.MuxedStreams);
 
-        var selectedAudio = audioOnly.Count > 0 ? SelectBestAudioStream(audioOnly) : null;
+        var audioTracks = BuildResolvedAudioTracks(audioOnly);
+        var selectedAudio = audioOnly.Count > 0
+            ? SelectBestAudioStream(audioOnly, preferredAudioTrack)
+            : null;
 
         // Prefer adaptive streams that satisfy the quality cap before relaxing to over-cap adaptive streams.
         if (videoOnly.Count > 0 && selectedAudio is not null)
@@ -80,14 +84,14 @@ public static class YouTubeStreamSelector
             var compliantVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, false, preferredCodec);
             if (compliantVideo is not null)
                 return BuildResult(compliantVideo.Url, selectedAudio.Url, normalizedQuality, manifest, details,
-                    subtitles);
+                    subtitles, audioTracks);
         }
 
         if (muxed.Count > 0)
         {
             var compliantMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, false, preferredCodec);
             if (compliantMuxed is not null)
-                return BuildResult(compliantMuxed.Url, null, normalizedQuality, manifest, details, subtitles);
+                return BuildResult(compliantMuxed.Url, null, normalizedQuality, manifest, details, subtitles, []);
         }
 
         VideoStreamInfo? fallbackVideo = null;
@@ -96,25 +100,25 @@ public static class YouTubeStreamSelector
             fallbackVideo = SelectBestVideoStream(videoOnly, maxTargetHeight, true, preferredCodec);
             if (fallbackVideo is not null && selectedAudio is not null)
                 return BuildResult(fallbackVideo.Url, selectedAudio.Url, normalizedQuality, manifest, details,
-                    subtitles);
+                    subtitles, audioTracks);
         }
 
         if (muxed.Count > 0)
         {
             var fallbackMuxed = SelectBestMuxedStream(muxed, maxTargetHeight, true, preferredCodec);
             if (fallbackMuxed is not null)
-                return BuildResult(fallbackMuxed.Url, null, normalizedQuality, manifest, details, subtitles);
+                return BuildResult(fallbackMuxed.Url, null, normalizedQuality, manifest, details, subtitles, []);
         }
 
         if (fallbackVideo is not null)
-            return BuildResult(fallbackVideo.Url, null, normalizedQuality, manifest, details, subtitles);
+            return BuildResult(fallbackVideo.Url, null, normalizedQuality, manifest, details, subtitles, []);
 
         var manifestFallbackUrl = !string.IsNullOrWhiteSpace(manifest.HlsManifestUrl)
             ? manifest.HlsManifestUrl
             : manifest.DashManifestUrl;
         return string.IsNullOrWhiteSpace(manifestFallbackUrl)
             ? null
-            : BuildResult(manifestFallbackUrl, null, normalizedQuality, manifest, details, subtitles);
+            : BuildResult(manifestFallbackUrl, null, normalizedQuality, manifest, details, subtitles, []);
     }
 
     private static ResolvedMedia BuildResult(
@@ -124,6 +128,7 @@ public static class YouTubeStreamSelector
         StreamManifest manifest,
         YouTubeVideoDetails? details,
         IReadOnlyList<ResolvedSubtitleTrack> subtitles,
+        IReadOnlyList<ResolvedAudioTrack> audioTracks,
         bool? isLive = null)
     {
         var expiry = audioUrl is not null
@@ -138,7 +143,8 @@ public static class YouTubeStreamSelector
             isLive ?? manifest.IsLive,
             manifest.UserAgent,
             subtitles,
-            manifest.AvailableAt)
+            manifest.AvailableAt,
+            audioTracks)
         {
             ClientProfile = manifest.ClientProfile,
             UsedExperimentalFastStartup = manifest.UsedExperimentalFastStartup
@@ -204,20 +210,135 @@ public static class YouTubeStreamSelector
             preferredCodec);
     }
 
-    private static AudioStreamInfo? SelectBestAudioStream(List<AudioStreamInfo> audioStreams)
+    private static List<ResolvedAudioTrack> BuildResolvedAudioTracks(List<AudioStreamInfo> audioStreams)
     {
+        if (audioStreams.Count == 0)
+            return [];
+
+        var bestByTrackKey = new Dictionary<string, AudioStreamInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var stream in audioStreams)
+        {
+            var key = GetAudioTrackKey(stream);
+            if (!bestByTrackKey.TryGetValue(key, out var existing) ||
+                CompareAudioQuality(stream, existing) > 0)
+            {
+                bestByTrackKey[key] = stream;
+            }
+        }
+
+        if (bestByTrackKey.Count == 0)
+            return [];
+
+        var tracks = new List<ResolvedAudioTrack>(bestByTrackKey.Count);
+        foreach (var (key, stream) in bestByTrackKey)
+        {
+            var language = stream.AudioLanguage ?? string.Empty;
+            var displayName = !string.IsNullOrWhiteSpace(stream.AudioTrackDisplayName)
+                ? stream.AudioTrackDisplayName.Trim()
+                : !string.IsNullOrWhiteSpace(language)
+                    ? language
+                    : "Default";
+            tracks.Add(new ResolvedAudioTrack(
+                stream.Url,
+                key,
+                language,
+                displayName,
+                stream.IsDefault,
+                stream.IsAutoDubbed));
+        }
+
+        tracks.Sort(static (a, b) =>
+        {
+            var nameCmp = StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+            if (nameCmp != 0)
+                return nameCmp;
+            return StringComparer.OrdinalIgnoreCase.Compare(a.TrackId, b.TrackId);
+        });
+
+        return tracks;
+    }
+
+    private static AudioStreamInfo? SelectBestAudioStream(
+        List<AudioStreamInfo> audioStreams,
+        string? preferredAudioTrack = null)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredAudioTrack))
+        {
+            var trimmed = preferredAudioTrack.Trim();
+            var exactTrackMatches = audioStreams
+                .Where(s => string.Equals(GetAudioTrackKey(s), trimmed, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (exactTrackMatches.Count > 0)
+                return SelectHighestQualityAudio(exactTrackMatches);
+
+            var languageMatches = audioStreams
+                .Where(s => AudioLanguageMatches(s.AudioLanguage, trimmed))
+                .ToList();
+            if (languageMatches.Count > 0)
+            {
+                var nonAutoDubbed = languageMatches.Where(static s => !s.IsAutoDubbed).ToList();
+                return SelectHighestQualityAudio(nonAutoDubbed.Count > 0 ? nonAutoDubbed : languageMatches);
+            }
+        }
+
         return audioStreams.MaxBy(static candidate =>
         {
-            var codecText = candidate.AudioCodec ?? candidate.Codecs;
+            var quality = GetAudioQualityRank(candidate);
             return (
                 IsDefault: candidate.IsDefault ? 1 : 0,
-                IsItag251: candidate.Itag == 251 ? 1 : 0,
-                IsOpus: !string.IsNullOrWhiteSpace(codecText) &&
-                        codecText.Contains("opus", StringComparison.OrdinalIgnoreCase)
-                    ? 1
-                    : 0,
-                candidate.Bitrate);
+                IsOriginalOrHuman: !candidate.IsAutoDubbed ? 1 : 0,
+                quality.IsItag251,
+                quality.IsOpus,
+                quality.Bitrate);
         });
+    }
+
+    private static AudioStreamInfo? SelectHighestQualityAudio(List<AudioStreamInfo> candidates)
+    {
+        return candidates.MaxBy(GetAudioQualityRank);
+    }
+
+    private static int CompareAudioQuality(AudioStreamInfo left, AudioStreamInfo right)
+    {
+        return Comparer<(int IsItag251, int IsOpus, long Bitrate)>.Default.Compare(
+            GetAudioQualityRank(left), GetAudioQualityRank(right));
+    }
+
+    private static (int IsItag251, int IsOpus, long Bitrate) GetAudioQualityRank(AudioStreamInfo candidate)
+    {
+        var codecText = candidate.AudioCodec ?? candidate.Codecs;
+        return (
+            IsItag251: candidate.Itag == 251 ? 1 : 0,
+            IsOpus: !string.IsNullOrWhiteSpace(codecText) &&
+                    codecText.Contains("opus", StringComparison.OrdinalIgnoreCase)
+                ? 1
+                : 0,
+            candidate.Bitrate);
+    }
+
+    private static string GetAudioTrackKey(AudioStreamInfo stream)
+    {
+        if (!string.IsNullOrWhiteSpace(stream.AudioTrackId))
+            return stream.AudioTrackId.Trim();
+        if (!string.IsNullOrWhiteSpace(stream.AudioLanguage))
+            return stream.AudioLanguage.Trim();
+        if (!string.IsNullOrWhiteSpace(stream.AudioTrackDisplayName))
+            return stream.AudioTrackDisplayName.Trim();
+        return string.Empty;
+    }
+
+    internal static bool AudioLanguageMatches(string? language, string preferredLanguage)
+    {
+        if (string.IsNullOrWhiteSpace(language) || string.IsNullOrWhiteSpace(preferredLanguage))
+            return false;
+        if (string.Equals(language, preferredLanguage, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var langSep = language.IndexOfAny(['-', '_']);
+        var prefSep = preferredLanguage.IndexOfAny(['-', '_']);
+        return language.AsSpan(0, langSep < 0 ? language.Length : langSep)
+            .Equals(preferredLanguage.AsSpan(0, prefSep < 0 ? preferredLanguage.Length : prefSep),
+                StringComparison.OrdinalIgnoreCase);
     }
 
     private static DateTimeOffset? GetStreamExpiry(string? url, DateTimeOffset? manifestExpiry)

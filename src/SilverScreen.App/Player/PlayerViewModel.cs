@@ -164,6 +164,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         private set => SetProperty(ref field, value);
     } = [];
 
+    public IReadOnlyList<MpvAudioTrack> AudioTracks
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
+
     public IReadOnlyList<MpvChapter> EffectiveChapters
     {
         get;
@@ -637,6 +643,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         }
     }
 
+    public void SelectAudioTrack(long trackId)
+    {
+        if (_disposed || trackId == 0) return;
+        _engine.SelectAudioTrack(trackId);
+        AudioTracks = MpvTrackParser.WithSelectedAudio(AudioTracks, trackId);
+    }
+
     public void TogglePreferredSubtitle()
     {
         if (_disposed) return;
@@ -699,13 +712,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         var preservePosition = HasMedia ? PlaybackState.Position : (TimeSpan?)null;
         var preservePaused = HasMedia && PlaybackState.IsPaused;
         var selectedSubLang = SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
+        var selectedAudioTrack = AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
 
         StartLoadCurrentItem(
             startPosition: preservePosition,
             startPaused: preservePaused,
             restoreVolume: HasMedia ? Audio.Volume : null,
             restoreSpeed: HasMedia ? Speed : null,
-            preferredSubtitleOverride: selectedSubLang);
+            preferredSubtitleOverride: selectedSubLang,
+            preferredAudioTrackOverride: selectedAudioTrack);
     }
 
     // --- UI Panels, Overlays & Navigation ---
@@ -836,7 +851,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         bool startPaused = false,
         double? restoreVolume = null,
         double? restoreSpeed = null,
-        string? preferredSubtitleOverride = null)
+        string? preferredSubtitleOverride = null,
+        string? preferredAudioTrackOverride = null)
     {
         if (_disposed || Request is null || CurrentVideo is null) return;
 
@@ -861,7 +877,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             startPaused,
             restoreVolume,
             restoreSpeed,
-            preferredSubtitleOverride);
+            preferredSubtitleOverride,
+            preferredAudioTrackOverride);
 
         _sourceLoader.PreloadUpcoming(Request.Videos, CurrentPlaylistIndex);
         ResolveAndLoadAsync(video, options, version, cts.Token).FireAndForget(Logger);
@@ -947,6 +964,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         Audio = new PlayerAudioState(state.Volume, state.IsMuted);
         Speed = state.Speed;
         SubtitleTracks = state.SubtitleTracks;
+        AudioTracks = state.AudioTracks;
         UpdateEffectiveChapters();
         UpdateLoadingState();
 
@@ -1013,6 +1031,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
                         (int)(plan.RetryDelay?.TotalMilliseconds ?? 0));
 
                     var selectedSubLang = SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
+                    var selectedAudioTrack = AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
                     StartLoadCurrentItem(
                         plan.Mode,
                         plan.RetryDelay,
@@ -1020,7 +1039,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
                         hadMedia && PlaybackState.IsPaused,
                         hadMedia ? Audio.Volume : null,
                         hadMedia ? Speed : null,
-                        selectedSubLang);
+                        selectedSubLang,
+                        selectedAudioTrack);
                 }
                 else
                 {
@@ -1257,6 +1277,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         SponsorBlockSegments = [];
         ReplayHeatmap = [];
         SubtitleTracks = [];
+        AudioTracks = [];
         EffectiveChapters = [];
         VideoDetails = PlayerVideoDetailsState.Empty;
         Engagement = PlayerEngagementState.Empty(_dependencies.Preferences.GetPreferences().RydEnabled);

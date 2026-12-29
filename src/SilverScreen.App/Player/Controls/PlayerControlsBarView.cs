@@ -29,11 +29,13 @@ public sealed partial class PlayerControlsBarView(
     private IReadOnlyList<VideoChannel> _channels = [];
     private string? _currentVideoId;
     private string? _lastVolumeIcon;
+    private bool _suppressAudioTrackNotification;
     private bool _suppressQualityNotification;
     private bool _suppressQueueNotification;
     private bool _suppressSpeedNotification;
     private bool _suppressSubtitleNotification;
     private bool _suppressVolumeNotification;
+    private IReadOnlyList<MpvAudioTrack> _audioTracks = [];
     private IReadOnlyList<MpvSubtitleTrack> _tracks = [];
 
     public PlayerTimelineView? Timeline => PlayerTimelineHost.MountedView as PlayerTimelineView;
@@ -46,6 +48,7 @@ public sealed partial class PlayerControlsBarView(
     protected override void OnInitialized()
     {
         ConfigureQualityDropdownFactory();
+        ConfigureAudioTrackDropdownFactory();
 
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.CurrentVideo, _ => ApplyMetadata());
@@ -54,6 +57,7 @@ public sealed partial class PlayerControlsBarView(
         bindings.Observe(static vm => vm.Queue, ApplyQueueControls);
         bindings.Observe(static vm => vm.Audio, ApplyAudio);
         bindings.Observe(static vm => vm.Speed, ApplySpeed);
+        bindings.Observe(static vm => vm.AudioTracks, ApplyAudioTracks);
         bindings.Observe(static vm => vm.SubtitleTracks, ApplySubtitleTracks);
         bindings.Observe(static vm => vm.QualityOptions, _ => ApplyQualityOptions());
         bindings.Observe(static vm => vm.SelectedQualityIndex, _ => ApplySelectedQualityIndex());
@@ -218,6 +222,93 @@ public sealed partial class PlayerControlsBarView(
         listItem.SetAccessibleLabel(isDownloaded ? $"{text} (Downloaded)" : text);
     }
 
+    private void ConfigureAudioTrackDropdownFactory()
+    {
+        var factory = SignalListItemFactory.New();
+        factory.OnSetup += OnAudioTrackItemSetup;
+        factory.OnBind += OnAudioTrackItemBind;
+        PlayerAudioTrackDropdown.SetFactory(factory);
+    }
+
+    private static void OnAudioTrackItemSetup(object? sender, SignalListItemFactory.SetupSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem)
+            return;
+
+        var row = Box.New(Orientation.Horizontal, 6);
+        row.SetValign(Align.Center);
+
+        var label = Label.New(string.Empty);
+        label.SetXalign(0);
+        label.SetEllipsize(Pango.EllipsizeMode.End);
+
+        var autoDubIcon = Image.NewFromIconName("audio-auto-dub-symbolic");
+        autoDubIcon.SetPixelSize(14);
+        autoDubIcon.SetValign(Align.Center);
+        autoDubIcon.SetTooltipText("Auto-dubbed");
+        autoDubIcon.AddCssClass("dim-label");
+        autoDubIcon.AccessibleRole = AccessibleRole.Presentation;
+        autoDubIcon.SetVisible(false);
+
+        row.Append(label);
+        row.Append(autoDubIcon);
+        listItem.SetChild(row);
+    }
+
+    private void OnAudioTrackItemBind(object? sender, SignalListItemFactory.BindSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem ||
+            listItem.GetChild() is not Box row ||
+            row.GetFirstChild() is not Label label ||
+            row.GetLastChild() is not Image autoDubIcon)
+            return;
+
+        var text = (listItem.GetItem() as StringObject)?.GetString() ?? string.Empty;
+        var position = listItem.GetPosition();
+        var isAutoDubbed = position < (uint)_audioTracks.Count && _audioTracks[(int)position].IsAutoDubbed;
+
+        label.SetLabel(text);
+        autoDubIcon.SetVisible(isAutoDubbed);
+        listItem.SetAccessibleLabel(isAutoDubbed ? $"{text} (Auto-dubbed)" : text);
+    }
+
+    private void ApplyAudioTracks(IReadOnlyList<MpvAudioTrack> tracks)
+    {
+        var labelsChanged = _audioTracks.Count != tracks.Count ||
+                            _audioTracks.Where((t, i) =>
+                                    !string.Equals(t.Label, tracks[i].Label, StringComparison.Ordinal) ||
+                                    t.IsAutoDubbed != tracks[i].IsAutoDubbed)
+                                .Any();
+        _audioTracks = tracks;
+
+        var hasMultiple = tracks.Count > 1;
+        PlayerAudioTrackRow.SetVisible(hasMultiple);
+        if (!hasMultiple)
+            return;
+
+        uint selected = 0;
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            if (tracks[i].IsSelected)
+            {
+                selected = (uint)i;
+                break;
+            }
+        }
+
+        Suppress(ref _suppressAudioTrackNotification, () =>
+        {
+            if (labelsChanged)
+            {
+                var labels = tracks.Select(static t => t.Label).ToArray();
+                PlayerAudioTrackModel.Splice(0, PlayerAudioTrackModel.GetNItems(), labels);
+            }
+
+            if (PlayerAudioTrackDropdown.GetSelected() != selected)
+                PlayerAudioTrackDropdown.SetSelected(selected);
+        });
+    }
+
     private void ApplyQualityOptions()
     {
         Suppress(ref _suppressQualityNotification, () =>
@@ -315,6 +406,14 @@ public sealed partial class PlayerControlsBarView(
     {
         if (_suppressQueueNotification) return;
         viewModel.SetQueueOpen(PlayerQueueButton.Active);
+    }
+
+    private void OnAudioTrackDropdownSelected()
+    {
+        if (_suppressAudioTrackNotification || _audioTracks.Count <= 1) return;
+        var selected = (int)PlayerAudioTrackDropdown.GetSelected();
+        if (selected >= 0 && selected < _audioTracks.Count)
+            viewModel.SelectAudioTrack(_audioTracks[selected].Id);
     }
 
     private void OnSubtitleDropdownSelected()

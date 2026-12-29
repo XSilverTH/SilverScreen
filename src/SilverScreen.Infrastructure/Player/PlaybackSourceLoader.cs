@@ -22,7 +22,8 @@ public sealed record PlaybackSourceOptions(
     bool StartPaused = false,
     double? RestoreVolume = null,
     double? RestoreSpeed = null,
-    string? PreferredSubtitleLanguageOverride = null);
+    string? PreferredSubtitleLanguageOverride = null,
+    string? PreferredAudioTrackOverride = null);
 
 public abstract record PlaybackSourceLoadResult
 {
@@ -86,9 +87,11 @@ public sealed class PlaybackSourceLoader(
             return new PlaybackSourceLoadResult.Failure("No media resolver is configured for embedded playback.");
 
         var result = await (options.Mode == MediaResolutionMode.Stock
-                ? mediaResolver.ResolveStockMediaAsync(video.Id, options.Quality, cancellationToken)
+                ? mediaResolver.ResolveStockMediaAsync(video.Id, options.Quality, cancellationToken,
+                    options.PreferredAudioTrackOverride)
                 : mediaResolver.ResolveMediaAsync(
-                    video.Id, options.Quality, options.Mode == MediaResolutionMode.Refresh, cancellationToken))
+                    video.Id, options.Quality, options.Mode == MediaResolutionMode.Refresh, cancellationToken,
+                    options.PreferredAudioTrackOverride))
             .ConfigureAwait(false);
 
         if (result is YouTubeMediaResolutionResult.Success(var media) &&
@@ -96,7 +99,8 @@ public sealed class PlaybackSourceLoader(
             IsExpiringSoon(media.ExpiresAt))
         {
             var refreshed = await mediaResolver
-                .ResolveMediaAsync(video.Id, options.Quality, true, cancellationToken)
+                .ResolveMediaAsync(video.Id, options.Quality, true, cancellationToken,
+                    options.PreferredAudioTrackOverride)
                 .ConfigureAwait(false);
 
             switch (refreshed)
@@ -137,6 +141,7 @@ public sealed class PlaybackSourceLoader(
             video.Id, resolved.ClientProfile, resolved.UsedExperimentalFastStartup);
 
         var externalSubtitles = BuildExternalSubtitles(resolved.Subtitles, options);
+        var externalAudioTracks = BuildExternalAudioTracks(resolved.AudioTracks, resolved.AudioUrl);
         var source = new MpvMediaSource(
             resolved.VideoUrl,
             resolved.AudioUrl,
@@ -148,7 +153,8 @@ public sealed class PlaybackSourceLoader(
             options.StartPaused,
             options.RestoreVolume,
             options.RestoreSpeed,
-            externalSubtitles);
+            externalSubtitles,
+            externalAudioTracks);
 
         return new PlaybackSourceLoadResult.Success(source, resolved);
     }
@@ -278,6 +284,43 @@ public sealed class PlaybackSourceLoader(
                 sub.LanguageCode,
                 sub.DisplayName,
                 i == selectedIndex);
+        }
+
+        return result;
+    }
+
+    private static MpvExternalAudioTrack[]? BuildExternalAudioTracks(
+        IReadOnlyList<ResolvedAudioTrack>? audioTracks,
+        string? selectedAudioUrl)
+    {
+        if (audioTracks is not { Count: > 0 } || string.IsNullOrWhiteSpace(selectedAudioUrl))
+            return null;
+
+        var selectedIndex = -1;
+        for (var i = 0; i < audioTracks.Count; i++)
+        {
+            if (string.Equals(audioTracks[i].Url, selectedAudioUrl, StringComparison.Ordinal))
+            {
+                selectedIndex = i;
+                break;
+            }
+        }
+
+        if (selectedIndex < 0)
+            return null;
+
+        var result = new MpvExternalAudioTrack[audioTracks.Count];
+        for (var i = 0; i < audioTracks.Count; i++)
+        {
+            var track = audioTracks[i];
+            result[i] = new MpvExternalAudioTrack(
+                track.Url,
+                track.TrackId,
+                track.LanguageCode,
+                track.DisplayName,
+                i == selectedIndex,
+                track.IsDefault,
+                track.IsAutoDubbed);
         }
 
         return result;

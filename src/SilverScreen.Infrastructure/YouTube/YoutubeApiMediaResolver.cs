@@ -93,12 +93,13 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
         string videoId, string? preferredQuality = null, bool forceRefresh = false,
-        CancellationToken cancellationToken = default) =>
-        ResolveMediaCoreAsync(videoId, preferredQuality, forceRefresh, false, cancellationToken);
+        CancellationToken cancellationToken = default, string? preferredAudioTrack = null) =>
+        ResolveMediaCoreAsync(videoId, preferredQuality, forceRefresh, false, preferredAudioTrack, cancellationToken);
 
     public Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
-        string videoId, string? preferredQuality = null, CancellationToken cancellationToken = default) =>
-        ResolveMediaCoreAsync(videoId, preferredQuality, true, true, cancellationToken);
+        string videoId, string? preferredQuality = null, CancellationToken cancellationToken = default,
+        string? preferredAudioTrack = null) =>
+        ResolveMediaCoreAsync(videoId, preferredQuality, true, true, preferredAudioTrack, cancellationToken);
 
     public async Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
         string videoId, bool forceRefresh = false, CancellationToken cancellationToken = default)
@@ -177,7 +178,8 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
     private bool IsCurrent(ResolverKey key) => ReferenceEquals(key.Client, _clientProvider?.GetClient());
 
     private async Task<YouTubeMediaResolutionResult> ResolveMediaCoreAsync(
-        string videoId, string? preferredQuality, bool forceRefresh, bool stockOnly, CancellationToken cancellationToken)
+        string videoId, string? preferredQuality, bool forceRefresh, bool stockOnly,
+        string? preferredAudioTrack, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(videoId) || !PlaybackRequest.LooksLikeYouTubeVideoId(videoId))
             return new YouTubeMediaResolutionResult.Failure("Media is unavailable for this video.");
@@ -186,11 +188,15 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         var prefs = _preferencesService.GetPreferences();
         var allowExperimental = !stockOnly && !prefs.DisableExperimentalFastStartup;
         var quality = string.IsNullOrWhiteSpace(preferredQuality) ? prefs.Quality.ToPersistedString() : preferredQuality;
+        var effectiveAudioTrack = !string.IsNullOrWhiteSpace(preferredAudioTrack)
+            ? preferredAudioTrack
+            : prefs.PreferredAudioLanguage;
 
         if (!forceRefresh &&
             TryGetValidEntry(key, requireManifest: true, allowExperimental: allowExperimental) is { Manifest: { } cachedManifest } cached)
         {
-            var cachedMedia = TrySelectMedia(cachedManifest, quality, prefs.PreferredCodec, cached.Details, videoId);
+            var cachedMedia = TrySelectMedia(cachedManifest, quality, prefs.PreferredCodec, cached.Details, videoId,
+                effectiveAudioTrack);
             if (cachedMedia is not null && !IsMediaExpired(cachedMedia.ExpiresAt) && IsCurrent(key))
                 return new YouTubeMediaResolutionResult.Success(cachedMedia);
         }
@@ -201,7 +207,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             return new YouTubeMediaResolutionResult.Failure(manifestResult.ErrorMessage ?? "Failed to extract video formats.");
 
         var selected = TrySelectMedia(manifestResult.Entry.Manifest, quality, prefs.PreferredCodec,
-            manifestResult.Entry.Details, videoId);
+            manifestResult.Entry.Details, videoId, effectiveAudioTrack);
         if (selected is null)
             return new YouTubeMediaResolutionResult.Failure("No suitable media formats found.");
 
@@ -398,11 +404,11 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
 
     private static ResolvedMedia? TrySelectMedia(
         StreamManifest manifest, string quality, PreferredVideoCodec preferredCodec,
-        YouTubeVideoDetails? details, string videoId)
+        YouTubeVideoDetails? details, string videoId, string? preferredAudioTrack)
     {
         try
         {
-            return YouTubeStreamSelector.SelectMedia(manifest, quality, preferredCodec, details);
+            return YouTubeStreamSelector.SelectMedia(manifest, quality, preferredCodec, details, preferredAudioTrack);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

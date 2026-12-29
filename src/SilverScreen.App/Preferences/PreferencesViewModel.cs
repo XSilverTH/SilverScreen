@@ -33,6 +33,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private string _mpvExecutablePathDraft;
     private AppPreferences _preferences;
+    private string _preferredAudioLanguageDraft;
     private string _preferredSubtitleLanguageDraft;
     private string _youTubeLanguageDraft;
 
@@ -41,6 +42,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _preferences = _preferencesService.GetPreferences();
         _mpvExecutablePathDraft = _preferences.MpvExecutablePath;
+        _preferredAudioLanguageDraft = _preferences.PreferredAudioLanguage;
         _preferredSubtitleLanguageDraft = _preferences.PreferredSubtitleLanguage;
         _youTubeLanguageDraft = _preferences.YouTubeLanguage;
         _preferencesService.PreferencesChanged += OnExternalPreferencesChanged;
@@ -190,6 +192,12 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         set => SetPref(_preferences.PreferredCodec, value, p => p with { PreferredCodec = value });
     }
 
+    public string PreferredAudioLanguage
+    {
+        get => _preferredAudioLanguageDraft;
+        set => SetProperty(ref _preferredAudioLanguageDraft, value ?? string.Empty, StringComparer.Ordinal);
+    }
+
     public string PreferredSubtitleLanguage
     {
         get => _preferredSubtitleLanguageDraft;
@@ -254,6 +262,10 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         CommitDraft(_youTubeLanguageDraft, _preferences.YouTubeLanguage,
             static (p, v) => p with { YouTubeLanguage = v }, nameof(YouTubeLanguage));
 
+    public void CommitPreferredAudioLanguage() =>
+        CommitDraft(_preferredAudioLanguageDraft, _preferences.PreferredAudioLanguage,
+            static (p, v) => p with { PreferredAudioLanguage = v }, nameof(PreferredAudioLanguage));
+
     public void CommitPreferredSubtitleLanguage() =>
         CommitDraft(_preferredSubtitleLanguageDraft, _preferences.PreferredSubtitleLanguage,
             static (p, v) => p with { PreferredSubtitleLanguage = v }, nameof(PreferredSubtitleLanguage));
@@ -280,6 +292,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     public void CommitAllPendingText()
     {
         CommitYouTubeLanguage();
+        CommitPreferredAudioLanguage();
         CommitPreferredSubtitleLanguage();
         CommitMpvExecutablePath(true);
     }
@@ -351,6 +364,7 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     private void SyncDraftsFromPreferences()
     {
         _mpvExecutablePathDraft = _preferences.MpvExecutablePath;
+        _preferredAudioLanguageDraft = _preferences.PreferredAudioLanguage;
         _preferredSubtitleLanguageDraft = _preferences.PreferredSubtitleLanguage;
         _youTubeLanguageDraft = _preferences.YouTubeLanguage;
     }

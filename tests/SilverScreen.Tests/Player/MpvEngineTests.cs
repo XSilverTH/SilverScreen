@@ -342,6 +342,98 @@ public sealed class MpvEngineTests
         Assert.Equal(TimeSpan.Zero, engine.State.BufferedUntil);
     }
 
+    [Fact]
+    public void ExternalAudioTracks_LoadsDeferredTrackViaAudioAddAndSwitchesBackViaAid()
+    {
+        var native = new RecordingNative();
+        native.ReadableProperties["aid"] = "1";
+        native.ReadableProperties["track-list"] = """
+            [
+              { "id": 1, "type": "audio", "selected": true, "default": true }
+            ]
+            """;
+        using var engine = new MpvEngine(native, static action => action());
+
+        var externalAudio = new MpvExternalAudioTrack[]
+        {
+            new("https://cdn.example.com/en.webm", "en.3", "en", "English", false, false, true),
+            new("https://cdn.example.com/ja.webm", "ja.4", "ja", "Japanese original", true, true, false)
+        };
+
+        engine.Load(new MpvMediaSource(
+            "https://cdn.example.com/video.webm",
+            "https://cdn.example.com/ja.webm",
+            ExternalAudioTracks: externalAudio));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.FileLoaded, 0, 0, 0));
+
+        Assert.Equal(2, engine.State.AudioTracks.Count);
+        Assert.Equal("English", engine.State.AudioTracks[0].Label);
+        Assert.True(engine.State.AudioTracks[0].IsAutoDubbed);
+        Assert.False(engine.State.AudioTracks[0].IsSelected);
+        Assert.True(engine.State.AudioTracks[0].Id < 0);
+
+        Assert.Equal("Japanese original", engine.State.AudioTracks[1].Label);
+        Assert.False(engine.State.AudioTracks[1].IsAutoDubbed);
+        Assert.True(engine.State.AudioTracks[1].IsSelected);
+        Assert.Equal(1, engine.State.AudioTracks[1].Id);
+
+        // Select the deferred English auto-dub track -> issues async audio-add
+        engine.SelectAudioTrack(engine.State.AudioTracks[0].Id);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains("async|audio-add|https://cdn.example.com/en.webm|select|English|en"),
+            TimeSpan.FromSeconds(2)));
+
+        // Simulate mpv adding track id 2 and selecting it
+        native.ReadableProperties["aid"] = "2";
+        native.ReadableProperties["track-list"] = """
+            [
+              { "id": 1, "type": "audio", "selected": false, "default": true },
+              { "id": 2, "type": "audio", "title": "English", "lang": "en", "selected": true, "default": false }
+            ]
+            """;
+        SendInt64Property(engine, "track-list/count", 2);
+
+        // Order is preserved, metadata is preserved, English is now native id 2 and selected
+        Assert.Equal(2, engine.State.AudioTracks.Count);
+        Assert.Equal("English", engine.State.AudioTracks[0].Label);
+        Assert.Equal(2, engine.State.AudioTracks[0].Id);
+        Assert.True(engine.State.AudioTracks[0].IsAutoDubbed);
+        Assert.True(engine.State.AudioTracks[0].IsSelected);
+
+        Assert.Equal("Japanese original", engine.State.AudioTracks[1].Label);
+        Assert.Equal(1, engine.State.AudioTracks[1].Id);
+        Assert.False(engine.State.AudioTracks[1].IsSelected);
+
+        // Switch back to Japanese original -> uses aid=1 directly without re-adding
+        engine.SelectAudioTrack(1);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.StringProperties.Contains(("aid", "1")),
+            TimeSpan.FromSeconds(2)));
+    }
+
+    private static void SendInt64Property(MpvEngine engine, string name, long value)
+    {
+        var nameBytes = Encoding.UTF8.GetBytes(name + '\0');
+        var namePtr = Marshal.AllocCoTaskMem(nameBytes.Length);
+        var valPtr = Marshal.AllocCoTaskMem(sizeof(long));
+        var propPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<LibMpvEventProperty>());
+        try
+        {
+            Marshal.Copy(nameBytes, 0, namePtr, nameBytes.Length);
+            Marshal.StructureToPtr(value, valPtr, false);
+            Marshal.StructureToPtr(new LibMpvEventProperty(namePtr, LibMpvFormat.Int64, valPtr), propPtr, false);
+            engine.HandleEvent(new LibMpvEvent((int)LibMpvEventId.PropertyChange, 0, 0, propPtr));
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(propPtr);
+            Marshal.FreeCoTaskMem(valPtr);
+            Marshal.FreeCoTaskMem(namePtr);
+        }
+    }
+
     private static void SendNoneProperty(MpvEngine engine, string name)
     {
         var nameBytes = Encoding.UTF8.GetBytes(name + '\0');
