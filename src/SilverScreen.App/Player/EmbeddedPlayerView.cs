@@ -128,7 +128,9 @@ public sealed partial class EmbeddedPlayerView(
         services.AddScoped<IMpvEngine>(static sp =>
         {
             var dispatcher = sp.GetRequiredService<IUiDispatcher>();
-            return new MpvEngine(action => DispatchSafe(dispatcher, action));
+            return new MpvEngine(
+                action => DispatchSafe(dispatcher, action),
+                sp.GetService<IExternalSubtitlePreparer>());
         });
         services.AddScoped<PlaybackSourceLoader>(static sp =>
             new PlaybackSourceLoader(sp.GetRequiredService<IYouTubeMediaResolver>()));

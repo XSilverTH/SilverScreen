@@ -4,3 +4,6 @@
 [submodule "lib/YoutubeAPI"]
     path = lib/YoutubeAPI
     url = ../YoutubeAPI.git
+[submodule "lib/YTSubConverter"]
+	path = lib/YTSubConverter
+	url = https://github.com/arcusmaximus/YTSubConverter.git

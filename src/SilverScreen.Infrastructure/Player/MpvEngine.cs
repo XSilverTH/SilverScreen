@@ -55,11 +55,13 @@ public sealed partial class MpvEngine : IMpvEngine
 
     private readonly List<(long VirtualId, MpvExternalSubtitle Subtitle)> _deferredSubtitles = [];
     private readonly List<ExternalAudioSlot> _externalAudioSlots = [];
+    private readonly List<string> _ownedTempSubtitleFiles = [];
     private readonly Action<Action> _dispatch;
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
     private readonly Lock _seekGate = new();
+    private readonly IExternalSubtitlePreparer? _subtitlePreparer;
 
     private string? _availabilityError;
     private Task? _commandPump;
@@ -87,22 +89,31 @@ public sealed partial class MpvEngine : IMpvEngine
     private MpvState _state = MpvState.Idle;
     private long? _submittedEntryId;
     private long _submittedGeneration;
+    private CancellationTokenSource? _subtitlePrepCts;
     private GCHandle _updateCallbackHandle;
 
-    public MpvEngine(Action<Action> dispatch)
-        : this(new Lazy<ILibMpvNativeApi>(static () => new LibMpvNative()), dispatch, true)
+    public MpvEngine(Action<Action> dispatch, IExternalSubtitlePreparer? subtitlePreparer = null)
+        : this(new Lazy<ILibMpvNativeApi>(static () => new LibMpvNative()), dispatch, true, subtitlePreparer)
     {
     }
 
-    internal MpvEngine(ILibMpvNativeApi native, Action<Action> dispatch)
-        : this(new Lazy<ILibMpvNativeApi>(() => native), dispatch, false)
+    internal MpvEngine(
+        ILibMpvNativeApi native,
+        Action<Action> dispatch,
+        IExternalSubtitlePreparer? subtitlePreparer = null)
+        : this(new Lazy<ILibMpvNativeApi>(() => native), dispatch, false, subtitlePreparer)
     {
     }
 
-    private MpvEngine(Lazy<ILibMpvNativeApi> lazyNative, Action<Action> dispatch, bool lazy)
+    private MpvEngine(
+        Lazy<ILibMpvNativeApi> lazyNative,
+        Action<Action> dispatch,
+        bool lazy,
+        IExternalSubtitlePreparer? subtitlePreparer)
     {
         _lazyNative = lazyNative ?? throw new ArgumentNullException(nameof(lazyNative));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
+        _subtitlePreparer = subtitlePreparer;
         _asyncDispose = lazy;
         if (!lazy)
             EnsureInitialized();
@@ -412,11 +423,13 @@ public sealed partial class MpvEngine : IMpvEngine
         if (trackId < 0)
         {
             MpvExternalSubtitle? deferred = null;
+            string? userAgent = null;
             long generation;
             lock (_gate)
             {
                 if (IsDisposing) return;
                 generation = _loadGeneration;
+                userAgent = _currentSource?.UserAgent;
                 for (var i = 0; i < _deferredSubtitles.Count; i++)
                 {
                     if (_deferredSubtitles[i].VirtualId != trackId)
@@ -431,13 +444,7 @@ public sealed partial class MpvEngine : IMpvEngine
             if (deferred is null || string.IsNullOrWhiteSpace(deferred.Url))
                 return;
 
-            var sub = deferred;
-            Enqueue(() =>
-            {
-                if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
-                    return;
-                TryAddExternalSubtitle(sub);
-            });
+            QueueExternalSubtitleLoad(generation, deferred, userAgent);
             return;
         }
 
@@ -588,11 +595,16 @@ public sealed partial class MpvEngine : IMpvEngine
         if (handle != 0) Native.Destroy(handle);
         _handle = 0;
         if (_lazyNative.IsValueCreated) _lazyNative.Value.Dispose();
+        lock (_gate)
+        {
+            CleanupPreparedSubtitlesLocked();
+        }
     }
 
     private long ResetPlaybackStateLocked(MpvMediaSource? nextSource)
     {
         var generation = InvalidateLoadLocked();
+        CleanupPreparedSubtitlesLocked();
         _currentSource = nextSource;
         _deferredSubtitles.Clear();
         _externalAudioSlots.Clear();
@@ -945,9 +957,12 @@ public sealed partial class MpvEngine : IMpvEngine
             };
         }
 
+        if (eagerSubtitles is { Count: > 0 } && source is not null)
+            foreach (var sub in eagerSubtitles)
+                QueueExternalSubtitleLoad(generation, sub, source.UserAgent);
+
         var hasPostLoadWork = source is not null &&
-                              (eagerSubtitles is { Count: > 0 } ||
-                               source.StartPosition > TimeSpan.Zero ||
+                              (source.StartPosition > TimeSpan.Zero ||
                                source.StartPaused ||
                                source.RestoreVolume.HasValue ||
                                source.RestoreSpeed.HasValue);
@@ -957,10 +972,6 @@ public sealed partial class MpvEngine : IMpvEngine
             {
                 if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
                     return;
-
-                if (eagerSubtitles is { Count: > 0 })
-                    foreach (var sub in eagerSubtitles)
-                        TryAddExternalSubtitle(sub);
 
                 if (source.RestoreVolume is { } vol)
                     Check(Native.SetPropertyDouble(_handle, "volume", Math.Clamp(vol, 0, 100)));
@@ -1332,12 +1343,123 @@ public sealed partial class MpvEngine : IMpvEngine
         return merged;
     }
 
-    private void TryAddExternalSubtitle(MpvExternalSubtitle sub)
+    private void QueueExternalSubtitleLoad(long generation, MpvExternalSubtitle sub, string? userAgent)
+    {
+        if (_subtitlePreparer is null)
+        {
+            Enqueue(() =>
+            {
+                if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+                    return;
+                TryAddExternalSubtitle(sub, sub.Url);
+            });
+            return;
+        }
+
+        CancellationToken ct;
+        lock (_gate)
+        {
+            if (IsDisposing || generation != _loadGeneration)
+                return;
+
+            _subtitlePrepCts ??= new CancellationTokenSource();
+            ct = _subtitlePrepCts.Token;
+        }
+
+        _ = PrepareAndAddExternalSubtitleAsync(generation, sub, userAgent, ct);
+    }
+
+    private async Task PrepareAndAddExternalSubtitleAsync(
+        long generation,
+        MpvExternalSubtitle sub,
+        string? userAgent,
+        CancellationToken cancellationToken)
+    {
+        PreparedExternalSubtitle prepared;
+        try
+        {
+            prepared = await _subtitlePreparer!
+                .PrepareAsync(sub, userAgent, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex,
+                "Unexpected error preparing subtitle track {Language}; falling back to original URL",
+                sub.LanguageCode);
+            prepared = new PreparedExternalSubtitle(sub.Url);
+        }
+
+        lock (_gate)
+        {
+            if (IsDisposing || generation != _loadGeneration)
+            {
+                TryDeleteTempSubtitleFile(prepared.TempFilePath);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(prepared.TempFilePath))
+                _ownedTempSubtitleFiles.Add(prepared.TempFilePath);
+        }
+
+        Enqueue(() =>
+        {
+            if (IsDisposing || _handle == 0 || generation != Volatile.Read(ref _loadGeneration))
+                return;
+            TryAddExternalSubtitle(sub, prepared.SourceUri);
+        });
+    }
+
+    private void CleanupPreparedSubtitlesLocked()
+    {
+        if (_subtitlePrepCts is not null)
+        {
+            try
+            {
+                _subtitlePrepCts.Cancel();
+            }
+            catch
+            {
+            }
+
+            _subtitlePrepCts.Dispose();
+            _subtitlePrepCts = null;
+        }
+
+        if (_ownedTempSubtitleFiles.Count == 0)
+            return;
+
+        foreach (var path in _ownedTempSubtitleFiles)
+            TryDeleteTempSubtitleFile(path);
+
+        _ownedTempSubtitleFiles.Clear();
+    }
+
+    private static void TryDeleteTempSubtitleFile(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+
+    private void TryAddExternalSubtitle(MpvExternalSubtitle sub, string sourceUri)
     {
         var title = string.IsNullOrWhiteSpace(sub.DisplayName) ? sub.LanguageCode : sub.DisplayName;
         try
         {
-            Check(Native.Command(_handle, "async", "sub-add", sub.Url, "select", title, sub.LanguageCode));
+            Check(Native.Command(_handle, "async", "sub-add", sourceUri, "select", title, sub.LanguageCode));
         }
         catch (Exception ex)
         {

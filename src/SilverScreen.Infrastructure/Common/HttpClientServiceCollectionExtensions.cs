@@ -10,6 +10,7 @@ internal static class HttpClientNames
     public const string Thumbnails = "SilverScreen.Thumbnails";
     public const string ReturnYouTubeDislike = "SilverScreen.ReturnYouTubeDislike";
     public const string SponsorBlock = "SilverScreen.SponsorBlock";
+    public const string Subtitles = "SilverScreen.Subtitles";
 }
 
 /// <summary>
@@ -25,6 +26,7 @@ public static class HttpClientServiceCollectionExtensions
         AddTunedHttpClient(services, HttpClientNames.Thumbnails, ThumbnailCacheService.DefaultTimeout);
         AddTunedHttpClient(services, HttpClientNames.ReturnYouTubeDislike, ReturnYouTubeDislikeService.DefaultTimeout);
         AddTunedHttpClient(services, HttpClientNames.SponsorBlock, SponsorBlockService.DefaultTimeout);
+        AddTunedHttpClient(services, HttpClientNames.Subtitles, YouTubeRichSubtitleService.DefaultTimeout);
 
         return services;
     }

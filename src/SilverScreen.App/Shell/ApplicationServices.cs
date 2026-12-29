@@ -92,6 +92,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IYouTubeRatingService, YoutubeApiRatingService>();
         services.AddSingleton<ISponsorBlockService>(static provider =>
             new SponsorBlockService(provider.GetRequiredService<IHttpClientFactory>()));
+        services.AddSingleton<IExternalSubtitlePreparer>(static provider =>
+            new YouTubeRichSubtitleService(provider.GetRequiredService<IHttpClientFactory>()));
         services.AddSingleton<IThumbnailService>(static provider =>
             new ThumbnailCacheService(provider.GetRequiredService<IHttpClientFactory>()));
         services.AddSingleton<ILibraryService, JsonLibraryService>();

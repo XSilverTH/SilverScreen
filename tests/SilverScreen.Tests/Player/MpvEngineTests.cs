@@ -153,6 +153,49 @@ public sealed class MpvEngineTests
     }
 
     [Fact]
+    public void Load_UsesPreparedSubtitlePath_AndDeletesTempFileOnStop()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"silverscreen-test-sub-{Guid.NewGuid():N}.ass");
+        File.WriteAllText(tempFile, "[Script Info]\n");
+
+        var preparer = new FakeSubtitlePreparer((_, _, _) =>
+            Task.FromResult(new PreparedExternalSubtitle(tempFile, tempFile)));
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action(), preparer);
+
+        engine.Load(new MpvMediaSource(
+            "https://cdn.example.com/video.webm",
+            UserAgent: "TestUA/2.0",
+            ExternalSubtitles:
+            [
+                new MpvExternalSubtitle("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt", "en", "English", true)
+            ]));
+        Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
+        SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
+        engine.HandleFileLoaded();
+
+        Assert.True(SpinWait.SpinUntil(
+            () => native.Commands.Contains($"async|sub-add|{tempFile}|select|English|en"),
+            TimeSpan.FromSeconds(2)));
+        Assert.True(File.Exists(tempFile));
+
+        engine.Stop();
+
+        Assert.False(File.Exists(tempFile));
+    }
+
+    private sealed class FakeSubtitlePreparer(
+        Func<MpvExternalSubtitle, string?, CancellationToken, Task<PreparedExternalSubtitle>> prepare)
+        : IExternalSubtitlePreparer
+    {
+        public Task<PreparedExternalSubtitle> PrepareAsync(
+            MpvExternalSubtitle subtitle,
+            string? userAgent = null,
+            CancellationToken cancellationToken = default) =>
+            prepare(subtitle, userAgent, cancellationToken);
+    }
+
+    [Fact]
     public void EndFileError_PreservesHttp403StatusAcrossLaterGenericLogs()
     {
         var native = new RecordingNative();
