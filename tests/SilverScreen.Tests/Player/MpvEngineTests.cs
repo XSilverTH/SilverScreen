@@ -184,6 +184,28 @@ public sealed class MpvEngineTests
         Assert.False(File.Exists(tempFile));
     }
 
+    [Fact]
+    public void SetSubtitlePosition_UpdatesSubPosPropertyAndClampsRange()
+    {
+        var native = new RecordingNative();
+        using var engine = new MpvEngine(native, static action => action());
+
+        engine.SetSubtitlePosition(86.5);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.DoubleProperties.Contains(("sub-pos", 86.5)),
+            TimeSpan.FromSeconds(2)));
+
+        engine.SetSubtitlePosition(-10.0);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.DoubleProperties.Contains(("sub-pos", 0.0)),
+            TimeSpan.FromSeconds(2)));
+
+        engine.SetSubtitlePosition(200.0);
+        Assert.True(SpinWait.SpinUntil(
+            () => native.DoubleProperties.Contains(("sub-pos", 150.0)),
+            TimeSpan.FromSeconds(2)));
+    }
+
     private sealed class FakeSubtitlePreparer(
         Func<MpvExternalSubtitle, string?, CancellationToken, Task<PreparedExternalSubtitle>> prepare)
         : IExternalSubtitlePreparer

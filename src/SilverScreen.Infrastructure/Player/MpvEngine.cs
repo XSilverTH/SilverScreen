@@ -61,6 +61,7 @@ public sealed partial class MpvEngine : IMpvEngine
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
     private readonly Lock _seekGate = new();
+    private readonly Lock _subPosGate = new();
     private readonly IExternalSubtitlePreparer? _subtitlePreparer;
 
     private string? _availabilityError;
@@ -83,9 +84,12 @@ public sealed partial class MpvEngine : IMpvEngine
     private string? _mpvVersion;
     private MpvMediaSource? _pendingRendererResume;
     private (double Seconds, bool Exact)? _pendingSeek;
+    private double? _pendingSubtitlePosition;
     private long? _playingEntryId;
     private nint _renderContext;
     private bool _seekQueued;
+    private bool _subPosQueued;
+    private double _lastAppliedSubtitlePosition = 100.0;
     private MpvState _state = MpvState.Idle;
     private long? _submittedEntryId;
     private long _submittedGeneration;
@@ -452,6 +456,18 @@ public sealed partial class MpvEngine : IMpvEngine
             trackId == 0 ? "no" : trackId.ToString(CultureInfo.InvariantCulture))));
     }
 
+    public void SetSubtitlePosition(double percent)
+    {
+        var clamped = Math.Clamp(percent, 0.0, 150.0);
+        lock (_subPosGate)
+        {
+            _pendingSubtitlePosition = clamped;
+            if (_subPosQueued) return;
+            _subPosQueued = true;
+            Enqueue(DispatchPendingSubtitlePosition);
+        }
+    }
+
     public void SelectAudioTrack(long trackId)
     {
         if (trackId == 0)
@@ -776,6 +792,32 @@ public sealed partial class MpvEngine : IMpvEngine
         Check(Native.Command(_handle, "seek",
             target.Seconds.ToString(CultureInfo.InvariantCulture),
             target.Exact ? "absolute+exact" : "absolute+keyframes"));
+    }
+
+    private void DispatchPendingSubtitlePosition()
+    {
+        double target;
+        lock (_subPosGate)
+        {
+            if (!_pendingSubtitlePosition.HasValue)
+            {
+                _subPosQueued = false;
+                return;
+            }
+
+            target = _pendingSubtitlePosition.Value;
+            _pendingSubtitlePosition = null;
+            _subPosQueued = false;
+        }
+
+        if (IsDisposing || _handle == 0)
+            return;
+
+        if (Math.Abs(target - _lastAppliedSubtitlePosition) < 0.05)
+            return;
+
+        _lastAppliedSubtitlePosition = target;
+        Check(Native.SetPropertyDouble(_handle, "sub-pos", target));
     }
 
     private async Task PumpCommandsAsync()

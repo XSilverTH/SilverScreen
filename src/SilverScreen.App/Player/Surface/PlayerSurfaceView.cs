@@ -30,6 +30,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
     public bool IsRendererReady { get; private set; }
 
     public event EventHandler? DoubleClicked;
+    public event EventHandler? SurfaceResized;
 
     protected override void OnInitialized()
     {
@@ -65,6 +66,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
             scroll.OnScroll -= onScroll;
             PlayerSurface.RemoveController(scroll);
             DoubleClicked = null;
+            SurfaceResized = null;
         });
     }
 
@@ -280,6 +282,7 @@ public sealed partial class PlayerSurfaceView(PlayerViewModel viewModel) : View<
     {
         _surfacePixelWidth = args.Width;
         _surfacePixelHeight = args.Height;
+        SurfaceResized?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnSurfaceRealize()

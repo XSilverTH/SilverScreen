@@ -50,6 +50,7 @@ public sealed partial class EmbeddedPlayerView(
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
     private static readonly TimeSpan CommentsPrewarmDelay = TimeSpan.FromMilliseconds(450);
     private PlayerChromeController? _chrome;
+    private PlayerSubtitlePositionController? _subtitlePosition;
     private Task<CommentsView?>? _commentsLoadTask;
     private ScopedDelay? _commentsPrewarmDelay;
     private Task<PlayerErrorView?>? _errorLoadTask;
@@ -186,6 +187,7 @@ public sealed partial class EmbeddedPlayerView(
         if (PlayerQueueSidebarHost.MountedView is QueueView existingQueue)
             WirePlayerQueueView(existingQueue);
         surface.DoubleClicked += OnSurfaceDoubleClicked;
+        surface.SurfaceResized += OnSurfaceResized;
 
         // Mount the bottom-edge info cue separately from the full-screen InfoPanel backdrop
         var infoCueWidget = InfoPanel.CueWidget;
@@ -195,6 +197,12 @@ public sealed partial class EmbeddedPlayerView(
             if (infoCueWidget.GetParent() == PlayerOverlay)
                 PlayerOverlay.RemoveOverlay(infoCueWidget);
         });
+
+        _subtitlePosition = new PlayerSubtitlePositionController(
+            Lifetime,
+            PlayerOverlay,
+            ControlsBarHost,
+            viewModel.Engine.SetSubtitlePosition);
 
         _chrome = new PlayerChromeController(
             Lifetime,
@@ -212,7 +220,11 @@ public sealed partial class EmbeddedPlayerView(
                 InfoPanel.UpdatePointer(x, y, w, h, viewModel.HasMedia);
                 CommentsCue.UpdatePointer(x, y, w, h, Root.ShowSidebar, viewModel.HasMedia);
             },
-            viewModel.SetChromeVisible,
+            visible =>
+            {
+                viewModel.SetChromeVisible(visible);
+                _subtitlePosition.SetControlsVisible(visible);
+            },
             () =>
             {
                 InfoPanel.ClearPointer();
@@ -231,8 +243,10 @@ public sealed partial class EmbeddedPlayerView(
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.Error, error =>
         {
-            _chrome.SetPlaybackControlsSuppressed(error is not null);
-            if (error is not null)
+            var suppressed = error is not null;
+            _chrome.SetPlaybackControlsSuppressed(suppressed);
+            _subtitlePosition.SetControlsSuppressed(suppressed);
+            if (suppressed)
                 EnsureErrorViewLoadedAsync().FireAndForget(Logger);
         });
         bindings.Observe(static vm => vm.Queue, queue =>
@@ -285,6 +299,7 @@ public sealed partial class EmbeddedPlayerView(
             digitKeyController.OnKeyPressed -= onDigitKey;
             Root.RemoveController(digitKeyController);
             surface.DoubleClicked -= OnSurfaceDoubleClicked;
+            surface.SurfaceResized -= OnSurfaceResized;
             viewModel.PlaybackStateChanged -= OnViewModelPlaybackStateChanged;
             viewModel.PresentRequested -= OnPresentRequested;
             viewModel.ReturnToShellRequested -= OnReturnToShellRequested;
@@ -708,6 +723,11 @@ public sealed partial class EmbeddedPlayerView(
     private void OnSurfaceDoubleClicked(object? sender, EventArgs e)
     {
         ToggleFullscreen();
+    }
+
+    private void OnSurfaceResized(object? sender, EventArgs e)
+    {
+        _subtitlePosition?.OnLayoutChanged();
     }
 
     private void OnPresentRequested()
