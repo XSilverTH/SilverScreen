@@ -7,7 +7,8 @@ Gtk.Box CommentsView {
   vexpand: true;
 
   styles [
-    "queue-panel",
+    "side-panel",
+    "side-panel-start",
   ]
 
   Gtk.Box {
@@ -38,7 +39,7 @@ Gtk.Box CommentsView {
 
       styles [
         "flat",
-        "circular",
+        "square",
       ]
     }
   }
@@ -72,7 +73,7 @@ Gtk.Box CommentsView {
 
       styles [
         "flat",
-        "circular",
+        "square",
       ]
     }
   }
@@ -135,6 +136,7 @@ Gtk.Box CommentsView {
             single-click-activate: false;
 
             styles [
+              "unstyled-list",
               "comments-list",
             ]
           };
@@ -169,7 +171,7 @@ Gtk.Box CommentsView {
 
               styles [
                 "caption",
-                "dim-label",
+                "dimmed",
               ]
             }
           };
@@ -273,6 +275,7 @@ Gtk.Box CommentsView {
 
           styles [
             "suggested-action",
+            "pill",
           ]
         };
       };

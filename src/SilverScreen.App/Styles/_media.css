@@ -30,7 +30,11 @@
 }
 
 .media-skeleton-row-thumb {
-    border-radius: 6px;
+    border-radius: 8px;
+}
+
+.media-skeleton-cover {
+    border-radius: 10px;
 }
 
 .media-avatar-stack {

@@ -1,10 +1,5 @@
 /* Comment Row styles */
 
-listview.comments-list > row {
-    padding: 0;
-    margin: 0;
-}
-
 .comment-row {
     background-color: @card_bg_color;
     border: 1px solid @borders;

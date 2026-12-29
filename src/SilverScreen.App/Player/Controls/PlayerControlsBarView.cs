@@ -199,7 +199,7 @@ public sealed partial class PlayerControlsBarView(
         row.SetValign(Align.Center);
 
         var downloadedIcon = Image.NewFromIconName("folder-download-symbolic");
-        downloadedIcon.SetPixelSize(16);
+        downloadedIcon.SetPixelSize(14);
         downloadedIcon.SetValign(Align.Center);
         downloadedIcon.AccessibleRole = AccessibleRole.Presentation;
         downloadedIcon.SetVisible(false);
@@ -266,7 +266,7 @@ public sealed partial class PlayerControlsBarView(
         autoDubIcon.SetPixelSize(14);
         autoDubIcon.SetValign(Align.Center);
         autoDubIcon.SetTooltipText("Auto-dubbed");
-        autoDubIcon.AddCssClass("dim-label");
+        autoDubIcon.AddCssClass("dimmed");
         autoDubIcon.AccessibleRole = AccessibleRole.Presentation;
         autoDubIcon.SetVisible(false);
 

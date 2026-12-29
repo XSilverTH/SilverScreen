@@ -35,10 +35,10 @@
 
 .player-buffering-badge {
     background-color: alpha(#161616, 0.90);
-    border: 1px solid alpha(#ffffff, 0.16);
+    border: 1px solid alpha(#ffffff, 0.14);
     border-radius: 9999px;
     padding: 8px 18px;
-    box-shadow: 0 6px 20px alpha(#000000, 0.6);
+    box-shadow: 0 6px 20px alpha(#000000, 0.55);
 }
 
 .player-buffering-spinner {
@@ -59,16 +59,16 @@
 }
 
 .player-error-detail-box {
-    background-color: alpha(#ffffff, 0.08);
-    border: 1px solid alpha(#ffffff, 0.12);
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
     border-radius: 12px;
     padding: 12px 16px;
     margin-top: 4px;
 }
 
 .player-error-detail-label {
-    color: alpha(#ffffff, 0.72);
-    font-size: 11px;
+    color: alpha(@window_fg_color, 0.78);
+    font-size: 0.82em;
     line-height: 1.35;
 }
 
@@ -245,11 +245,11 @@ button.player-reaction-button:disabled label {
 
 /* Floating Scrub Cue Badge */
 .player-scrub-cue {
-    background-color: alpha(#181818, 0.94);
-    border: 1px solid alpha(#ffffff, 0.16);
-    border-radius: 10px;
+    background-color: alpha(#161616, 0.90);
+    border: 1px solid alpha(#ffffff, 0.14);
+    border-radius: 12px;
     padding: 6px 12px;
-    box-shadow: 0 8px 24px alpha(#000000, 0.6);
+    box-shadow: 0 6px 20px alpha(#000000, 0.55);
 }
 
 .player-scrub-time-label {
@@ -478,23 +478,23 @@ button.player-info-cue-button:focus-visible .player-info-cue-icon,
 
 /* Resume Prompt */
 .player-resume-prompt-button {
-    background-color: #3584e4;
-    border: 1px solid #62a0ea;
+    background-color: @accent_bg_color;
+    border: 1px solid mix(@accent_bg_color, #ffffff, 0.25);
     border-right: none;
-    color: #ffffff;
+    color: @accent_fg_color;
     transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1), border-color 160ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .player-resume-prompt-button:hover,
 .player-resume-prompt-button:focus-visible {
-    background-color: #4390ea;
-    border-color: #78aef0;
-    color: #ffffff;
+    background-color: mix(@accent_bg_color, #ffffff, 0.10);
+    border-color: mix(@accent_bg_color, #ffffff, 0.35);
+    color: @accent_fg_color;
 }
 
 .player-resume-prompt-button:active {
-    background-color: #2871cb;
-    border-color: #5596e6;
+    background-color: mix(@accent_bg_color, #000000, 0.12);
+    border-color: mix(@accent_bg_color, #ffffff, 0.20);
 }
 
 /* Restart Prompt */
@@ -529,23 +529,10 @@ button.player-info-cue-button:focus-visible .player-info-cue-icon,
     color: @window_fg_color;
 }
 
-button.player-info-close-button {
+.player-info-panel .player-channel-button:hover,
+.player-info-panel .player-channel-button:focus-visible {
     background-color: alpha(@window_fg_color, 0.08);
-    border: none;
-    border-radius: 9999px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
-    transition: background-color 150ms ease;
-}
-
-button.player-info-close-button:hover,
-button.player-info-close-button:focus-visible {
-    background-color: alpha(@window_fg_color, 0.16);
-}
-
-button.player-info-close-button:active {
-    background-color: alpha(@window_fg_color, 0.22);
+    border-radius: 6px;
 }
 
 .player-info-description-card {
@@ -722,11 +709,11 @@ button.player-info-tag-chip:focus-visible {
 }
 
 .player-osd-badge {
-    background-color: alpha(#141417, 0.84);
-    border: 1px solid alpha(#ffffff, 0.09);
-    border-radius: 14px;
+    background-color: alpha(#161616, 0.90);
+    border: 1px solid alpha(#ffffff, 0.14);
+    border-radius: 12px;
     padding: 10px 18px;
-    box-shadow: 0 4px 18px alpha(#000000, 0.36);
+    box-shadow: 0 6px 20px alpha(#000000, 0.55);
     min-height: 28px;
 }
 

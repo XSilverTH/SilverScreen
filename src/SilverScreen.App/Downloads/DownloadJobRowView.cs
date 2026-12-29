@@ -46,7 +46,7 @@ public sealed partial class DownloadJobRowView(
         var isFailed = job.Status == DownloadJobStatus.Failed;
         StatusLabel.SetCssClass("success", isCompleted);
         StatusLabel.SetCssClass("error", isFailed);
-        StatusLabel.SetCssClass("dim-label", !isCompleted && !isFailed);
+        StatusLabel.SetCssClass("dimmed", !isCompleted && !isFailed);
         StatusIcon.SetCssClass("success", isCompleted);
         StatusIcon.SetCssClass("error", isFailed);
         StatusIcon.Visible = isCompleted || isFailed;

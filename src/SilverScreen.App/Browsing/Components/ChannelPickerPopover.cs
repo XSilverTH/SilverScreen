@@ -126,7 +126,7 @@ public sealed class ChannelPickerPopover(
         heading.MarginStart = 10;
         heading.MarginEnd = 10;
         heading.AddCssClass("caption-heading");
-        heading.AddCssClass("dim-label");
+        heading.AddCssClass("dimmed");
         root.Append(heading);
 
         _loadingBox = Box.New(Orientation.Horizontal, 8);
@@ -266,7 +266,7 @@ public sealed class ChannelPickerPopover(
             var chevron = Image.NewFromIconName("go-next-symbolic");
             chevron.PixelSize = 14;
             chevron.Valign = Align.Center;
-            chevron.AddCssClass("dim-label");
+            chevron.AddCssClass("dimmed");
             row.AddSuffix(chevron);
 
             var capturedChannel = channel;

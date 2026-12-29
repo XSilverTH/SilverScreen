@@ -1,51 +1,11 @@
 /* Video Card and Thumbnail styles */
 
-gridview {
-    background-color: transparent;
-}
-
-gridview > child {
-    background-color: transparent;
-    outline: none;
-    box-shadow: none;
-}
-
-gridview > child:hover,
-gridview > child:selected {
-    background-color: transparent;
-    outline: none;
-    box-shadow: none;
-}
-
-.video-card:focus,
-.video-card:focus-visible,
-gridview > child:focus .video-card {
-    outline: 2px solid @accent_color;
-    outline-offset: 2px;
-}
-
-.video-card {
-    background-color: @card_bg_color;
-    border: 1px solid alpha(@borders, 0.72);
-    border-radius: 16px;
-    box-shadow: 0 2px 8px 1px alpha(@shade_color, 0.16);
-    transition: background-color 200ms ease-in-out, border-color 200ms ease-in-out;
-}
-
-.video-card:hover {
-    background-color: mix(@card_bg_color, @window_fg_color, 0.05);
-    border-color: alpha(@borders, 0.9);
-}
-
-.video-card:active {
-    background-color: mix(@card_bg_color, @window_fg_color, 0.09);
-}
-
 .video-thumbnail {
     background-color: alpha(@window_fg_color, 0.06);
     border-radius: 15px 15px 0 0;
 }
 
+.video-thumbnail > picture,
 .video-thumbnail > image {
     border-radius: 15px 15px 0 0;
 }
@@ -57,9 +17,10 @@ gridview > child:focus .video-card {
 .duration-pill,
 .downloaded-pill {
     background-color: alpha(#000000, 0.78);
-    border-radius: 7px;
+    border-radius: 6px;
     color: #ffffff;
     padding: 2px 6px;
+    font-feature-settings: "tnum";
 }
 
 

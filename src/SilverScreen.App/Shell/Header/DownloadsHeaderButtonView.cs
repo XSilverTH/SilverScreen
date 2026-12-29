@@ -82,7 +82,7 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
 
         StatusIcon.RemoveCssClass("success");
         StatusIcon.RemoveCssClass("error");
-        StatusIcon.RemoveCssClass("dim-label");
+        StatusIcon.RemoveCssClass("dimmed");
 
         if (summary.ActiveCount > 0)
         {
@@ -102,7 +102,7 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
             _ringState = RingState.Paused;
             _progressFraction = summary.PausedAverageProgress;
             StatusIcon.IconName = "media-playback-pause-symbolic";
-            StatusIcon.AddCssClass("dim-label");
+            StatusIcon.AddCssClass("dimmed");
             CountLabel.SetText(summary.PausedCount.ToString());
             CountLabel.Visible = true;
             Root.TooltipText = $"Downloads — {summary.PausedCount} paused";

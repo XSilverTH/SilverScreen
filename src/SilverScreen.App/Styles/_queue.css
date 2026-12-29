@@ -1,41 +1,15 @@
 /* Queue Panel and Queue Row styles */
 
-listview > row,
-listview > child {
-    background-color: transparent;
-    outline: none;
-    box-shadow: none;
-}
-
-listview > row:hover,
-listview > child:hover,
-listview > row:selected,
-listview > child:selected,
-listview > row:focus,
-listview > child:focus,
-listview > row:active,
-listview > child:active {
-    background-color: transparent;
-    outline: none;
-    box-shadow: none;
-}
-
 .queue-row:focus-visible,
-listview > row:focus-visible > .queue-row {
+listview.unstyled-list > row:focus-visible > .queue-row {
     background-color: mix(@card_bg_color, @accent_bg_color, 0.16);
     border-color: @accent_bg_color;
     box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.45);
 }
 
 .queue-row:focus-visible > .queue-thumbnail,
-listview > row:focus-visible > .queue-row > .queue-thumbnail {
+listview.unstyled-list > row:focus-visible > .queue-row > .queue-thumbnail {
     border: 1px solid @accent_bg_color;
-}
-
-
-.queue-panel {
-    background-color: @window_bg_color;
-    border-left: 1px solid @borders;
 }
 
 .queue-row {
@@ -44,7 +18,7 @@ listview > row:focus-visible > .queue-row > .queue-thumbnail {
     border-radius: 12px;
     margin-top: 3px;
     margin-bottom: 3px;
-    transition: background-color 200ms ease-in-out, border-color 200ms ease-in-out;
+    transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .queue-row:hover {
@@ -57,6 +31,7 @@ listview > row:focus-visible > .queue-row > .queue-thumbnail {
     border-radius: 8px;
 }
 
+.queue-thumbnail > picture,
 .queue-thumbnail > image {
     border-radius: 8px;
 }
@@ -96,20 +71,22 @@ listview > row:focus-visible > .queue-row > .queue-thumbnail {
 }
 
 .queue-duration-pill {
-    background-color: alpha(#000000, 0.82);
-    border-radius: 4px;
+    background-color: alpha(#000000, 0.78);
+    border-radius: 6px;
     color: #ffffff;
-    font-size: 10px;
+    font-size: 0.75em;
     font-weight: 600;
+    font-feature-settings: "tnum";
     padding: 1px 4px;
 }
 
 .queue-position-pill {
-    background-color: alpha(#000000, 0.82);
-    border-radius: 4px;
+    background-color: alpha(#000000, 0.78);
+    border-radius: 6px;
     color: #ffffff;
-    font-size: 10px;
+    font-size: 0.75em;
     font-weight: 600;
+    font-feature-settings: "tnum";
     padding: 1px 5px;
 }
 
@@ -129,9 +106,10 @@ listview > row:focus-visible > .queue-row > .queue-thumbnail {
 
 .queue-count {
     background-color: @accent_bg_color;
-    border-radius: 999px;
+    border-radius: 9999px;
     color: @accent_fg_color;
-    font-size: 11px;
+    font-size: 0.78em;
+    font-feature-settings: "tnum";
     min-height: 16px;
     min-width: 16px;
     padding: 0;

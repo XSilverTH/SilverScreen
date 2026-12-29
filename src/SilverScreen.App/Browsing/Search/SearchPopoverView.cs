@@ -267,7 +267,7 @@ public sealed partial class SearchPopoverView(
             var icon = Image.NewFromIconName("system-search-symbolic");
             icon.PixelSize = 16;
             icon.Valign = Align.Center;
-            icon.AddCssClass("dim-label");
+            icon.AddCssClass("dimmed");
             icon.AddCssClass("suggestion-icon");
             rowBox.Append(icon);
 

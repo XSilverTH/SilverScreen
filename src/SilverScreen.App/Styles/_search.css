@@ -28,7 +28,7 @@
     padding: 2px 4px;
     background-color: transparent;
     color: @popover_fg_color;
-    transition: background-color 120ms ease-out, color 120ms ease-out;
+    transition: background-color 150ms ease, color 150ms ease;
 }
 
 .search-suggestion-row:last-child {
@@ -59,11 +59,11 @@
 
 /* Icon & Label Styling */
 .suggestion-icon {
-    transition: color 120ms ease-out, opacity 120ms ease-out;
+    transition: color 150ms ease, opacity 150ms ease;
 }
 
 .suggestion-label {
-    font-size: 10.5pt;
+    font-size: 0.94em;
     letter-spacing: 0.15px;
     color: @popover_fg_color;
 }

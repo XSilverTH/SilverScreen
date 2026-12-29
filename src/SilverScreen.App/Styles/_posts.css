@@ -1,16 +1,7 @@
 /* Community Posts & Post Detail Styles */
 
 .post-card {
-    background-color: @card_bg_color;
-    border: 1px solid alpha(@borders, 0.72);
-    border-radius: 16px;
-    box-shadow: 0 2px 8px 1px alpha(@shade_color, 0.14);
     padding: 16px 18px 14px 18px;
-    transition: border-color 180ms ease;
-}
-
-.post-card:hover {
-    border-color: alpha(@borders, 0.92);
 }
 
 .post-card link {
@@ -53,12 +44,12 @@
     border: 1px solid alpha(@accent_bg_color, 0.35);
     border-radius: 9999px;
     padding: 2px 8px;
-    font-size: 0.78rem;
+    font-size: 0.78em;
     font-weight: 600;
 }
 
 .post-body-text {
-    font-size: 0.98rem;
+    font-size: 0.98em;
     line-height: 1.45;
 }
 
@@ -68,7 +59,7 @@
     margin-left: -8px;
     color: @accent_color;
     font-weight: 600;
-    font-size: 0.88rem;
+    font-size: 0.88em;
 }
 
 /* Post Image & Gallery Attachments */
@@ -84,13 +75,13 @@
 }
 
 .post-gallery-counter {
-    background-color: alpha(#000000, 0.74);
+    background-color: alpha(#000000, 0.78);
     color: #ffffff;
     border-radius: 9999px;
     padding: 3px 9px;
-    font-size: 0.78rem;
+    font-size: 0.78em;
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
 }
 
 .post-gallery-nav-button {
@@ -161,7 +152,7 @@ button.post-poll-option.post-quiz-correct .post-poll-choice-label {
 
 .post-poll-percent {
     font-weight: 700;
-    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
 }
 
 .post-quiz-correct-icon {
@@ -243,7 +234,7 @@ button.flat.post-action-button.accent {
 }
 
 .post-action-count {
-    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
 }
 
 /* Post Detail View */

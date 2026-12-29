@@ -8,28 +8,25 @@
     background-color: transparent;
 }
 
-.subscriptions-channel-bar {
-    padding: 8px 0;
-}
-
 .channel-pill {
     border-radius: 9999px;
     padding: 8px 18px;
     font-weight: 700;
-    font-size: 0.95rem;
-    transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
+    font-size: 0.95em;
+    transition: background-color 150ms ease, color 150ms ease;
 }
 
 .channel-pill:checked,
-.channel-pill.active {
-    background-color: @accent_color;
+.channel-pill.active,
+.channel-pill.selected {
+    background-color: @accent_bg_color;
     color: @accent_fg_color;
 }
 
 .subscriptions-channel-item {
     padding: 6px 8px;
     border-radius: 12px;
-    transition: background-color 150ms ease-in-out;
+    transition: background-color 150ms ease;
 }
 
 .subscriptions-channel-item:hover {
@@ -42,14 +39,14 @@
 
 .subscriptions-channel-avatar {
     background-color: alpha(@window_fg_color, 0.06);
-    border-radius: 50%;
+    border-radius: 9999px;
     border: 2px solid alpha(@borders, 0.4);
-    transition: border-color 150ms ease-in-out;
+    transition: border-color 150ms ease;
 }
 
 .subscriptions-channel-avatar > picture,
 .subscriptions-channel-avatar > image {
-    border-radius: 50%;
+    border-radius: 9999px;
 }
 
 .subscriptions-channel-item.selected > .subscriptions-channel-avatar {
@@ -57,9 +54,9 @@
 }
 
 .subscriptions-channel-title {
-    font-size: 0.75rem;
+    font-size: 0.78em;
     color: alpha(@window_fg_color, 0.8);
-    transition: color 150ms ease-in-out;
+    transition: color 150ms ease;
 }
 
 .subscriptions-channel-item.selected > .subscriptions-channel-title {

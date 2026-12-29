@@ -66,7 +66,7 @@ internal sealed class CommentComposerWidget : IDisposable
             _placeholderLabel.SetHalign(Align.Start);
             _placeholderLabel.SetValign(Align.Start);
             _placeholderLabel.SetCanTarget(false);
-            _placeholderLabel.AddCssClass("dim-label");
+            _placeholderLabel.AddCssClass("dimmed");
             overlay.AddOverlay(_placeholderLabel);
             editorWidget = overlay;
         }

@@ -1,10 +1,5 @@
 /* SponsorBlock timeline markers and skip button styles */
 
-.player-prompt-stack {
-    margin-right: 0;
-    margin-bottom: 24px;
-}
-
 .player-sponsorblock-skip-button {
     border-right: none;
     color: #ffffff;

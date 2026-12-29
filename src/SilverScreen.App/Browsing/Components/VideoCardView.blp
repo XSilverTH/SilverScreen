@@ -21,6 +21,8 @@ Adw.Bin VideoCardView {
     overflow: hidden;
 
     styles [
+      "surface-card",
+      "interactive",
       "video-card",
     ]
 
@@ -178,7 +180,7 @@ Adw.Bin VideoCardView {
               ellipsize: end;
 
               styles [
-                "dim-label",
+                "dimmed",
                 "channel-link",
               ]
             }
@@ -191,7 +193,7 @@ Adw.Bin VideoCardView {
               accessible-role: presentation;
 
               styles [
-                "dim-label",
+                "dimmed",
                 "channel-chevron",
               ]
             }
@@ -209,7 +211,8 @@ Adw.Bin VideoCardView {
               visible: false;
 
               styles [
-                "dim-label",
+                "dimmed",
+                "numeric",
               ]
             }
 
@@ -220,7 +223,7 @@ Adw.Bin VideoCardView {
               accessible-role: presentation;
 
               styles [
-                "dim-label",
+                "dimmed",
               ]
             }
 
@@ -230,7 +233,7 @@ Adw.Bin VideoCardView {
               visible: false;
 
               styles [
-                "dim-label",
+                "dimmed",
               ]
             }
           }

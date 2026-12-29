@@ -548,7 +548,7 @@ public sealed partial class PostCardView(
             body.Wrap = true;
             body.WrapMode = WrapMode.WordChar;
             body.AddCssClass("caption");
-            body.AddCssClass("dim-label");
+            body.AddCssClass("dimmed");
             explanationBox.Append(body);
             container.Append(explanationBox);
         }
@@ -561,7 +561,7 @@ public sealed partial class PostCardView(
             var votesLabel = Label.New(votesText);
             votesLabel.Xalign = 0;
             votesLabel.AddCssClass("caption");
-            votesLabel.AddCssClass("dim-label");
+            votesLabel.AddCssClass("dimmed");
             footerRow.Append(votesLabel);
         }
 
@@ -685,7 +685,7 @@ public sealed partial class PostCardView(
             subLabel.Xalign = 0;
             subLabel.Ellipsize = EllipsizeMode.End;
             subLabel.AddCssClass("caption");
-            subLabel.AddCssClass("dim-label");
+            subLabel.AddCssClass("dimmed");
             metaBox.Append(subLabel);
         }
 
@@ -795,12 +795,12 @@ public sealed partial class PostCardView(
         {
             var dot = Label.New("·");
             dot.AddCssClass("caption");
-            dot.AddCssClass("dim-label");
+            dot.AddCssClass("dimmed");
             header.Append(dot);
 
             var timeLabel = Label.New(published);
             timeLabel.AddCssClass("caption");
-            timeLabel.AddCssClass("dim-label");
+            timeLabel.AddCssClass("dimmed");
             header.Append(timeLabel);
         }
 
@@ -836,7 +836,7 @@ public sealed partial class PostCardView(
                 var summary = Label.New($"Poll · {poll.Choices.Count} options");
                 summary.Xalign = 0;
                 summary.AddCssClass("caption");
-                summary.AddCssClass("dim-label");
+                summary.AddCssClass("dimmed");
                 card.Append(summary);
                 break;
             }
@@ -845,7 +845,7 @@ public sealed partial class PostCardView(
                 var summary = Label.New($"Quiz · {quiz.Choices.Count} options");
                 summary.Xalign = 0;
                 summary.AddCssClass("caption");
-                summary.AddCssClass("dim-label");
+                summary.AddCssClass("dimmed");
                 card.Append(summary);
                 break;
             }
@@ -866,7 +866,7 @@ public sealed partial class PostCardView(
         label.Hexpand = true;
         label.Wrap = true;
         label.AddCssClass("caption");
-        label.AddCssClass("dim-label");
+        label.AddCssClass("dimmed");
         row.Append(label);
 
         var openBtn = Button.NewWithLabel("Open on YouTube");

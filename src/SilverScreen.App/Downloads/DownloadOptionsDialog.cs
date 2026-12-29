@@ -655,7 +655,7 @@ public sealed partial class DownloadOptionsDialog(
             cancelBtn.TooltipText = "Cancel download";
             cancelBtn.Valign = Align.Center;
             cancelBtn.AddCssClass("flat");
-            cancelBtn.AddCssClass("circular");
+            cancelBtn.AddCssClass("square");
             var jobId = activeJob.Id;
             cancelBtn.OnClicked += (_, _) => downloadService?.CancelAsync(jobId).FireAndForget(Logger);
             row.AddSuffix(cancelBtn);
@@ -670,7 +670,7 @@ public sealed partial class DownloadOptionsDialog(
             deleteBtn.TooltipText = $"Delete {title}";
             deleteBtn.Valign = Align.Center;
             deleteBtn.AddCssClass("flat");
-            deleteBtn.AddCssClass("circular");
+            deleteBtn.AddCssClass("square");
             deleteBtn.OnClicked += (_, _) => onDelete();
             row.AddSuffix(deleteBtn);
         }
@@ -680,7 +680,7 @@ public sealed partial class DownloadOptionsDialog(
             dlBtn.TooltipText = $"Download {title}";
             dlBtn.Valign = Align.Center;
             dlBtn.AddCssClass("flat");
-            dlBtn.AddCssClass("circular");
+            dlBtn.AddCssClass("square");
             dlBtn.OnClicked += (_, _) => onDownload();
             row.AddSuffix(dlBtn);
         }

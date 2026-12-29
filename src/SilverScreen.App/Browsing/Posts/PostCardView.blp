@@ -10,6 +10,7 @@ Adw.Bin PostCardView {
     hexpand: true;
 
     styles [
+      "surface-card",
       "post-card",
     ]
 
@@ -152,7 +153,7 @@ Adw.Bin PostCardView {
 
         styles [
           "caption",
-          "dim-label",
+          "dimmed",
         ]
       }
 
@@ -163,7 +164,7 @@ Adw.Bin PostCardView {
 
         styles [
           "caption",
-          "dim-label",
+          "dimmed",
         ]
       }
 
@@ -184,10 +185,10 @@ Adw.Bin PostCardView {
           child: Gtk.Box {
             orientation: vertical;
             spacing: 2;
-            width-request: 188;
+            width-request: 196;
 
             styles [
-              "channel-menu-list",
+              "popover-menu-list",
             ]
 
             Gtk.Button menu_go_channel_button {
@@ -196,7 +197,7 @@ Adw.Bin PostCardView {
 
               styles [
                 "flat",
-                "channel-menu-item",
+                "popover-menu-item",
               ]
 
               child: Gtk.Label {
@@ -216,7 +217,7 @@ Adw.Bin PostCardView {
 
               styles [
                 "flat",
-                "channel-menu-item",
+                "popover-menu-item",
               ]
 
               child: Gtk.Label {
@@ -231,7 +232,7 @@ Adw.Bin PostCardView {
 
               styles [
                 "flat",
-                "channel-menu-item",
+                "popover-menu-item",
               ]
 
               child: Gtk.Label {

@@ -371,7 +371,7 @@ public sealed partial class PlayerInfoPanelView(
 
         var icon = Image.NewFromIconName(iconName);
         icon.PixelSize = 16;
-        icon.AddCssClass("dim-label");
+        icon.AddCssClass("dimmed");
         icon.Valign = Align.Center;
 
         var keyLabel = Label.New(labelText);
@@ -445,7 +445,7 @@ public sealed partial class PlayerInfoPanelView(
 
         var fallback = Image.NewFromIconName(fallbackIcon);
         fallback.PixelSize = 20;
-        fallback.AddCssClass("dim-label");
+        fallback.AddCssClass("dimmed");
         artFrame.SetChild(fallback);
 
         if (!string.IsNullOrWhiteSpace(item.ImageUrl))
@@ -468,7 +468,7 @@ public sealed partial class PlayerInfoPanelView(
             subLabel.Xalign = 0;
             subLabel.Ellipsize = EllipsizeMode.End;
             subLabel.AddCssClass("caption");
-            subLabel.AddCssClass("dim-label");
+            subLabel.AddCssClass("dimmed");
             textBox.Append(subLabel);
         }
 
@@ -483,7 +483,7 @@ public sealed partial class PlayerInfoPanelView(
             var arrow = Image.NewFromIconName("adw-external-link-symbolic");
             arrow.PixelSize = 14;
             arrow.Valign = Align.Center;
-            arrow.AddCssClass("dim-label");
+            arrow.AddCssClass("dimmed");
             content.Append(arrow);
 
             var button = Button.New();

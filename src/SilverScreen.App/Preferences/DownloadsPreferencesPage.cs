@@ -64,14 +64,14 @@ public sealed partial class DownloadsPreferencesPage(PreferencesViewModel viewMo
             editBtn.TooltipText = "Edit preset";
             editBtn.Valign = Align.Center;
             editBtn.AddCssClass("flat");
-            editBtn.AddCssClass("circular");
+            editBtn.AddCssClass("square");
             editBtn.OnClicked += (_, _) => OpenPresetEditorAsync(captured).FireAndForget(Logger);
 
             var deleteBtn = Button.NewFromIconName("user-trash-symbolic");
             deleteBtn.TooltipText = "Delete preset";
             deleteBtn.Valign = Align.Center;
             deleteBtn.AddCssClass("flat");
-            deleteBtn.AddCssClass("circular");
+            deleteBtn.AddCssClass("square");
             deleteBtn.OnClicked += (_, _) => ViewModel.DeleteDownloadPreset(captured.Id);
 
             row.AddSuffix(editBtn);

@@ -55,12 +55,13 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         _grid.MinColumns = 1;
         _grid.MaxColumns = maxColumns;
         _grid.SingleClickActivate = false;
-        _grid.MarginStart = 16;
-        _grid.MarginEnd = 16;
-        _grid.MarginTop = 6;
-        _grid.MarginBottom = 20;
+        _grid.MarginStart = 24;
+        _grid.MarginEnd = 24;
+        _grid.MarginTop = 12;
+        _grid.MarginBottom = 12;
         _grid.Hexpand = true;
         _grid.Vexpand = true;
+        _grid.AddCssClass("card-grid");
         bindGrid(_grid, _model);
 
         ScrolledWindow.Hexpand = true;
@@ -102,6 +103,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
 
         _retry.Halign = Align.Center;
         _retry.AddCssClass("suggested-action");
+        _retry.AddCssClass("pill");
         _retry.OnClicked += (_, _) => LoadAsync(_retryAppend).FireAndForget(Logger);
         _status.Child = _retry;
 
@@ -190,7 +192,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
 
         var loadingLabel = Label.New(_copy.LoadingMoreLabel);
         loadingLabel.AddCssClass("caption");
-        loadingLabel.AddCssClass("dim-label");
+        loadingLabel.AddCssClass("dimmed");
         loadingPill.Append(loadingLabel);
 
         _loadingMoreRevealer.Child = loadingPill;

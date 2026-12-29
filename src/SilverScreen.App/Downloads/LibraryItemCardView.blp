@@ -20,6 +20,8 @@ Adw.Bin LibraryItemCardView {
     focusable: true;
 
     styles [
+      "surface-card",
+      "interactive",
       "video-card",
     ]
 
@@ -152,7 +154,7 @@ Adw.Bin LibraryItemCardView {
               ellipsize: end;
 
               styles [
-                "dim-label",
+                "dimmed",
                 "channel-link",
               ]
             }
@@ -165,7 +167,7 @@ Adw.Bin LibraryItemCardView {
               accessible-role: presentation;
 
               styles [
-                "dim-label",
+                "dimmed",
                 "channel-chevron",
               ]
             }
@@ -177,7 +179,8 @@ Adw.Bin LibraryItemCardView {
             wrap: false;
 
             styles [
-              "dim-label",
+              "dimmed",
+              "numeric",
             ]
           }
         }

@@ -1089,7 +1089,7 @@ public sealed partial class CommentRowView(
         fallbackLabel.SetHalign(Align.Center);
         fallbackLabel.SetValign(Align.Center);
         fallbackLabel.AddCssClass("caption");
-        fallbackLabel.AddCssClass("dim-label");
+        fallbackLabel.AddCssClass("dimmed");
         fallbackBin.SetChild(fallbackLabel);
         stack.AddNamed(fallbackBin, MediaStackState.Fallback);
 
@@ -1108,7 +1108,7 @@ public sealed partial class CommentRowView(
         promptLabel.SetXalign(0);
         promptLabel.SetHexpand(true);
         promptLabel.AddCssClass("caption");
-        promptLabel.AddCssClass("dim-label");
+        promptLabel.AddCssClass("dimmed");
 
         var cancelButton = Button.NewWithLabel("Cancel");
         cancelButton.AddCssClass("comment-composer-button");

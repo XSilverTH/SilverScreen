@@ -85,6 +85,7 @@ Gtk.Box QueueItemRowView {
 
         child: Image placeholder {
           icon-name: "media-playback-start-symbolic";
+          pixel-size: 24;
           halign: center;
           valign: center;
           accessible-role: presentation;
@@ -168,6 +169,10 @@ Gtk.Box QueueItemRowView {
       ellipsize: end;
       wrap: true;
       hexpand: true;
+
+      styles [
+        "video-title",
+      ]
     }
 
     Label channel {
@@ -178,7 +183,7 @@ Gtk.Box QueueItemRowView {
 
       styles [
         "caption",
-        "dim-label",
+        "dimmed",
       ]
     }
   }

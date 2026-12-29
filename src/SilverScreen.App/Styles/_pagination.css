@@ -3,10 +3,10 @@
 .pagination-loading-pill {
     background-color: @card_bg_color;
     border: 1px solid alpha(@borders, 0.6);
-    border-radius: 20px;
+    border-radius: 9999px;
     box-shadow: 0 2px 6px 0 alpha(@shade_color, 0.12);
     padding: 8px 18px;
-    transition: background-color 200ms ease, border-color 200ms ease;
+    transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .pagination-loading-pill,

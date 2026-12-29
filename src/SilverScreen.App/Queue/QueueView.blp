@@ -7,7 +7,8 @@ Gtk.Box QueueView {
   vexpand: true;
 
   styles [
-    "queue-panel",
+    "side-panel",
+    "side-panel-end",
   ]
 
   Gtk.Box {
@@ -38,7 +39,8 @@ Gtk.Box QueueView {
 
         styles [
           "caption",
-          "dim-label",
+          "dimmed",
+          "numeric",
         ]
       }
     }
@@ -50,7 +52,7 @@ Gtk.Box QueueView {
 
       styles [
         "flat",
-        "circular",
+        "square",
       ]
     }
   }
@@ -71,6 +73,10 @@ Gtk.Box QueueView {
 
     child: Gtk.ListView queue_list {
       single-click-activate: false;
+
+      styles [
+        "unstyled-list",
+      ]
     };
   }
 

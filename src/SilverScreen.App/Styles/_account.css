@@ -83,7 +83,7 @@ menubutton.account-offline-active > button:hover {
 }
 
 .account-quick-tile:checked:hover {
-    background-color: shade(@accent_bg_color, 1.08);
+    background-color: mix(@accent_bg_color, #ffffff, 0.10);
 }
 
 .account-quick-tile-subtitle {

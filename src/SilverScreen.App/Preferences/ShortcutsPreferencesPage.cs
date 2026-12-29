@@ -81,13 +81,13 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
 
                 var disabledLabel = Label.New("Disabled");
                 disabledLabel.Valign = Align.Center;
-                disabledLabel.AddCssClass("dim-label");
+                disabledLabel.AddCssClass("dimmed");
 
                 var resetButton = Button.NewFromIconName("edit-undo-symbolic");
                 resetButton.Valign = Align.Center;
                 resetButton.TooltipText = "Reset to default";
                 resetButton.AddCssClass("flat");
-                resetButton.AddCssClass("circular");
+                resetButton.AddCssClass("square");
 
                 var entry = new ShortcutRowEntry(captured, row, shortcutLabel, disabledLabel, resetButton);
                 entries.Add(entry);
