@@ -181,11 +181,11 @@ public static class QualityMismatchHelper
             return true;
         }
 
+        var maxHeight = entry.VideoTracks.Length > 0 ? entry.VideoTracks.Max(static t => t.Height) : 0;
         var isMatch = configuredQuality == VideoQuality.Best
-            ? entry.RequestedQuality == VideoQuality.Best
-            : configuredQuality.GetTargetHeight() is { } targetHeight && entry.ActualHeight is > 0
-                ? entry.ActualHeight.Value == targetHeight
-                : entry.RequestedQuality == configuredQuality;
+            ? maxHeight >= 1080
+            : configuredQuality.GetTargetHeight() is { } targetHeight && maxHeight > 0 &&
+              entry.VideoTracks.Any(t => t.Height == targetHeight);
 
         message = isMatch ? string.Empty : $"Playing offline copy ({entry.QualityLabel})";
         return !isMatch;

@@ -1,5 +1,6 @@
 using SilverScreen.Account.Profile;
 using SilverScreen.Core.Account.Session;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
@@ -32,4 +33,5 @@ public sealed record PlayerDependencies(
     ILibraryService? Library = null,
     IDownloadService? Downloads = null,
     AccountViewModel? Account = null,
-    INotificationService? Notifications = null);
+    INotificationService? Notifications = null,
+    IOfflineModeService? OfflineMode = null);

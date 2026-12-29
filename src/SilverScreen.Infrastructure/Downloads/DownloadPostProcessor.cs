@@ -21,15 +21,19 @@ internal static class DownloadPostProcessor
         DownloadJob job,
         string inputPath,
         IReadOnlyList<SponsorBlockSegment> sponsorBlockSegments,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? styledSubtitlePaths = null)
     {
         ArgumentNullException.ThrowIfNull(job);
         if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
             return inputPath;
 
         var options = job.Options.Normalized();
+        var validStyledSubs = styledSubtitlePaths?
+            .Where(static p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+            .ToArray() ?? [];
         var currentExt = Path.GetExtension(inputPath).TrimStart('.').ToLowerInvariant();
-        var targetExt = ResolveTargetExtension(options, currentExt);
+        var targetExt = ResolveTargetExtension(options, currentExt, validStyledSubs.Length > 0);
         var needsRemux = !string.Equals(currentExt, targetExt, StringComparison.OrdinalIgnoreCase);
         var needsMetadata = options.EmbedMetadata;
 
@@ -39,7 +43,7 @@ internal static class DownloadPostProcessor
         var markChapters = applySponsorBlock && options.SponsorBlockMode == SponsorBlockDownloadMode.MarkAsChapters;
         var stripSegments = applySponsorBlock && options.SponsorBlockMode == SponsorBlockDownloadMode.Strip;
 
-        if (!needsRemux && !needsMetadata && !markChapters && !stripSegments)
+        if (!needsRemux && !needsMetadata && !markChapters && !stripSegments && validStyledSubs.Length == 0)
             return inputPath;
 
         var ffmpegPath = FindFfmpegExecutable();
@@ -58,6 +62,13 @@ internal static class DownloadPostProcessor
         try
         {
             var args = new List<string> { "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath };
+            var nextInputIndex = 1;
+            var subtitleInputIndices = new List<int>(validStyledSubs.Length);
+            foreach (var subPath in validStyledSubs)
+            {
+                args.AddRange(["-i", subPath]);
+                subtitleInputIndices.Add(nextInputIndex++);
+            }
 
             if (stripSegments && TryBuildTrimFilter(sponsorBlockSegments, job.Video.Duration,
                     options.MediaMode == DownloadMediaMode.AudioOnly, out var filterComplex, out var mapArgs))
@@ -71,10 +82,21 @@ internal static class DownloadPostProcessor
                     metadataFile = Path.Combine(directory, $".{baseName}.ffmeta-{Guid.NewGuid():N}.txt");
                     await File.WriteAllTextAsync(metadataFile, BuildChaptersMetadata(sponsorBlockSegments),
                         new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                    args.AddRange(["-i", metadataFile, "-map_metadata", "1"]);
+                    args.AddRange(["-i", metadataFile, "-map_metadata", nextInputIndex.ToString(CultureInfo.InvariantCulture)]);
                 }
 
-                args.AddRange(["-map", "0", "-c", "copy"]);
+                args.AddRange(["-map", "0:v?", "-map", "0:a?"]);
+                if (subtitleInputIndices.Count > 0)
+                {
+                    foreach (var idx in subtitleInputIndices)
+                        args.AddRange(["-map", idx.ToString(CultureInfo.InvariantCulture)]);
+                }
+                else
+                {
+                    args.AddRange(["-map", "0:s?"]);
+                }
+
+                args.AddRange(["-c", "copy"]);
             }
 
             if (needsMetadata)
@@ -113,12 +135,17 @@ internal static class DownloadPostProcessor
         }
     }
 
-    private static string ResolveTargetExtension(DownloadOptions options, string currentExt)
+    private static string ResolveTargetExtension(DownloadOptions options, string currentExt, bool hasStyledEmbeddedSubs)
     {
-        if (options.MediaMode == DownloadMediaMode.VideoAndAudio &&
-            options.Container != DownloadContainerFormat.Auto &&
-            !options.Container.IsAudioContainer())
-            return options.Container.ToPersistedString();
+        if (options.MediaMode == DownloadMediaMode.VideoAndAudio)
+        {
+            if (hasStyledEmbeddedSubs || options.RequiresMkvContainer)
+                return "mkv";
+
+            if (options.Container != DownloadContainerFormat.Auto &&
+                !options.Container.IsAudioContainer())
+                return options.Container.ToPersistedString();
+        }
 
         return currentExt;
     }

@@ -109,6 +109,14 @@ MenuButton AccountHeaderButtonView {
         pixel-size: 18;
       };
     }
+
+    Gtk.StackPage {
+      name: "offline";
+      child: Gtk.Image {
+        icon-name: "network-offline-symbolic";
+        pixel-size: 18;
+      };
+    }
   };
 
   popover: Popover account_popover {

@@ -37,34 +37,38 @@ public sealed class JsonLibraryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UpsertAsync_PersistsMinifiedHiddenJsonInLibraryFolder_AndRestoresEntry()
+    public async Task BundleTracksAndMetadata_PersistAndRestoreCleanly()
     {
         var prefsService = new FilePreferencesService(_prefsPath);
         prefsService.SavePreferences(new AppPreferences { LibraryDirectory = _libraryDirA });
 
-        var mediaFile = Path.Combine(_libraryDirA, "Sample [dQw4w9WgXcQ].mkv");
-        await File.WriteAllTextAsync(mediaFile, "video-bytes");
-
         using var library = new JsonLibraryService(prefsService);
         var video = new VideoSummary("dQw4w9WgXcQ", "Sample", "Channel", TimeSpan.FromMinutes(3), "", false);
-        var entry = new LibraryEntry(
-            video,
-            "Sample [dQw4w9WgXcQ].mkv",
-            null,
-            DateTimeOffset.UtcNow,
-            11,
-            DownloadMediaMode.VideoAndAudio,
-            VideoQuality.Best,
-            1080,
-            "1080p",
-            "MKV",
-            DownloadSubtitleMode.None,
-            [
-                new SponsorBlockSegment("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(25),
-                    SponsorBlockCategories.Sponsor)
-            ]);
+        var bundleDir = library.GetBundleDirectory(video.Id);
+        Directory.CreateDirectory(bundleDir);
 
-        await library.UpsertAsync(entry);
+        var videoPath = Path.Combine(bundleDir, "video_1080p_vp9.webm");
+        var audioPath = Path.Combine(bundleDir, "audio_en.m4a");
+        var subPath = Path.Combine(bundleDir, "sub_en.ass");
+        await File.WriteAllTextAsync(videoPath, "video-bytes");
+        await File.WriteAllTextAsync(audioPath, "audio-bytes");
+        await File.WriteAllTextAsync(subPath, "[Script Info]");
+
+        var now = DateTimeOffset.UtcNow;
+        await library.AddVideoTrackAsync(video,
+            new LibraryVideoTrack("1080p", 1080, "vp9", Path.GetRelativePath(_libraryDirA, videoPath), 11, now));
+        await library.AddAudioTrackAsync(video,
+            new LibraryAudioTrack("en.4", "en", "English", true, false, Path.GetRelativePath(_libraryDirA, audioPath), 11, now));
+        await library.AddSubtitleTrackAsync(video,
+            new LibrarySubtitleTrack("en", "English", false, true, Path.GetRelativePath(_libraryDirA, subPath), 13, now));
+
+        await library.SaveMetadataAsync(video.Id, new LibraryBundleMetadata(
+            new YouTubeVideoDetails("Static description", 1000, now, "Sample", "Channel"),
+            [new SponsorBlockSegment("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(25), SponsorBlockCategories.Sponsor)],
+            now));
+
+        await library.SaveLocalProgressAsync(video.Id,
+            new LocalPlaybackProgress(TimeSpan.FromSeconds(42), TimeSpan.FromMinutes(3), false, now));
 
         var indexPath = Path.Combine(_libraryDirA, JsonLibraryService.IndexFileName);
         Assert.True(File.Exists(indexPath));
@@ -75,41 +79,41 @@ public sealed class JsonLibraryServiceTests : IDisposable
         var loaded = reloaded.TryGetPlayableEntry("dQw4w9WgXcQ");
         Assert.NotNull(loaded);
         Assert.Equal("1080p", loaded.QualityLabel);
-        Assert.Equal(1080, loaded.ActualHeight);
-        Assert.Single(loaded.SponsorBlockSegments!);
-        Assert.Equal(mediaFile, loaded.ToPlayableVideoSummary(_libraryDirA).LocalFilePath);
+        Assert.Single(loaded.VideoTracks);
+        Assert.Single(loaded.AudioTracks);
+        Assert.Single(loaded.SubtitleTracks);
+        Assert.True(loaded.SubtitleTracks[0].IsStyledAss);
+        Assert.Equal(TimeSpan.FromSeconds(42), loaded.LocalProgress?.Position);
+        Assert.Equal(videoPath, loaded.ToPlayableVideoSummary(_libraryDirA).LocalFilePath);
+
+        var meta = await reloaded.LoadMetadataAsync("dQw4w9WgXcQ");
+        Assert.NotNull(meta);
+        Assert.Equal("Static description", meta.Details?.Description);
+        Assert.Single(meta.SponsorBlockSegments!);
     }
 
     [Fact]
-    public async Task RemoveAsync_WithDeleteFile_RemovesIndexEntryAndMediaFile()
+    public async Task RemoveLastMediaTrack_DeletesBundleDirectoryAndRemovesEntry()
     {
         var prefsService = new FilePreferencesService(_prefsPath);
         prefsService.SavePreferences(new AppPreferences { LibraryDirectory = _libraryDirA });
 
-        var mediaFile = Path.Combine(_libraryDirA, "Sample [dQw4w9WgXcQ].mp4");
-        await File.WriteAllTextAsync(mediaFile, "video-bytes");
-
         using var library = new JsonLibraryService(prefsService);
         var video = new VideoSummary("dQw4w9WgXcQ", "Sample", "Channel", TimeSpan.FromMinutes(3), "", false);
-        await library.UpsertAsync(new LibraryEntry(
-            video,
-            "Sample [dQw4w9WgXcQ].mp4",
-            null,
-            DateTimeOffset.UtcNow,
-            11,
-            DownloadMediaMode.VideoAndAudio,
-            VideoQuality.P720,
-            720,
-            "720p",
-            "MP4",
-            DownloadSubtitleMode.None));
+        var bundleDir = library.GetBundleDirectory(video.Id);
+        Directory.CreateDirectory(bundleDir);
+        var videoPath = Path.Combine(bundleDir, "video_720p_h264.mp4");
+        await File.WriteAllTextAsync(videoPath, "video-bytes");
+
+        await library.AddVideoTrackAsync(video,
+            new LibraryVideoTrack("720p", 720, "h264", Path.GetRelativePath(_libraryDirA, videoPath), 11, DateTimeOffset.UtcNow));
 
         Assert.True(library.ContainsPlayable("dQw4w9WgXcQ"));
 
-        await library.RemoveAsync("dQw4w9WgXcQ", true);
+        await library.RemoveVideoTrackAsync("dQw4w9WgXcQ", "720p", deleteFileFromDisk: true);
 
         Assert.False(library.ContainsPlayable("dQw4w9WgXcQ"));
-        Assert.False(File.Exists(mediaFile));
+        Assert.False(Directory.Exists(bundleDir));
     }
 
     [Fact]
@@ -118,22 +122,15 @@ public sealed class JsonLibraryServiceTests : IDisposable
         var prefsService = new FilePreferencesService(_prefsPath);
         prefsService.SavePreferences(new AppPreferences { LibraryDirectory = _libraryDirA });
 
-        var fileA = Path.Combine(_libraryDirA, "A [vid11111111].mp4");
+        using var library = new JsonLibraryService(prefsService);
+        var video = new VideoSummary("vid11111111", "A", "Chan", TimeSpan.FromMinutes(1), "", false);
+        var bundleDir = library.GetBundleDirectory(video.Id);
+        Directory.CreateDirectory(bundleDir);
+        var fileA = Path.Combine(bundleDir, "video_1080p_av1.webm");
         await File.WriteAllTextAsync(fileA, "a");
 
-        using var library = new JsonLibraryService(prefsService);
-        await library.UpsertAsync(new LibraryEntry(
-            new VideoSummary("vid11111111", "A", "Chan", TimeSpan.FromMinutes(1), "", false),
-            "A [vid11111111].mp4",
-            null,
-            DateTimeOffset.UtcNow,
-            1,
-            DownloadMediaMode.VideoAndAudio,
-            VideoQuality.P1080,
-            1080,
-            "1080p",
-            "MP4",
-            DownloadSubtitleMode.None));
+        await library.AddVideoTrackAsync(video,
+            new LibraryVideoTrack("1080p", 1080, "av1", Path.GetRelativePath(_libraryDirA, fileA), 1, DateTimeOffset.UtcNow));
 
         Assert.Single(library.Entries);
 

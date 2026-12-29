@@ -2,6 +2,7 @@ using Adw;
 using Giral;
 using GObject;
 using SilverScreen.Browsing.Search;
+using SilverScreen.Core.Common;
 using SilverScreen.Queue;
 
 namespace SilverScreen.Shell.Header;
@@ -14,9 +15,12 @@ namespace SilverScreen.Shell.Header;
 public sealed partial class ShellHeaderBarView(
     ShellNavigator navigator,
     QueueViewModel queueViewModel,
-    IShellRefreshCoordinator refreshCoordinator)
+    IShellRefreshCoordinator refreshCoordinator,
+    IOfflineModeService offlineMode)
     : View<HeaderBar>
 {
+    private bool _titleWidgetRevealedByBreakpoint = true;
+
     public ViewSwitcher ViewSwitcher => HeaderViewSwitcher;
 
     protected override void OnInitialized()
@@ -29,8 +33,14 @@ public sealed partial class ShellHeaderBarView(
         ViewBindings.Bind(QueueButton, b => b.Visible).From(queueViewModel, vm => vm.IsVisible);
 
         refreshCoordinator.LoadingChanged += OnRefreshLoadingChanged;
-        Lifetime.OnRetire(() => refreshCoordinator.LoadingChanged -= OnRefreshLoadingChanged);
+        offlineMode.OfflineModeChanged += OnOfflineModeChanged;
+        Lifetime.OnRetire(() =>
+        {
+            refreshCoordinator.LoadingChanged -= OnRefreshLoadingChanged;
+            offlineMode.OfflineModeChanged -= OnOfflineModeChanged;
+        });
         UpdateRefreshState(refreshCoordinator.IsLoading);
+        ApplyOfflineMode(offlineMode.IsOfflineMode);
     }
 
     public void BindQueueSplitView(OverlaySplitView splitView)
@@ -43,12 +53,39 @@ public sealed partial class ShellHeaderBarView(
     /// <summary>Controls visibility of the title view switcher during responsive breakpoint shifts.</summary>
     public void SetTitleWidgetRevealed(bool revealed)
     {
-        Root.TitleWidget = revealed ? HeaderViewSwitcher : null;
+        _titleWidgetRevealedByBreakpoint = revealed;
+        UpdateTitleWidget();
     }
 
     public void OpenSearch()
     {
+        if (offlineMode.IsOfflineMode)
+            return;
         SearchButton.Popup();
+    }
+
+    private void OnOfflineModeChanged(object? sender, OfflineModeChangedEventArgs e)
+    {
+        ViewAsync.Post(() =>
+        {
+            if (!IsRetired)
+                ApplyOfflineMode(e.IsOfflineMode);
+        });
+    }
+
+    private void ApplyOfflineMode(bool isOffline)
+    {
+        SearchButton.Visible = !isOffline;
+        RefreshButton.Visible = !isOffline;
+        if (isOffline && SearchPopover.GetVisible())
+            SearchPopover.Popdown();
+        UpdateTitleWidget();
+    }
+
+    private void UpdateTitleWidget()
+    {
+        var showSwitcher = _titleWidgetRevealedByBreakpoint && !offlineMode.IsOfflineMode;
+        Root.TitleWidget = showSwitcher ? HeaderViewSwitcher : null;
     }
 
     private void OnRefreshLoadingChanged(object? sender, bool isLoading)

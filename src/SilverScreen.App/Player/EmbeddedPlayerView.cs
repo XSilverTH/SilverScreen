@@ -218,7 +218,10 @@ public sealed partial class EmbeddedPlayerView(
                 var h = Root.GetAllocatedHeight();
                 var w = Root.GetAllocatedWidth();
                 InfoPanel.UpdatePointer(x, y, w, h, viewModel.HasMedia);
-                CommentsCue.UpdatePointer(x, y, w, h, Root.ShowSidebar, viewModel.HasMedia);
+                if (!viewModel.IsOfflineMode)
+                    CommentsCue.UpdatePointer(x, y, w, h, Root.ShowSidebar, viewModel.HasMedia);
+                else
+                    CommentsCue.ClearPointer();
             },
             visible =>
             {
@@ -278,12 +281,15 @@ public sealed partial class EmbeddedPlayerView(
 
         // Pre-warm the comments sidebar after initial player presentation settles so opening
         // comments later is immediate without adding work to first-time player open.
-        _commentsPrewarmDelay = ViewAsync.Delay(CommentsPrewarmDelay, () =>
+        if (!viewModel.IsOfflineMode)
         {
-            _commentsPrewarmDelay = null;
-            if (!IsRetired && HasActiveSession)
-                EnsureCommentsLoadedAsync().FireAndForget(Logger);
-        });
+            _commentsPrewarmDelay = ViewAsync.Delay(CommentsPrewarmDelay, () =>
+            {
+                _commentsPrewarmDelay = null;
+                if (!IsRetired && HasActiveSession && !viewModel.IsOfflineMode)
+                    EnsureCommentsLoadedAsync().FireAndForget(Logger);
+            });
+        }
 
         viewModel.PlaybackStateChanged += OnViewModelPlaybackStateChanged;
         viewModel.PresentRequested += OnPresentRequested;
@@ -754,7 +760,9 @@ public sealed partial class EmbeddedPlayerView(
         }
 
         if (!navigation.GoBack())
-            navigation.NavigateTo(NavigationPage.Home);
+            navigation.NavigateTo(dependencies.OfflineMode?.IsOfflineMode == true
+                ? NavigationPage.Library
+                : NavigationPage.Home);
     }
 
     private void OnChromeActivityRequested()

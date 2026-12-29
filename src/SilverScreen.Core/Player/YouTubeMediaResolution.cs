@@ -17,6 +17,11 @@ public sealed record ResolvedAudioTrack(
     bool IsDefault = false,
     bool IsAutoDubbed = false);
 
+public sealed record AvailableVideoTracks(
+    IReadOnlyList<string> Qualities,
+    IReadOnlyList<ResolvedAudioTrack> AudioTracks,
+    IReadOnlyList<ResolvedSubtitleTrack> Subtitles);
+
 public sealed record ResolvedMedia(
     string VideoUrl,
     string? AudioUrl,

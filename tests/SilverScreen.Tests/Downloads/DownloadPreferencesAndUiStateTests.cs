@@ -83,24 +83,45 @@ public sealed class DownloadPreferencesAndUiStateTests
     public void QualityMismatchHelper_EvaluatesExpectedMismatchRules()
     {
         var video = new VideoSummary("dQw4w9WgXcQ", "Title", "Chan", TimeSpan.FromMinutes(2), "", false);
+        var now = DateTimeOffset.UtcNow;
 
-        var bestEntry = new LibraryEntry(video, "a.mp4", null, DateTimeOffset.UtcNow, 100,
-            DownloadMediaMode.VideoAndAudio, VideoQuality.Best, 1080, "1080p", "MP4", DownloadSubtitleMode.None);
+        var bestEntry = new LibraryEntry(
+            video, "dQw4w9WgXcQ", null, now,
+            [new LibraryVideoTrack("1080p", 1080, "vp9", "dQw4w9WgXcQ/v.webm", 100, now)],
+            [new LibraryAudioTrack("en", "en", "English", true, false, "dQw4w9WgXcQ/a.m4a", 50, now)],
+            []);
         Assert.False(QualityMismatchHelper.TryGetMismatchMessage(bestEntry, VideoQuality.Best, out _));
         Assert.True(QualityMismatchHelper.TryGetMismatchMessage(bestEntry, VideoQuality.P720, out var msg720));
         Assert.Contains("1080p", msg720);
 
         var p720Entry = bestEntry with
         {
-            RequestedQuality = VideoQuality.P720, ActualHeight = 720, QualityLabel = "720p"
+            VideoTracks = [new LibraryVideoTrack("720p", 720, "vp9", "dQw4w9WgXcQ/v720.webm", 80, now)]
         };
         Assert.False(QualityMismatchHelper.TryGetMismatchMessage(p720Entry, VideoQuality.P720, out _));
         Assert.True(QualityMismatchHelper.TryGetMismatchMessage(p720Entry, VideoQuality.P1080, out _));
         Assert.True(QualityMismatchHelper.TryGetMismatchMessage(p720Entry, VideoQuality.Best, out _));
 
-        var audioEntry = bestEntry with { MediaMode = DownloadMediaMode.AudioOnly, QualityLabel = "Audio" };
+        var audioEntry = bestEntry with { VideoTracks = [] };
         Assert.True(QualityMismatchHelper.TryGetMismatchMessage(audioEntry, VideoQuality.Best, out var audioMsg));
         Assert.Contains("audio", audioMsg, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DownloadOptions_StyledEmbeddedSubtitlesInCustomFolder_ForcesMkvContainer()
+    {
+        var options = new DownloadOptions
+        {
+            DestinationKind = DownloadDestinationKind.CustomFolder,
+            CustomFolderPath = "/tmp/out",
+            MediaMode = DownloadMediaMode.VideoAndAudio,
+            Container = DownloadContainerFormat.Mp4,
+            SubtitleMode = DownloadSubtitleMode.Embedded,
+            StyledSubtitles = true
+        }.Normalized();
+
+        Assert.True(options.RequiresMkvContainer);
+        Assert.Equal(DownloadContainerFormat.Mkv, options.Container);
     }
 
     [Fact]

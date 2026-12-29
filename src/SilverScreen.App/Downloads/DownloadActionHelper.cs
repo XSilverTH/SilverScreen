@@ -5,6 +5,7 @@ using Serilog;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using Task = System.Threading.Tasks.Task;
 
@@ -29,7 +30,9 @@ public sealed record DownloadOptionsRequest(
     DownloadOptions? InitialOptions = null,
     bool IsPresetEditor = false,
     DownloadPreset? EditingPreset = null,
-    DownloadPlaylistTarget? Playlist = null);
+    DownloadPlaylistTarget? Playlist = null,
+    bool IsManageOffline = false,
+    AvailableVideoTracks? InitialAvailableTracks = null);
 
 /// <summary>Result returned by <see cref="DownloadOptionsDialog" /> upon confirmation.</summary>
 public sealed record DownloadOptionsResult(
@@ -149,12 +152,25 @@ public static class DownloadActionHelper
     public static void PresentOptionsDialog(
         Widget parentWidget, ViewContext context, IReadOnlyList<VideoSummary> videos,
         IDownloadService downloadService, INotificationService? notifications,
-        DownloadOptions? initialOptions = null)
+        DownloadOptions? initialOptions = null,
+        AvailableVideoTracks? initialAvailableTracks = null)
     {
         if (videos.Count == 0) return;
         PresentDialogCoreAsync(parentWidget, context,
-                new DownloadOptionsRequest(videos, initialOptions),
+                new DownloadOptionsRequest(videos, initialOptions, InitialAvailableTracks: initialAvailableTracks),
                 opts => EnqueueAsync(videos, opts, null, downloadService, notifications))
+            .FireAndForget(Logger);
+    }
+
+    public static void PresentManageOfflineDialog(
+        Widget parentWidget, ViewContext context, VideoSummary video,
+        AvailableVideoTracks? initialAvailableTracks = null)
+    {
+        ArgumentNullException.ThrowIfNull(video);
+        parentWidget
+            .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
+                context,
+                new DownloadOptionsRequest([video], IsManageOffline: true, InitialAvailableTracks: initialAvailableTracks))
             .FireAndForget(Logger);
     }
 

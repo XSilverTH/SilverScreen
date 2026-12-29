@@ -29,7 +29,8 @@ public sealed partial class AccountPopoverView(
 
     protected override void OnViewModelBound()
     {
-        Observe(static vm => vm.PresentationStatus, RenderPresentationStatus);
+        Observe(static vm => vm.PresentationStatus, _ => RenderCurrentState());
+        Observe(static vm => vm.IsOfflineMode, _ => RenderCurrentState());
 
         Bind(SignedInDisplayName, l => l.Label_).From(vm => vm.DisplayName);
         Bind(SignedInAvatarPicture, a => a.CustomImage)
@@ -42,12 +43,24 @@ public sealed partial class AccountPopoverView(
                 if (!IsRetired)
                     MediaStackState.Apply(SignedInAvatarStack, state, SignedInAvatarPicture.CustomImage is not null);
             });
-        Bind(WatchHistorySection, w => w.Visible).From(vm => vm.IsWatchHistoryTrackingEnabled);
-        Bind(PauseWatchHistorySwitch, s => s.Active).From(vm => vm.IsWatchHistoryPaused).TwoWay();
+        Bind(PauseWatchHistoryTile, t => t.Visible).From(vm => vm.IsWatchHistoryTrackingEnabled);
+        Bind(PauseWatchHistoryTile, t => t.Active).From(vm => vm.IsWatchHistoryPaused).TwoWay();
         Bind(ManualHeading, l => l.Label_)
             .From(vm => vm.HasManualSession ? "Replace with manual session" : "Add manual session");
 
         BindingLifetime.OnRetire(() => SignedInAvatarPicture.CustomImage = null!);
+    }
+
+    private void RenderCurrentState()
+    {
+        if (ViewModel.IsOfflineMode)
+        {
+            _editing = false;
+            AccountStack.VisibleChildName = "offline";
+            return;
+        }
+
+        RenderPresentationStatus(ViewModel.PresentationStatus);
     }
 
     private void RenderPresentationStatus(AccountProfilePresentationStatus status)
@@ -149,6 +162,18 @@ public sealed partial class AccountPopoverView(
         ViewModel.ClearSessionAsync().FireAndForget(Logger);
     }
 
+    private void OnEnterOfflineClicked()
+    {
+        Root.PopdownAncestorPopover();
+        ViewModel.SetOfflineMode(true);
+    }
+
+    private void OnGoOnlineClicked()
+    {
+        Root.PopdownAncestorPopover();
+        ViewModel.SetOfflineMode(false);
+    }
+
     private void OnManualCancelClicked()
     {
         if (_isSaving) return;
@@ -178,7 +203,7 @@ public sealed partial class AccountPopoverView(
 
             _editing = false;
             ResetManualEditor();
-            RenderPresentationStatus(ViewModel.PresentationStatus);
+            RenderCurrentState();
         }
         catch (Exception e)
         {
@@ -193,7 +218,7 @@ public sealed partial class AccountPopoverView(
         if (!_editing) return;
         _editing = false;
         ResetManualEditor();
-        RenderPresentationStatus(ViewModel.PresentationStatus);
+        RenderCurrentState();
     }
 
     private void ResetManualEditor()

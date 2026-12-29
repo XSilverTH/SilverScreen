@@ -163,6 +163,18 @@ public sealed class ShellNavigator : ObservableObject, INavigationService, IDisp
 
     public bool NavigateToPlayer()
     {
+        if (CurrentEntry.Page == NavigationPage.Player)
+        {
+            if (_setPlayerVisibleAsync is { } setPlayer)
+            {
+                if (_dispatcher is null || _dispatcher.CheckAccess())
+                    setPlayer(true).FireAndForget(Logger);
+                else
+                    _dispatcher.Post(() => setPlayer(true).FireAndForget(Logger));
+            }
+            return true;
+        }
+
         return NavigateTo(NavigationPage.Player);
     }
 

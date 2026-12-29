@@ -12,6 +12,9 @@ public interface IDownloadService
     Task<DownloadEnqueueResult> EnqueueAsync(DownloadEnqueueRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<DownloadEnqueueResult> EnqueueTrackAsync(TrackDownloadEnqueueRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<DownloadEnqueueResult> EnqueuePlaylistAsync(PlaylistDownloadEnqueueRequest request,
         CancellationToken cancellationToken = default);
 

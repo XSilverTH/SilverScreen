@@ -45,6 +45,37 @@ public static class YouTubeStreamSelector
         return tracks;
     }
 
+    public static AvailableVideoTracks GetAvailableTracks(StreamManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        var qualities = GetAvailableQualityTracks(manifest);
+        var audioOnly = FilterValidStreams(manifest.AudioOnlyStreams);
+        var audioTracks = BuildResolvedAudioTracks(audioOnly);
+        var subtitles = MapSubtitles(manifest.ClosedCaptions);
+        return new AvailableVideoTracks(qualities, audioTracks, subtitles);
+    }
+
+    internal static VideoStreamInfo? SelectVideoStreamForDownload(
+        StreamManifest manifest,
+        int? maxTargetHeight,
+        PreferredVideoCodec preferredCodec)
+    {
+        var videoOnly = FilterValidStreams(manifest.VideoOnlyStreams);
+        if (videoOnly.Count == 0)
+            return null;
+
+        return SelectBestVideoStream(videoOnly, maxTargetHeight, false, preferredCodec)
+               ?? SelectBestVideoStream(videoOnly, maxTargetHeight, true, preferredCodec);
+    }
+
+    internal static AudioStreamInfo? SelectAudioStreamForDownload(
+        StreamManifest manifest,
+        string? preferredAudioTrack = null)
+    {
+        var audioOnly = FilterValidStreams(manifest.AudioOnlyStreams);
+        return audioOnly.Count > 0 ? SelectBestAudioStream(audioOnly, preferredAudioTrack) : null;
+    }
+
     public static ResolvedMedia? SelectMedia(
         StreamManifest manifest,
         string? preferredQuality = null,

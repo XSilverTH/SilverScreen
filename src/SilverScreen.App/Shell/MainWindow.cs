@@ -27,6 +27,7 @@ public sealed partial class MainWindow(
     IWindowStateStore windowStateStore,
     WindowEmbeddedPlayerPresenter playerPresenter,
     InitialQueryState initialQueryState,
+    IOfflineModeService offlineMode,
     IDownloadService? downloads = null)
     : Window<ApplicationWindow>
 {
@@ -118,7 +119,7 @@ public sealed partial class MainWindow(
             Lifetime.OnRetire(() => initialQueryState.DetachHandler(OnExternalQuerySubmitted));
         });
 
-        // 4. Download notifications
+        // 4. Download notifications & Offline Mode wiring
         if (downloads is DownloadCoordinatorService coordinator)
         {
             coordinator.JobCompleted += OnDownloadJobCompleted;
@@ -129,6 +130,15 @@ public sealed partial class MainWindow(
                 coordinator.JobFailed -= OnDownloadJobFailed;
             });
         }
+
+        offlineMode.OfflineModeChanged += OnOfflineModeChanged;
+        offlineMode.ConnectivityRestored += OnConnectivityRestored;
+        Lifetime.OnRetire(() =>
+        {
+            offlineMode.OfflineModeChanged -= OnOfflineModeChanged;
+            offlineMode.ConnectivityRestored -= OnConnectivityRestored;
+        });
+        ApplyOfflineShellState(offlineMode.IsOfflineMode);
 
         // 5. Mouse button 8 (desktop back button)
         var mouse = GestureClick.New();
@@ -256,6 +266,8 @@ public sealed partial class MainWindow(
         EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing)]
     private void RefreshActivePage()
     {
+        if (offlineMode.IsOfflineMode)
+            return;
         refreshCoordinator.RefreshActivePageAsync().FireAndForget(Logger);
     }
 
@@ -269,7 +281,7 @@ public sealed partial class MainWindow(
         EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing)]
     private void FocusSearch()
     {
-        if (navigator.IsInPlayer)
+        if (navigator.IsInPlayer || offlineMode.IsOfflineMode)
             return;
         if (HeaderBarHost.MountedView is ShellHeaderBarView header)
             header.OpenSearch();
@@ -314,8 +326,14 @@ public sealed partial class MainWindow(
             if (IsRetired)
                 return null;
 
-            if (_embeddedPlayer is not null)
+            if (_embeddedPlayer is { IsRetired: false })
                 return _embeddedPlayer;
+
+            if (_embeddedPlayer is not null)
+            {
+                _embeddedPlayer = null;
+                playerPresenter.DetachView();
+            }
 
             var mounted = await EmbeddedPlayerHost.LoadAsync();
             _embeddedPlayer = mounted;
@@ -425,6 +443,13 @@ public sealed partial class MainWindow(
             if (IsRetired)
                 return;
 
+            if (offlineMode.IsOfflineMode)
+            {
+                notifications.ShowToast("Offline mode is active. Go online to open YouTube links or searches.");
+                Root.Present();
+                return;
+            }
+
             var trimmed = query.Trim();
             var parsed = YouTubeUrlParser.Parse(trimmed);
             switch (parsed)
@@ -465,5 +490,34 @@ public sealed partial class MainWindow(
     private void OnDownloadJobFailed(object? sender, DownloadJobEventArgs e)
     {
         notifications.ShowToast($"Download failed for “{e.Job.Video.Title}”");
+    }
+
+    private void OnOfflineModeChanged(object? sender, OfflineModeChangedEventArgs e)
+    {
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired) return;
+            ApplyOfflineShellState(e.IsOfflineMode);
+            if (e.IsOfflineMode)
+            {
+                if (navigator.CurrentPage is not (NavigationPage.Library or NavigationPage.Player))
+                    navigator.NavigateTo(NavigationPage.Library);
+                if (downloads is DownloadCoordinatorService coordinator)
+                    coordinator.PauseAllActiveAsync().FireAndForget(Logger);
+            }
+        });
+    }
+
+    private void OnConnectivityRestored(object? sender, EventArgs e)
+    {
+        notifications.ShowActionToast(
+            "Back online",
+            "Go Online",
+            () => offlineMode.SetOfflineMode(false));
+    }
+
+    private void ApplyOfflineShellState(bool isOffline)
+    {
+        ViewSwitcherBar.Visible = !isOffline;
     }
 }

@@ -96,6 +96,90 @@ Adw.Bin AccountPopoverView {
           halign: end;
           visible: false;
         }
+
+        Gtk.Separator {
+          orientation: horizontal;
+          margin-top: 4;
+          margin-bottom: 2;
+        }
+
+        Gtk.Button status_offline_button {
+          clicked => $OnEnterOfflineClicked();
+          halign: fill;
+
+          styles [
+            "account-quick-tile",
+          ]
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 10;
+            halign: center;
+            valign: center;
+
+            Gtk.Image {
+              icon-name: "network-offline-symbolic";
+              pixel-size: 16;
+              accessible-role: presentation;
+            }
+
+            Gtk.Label {
+              label: "Offline mode";
+            }
+          };
+        }
+      };
+    }
+
+    Gtk.StackPage {
+      name: "offline";
+
+      child: Gtk.Box {
+        orientation: vertical;
+        spacing: 12;
+        width-request: 268;
+
+        styles [
+          "account-offline-card",
+        ]
+
+        Gtk.Box {
+          orientation: horizontal;
+          spacing: 12;
+          valign: center;
+
+          Gtk.Image {
+            icon-name: "network-offline-symbolic";
+            pixel-size: 20;
+            valign: center;
+            accessible-role: presentation;
+
+            styles [
+              "account-offline-hero-icon",
+            ]
+          }
+
+          Gtk.Label {
+            label: "Offline mode";
+            xalign: 0;
+            hexpand: true;
+            valign: center;
+
+            styles [
+              "heading",
+            ]
+          }
+        }
+
+        Gtk.Button go_online_button {
+          clicked => $OnGoOnlineClicked();
+          label: "Go Online";
+          halign: fill;
+
+          styles [
+            "suggested-action",
+          ]
+        }
       };
     }
 
@@ -198,45 +282,62 @@ Adw.Bin AccountPopoverView {
           }
         }
 
-        Gtk.Box watch_history_section {
-          orientation: vertical;
-          spacing: 10;
-          visible: false;
+        Gtk.Box signed_in_quick_tiles {
+          orientation: horizontal;
+          spacing: 8;
+          homogeneous: true;
 
-          Gtk.Separator {
-            orientation: horizontal;
+          Gtk.ToggleButton pause_watch_history_tile {
+            visible: false;
+            tooltip-text: "Temporarily stop sending playback activity to YouTube until you restart SilverScreen";
+
+            styles [
+              "account-quick-tile",
+            ]
+
+            child: Gtk.Box {
+              orientation: vertical;
+              spacing: 4;
+              halign: center;
+              valign: center;
+
+              Gtk.Image {
+                icon-name: "view-conceal-symbolic";
+                pixel-size: 16;
+                accessible-role: presentation;
+              }
+
+              Gtk.Label {
+                label: "Pause history";
+                ellipsize: end;
+              }
+            };
           }
 
-          Gtk.Box {
-            orientation: horizontal;
-            spacing: 12;
+          Gtk.Button signed_in_offline_tile {
+            clicked => $OnEnterOfflineClicked();
 
-            Gtk.Box {
+            styles [
+              "account-quick-tile",
+            ]
+
+            child: Gtk.Box {
               orientation: vertical;
-              spacing: 2;
-              hexpand: true;
+              spacing: 4;
+              halign: center;
               valign: center;
 
-              Gtk.Label {
-                label: "Pause watch history";
-                xalign: 0;
+              Gtk.Image {
+                icon-name: "network-offline-symbolic";
+                pixel-size: 16;
+                accessible-role: presentation;
               }
 
               Gtk.Label {
-                label: "Until you restart";
-                xalign: 0;
-
-                styles [
-                  "caption",
-                  "dim-label",
-                ]
+                label: "Offline mode";
+                ellipsize: end;
               }
-            }
-
-            Gtk.Switch pause_watch_history_switch {
-              valign: center;
-              tooltip-text: "Temporarily stop sending playback activity to YouTube until you restart SilverScreen";
-            }
+            };
           }
         }
       };

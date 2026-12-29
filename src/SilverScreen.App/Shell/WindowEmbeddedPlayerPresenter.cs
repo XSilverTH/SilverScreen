@@ -28,8 +28,11 @@ public sealed class WindowEmbeddedPlayerPresenter : IEmbeddedPlayerPresenter
 
     public async Task<string> PresentAsync(PlaybackRequest request)
     {
-        if (_attached is { } current)
+        if (_attached is { IsRetired: false } current)
             return await current.PresentAsync(request).ConfigureAwait(false);
+
+        if (_attached is { IsRetired: true })
+            DetachView();
 
         var ensure = _ensurePlayer;
         var dispatcher = _dispatcher;

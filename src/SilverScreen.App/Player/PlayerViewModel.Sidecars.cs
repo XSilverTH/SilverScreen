@@ -227,7 +227,7 @@ public sealed partial class PlayerViewModel
         Engagement = new PlayerEngagementState(null, YouTubeRatingState.None, CanVote, prefs.RydEnabled);
 
         var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
-        var isPlayingLocal = !string.IsNullOrWhiteSpace(video.LocalFilePath);
+        var isPlayingLocal = localEntry is not null && !_forceOnlineVideo;
         ApplyQualityTracks([], _activeQuality, localEntry, isPlayingLocal);
 
         if (!PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
@@ -237,37 +237,339 @@ public sealed partial class PlayerViewModel
             return;
         }
 
-        VideoDetails = new PlayerVideoDetailsState(null, true, null);
+        if (localEntry is not null)
+        {
+            VideoDetails = new PlayerVideoDetailsState(null, !IsOfflineMode, null);
+            LoadBundleMetadataAndContinueAsync(video.Id, localEntry, isPlayingLocal, prefs, version, cts.Token)
+                .FireAndForget(Logger);
+            return;
+        }
 
+        if (IsOfflineMode)
+        {
+            _playbackProgressLoaded = true;
+            VideoDetails = PlayerVideoDetailsState.Empty;
+            return;
+        }
+
+        VideoDetails = new PlayerVideoDetailsState(null, true, null);
+        StartOnlineSidecars(video.Id, null, false, prefs, hasCachedDetails: false, hasCachedSponsorBlock: false,
+            version, cts.Token);
+    }
+
+    private async Task LoadBundleMetadataAndContinueAsync(
+        string videoId,
+        LibraryEntry localEntry,
+        bool isPlayingLocal,
+        AppPreferences prefs,
+        long version,
+        CancellationToken ct)
+    {
+        LibraryBundleMetadata? bundleMeta = null;
+        if (_dependencies.Library is not null)
+        {
+            try
+            {
+                bundleMeta = await _dependencies.Library.LoadMetadataAsync(videoId, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { Logger.Debug(ex, "Failed to load bundle metadata for {VideoId}", videoId); }
+        }
+
+        Dispatch(() =>
+        {
+            if (!IsSidecarCurrent(videoId, version, ct))
+                return;
+
+            var hasCachedDetails = false;
+            if (bundleMeta?.Details is { } cachedDetails)
+            {
+                hasCachedDetails = true;
+                ApplyVideoDetailsResult(videoId, false, new YouTubeVideoDetailsResult(cachedDetails, true, string.Empty));
+            }
+            else if (IsOfflineMode)
+            {
+                VideoDetails = PlayerVideoDetailsState.Empty;
+            }
+
+            var hasCachedSb = false;
+            if ((prefs.SponsorBlockAutoSkipEnabled || prefs.SponsorBlockSegmentDisplayEnabled) &&
+                bundleMeta?.SponsorBlockSegments is { Length: > 0 } cachedSb)
+            {
+                var activeCategories = GetActiveSponsorBlockCategories(prefs);
+                var set = activeCategories.ToHashSet(StringComparer.Ordinal);
+                var filtered = cachedSb.Where(s => set.Contains(s.Category)).ToArray();
+                if (filtered.Length > 0)
+                {
+                    SponsorBlockSegments = filtered;
+                    hasCachedSb = true;
+                }
+            }
+
+            if (localEntry.LocalProgress is { } localProgress && !_playbackProgressLoaded)
+            {
+                _youtubePlaybackProgress = localProgress.ToYouTubePlaybackProgress();
+                _playbackProgressLoaded = true;
+                if (HasMedia && string.Equals(_lastPlaybackVideoId, videoId, StringComparison.Ordinal))
+                    EvaluateResume(PlaybackState);
+            }
+
+            if (IsOfflineMode)
+            {
+                _playbackProgressLoaded = true;
+                return;
+            }
+
+            StartOnlineSidecars(videoId, localEntry, isPlayingLocal, prefs, hasCachedDetails, hasCachedSb, version, ct);
+        });
+    }
+
+    private void StartOnlineSidecars(
+        string videoId,
+        LibraryEntry? localEntry,
+        bool isPlayingLocal,
+        AppPreferences prefs,
+        bool hasCachedDetails,
+        bool hasCachedSponsorBlock,
+        long version,
+        CancellationToken ct)
+    {
         if (!_playbackProgressLoaded)
-            FetchPlaybackProgressAsync(video.Id, version, cts.Token).FireAndForget(Logger);
+            FetchPlaybackProgressAsync(videoId, version, ct).FireAndForget(Logger);
 
         _sponsorBlockConfigKey = PlayerSponsorBlockState.GetSponsorBlockConfigurationKey(prefs);
-        if (prefs.SponsorBlockAutoSkipEnabled || prefs.SponsorBlockSegmentDisplayEnabled)
+        if (!hasCachedSponsorBlock && (prefs.SponsorBlockAutoSkipEnabled || prefs.SponsorBlockSegmentDisplayEnabled))
         {
             var categories = GetActiveSponsorBlockCategories(prefs);
             if (categories.Length > 0)
-            {
-                if (isPlayingLocal && localEntry is { SponsorBlockSegments.Length: > 0 })
-                {
-                    var set = categories.ToHashSet(StringComparer.Ordinal);
-                    var cached = localEntry.SponsorBlockSegments
-                        .Where(s => set.Contains(s.Category))
-                        .ToArray();
-                    if (cached.Length > 0)
-                        SponsorBlockSegments = cached;
-                }
+                FetchSponsorBlockAsync(videoId, categories, version, ct).FireAndForget(Logger);
+        }
 
-                FetchSponsorBlockAsync(video.Id, categories, version, cts.Token).FireAndForget(Logger);
+        if (!hasCachedDetails)
+            FetchVideoDetailsAsync(videoId, version, false, ct).FireAndForget(Logger);
+
+        FetchAvailableOnlineTracksAsync(videoId, _activeQuality, localEntry, isPlayingLocal, version, ct)
+            .FireAndForget(Logger);
+
+        if (prefs.RydEnabled)
+            FetchDislikesAsync(videoId, version, ct).FireAndForget(Logger);
+        FetchRatingAsync(videoId, version, ct).FireAndForget(Logger);
+    }
+
+    private Task FetchAvailableOnlineTracksAsync(
+        string videoId,
+        string targetQuality,
+        LibraryEntry? localEntry,
+        bool isPlayingLocal,
+        long version,
+        CancellationToken ct)
+    {
+        return FetchSidecarAsync(
+            videoId,
+            version,
+            ct,
+            async () =>
+            {
+                var available = await _dependencies.MediaResolver.GetAvailableTracksAsync(videoId, ct)
+                    .ConfigureAwait(false);
+                if (available is not null)
+                    return available;
+
+                var qualities = await _dependencies.MediaResolver.GetQualityTracksAsync(videoId, ct)
+                    .ConfigureAwait(false);
+                return new AvailableVideoTracks(qualities, [], []);
+            },
+            available =>
+            {
+                _currentAvailableOnlineTracks = available;
+                ApplyQualityTracks(available.Qualities, targetQuality, localEntry, isPlayingLocal);
+                SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
+                AudioTracks = MergeAudioTracksWithOfflineAnnotations(PlaybackState.AudioTracks);
+            },
+            "Failed to fetch available tracks");
+    }
+
+    private string ResolveInitialQualityForVideo(VideoSummary video)
+    {
+        var configured = _dependencies.Preferences.GetPreferences().Quality.ToPersistedString();
+        var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
+        if (localEntry is null || _dependencies.Library is null)
+            return configured;
+
+        var preferredLocal = localEntry.GetPreferredVideoTrack(_dependencies.Library.LibraryDirectory, configured);
+        if (preferredLocal is not null)
+            return preferredLocal.QualityLabel;
+
+        return localEntry.HasAudio ? "Audio" : configured;
+    }
+
+    private void OnOfflineModeChanged(object? sender, OfflineModeChangedEventArgs e)
+    {
+        Dispatch(() =>
+        {
+            if (_disposed) return;
+            OnPropertyChanged(nameof(IsOfflineMode));
+            Engagement = Engagement with { CanVote = CanVote };
+
+            if (e.IsOfflineMode)
+            {
+                CancelSidecarLoads();
+                if (IsCommentsOpen)
+                    SetCommentsOpen(false);
+                _currentAvailableOnlineTracks = null;
+            }
+
+            if (CurrentVideo is { } video)
+            {
+                var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
+                ApplyQualityTracks(
+                    e.IsOfflineMode ? [] : _currentAvailableOnlineTracks?.Qualities ?? [],
+                    _activeQuality,
+                    localEntry,
+                    localEntry is not null && !_forceOnlineVideo);
+                SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
+                AudioTracks = MergeAudioTracksWithOfflineAnnotations(PlaybackState.AudioTracks);
+                if (!e.IsOfflineMode)
+                    LoadSidecarsForVideo(video);
+            }
+        });
+    }
+
+    private void OnLibraryChanged(object? sender, EventArgs e)
+    {
+        Dispatch(() =>
+        {
+            if (_disposed) return;
+            OnPropertyChanged(nameof(CurrentLibraryEntry));
+            OnPropertyChanged(nameof(IsCurrentVideoInLibrary));
+
+            if (CurrentVideo is { } video)
+            {
+                var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
+                ApplyQualityTracks(
+                    IsOfflineMode ? [] : _currentAvailableOnlineTracks?.Qualities ?? [],
+                    _activeQuality,
+                    localEntry,
+                    localEntry is not null && !_forceOnlineVideo);
+                SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
+                AudioTracks = MergeAudioTracksWithOfflineAnnotations(PlaybackState.AudioTracks);
+            }
+        });
+    }
+
+    private void SaveCurrentLocalProgress(bool force)
+    {
+        if (_disposed || _dependencies.Library is null || CurrentVideo is not { } video)
+            return;
+
+        if (!_dependencies.Library.ContainsPlayable(video.Id))
+            return;
+
+        var duration = PlaybackState.Duration > TimeSpan.Zero ? PlaybackState.Duration : video.Duration;
+        if (duration <= TimeSpan.Zero)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        if (!force && now - _lastLocalProgressSavedAt < TimeSpan.FromSeconds(5))
+            return;
+
+        _lastLocalProgressSavedAt = now;
+        var isCompleted = IsEnded || (duration > TimeSpan.Zero && PlaybackState.Position >= duration - TimeSpan.FromSeconds(10));
+        var progress = new LocalPlaybackProgress(PlaybackState.Position, duration, isCompleted, now);
+        _dependencies.Library.SaveLocalProgressAsync(video.Id, progress).FireAndForget(Logger);
+    }
+
+    private IReadOnlyList<MpvSubtitleTrack> MergeTrackListsWithOfflineAnnotations(
+        IReadOnlyList<MpvSubtitleTrack> engineTracks)
+    {
+        var localEntry = CurrentLibraryEntry;
+        var localKeys = localEntry is not null && _dependencies.Library is not null
+            ? localEntry.SubtitleTracks
+                .Where(s => s.IsAvailable(_dependencies.Library.LibraryDirectory))
+                .Select(static s => s.CanonicalKey)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        var result = new List<MpvSubtitleTrack>(engineTracks.Count + (_currentAvailableOnlineTracks?.Subtitles.Count ?? 0));
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var t in engineTracks)
+        {
+            var isAuto = t.IsAutoGenerated || t.Label.Contains("auto-generated", StringComparison.OrdinalIgnoreCase);
+            var key = LibrarySubtitleTrack.BuildCanonicalKey(t.Language, isAuto);
+            seenKeys.Add(key);
+            var isOffline = localKeys?.Contains(key) == true;
+            result.Add(t with { IsOffline = isOffline, IsAutoGenerated = isAuto });
+        }
+
+        if (!IsOfflineMode && _currentAvailableOnlineTracks is { Subtitles.Count: > 0 } online)
+        {
+            long syntheticId = -100000;
+            foreach (var sub in online.Subtitles)
+            {
+                var key = LibrarySubtitleTrack.BuildCanonicalKey(sub.LanguageCode, sub.IsAutoGenerated);
+                if (seenKeys.Contains(key))
+                    continue;
+                seenKeys.Add(key);
+                result.Add(new MpvSubtitleTrack(
+                    syntheticId--,
+                    sub.LanguageCode,
+                    sub.DisplayName,
+                    IsSelected: false,
+                    IsOffline: localKeys?.Contains(key) == true,
+                    IsAutoGenerated: sub.IsAutoGenerated,
+                    IsLoadedInEngine: false));
             }
         }
 
-        FetchVideoDetailsAsync(video.Id, version, false, cts.Token).FireAndForget(Logger);
-        FetchQualityTracksAsync(video.Id, _activeQuality, localEntry, isPlayingLocal, version, cts.Token)
-            .FireAndForget(Logger);
-        if (prefs.RydEnabled)
-            FetchDislikesAsync(video.Id, version, cts.Token).FireAndForget(Logger);
-        FetchRatingAsync(video.Id, version, cts.Token).FireAndForget(Logger);
+        return result;
+    }
+
+    private IReadOnlyList<MpvAudioTrack> MergeAudioTracksWithOfflineAnnotations(
+        IReadOnlyList<MpvAudioTrack> engineTracks)
+    {
+        var localEntry = CurrentLibraryEntry;
+        var localKeys = localEntry is not null && _dependencies.Library is not null
+            ? localEntry.AudioTracks
+                .Where(a => a.IsAvailable(_dependencies.Library.LibraryDirectory))
+                .Select(static a => a.CanonicalKey)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        var result = new List<MpvAudioTrack>(engineTracks.Count + (_currentAvailableOnlineTracks?.AudioTracks.Count ?? 0));
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var t in engineTracks)
+        {
+            var key = LibraryAudioTrack.BuildCanonicalKey(t.TrackId, t.Language, t.IsAutoDubbed);
+            seenKeys.Add(key);
+            var isOffline = localKeys?.Contains(key) == true;
+            result.Add(t with { IsOffline = isOffline });
+        }
+
+        if (!IsOfflineMode && _currentAvailableOnlineTracks is { AudioTracks.Count: > 0 } online)
+        {
+            long syntheticId = -100000;
+            foreach (var audio in online.AudioTracks)
+            {
+                var key = LibraryAudioTrack.BuildCanonicalKey(audio.TrackId, audio.LanguageCode, audio.IsAutoDubbed);
+                if (seenKeys.Contains(key))
+                    continue;
+                seenKeys.Add(key);
+                result.Add(new MpvAudioTrack(
+                    syntheticId--,
+                    audio.TrackId,
+                    audio.LanguageCode,
+                    audio.DisplayName,
+                    IsSelected: false,
+                    IsDefault: audio.IsDefault,
+                    IsAutoDubbed: audio.IsAutoDubbed,
+                    IsOffline: localKeys?.Contains(key) == true,
+                    IsLoadedInEngine: false));
+            }
+        }
+
+        return result;
     }
 
     private Task FetchPlaybackProgressAsync(string videoId, long version, CancellationToken ct)
@@ -555,24 +857,54 @@ public sealed partial class PlayerViewModel
         bool isPlayingLocal)
     {
         var options = new List<QualityOption>();
-        if (localEntry is not null)
-        {
-            var offlineQuality = localEntry.MediaMode == DownloadMediaMode.AudioOnly
-                ? "Audio"
-                : localEntry.QualityLabel;
-            options.Add(new QualityOption(offlineQuality, offlineQuality, true));
+        var libraryDir = _dependencies.Library?.LibraryDirectory;
+        var downloadedQualities = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            if (tracks.Count > 0)
+        if (localEntry is not null && !string.IsNullOrWhiteSpace(libraryDir))
+        {
+            foreach (var v in localEntry.VideoTracks)
             {
-                options.Add(new QualityOption("Best", "Best", false));
-                foreach (var q in tracks)
-                {
-                    if (options.Any(o =>
-                            !o.IsOffline && string.Equals(o.Quality, q, StringComparison.OrdinalIgnoreCase)))
-                        continue;
-                    options.Add(new QualityOption(q, q, false));
-                }
+                if (v.IsAvailable(libraryDir))
+                    downloadedQualities[v.QualityLabel] = v.Height;
             }
+        }
+
+        if (IsOfflineMode)
+        {
+            foreach (var q in downloadedQualities.OrderByDescending(static kv => kv.Value).Select(static kv => kv.Key))
+                options.Add(new QualityOption(q, q, true));
+
+            if (localEntry is not null && !string.IsNullOrWhiteSpace(libraryDir) &&
+                localEntry.AudioTracks.Any(a => a.IsAvailable(libraryDir)))
+                options.Add(new QualityOption("Audio", "Audio", true));
+
+            if (options.Count == 0)
+                options.Add(new QualityOption("Best", "Best", true));
+        }
+        else if (localEntry is not null)
+        {
+            // Merge online and offline qualities cleanly with zero duplicates!
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasOnlineTracks = tracks.Count > 0;
+            if (hasOnlineTracks)
+                options.Add(new QualityOption("Best", "Best", false));
+
+            foreach (var q in tracks)
+            {
+                if (!seen.Add(q)) continue;
+                var isDownloaded = downloadedQualities.ContainsKey(q);
+                options.Add(new QualityOption(q, q, isDownloaded));
+            }
+
+            foreach (var q in downloadedQualities.OrderByDescending(static kv => kv.Value).Select(static kv => kv.Key))
+            {
+                if (seen.Add(q))
+                    options.Add(new QualityOption(q, q, true));
+            }
+
+            if (!string.IsNullOrWhiteSpace(libraryDir) &&
+                localEntry.AudioTracks.Any(a => a.IsAvailable(libraryDir)))
+                options.Add(new QualityOption("Audio", "Audio", true));
         }
         else
         {
@@ -586,9 +918,12 @@ public sealed partial class PlayerViewModel
             }
         }
 
-        var selectedIdx = isPlayingLocal && localEntry is not null
-            ? 0
-            : FindQualityOptionIndex(options, targetQuality, false);
+        var selectedIdx = FindQualityOptionIndex(options, targetQuality, isPlayingLocal);
+        if (selectedIdx < 0)
+            selectedIdx = options.FindIndex(o => string.Equals(o.Quality, targetQuality, StringComparison.OrdinalIgnoreCase));
+        if (selectedIdx < 0 && isPlayingLocal)
+            selectedIdx = options.FindIndex(static o => o.IsOffline);
+
         QualityOptions = options;
         SelectedQualityIndex = Math.Max(0, selectedIdx);
     }

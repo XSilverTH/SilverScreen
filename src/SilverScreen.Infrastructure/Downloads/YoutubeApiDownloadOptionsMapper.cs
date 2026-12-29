@@ -30,11 +30,13 @@ public static class YoutubeApiDownloadOptionsMapper
             ? options.Container.ToPersistedString()
             : null;
 
-        var subtitleLanguages = options.SubtitleMode != DownloadSubtitleMode.None
+        var handledByStyledSubtitles = !isAudioOnly && options.StyledSubtitles;
+        var subtitleLanguages = options.SubtitleMode != DownloadSubtitleMode.None && !handledByStyledSubtitles
             ? ParseSubtitleLanguages(options.SubtitleLanguage)
             : null;
 
         var embedSubtitles = options.SubtitleMode == DownloadSubtitleMode.Embedded &&
+                             !handledByStyledSubtitles &&
                              CanEmbedSubtitles(isAudioOnly, audioFormat);
 
         var embedThumbnail = options.EmbedThumbnail &&

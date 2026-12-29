@@ -30,6 +30,7 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
     private readonly IPreferencesService? _preferencesService;
     private readonly ISessionService _sessionService;
     private readonly IWatchHistoryPauseState? _watchHistoryPause;
+    private readonly IOfflineModeService? _offlineMode;
     private bool _disposed;
     private AccountProfile? _profile;
     private CancellationTokenSource? _profileCancellation;
@@ -40,19 +41,23 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
         ISessionService sessionService,
         Action<Action>? mainThreadDispatch = null,
         IPreferencesService? preferencesService = null,
-        IWatchHistoryPauseState? watchHistoryPause = null)
+        IWatchHistoryPauseState? watchHistoryPause = null,
+        IOfflineModeService? offlineMode = null)
     {
         _accountProfileService = accountProfileService;
         _sessionService = sessionService;
         _mainThreadDispatch = mainThreadDispatch;
         _preferencesService = preferencesService;
         _watchHistoryPause = watchHistoryPause;
+        _offlineMode = offlineMode;
         _session = _sessionService.GetCurrentSession();
         _sessionService.SessionChanged += OnSessionChanged;
         if (_preferencesService is not null)
             _preferencesService.PreferencesChanged += OnPreferencesChanged;
         if (_watchHistoryPause is not null)
             _watchHistoryPause.Changed += OnWatchHistoryPauseChanged;
+        if (_offlineMode is not null)
+            _offlineMode.OfflineModeChanged += OnOfflineModeChanged;
         RefreshProfile();
     }
 
@@ -69,6 +74,7 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(AvatarUrl));
             OnPropertyChanged(nameof(PresentationStatus));
             OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+            OnPropertyChanged(nameof(HeaderTooltipText));
             StateChanged?.Invoke(this, EventArgs.Empty);
             RefreshProfile();
         }
@@ -108,10 +114,40 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
     }
 
     public bool IsWatchHistoryPauseIndicatorVisible =>
-        HasManualSession
+        !IsOfflineMode
+        && HasManualSession
         && ProfileStatus == AccountProfilePresentationStatus.Ready
         && IsWatchHistoryTrackingEnabled
         && IsWatchHistoryPaused;
+
+    public bool IsOfflineMode => _offlineMode?.IsOfflineMode ?? false;
+
+    public OfflineModeReason OfflineReason => _offlineMode?.Reason ?? OfflineModeReason.None;
+
+    public string HeaderTooltipText
+    {
+        get
+        {
+            if (IsOfflineMode)
+                return "Offline mode";
+
+            return PresentationStatus switch
+            {
+                AccountProfilePresentationStatus.Ready => IsWatchHistoryPauseIndicatorVisible
+                    ? $"YouTube account: {DisplayName} — Watch history paused"
+                    : $"YouTube account: {DisplayName}",
+                AccountProfilePresentationStatus.Checking => "Checking YouTube account",
+                AccountProfilePresentationStatus.Rejected => "YouTube session expired — sign in again",
+                AccountProfilePresentationStatus.Unavailable => "Couldn’t verify YouTube account — retry",
+                _ => "Sign in to YouTube"
+            };
+        }
+    }
+
+    public void SetOfflineMode(bool offline)
+    {
+        _offlineMode?.SetOfflineMode(offline, offline ? OfflineModeReason.Manual : OfflineModeReason.None);
+    }
 
     public void Dispose()
     {
@@ -124,6 +160,8 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
             _preferencesService.PreferencesChanged -= OnPreferencesChanged;
         if (_watchHistoryPause is not null)
             _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
+        if (_offlineMode is not null)
+            _offlineMode.OfflineModeChanged -= OnOfflineModeChanged;
     }
 
     public event EventHandler? StateChanged;
@@ -218,6 +256,7 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(IsWatchHistoryTrackingEnabled));
             OnPropertyChanged(nameof(IsWatchHistoryPaused));
             OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+            OnPropertyChanged(nameof(HeaderTooltipText));
         });
     }
 
@@ -229,6 +268,32 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
             if (_disposed) return;
             OnPropertyChanged(nameof(IsWatchHistoryPaused));
             OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+            OnPropertyChanged(nameof(HeaderTooltipText));
+        });
+    }
+
+    private void OnOfflineModeChanged(object? sender, OfflineModeChangedEventArgs e)
+    {
+        if (_disposed) return;
+        DispatchToMainThread(() =>
+        {
+            if (_disposed) return;
+            OnPropertyChanged(nameof(IsOfflineMode));
+            OnPropertyChanged(nameof(OfflineReason));
+            OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+            OnPropertyChanged(nameof(HeaderTooltipText));
+            StateChanged?.Invoke(this, EventArgs.Empty);
+
+            if (e.IsOfflineMode)
+            {
+                _profileCancellation?.Cancel();
+                _profileCancellation?.Dispose();
+                _profileCancellation = null;
+            }
+            else
+            {
+                RefreshProfile();
+            }
         });
     }
 
@@ -239,7 +304,10 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
         _profileCancellation = null;
         _profile = null;
 
-        if (_disposed || !SessionGate.RequireSignedIn(_sessionService))
+        if (_disposed || IsOfflineMode)
+            return;
+
+        if (!SessionGate.RequireSignedIn(_sessionService))
         {
             SetProfileStatus(AccountProfilePresentationStatus.SignedOut);
             OnPropertyChanged(nameof(DisplayName));
@@ -327,6 +395,7 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ProfileStatus));
         OnPropertyChanged(nameof(PresentationStatus));
         OnPropertyChanged(nameof(IsWatchHistoryPauseIndicatorVisible));
+        OnPropertyChanged(nameof(HeaderTooltipText));
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 }

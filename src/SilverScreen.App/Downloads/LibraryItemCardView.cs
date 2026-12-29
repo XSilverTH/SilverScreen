@@ -25,7 +25,8 @@ public sealed partial class LibraryItemCardView(
     INavigationService navigation,
     IPlaybackModeRoutingService playback,
     IQueueService queue,
-    INotificationService notifications)
+    INotificationService notifications,
+    IOfflineModeService? offlineMode = null)
     : View<Bin, LibraryEntry>
 {
     private const int CardWidth = 336, ThumbnailHeight = 189;
@@ -42,6 +43,7 @@ public sealed partial class LibraryItemCardView(
             .Item("Play", "libcard.play")
             .Item("Open in other player", "libcard.play-alternate")
             .Item("Add to queue", "libcard.add-to-queue")
+            .Item("Manage offline…", "libcard.manage-offline")
             .Item("Open containing folder", "libcard.open-folder")
             .Item("Open channel", "libcard.open-channel")
             .Item("Remove from Library", "libcard.remove-index")
@@ -107,6 +109,8 @@ public sealed partial class LibraryItemCardView(
         actions.Add("play", () => Play(entry, false));
         actions.Add("play-alternate", () => Play(entry, true));
         actions.Add("add-to-queue", () => AddToQueue(entry));
+        actions.Add("manage-offline", () =>
+            DownloadActionHelper.PresentManageOfflineDialog(Card, Context, entry.Video));
         actions.Add("open-folder", () => OpenContainingFolder(entry));
         actions.Add("open-channel", () => OpenChannel(entry));
         actions.Add("remove-index", () => library.RemoveAsync(entry.Video.Id).FireAndForget(Logger));
@@ -123,9 +127,7 @@ public sealed partial class LibraryItemCardView(
         FormatPill.SetCssClass("library-missing-badge", !isAvailable);
         FormatPill.SetText(!isAvailable
             ? "Missing file"
-            : string.IsNullOrWhiteSpace(entry.Container)
-                ? entry.QualityLabel
-                : $"{entry.QualityLabel} · {entry.Container}");
+            : entry.FormatBadgeLabel());
 
         Card.TooltipText = $"{entry.Video.Title} — {entry.Video.DisplayChannelName}";
 
@@ -188,6 +190,9 @@ public sealed partial class LibraryItemCardView(
 
     private void OpenChannel(LibraryEntry entry)
     {
+        if (offlineMode?.IsOfflineMode == true)
+            return;
+
         if (entry.Video.IsMultiChannel)
         {
             _channelPicker ??= new ChannelPickerPopover(

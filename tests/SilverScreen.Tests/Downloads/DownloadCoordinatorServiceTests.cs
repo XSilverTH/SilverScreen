@@ -117,7 +117,9 @@ public sealed class DownloadCoordinatorServiceTests : IDisposable
 
         Assert.False(File.Exists(Path.Combine(_libraryDir, "Test [dQw4w9WgXcQ].mp4")));
         Assert.True(File.Exists(Path.Combine(_libraryDir, "Test [dQw4w9WgXcQ].mkv")));
-        Assert.Equal("MKV", library.TryGetPlayableEntry("dQw4w9WgXcQ")!.Container);
+        var updatedEntry = library.TryGetPlayableEntry("dQw4w9WgXcQ");
+        Assert.NotNull(updatedEntry);
+        Assert.EndsWith(".mkv", updatedEntry.ResolveFilePath(_libraryDir), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

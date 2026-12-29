@@ -49,11 +49,13 @@ public sealed partial class PlayerControlsBarView(
     {
         ConfigureQualityDropdownFactory();
         ConfigureAudioTrackDropdownFactory();
+        ConfigureSubtitleDropdownFactory();
 
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.CurrentVideo, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.VideoDetails, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.Error, _ => ApplyMetadata());
+        bindings.Observe(static vm => vm.IsOfflineMode, _ => ApplyOfflineMode());
         bindings.Observe(static vm => vm.Queue, ApplyQueueControls);
         bindings.Observe(static vm => vm.Audio, ApplyAudio);
         bindings.Observe(static vm => vm.Speed, ApplySpeed);
@@ -61,6 +63,8 @@ public sealed partial class PlayerControlsBarView(
         bindings.Observe(static vm => vm.SubtitleTracks, ApplySubtitleTracks);
         bindings.Observe(static vm => vm.QualityOptions, _ => ApplyQualityOptions());
         bindings.Observe(static vm => vm.SelectedQualityIndex, _ => ApplySelectedQualityIndex());
+
+        ApplyOfflineMode();
 
         EventHandler<AppPreferences> onPrefsChanged = (_, _) => ViewAsync.Post(UpdateSubtitleButton);
         preferences.PreferencesChanged += onPrefsChanged;
@@ -113,9 +117,13 @@ public sealed partial class PlayerControlsBarView(
             PlayerChannelLabel.SetText(string.IsNullOrWhiteSpace(displayChannel)
                 ? "Choose a video to preview the embedded player."
                 : displayChannel);
-            PlayerChannelChevron.Visible = isMulti;
-            PlayerChannelButton.TooltipText = isMulti ? "Show channels" : "Open channel";
-            PlayerChannelButton.Sensitive = isMulti || VideoChannel.IsNavigableUrl(_channelUrl);
+            PlayerChannelChevron.Visible = isMulti && !viewModel.IsOfflineMode;
+            PlayerChannelButton.TooltipText = viewModel.IsOfflineMode
+                ? null
+                : isMulti
+                    ? "Show channels"
+                    : "Open channel";
+            PlayerChannelButton.Sensitive = !viewModel.IsOfflineMode && (isMulti || VideoChannel.IsNavigableUrl(_channelUrl));
         }
         else
         {
@@ -222,6 +230,12 @@ public sealed partial class PlayerControlsBarView(
         listItem.SetAccessibleLabel(isDownloaded ? $"{text} (Downloaded)" : text);
     }
 
+    private void ApplyOfflineMode()
+    {
+        PlayerReactionsHost.Visible = !viewModel.IsOfflineMode;
+        ApplyMetadata();
+    }
+
     private void ConfigureAudioTrackDropdownFactory()
     {
         var factory = SignalListItemFactory.New();
@@ -238,6 +252,12 @@ public sealed partial class PlayerControlsBarView(
         var row = Box.New(Orientation.Horizontal, 6);
         row.SetValign(Align.Center);
 
+        var downloadedIcon = Image.NewFromIconName("folder-download-symbolic");
+        downloadedIcon.SetPixelSize(14);
+        downloadedIcon.SetValign(Align.Center);
+        downloadedIcon.AccessibleRole = AccessibleRole.Presentation;
+        downloadedIcon.SetVisible(false);
+
         var label = Label.New(string.Empty);
         label.SetXalign(0);
         label.SetEllipsize(Pango.EllipsizeMode.End);
@@ -250,6 +270,7 @@ public sealed partial class PlayerControlsBarView(
         autoDubIcon.AccessibleRole = AccessibleRole.Presentation;
         autoDubIcon.SetVisible(false);
 
+        row.Append(downloadedIcon);
         row.Append(label);
         row.Append(autoDubIcon);
         listItem.SetChild(row);
@@ -259,17 +280,71 @@ public sealed partial class PlayerControlsBarView(
     {
         if (args.Object is not ListItem listItem ||
             listItem.GetChild() is not Box row ||
-            row.GetFirstChild() is not Label label ||
+            row.GetFirstChild() is not Image downloadedIcon ||
+            downloadedIcon.GetNextSibling() is not Label label ||
             row.GetLastChild() is not Image autoDubIcon)
             return;
 
         var text = (listItem.GetItem() as StringObject)?.GetString() ?? string.Empty;
         var position = listItem.GetPosition();
-        var isAutoDubbed = position < (uint)_audioTracks.Count && _audioTracks[(int)position].IsAutoDubbed;
+        var track = position < (uint)_audioTracks.Count ? _audioTracks[(int)position] : null;
+        var isAutoDubbed = track?.IsAutoDubbed == true;
+        var isOffline = track?.IsOffline == true;
 
         label.SetLabel(text);
+        downloadedIcon.SetVisible(isOffline);
         autoDubIcon.SetVisible(isAutoDubbed);
-        listItem.SetAccessibleLabel(isAutoDubbed ? $"{text} (Auto-dubbed)" : text);
+        listItem.SetAccessibleLabel(isOffline ? $"{text} (Downloaded)" : isAutoDubbed ? $"{text} (Auto-dubbed)" : text);
+    }
+
+    private void ConfigureSubtitleDropdownFactory()
+    {
+        var factory = SignalListItemFactory.New();
+        factory.OnSetup += OnSubtitleItemSetup;
+        factory.OnBind += OnSubtitleItemBind;
+        PlayerSubtitleDropdown.SetFactory(factory);
+    }
+
+    private static void OnSubtitleItemSetup(object? sender, SignalListItemFactory.SetupSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem)
+            return;
+
+        var row = Box.New(Orientation.Horizontal, 6);
+        row.SetValign(Align.Center);
+
+        var downloadedIcon = Image.NewFromIconName("folder-download-symbolic");
+        downloadedIcon.SetPixelSize(14);
+        downloadedIcon.SetValign(Align.Center);
+        downloadedIcon.AccessibleRole = AccessibleRole.Presentation;
+        downloadedIcon.SetVisible(false);
+
+        var label = Label.New(string.Empty);
+        label.SetXalign(0);
+        label.SetEllipsize(Pango.EllipsizeMode.End);
+
+        row.Append(downloadedIcon);
+        row.Append(label);
+        listItem.SetChild(row);
+    }
+
+    private void OnSubtitleItemBind(object? sender, SignalListItemFactory.BindSignalArgs args)
+    {
+        if (args.Object is not ListItem listItem ||
+            listItem.GetChild() is not Box row ||
+            row.GetFirstChild() is not Image downloadedIcon ||
+            row.GetLastChild() is not Label label)
+            return;
+
+        var text = (listItem.GetItem() as StringObject)?.GetString() ?? string.Empty;
+        var position = listItem.GetPosition();
+        // Position 0 is "Off"; tracks start at index 1
+        var trackIndex = (int)position - 1;
+        var isOffline = trackIndex >= 0 && trackIndex < _tracks.Count && _tracks[trackIndex].IsOffline;
+
+        label.SetLabel(text);
+        downloadedIcon.SetVisible(isOffline);
+        listItem.SetAccessibleLabel(isOffline ? $"{text} (Downloaded)" : text);
     }
 
     private void ApplyAudioTracks(IReadOnlyList<MpvAudioTrack> tracks)

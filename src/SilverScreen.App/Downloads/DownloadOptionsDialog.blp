@@ -3,7 +3,7 @@ using Adw 1;
 
 Adw.Dialog DownloadOptionsDialog {
   title: "Download";
-  content-width: 480;
+  content-width: 500;
   follows-content-size: true;
 
   child: Adw.ToolbarView {
@@ -32,7 +32,7 @@ Adw.Dialog DownloadOptionsDialog {
     content: Gtk.ScrolledWindow {
       hscrollbar-policy: never;
       propagate-natural-height: true;
-      max-content-height: 620;
+      max-content-height: 640;
 
       child: Gtk.Box {
         orientation: vertical;
@@ -53,6 +53,28 @@ Adw.Dialog DownloadOptionsDialog {
           ]
         }
 
+        Gtk.Box tracks_loading_box {
+          orientation: horizontal;
+          spacing: 8;
+          halign: start;
+          visible: false;
+
+          Adw.Spinner {
+            width-request: 16;
+            height-request: 16;
+            valign: center;
+          }
+
+          Gtk.Label {
+            label: "Loading…";
+
+            styles [
+              "caption",
+              "dim-label",
+            ]
+          }
+        }
+
         Adw.PreferencesGroup preset_name_group {
           visible: false;
 
@@ -62,7 +84,7 @@ Adw.Dialog DownloadOptionsDialog {
           }
         }
 
-        Adw.PreferencesGroup {
+        Adw.PreferencesGroup destination_group {
           title: "Destination";
 
           Adw.ComboRow destination_row {
@@ -91,7 +113,7 @@ Adw.Dialog DownloadOptionsDialog {
           }
         }
 
-        Adw.PreferencesGroup {
+        Adw.PreferencesGroup format_group {
           title: "Format";
 
           Adw.ComboRow media_mode_row {
@@ -142,7 +164,33 @@ Adw.Dialog DownloadOptionsDialog {
           }
         }
 
-        Adw.PreferencesGroup {
+        Adw.PreferencesGroup dynamic_qualities_group {
+          title: "Video Qualities";
+          visible: false;
+
+          Gtk.ListBox dynamic_qualities_list {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+        }
+
+        Adw.PreferencesGroup dynamic_audio_group {
+          title: "Audio Tracks";
+          visible: false;
+
+          Gtk.ListBox dynamic_audio_list {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
+          }
+        }
+
+        Adw.PreferencesGroup subtitles_group {
           title: "Subtitles and Metadata";
 
           Adw.ComboRow subtitle_mode_row {
@@ -153,9 +201,15 @@ Adw.Dialog DownloadOptionsDialog {
               strings: [
                 "Off",
                 "Embedded",
-                "Sidecar (.vtt)",
+                "Sidecar",
               ];
             };
+          }
+
+          Adw.SwitchRow styled_subtitles_row {
+            title: "Styled subtitles (.ass)";
+            active: true;
+            notify::active => $OnStyledSubtitlesChanged();
           }
 
           Adw.EntryRow subtitle_lang_row {
@@ -171,6 +225,19 @@ Adw.Dialog DownloadOptionsDialog {
           Adw.SwitchRow embed_thumbnail_row {
             title: "Embed thumbnail";
             active: true;
+          }
+        }
+
+        Adw.PreferencesGroup dynamic_subtitles_group {
+          title: "Subtitles";
+          visible: false;
+
+          Gtk.ListBox dynamic_subtitles_list {
+            selection-mode: none;
+
+            styles [
+              "boxed-list",
+            ]
           }
         }
 
@@ -198,6 +265,10 @@ Adw.Dialog DownloadOptionsDialog {
           Gtk.Button save_preset_button {
             label: "Save as preset…";
             clicked => $OnSaveAsPresetClicked();
+
+            styles [
+              "flat",
+            ]
           }
         }
       };

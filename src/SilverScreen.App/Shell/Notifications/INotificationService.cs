@@ -9,4 +9,9 @@ public interface INotificationService
     ///     Shows a transient text toast to the user, sanitizing sensitive content and marshalling to the main thread.
     /// </summary>
     void ShowToast(string message);
+
+    /// <summary>
+    ///     Shows a toast with a clickable action button (e.g. "Go Online").
+    /// </summary>
+    void ShowActionToast(string message, string actionLabel, Action onAction) => ShowToast(message);
 }

@@ -4,6 +4,7 @@ using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
+using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
@@ -31,9 +32,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     private string _activeQuality = "Best";
     private IReadOnlyList<MpvChapter> _apiChapters = [];
+    private AvailableVideoTracks? _currentAvailableOnlineTracks;
     private ResolvedMedia? _currentResolvedMedia;
     private bool _disposed;
     private PlayerEngagementState _engagement;
+    private bool _forceOnlineVideo;
     private bool _hadSeek;
     private bool _handledResumeForCurrentVideo;
     private bool _hasMedia;
@@ -43,9 +46,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     private bool _isRendererReady;
     private bool _isResolvingSource;
     private bool _isVoting;
+    private DateTimeOffset _lastLocalProgressSavedAt = DateTimeOffset.MinValue;
     private string? _lastPlaybackVideoId;
     private DateTimeOffset? _lastRecoveryAt;
     private PlaybackRequest? _lastRequest;
+    private bool _mergeOnlineTracksIntoNextLoad;
     private bool _pendingLoadWhenRendererReady;
     private MpvMediaSource? _pendingSourceForRenderer;
     private long _pendingSourceVersion;
@@ -84,10 +89,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         _engine.StreamDelayDetected += OnEngineStreamDelayDetected;
         _dependencies.Queue.Changed += OnExternalQueueChanged;
         _dependencies.Preferences.PreferencesChanged += OnPreferencesChanged;
+        if (_dependencies.OfflineMode is not null)
+            _dependencies.OfflineMode.OfflineModeChanged += OnOfflineModeChanged;
+        if (_dependencies.Library is not null)
+            _dependencies.Library.LibraryChanged += OnLibraryChanged;
         RefreshQueueState();
     }
 
     public IMpvEngine Engine => _engine;
+    public ResolvedMedia? CurrentResolvedMedia => _currentResolvedMedia;
+    public AvailableVideoTracks? CurrentAvailableOnlineTracks => _currentAvailableOnlineTracks;
+    public bool IsOfflineMode => _dependencies.OfflineMode?.IsOfflineMode ?? false;
+    public LibraryEntry? CurrentLibraryEntry =>
+        CurrentVideo is { } v ? _dependencies.Library?.TryGetPlayableEntry(v.Id) : null;
+    public bool IsCurrentVideoInLibrary => CurrentLibraryEntry is not null;
+    public string ActiveQuality => _activeQuality;
     private PlaybackRequest? Request { get; set; }
 
     public MpvState PlaybackState
@@ -276,7 +292,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         set => SetProperty(ref field, value);
     }
 
-    private bool CanVote => CurrentVideo is { } v &&
+    private bool CanVote => !IsOfflineMode &&
+                            CurrentVideo is { } v &&
                             PlaybackRequest.LooksLikeYouTubeVideoId(v.Id) &&
                             _dependencies.Session.GetCurrentSession().IsSignedIn;
 
@@ -358,8 +375,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         _engine.StreamDelayDetected -= OnEngineStreamDelayDetected;
         _dependencies.Queue.Changed -= OnExternalQueueChanged;
         _dependencies.Preferences.PreferencesChanged -= OnPreferencesChanged;
+        if (_dependencies.OfflineMode is not null)
+            _dependencies.OfflineMode.OfflineModeChanged -= OnOfflineModeChanged;
+        if (_dependencies.Library is not null)
+            _dependencies.Library.LibraryChanged -= OnLibraryChanged;
         _desktopMedia?.AttachController(null);
 
+        SaveCurrentLocalProgress(force: true);
         ResetSession(false);
         _osdState.Reset();
     }
@@ -446,6 +468,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     public void EndSession(bool stopEngine = true)
     {
         if (_disposed) return;
+        SaveCurrentLocalProgress(force: true);
         ResetSession(stopEngine);
         PlaybackStateChanged?.Invoke();
     }
@@ -601,14 +624,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         if (_disposed || Request is null || index < 0 || index >= Request.Videos.Length)
             return;
 
+        SaveCurrentLocalProgress(force: true);
         var video = Request.Videos[index];
         CurrentPlaylistIndex = index;
         CurrentVideo = video;
+        OnPropertyChanged(nameof(CurrentLibraryEntry));
+        OnPropertyChanged(nameof(IsCurrentVideoInLibrary));
         Error = null;
         _hasRetriedCurrentItem = false;
         _lastRecoveryAt = null;
         _currentResolvedMedia = null;
-        _activeQuality = _dependencies.Preferences.GetPreferences().Quality.ToPersistedString();
+        _currentAvailableOnlineTracks = null;
+        _forceOnlineVideo = false;
+        _mergeOnlineTracksIntoNextLoad = false;
+        _activeQuality = ResolveInitialQualityForVideo(video);
 
         RefreshQueueState();
         LoadSidecarsForVideo(video);
@@ -621,16 +650,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     public void SelectSubtitleTrack(long trackId, bool savePreference = true)
     {
         if (_disposed) return;
+
+        var selected = SubtitleTracks.FirstOrDefault(t => t.Id == trackId);
+        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && _currentAvailableOnlineTracks is not null)
+        {
+            // Selected an online-only subtitle while playing a local bundle: reload with merged online tracks
+            _mergeOnlineTracksIntoNextLoad = true;
+            ReloadCurrentItemPreservingPlayback(preferredSubtitleOverride: selected.Language);
+            if (savePreference)
+                PersistSubtitlePreference(selected.Language, true);
+            return;
+        }
+
         _engine.SelectSubtitleTrack(trackId);
         SubtitleTracks = MpvTrackParser.WithSelectedSubtitle(SubtitleTracks, trackId);
 
         if (!savePreference) return;
+        PersistSubtitlePreference(selected?.Language, trackId != 0 && selected is not null);
+    }
 
-        var selected = SubtitleTracks.FirstOrDefault(t => t.Id == trackId);
+    private void PersistSubtitlePreference(string? language, bool enabled)
+    {
         var prefs = _dependencies.Preferences.GetPreferences();
-        var updated = trackId == 0 || selected is null
+        var updated = !enabled || string.IsNullOrWhiteSpace(language)
             ? prefs with { SubtitlesEnabled = false }
-            : prefs with { SubtitlesEnabled = true, PreferredSubtitleLanguage = selected.Language };
+            : prefs with { SubtitlesEnabled = true, PreferredSubtitleLanguage = language };
 
         if (updated == prefs) return;
         try
@@ -646,6 +690,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     public void SelectAudioTrack(long trackId)
     {
         if (_disposed || trackId == 0) return;
+
+        var selected = AudioTracks.FirstOrDefault(t => t.Id == trackId);
+        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && _currentAvailableOnlineTracks is not null)
+        {
+            // Selected an online-only audio track while playing a local bundle: keep local video + attach online audio
+            _mergeOnlineTracksIntoNextLoad = true;
+            ReloadCurrentItemPreservingPlayback(preferredAudioTrackOverride: selected.TrackId);
+            return;
+        }
+
         _engine.SelectAudioTrack(trackId);
         AudioTracks = MpvTrackParser.WithSelectedAudio(AudioTracks, trackId);
     }
@@ -679,23 +733,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         if (_disposed || Request is null || CurrentVideo is not { } current)
             return;
 
+        if (!option.IsOffline && IsOfflineMode)
+            return;
+
         var index = CurrentPlaylistIndex;
         if (index < 0 || index >= Request.Videos.Length)
             return;
 
-        string? nextLocalPath = null;
-        if (option.IsOffline)
-        {
-            nextLocalPath = _dependencies.Library?.TryGetPlayableEntry(current.Id)
-                ?.ResolveFilePath(_dependencies.Library.LibraryDirectory);
-            if (string.IsNullOrWhiteSpace(nextLocalPath))
-                return;
-        }
+        var localEntry = _dependencies.Library?.TryGetPlayableEntry(current.Id);
+        _forceOnlineVideo = !option.IsOffline;
+        _activeQuality = option.Quality;
 
         var idxInList = FindQualityOptionIndex(QualityOptions, option.Quality, option.IsOffline);
         if (idxInList >= 0)
             SelectedQualityIndex = idxInList;
 
+        var nextLocalPath = option.IsOffline && localEntry is not null && _dependencies.Library is not null
+            ? localEntry.ResolveFilePath(_dependencies.Library.LibraryDirectory)
+            : null;
         if (!string.Equals(current.LocalFilePath, nextLocalPath, StringComparison.Ordinal))
         {
             var updatedVideo = current with { LocalFilePath = nextLocalPath };
@@ -704,15 +759,21 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
                 Request with { Videos = Request.Videos.SetItem(index, updatedVideo), StartIndex = index }, index);
         }
 
-        _activeQuality = option.Quality;
         _hasRetriedCurrentItem = false;
         _lastRecoveryAt = null;
         Error = null;
 
+        ReloadCurrentItemPreservingPlayback();
+    }
+
+    private void ReloadCurrentItemPreservingPlayback(
+        string? preferredSubtitleOverride = null,
+        string? preferredAudioTrackOverride = null)
+    {
         var preservePosition = HasMedia ? PlaybackState.Position : (TimeSpan?)null;
         var preservePaused = HasMedia && PlaybackState.IsPaused;
-        var selectedSubLang = SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
-        var selectedAudioTrack = AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
+        var selectedSubLang = preferredSubtitleOverride ?? SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
+        var selectedAudioTrack = preferredAudioTrackOverride ?? AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
 
         StartLoadCurrentItem(
             startPosition: preservePosition,
@@ -827,8 +888,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         _lastRequest = request;
         CurrentPlaylistIndex = startIndex;
         CurrentVideo = first;
-        _activeQuality = _dependencies.Preferences.GetPreferences().Quality.ToPersistedString();
-        _playbackId = _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
+        OnPropertyChanged(nameof(CurrentLibraryEntry));
+        OnPropertyChanged(nameof(IsCurrentVideoInLibrary));
+        _currentAvailableOnlineTracks = null;
+        _forceOnlineVideo = false;
+        _mergeOnlineTracksIntoNextLoad = false;
+        _activeQuality = ResolveInitialQualityForVideo(first);
+        _playbackId = IsOfflineMode
+            ? 0
+            : _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
 
         RefreshQueueState();
         LoadSidecarsForVideo(first);
@@ -867,6 +935,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
         var video = CurrentVideo;
         var prefs = _dependencies.Preferences.GetPreferences();
+        var localBundle = _dependencies.Library?.TryGetPlayableEntry(video.Id);
         var options = new PlaybackSourceOptions(
             _activeQuality,
             prefs,
@@ -878,9 +947,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             restoreVolume,
             restoreSpeed,
             preferredSubtitleOverride,
-            preferredAudioTrackOverride);
+            preferredAudioTrackOverride,
+            IsOfflineMode,
+            localBundle,
+            _dependencies.Library?.LibraryDirectory,
+            _forceOnlineVideo,
+            _mergeOnlineTracksIntoNextLoad && !IsOfflineMode ? _currentAvailableOnlineTracks : null);
 
-        _sourceLoader.PreloadUpcoming(Request.Videos, CurrentPlaylistIndex);
+        _sourceLoader.PreloadUpcoming(Request.Videos, CurrentPlaylistIndex, IsOfflineMode);
         ResolveAndLoadAsync(video, options, version, cts.Token).FireAndForget(Logger);
     }
 
@@ -963,12 +1037,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
         Audio = new PlayerAudioState(state.Volume, state.IsMuted);
         Speed = state.Speed;
-        SubtitleTracks = state.SubtitleTracks;
-        AudioTracks = state.AudioTracks;
+        SubtitleTracks = MergeTrackListsWithOfflineAnnotations(state.SubtitleTracks);
+        AudioTracks = MergeAudioTracksWithOfflineAnnotations(state.AudioTracks);
         UpdateEffectiveChapters();
         UpdateLoadingState();
 
-        if (Request is not null && state.HasMedia && _playbackId != 0)
+        if (!IsOfflineMode && Request is not null && state.HasMedia && _playbackId != 0)
         {
             var presenceState = new PlaybackPresenceState(
                 CurrentPlaylistIndex,
@@ -986,6 +1060,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         {
             EvaluateResume(state);
             EvaluateSponsorBlock(state, previousPosition);
+            SaveCurrentLocalProgress(force: state.IsPaused && !_wasPaused || state.IsEofReached);
         }
 
         _lastPlaybackVideoId = CurrentVideo?.Id;

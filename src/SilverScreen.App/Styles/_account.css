@@ -48,3 +48,57 @@
 .account-paused-badge:dir(rtl) {
     margin-left: -3px;
 }
+
+menubutton.account-offline-active {
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+
+menubutton.account-offline-active > button {
+    border-radius: 9999px;
+    background-color: alpha(@warning_bg_color, 0.22);
+    color: @warning_color;
+}
+
+menubutton.account-offline-active > button:hover {
+    background-color: alpha(@warning_bg_color, 0.34);
+}
+
+.account-quick-tile {
+    border-radius: 12px;
+    padding: 10px 12px;
+    min-height: 52px;
+    background-color: alpha(@window_fg_color, 0.08);
+    font-weight: 600;
+}
+
+.account-quick-tile:hover {
+    background-color: alpha(@window_fg_color, 0.13);
+}
+
+.account-quick-tile:checked {
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
+
+.account-quick-tile:checked:hover {
+    background-color: shade(@accent_bg_color, 1.08);
+}
+
+.account-quick-tile-subtitle {
+    font-size: 0.8em;
+    font-weight: 400;
+    opacity: 0.78;
+}
+
+.account-offline-card {
+    padding: 4px 2px;
+}
+
+.account-offline-hero-icon {
+    color: @warning_color;
+    background-color: alpha(@warning_bg_color, 0.16);
+    border-radius: 9999px;
+    padding: 12px;
+}

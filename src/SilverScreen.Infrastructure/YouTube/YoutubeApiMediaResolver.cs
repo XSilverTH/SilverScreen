@@ -161,6 +161,33 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         }
     }
 
+    public async Task<AvailableVideoTracks?> GetAvailableTracksAsync(
+        string videoId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(videoId) || !PlaybackRequest.LooksLikeYouTubeVideoId(videoId))
+            return null;
+
+        var key = CaptureKey(videoId);
+        var allowExperimental = !_preferencesService.GetPreferences().DisableExperimentalFastStartup;
+        if (TryGetValidEntry(key, requireManifest: true, allowExperimental: allowExperimental) is
+            { Manifest: { } cachedManifest })
+            return IsCurrent(key) ? YouTubeStreamSelector.GetAvailableTracks(cachedManifest) : null;
+
+        try
+        {
+            var result = await EnsureManifestCachedAsync(key, false, allowExperimental, cancellationToken)
+                .ConfigureAwait(false);
+            return IsCurrent(key) && result.Entry?.Manifest is { } manifest
+                ? YouTubeStreamSelector.GetAvailableTracks(manifest)
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.Warning(ex, "Failed to load available tracks for {VideoId}", videoId);
+            return null;
+        }
+    }
+
     public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
     {
         if (_disposed || videoIds is null || videoIds.Count == 0 || maxCount <= 0)

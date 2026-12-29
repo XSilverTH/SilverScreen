@@ -4,6 +4,7 @@ using Giral.Adwaita;
 using SilverScreen.Browsing.History;
 using SilverScreen.Browsing.Home;
 using SilverScreen.Browsing.Subscriptions;
+using SilverScreen.Core.Common;
 using SilverScreen.Downloads;
 
 namespace SilverScreen.Shell.Navigation;
@@ -16,9 +17,11 @@ namespace SilverScreen.Shell.Navigation;
 [View]
 public sealed partial class ShellPrimaryView(
     ShellNavigator navigator,
-    IShellRefreshCoordinator refreshCoordinator)
+    IShellRefreshCoordinator refreshCoordinator,
+    IOfflineModeService offlineMode)
     : View<ViewStack>
 {
+    private static readonly string[] OnlineTabIds = ["home", "subscriptions", "history"];
     private DestinationSelector? _selector;
 
     public ViewStack ViewStack => Root;
@@ -50,15 +53,45 @@ public sealed partial class ShellPrimaryView(
             new NavigationDestinationOptions("folder-download-symbolic"));
 
         selector.SelectionChanged += OnSelectionChanged;
-        Lifetime.OnRetire(() => selector.SelectionChanged -= OnSelectionChanged);
+        offlineMode.OfflineModeChanged += OnOfflineModeChanged;
+        Lifetime.OnRetire(() =>
+        {
+            selector.SelectionChanged -= OnSelectionChanged;
+            offlineMode.OfflineModeChanged -= OnOfflineModeChanged;
+        });
 
         navigator.NotifyPrimaryViewReady(this);
 
         ViewAsync.Run(async ct =>
         {
-            await selector.SelectAsync("home", ct);
+            await offlineMode.InitializeAsync(ct);
+            if (IsRetired) return;
+
+            ApplyOfflineTabVisibility(offlineMode.IsOfflineMode);
+            var initialTab = offlineMode.IsOfflineMode ? "library" : "home";
+            await selector.SelectAsync(initialTab, ct);
             refreshCoordinator.NotifyLoadingChanged();
         });
+    }
+
+    private void OnOfflineModeChanged(object? sender, OfflineModeChangedEventArgs args)
+    {
+        ViewAsync.Post(() =>
+        {
+            if (IsRetired) return;
+            ApplyOfflineTabVisibility(args.IsOfflineMode);
+            if (args.IsOfflineMode && _selector is not null)
+                ViewAsync.Run(async ct => await _selector.SelectAsync("library", ct));
+        });
+    }
+
+    private void ApplyOfflineTabVisibility(bool isOffline)
+    {
+        foreach (var tabId in OnlineTabIds)
+        {
+            if (Root.GetChildByName(tabId) is { } child && Root.GetPage(child) is { } page)
+                page.SetVisible(!isOffline);
+        }
     }
 
     private void OnSelectionChanged(object? sender, EventArgs args)

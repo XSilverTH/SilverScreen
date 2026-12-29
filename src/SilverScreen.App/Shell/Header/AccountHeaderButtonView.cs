@@ -23,35 +23,26 @@ public sealed partial class AccountHeaderButtonView(
     protected override void OnViewModelBound()
     {
         Bind(AccountStatusStack, s => s.VisibleChildName)
-            .From(vm => vm.HasManualSession, vm => vm.ProfileStatus, static (hasManual, status) =>
-            {
-                var effective = hasManual ? status : AccountProfilePresentationStatus.SignedOut;
-                return effective switch
+            .From(vm => vm.IsOfflineMode, vm => vm.HasManualSession, vm => vm.ProfileStatus,
+                static (isOffline, hasManual, status) =>
                 {
-                    AccountProfilePresentationStatus.Ready => "avatar",
-                    AccountProfilePresentationStatus.Checking => "checking",
-                    AccountProfilePresentationStatus.Rejected
-                        or AccountProfilePresentationStatus.Unavailable => "warning",
-                    _ => "signed_out"
-                };
-            });
+                    if (isOffline)
+                        return "offline";
 
-        Bind(Root, b => b.TooltipText)
-            .From(vm => vm.PresentationStatus, vm => vm.DisplayName,
-                vm => vm.IsWatchHistoryPauseIndicatorVisible,
-                static (status, displayName, isPaused) =>
-                {
-                    return status switch
+                    var effective = hasManual ? status : AccountProfilePresentationStatus.SignedOut;
+                    return effective switch
                     {
-                        AccountProfilePresentationStatus.Ready => isPaused
-                            ? $"YouTube account: {displayName} — Watch history paused"
-                            : $"YouTube account: {displayName}",
-                        AccountProfilePresentationStatus.Checking => "Checking YouTube account",
-                        AccountProfilePresentationStatus.Rejected => "YouTube session expired — sign in again",
-                        AccountProfilePresentationStatus.Unavailable => "Couldn’t verify YouTube account — retry",
-                        _ => "Sign in to YouTube"
+                        AccountProfilePresentationStatus.Ready => "avatar",
+                        AccountProfilePresentationStatus.Checking => "checking",
+                        AccountProfilePresentationStatus.Rejected
+                            or AccountProfilePresentationStatus.Unavailable => "warning",
+                        _ => "signed_out"
                     };
                 });
+
+        Bind(Root, b => b.TooltipText).From(vm => vm.HeaderTooltipText);
+
+        Observe(static vm => vm.IsOfflineMode, isOffline => Root.SetCssClass("account-offline-active", isOffline));
 
         Bind(AccountAvatarPicture, a => a.CustomImage)
             .FromAsync(

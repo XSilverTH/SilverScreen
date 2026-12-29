@@ -35,6 +35,10 @@ public interface IYouTubeMediaResolver
     Task<IReadOnlyList<string>> GetQualityTracksAsync(
         string videoId, CancellationToken cancellationToken = default);
 
+    Task<AvailableVideoTracks?> GetAvailableTracksAsync(
+        string videoId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<AvailableVideoTracks?>(null);
+
     void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3);
     void Invalidate(string videoId);
 }

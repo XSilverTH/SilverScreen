@@ -16,6 +16,7 @@ using SilverScreen.Core.Browsing.Home;
 using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Core.Browsing.Subscriptions;
+using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
@@ -56,6 +57,8 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton(configuration);
         services.AddSilverScreenHttpClients();
         services.TryAddSingleton<IPreferencesService, FilePreferencesService>();
+        services.AddSingleton<INetworkAvailabilityMonitor, GioNetworkAvailabilityMonitor>();
+        services.AddSingleton<IOfflineModeService, OfflineModeService>();
         services.AddSingleton<IWindowStateStore, PreferencesWindowStateStore>();
         services.AddSingleton<IQueueService, QueueService>();
 
@@ -92,17 +95,21 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IYouTubeRatingService, YoutubeApiRatingService>();
         services.AddSingleton<ISponsorBlockService>(static provider =>
             new SponsorBlockService(provider.GetRequiredService<IHttpClientFactory>()));
+        services.AddSingleton<YouTubeRichSubtitleService>(static provider =>
+            new YouTubeRichSubtitleService(provider.GetRequiredService<IYouTubeClientProvider>()));
         services.AddSingleton<IExternalSubtitlePreparer>(static provider =>
-            new YouTubeRichSubtitleService(provider.GetRequiredService<IHttpClientFactory>()));
+            provider.GetRequiredService<YouTubeRichSubtitleService>());
+        services.AddSingleton<ISubtitleDownloadService>(static provider =>
+            provider.GetRequiredService<YouTubeRichSubtitleService>());
         services.AddSingleton<IThumbnailService>(static provider =>
             new ThumbnailCacheService(provider.GetRequiredService<IHttpClientFactory>()));
         services.AddSingleton<ILibraryService, JsonLibraryService>();
-        services.AddSingleton<DownloadCoordinatorService>();
-        services.AddSingleton<IDownloadService>(static provider =>
-            provider.GetRequiredService<DownloadCoordinatorService>());
         services.AddSingleton<YoutubeApiMediaResolver>();
         services.AddSingleton<IYouTubeMediaResolver>(static provider =>
             provider.GetRequiredService<YoutubeApiMediaResolver>());
+        services.AddSingleton<DownloadCoordinatorService>();
+        services.AddSingleton<IDownloadService>(static provider =>
+            provider.GetRequiredService<DownloadCoordinatorService>());
         services.AddSingleton<IYouTubeCommentService, YoutubeApiCommentService>();
         services.AddSingleton<IAuthenticatedHomeFeedService, YoutubeApiHomeFeedService>();
         services.AddSingleton<IAuthenticatedHistoryService, YoutubeApiHistoryService>();
@@ -142,7 +149,8 @@ public static class ApplicationServiceCollectionExtensions
                 provider.GetRequiredService<ISessionService>(),
                 dispatch,
                 provider.GetRequiredService<IPreferencesService>(),
-                provider.GetRequiredService<IWatchHistoryPauseState>());
+                provider.GetRequiredService<IWatchHistoryPauseState>(),
+                provider.GetRequiredService<IOfflineModeService>());
         });
         services.AddScoped<QueueViewModel>(static provider => new QueueViewModel(
             provider.GetRequiredService<IQueueService>(),

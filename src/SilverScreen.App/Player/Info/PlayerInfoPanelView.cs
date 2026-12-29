@@ -82,6 +82,7 @@ public sealed partial class PlayerInfoPanelView(
 
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.IsInfoPanelOpen, ApplyOpenState);
+        bindings.Observe(static vm => vm.IsOfflineMode, _ => UpdateChannelButtonState());
         bindings.Observe(static vm => vm.VideoDetails, _ =>
         {
             if (viewModel.IsInfoPanelOpen) RefreshOpenContent();
@@ -203,6 +204,9 @@ public sealed partial class PlayerInfoPanelView(
 
     private void OnChannelButtonClicked()
     {
+        if (viewModel.IsOfflineMode)
+            return;
+
         var channels = GetEffectiveChannels();
         if (channels.Count > 1)
         {

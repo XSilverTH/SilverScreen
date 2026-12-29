@@ -1,5 +1,6 @@
 using Serilog;
 using SilverScreen.Core.Domain;
+using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 
@@ -23,7 +24,12 @@ public sealed record PlaybackSourceOptions(
     double? RestoreVolume = null,
     double? RestoreSpeed = null,
     string? PreferredSubtitleLanguageOverride = null,
-    string? PreferredAudioTrackOverride = null);
+    string? PreferredAudioTrackOverride = null,
+    bool IsOfflineMode = false,
+    LibraryEntry? LocalBundle = null,
+    string? LibraryDirectory = null,
+    bool ForceOnlineVideo = false,
+    AvailableVideoTracks? OnlineTracksForMerge = null);
 
 public abstract record PlaybackSourceLoadResult
 {
@@ -63,7 +69,16 @@ public sealed class PlaybackSourceLoader(
         if (options.InitialDelay is { } retryDelay && retryDelay > TimeSpan.Zero)
             await WaitBoundedAsync(retryDelay, onDelayDetected, cancellationToken).ConfigureAwait(false);
 
-        if (!string.IsNullOrWhiteSpace(video.LocalFilePath))
+        if (options.LocalBundle is { } bundle &&
+            !string.IsNullOrWhiteSpace(options.LibraryDirectory) &&
+            !options.ForceOnlineVideo)
+        {
+            var bundleSource = TryBuildLocalBundleSource(bundle, options.LibraryDirectory, options);
+            if (bundleSource is not null)
+                return new PlaybackSourceLoadResult.Success(bundleSource, null);
+        }
+
+        if (!string.IsNullOrWhiteSpace(video.LocalFilePath) && !options.ForceOnlineVideo)
         {
             if (!Path.IsPathFullyQualified(video.LocalFilePath))
                 return new PlaybackSourceLoadResult.Failure("Local playback path must be an absolute path.");
@@ -79,6 +94,9 @@ public sealed class PlaybackSourceLoader(
                     RestoreSpeed: options.RestoreSpeed),
                 null);
         }
+
+        if (options.IsOfflineMode)
+            return new PlaybackSourceLoadResult.Failure("This video is not downloaded for offline playback.");
 
         if (string.IsNullOrWhiteSpace(video.Id) || !PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
             return new PlaybackSourceLoadResult.Failure("No playable URL is available.");
@@ -140,11 +158,14 @@ public sealed class PlaybackSourceLoader(
             "Resolved YouTube stream {VideoId}; ClientProfile: {ClientProfile}; ExperimentalFastStartup: {ExperimentalFastStartup}",
             video.Id, resolved.ClientProfile, resolved.UsedExperimentalFastStartup);
 
-        var externalSubtitles = BuildExternalSubtitles(resolved.Subtitles, options);
-        var externalAudioTracks = BuildExternalAudioTracks(resolved.AudioTracks, resolved.AudioUrl);
+        var externalSubtitles = BuildMergedExternalSubtitles(
+            options.LocalBundle, options.LibraryDirectory, resolved.Subtitles, options);
+        var externalAudioTracks = BuildMergedExternalAudioTracks(
+            options.LocalBundle, options.LibraryDirectory, resolved.AudioTracks, resolved.AudioUrl, options);
+        var primaryAudioUri = externalAudioTracks?.FirstOrDefault(static t => t.IsSelected)?.Url ?? resolved.AudioUrl;
         var source = new MpvMediaSource(
             resolved.VideoUrl,
-            resolved.AudioUrl,
+            primaryAudioUri,
             resolved.UserAgent,
             false,
             options.KeepOpen,
@@ -197,9 +218,9 @@ public sealed class PlaybackSourceLoader(
         return new StreamRecoveryPlan(mode, retryDelay);
     }
 
-    public void PreloadUpcoming(IReadOnlyList<VideoSummary> videos, int currentIndex)
+    public void PreloadUpcoming(IReadOnlyList<VideoSummary> videos, int currentIndex, bool isOfflineMode = false)
     {
-        if (mediaResolver is null || videos.Count == 0)
+        if (isOfflineMode || mediaResolver is null || videos.Count == 0)
             return;
 
         var start = Math.Max(0, currentIndex + 1);
@@ -263,65 +284,183 @@ public sealed class PlaybackSourceLoader(
         await _delayAsync(bounded, cancellationToken).ConfigureAwait(false);
     }
 
-    private static MpvExternalSubtitle[]? BuildExternalSubtitles(
-        IReadOnlyList<ResolvedSubtitleTrack>? subtitles,
+    private static MpvMediaSource? TryBuildLocalBundleSource(
+        LibraryEntry bundle,
+        string libraryDirectory,
         PlaybackSourceOptions options)
     {
-        if (subtitles is not { Count: > 0 })
+        var isAudioOnlyRequested = string.Equals(options.Quality, "Audio", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(options.Quality, "Audio only", StringComparison.OrdinalIgnoreCase);
+
+        var localVideo = isAudioOnlyRequested
+            ? null
+            : bundle.GetPreferredVideoTrack(libraryDirectory, options.Quality);
+        var localAudio = bundle.GetPreferredAudioTrack(libraryDirectory, options.PreferredAudioTrackOverride);
+
+        if (localVideo is null && localAudio is null)
+            return null;
+
+        var onlineTracks = options.IsOfflineMode ? null : options.OnlineTracksForMerge;
+        var mergedAudio = BuildMergedExternalAudioTracks(
+            bundle, libraryDirectory, onlineTracks?.AudioTracks, null, options);
+        var mergedSubtitles = BuildMergedExternalSubtitles(
+            bundle, libraryDirectory, onlineTracks?.Subtitles, options);
+
+        if (localVideo is not null)
+        {
+            var primaryAudio = mergedAudio?.FirstOrDefault(static t => t.IsSelected)?.Url
+                               ?? localAudio?.ResolveFilePath(libraryDirectory);
+            return new MpvMediaSource(
+                localVideo.ResolveFilePath(libraryDirectory),
+                primaryAudio,
+                null,
+                false,
+                options.KeepOpen,
+                false,
+                options.StartPosition,
+                options.StartPaused,
+                options.RestoreVolume,
+                options.RestoreSpeed,
+                mergedSubtitles,
+                mergedAudio);
+        }
+
+        // Audio-only local playback
+        var primaryAudioPath = mergedAudio?.FirstOrDefault(static t => t.IsSelected)?.Url
+                               ?? localAudio!.ResolveFilePath(libraryDirectory);
+        return new MpvMediaSource(
+            primaryAudioPath,
+            null,
+            null,
+            false,
+            options.KeepOpen,
+            false,
+            options.StartPosition,
+            options.StartPaused,
+            options.RestoreVolume,
+            options.RestoreSpeed,
+            mergedSubtitles,
+            mergedAudio is { Length: > 1 } ? mergedAudio : null);
+    }
+
+    private static MpvExternalSubtitle[]? BuildMergedExternalSubtitles(
+        LibraryEntry? bundle,
+        string? libraryDirectory,
+        IReadOnlyList<ResolvedSubtitleTrack>? onlineSubtitles,
+        PlaybackSourceOptions options)
+    {
+        var merged = new List<(string Url, string Lang, string Name, bool IsAuto)>();
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (bundle is not null && !string.IsNullOrWhiteSpace(libraryDirectory))
+        {
+            foreach (var sub in bundle.SubtitleTracks)
+            {
+                if (!sub.IsAvailable(libraryDirectory))
+                    continue;
+                if (seenKeys.Add(sub.CanonicalKey))
+                    merged.Add((sub.ResolveFilePath(libraryDirectory), sub.LanguageCode, sub.DisplayName,
+                        sub.IsAutoGenerated));
+            }
+        }
+
+        if (onlineSubtitles is { Count: > 0 })
+        {
+            foreach (var sub in onlineSubtitles)
+            {
+                var key = LibrarySubtitleTrack.BuildCanonicalKey(sub.LanguageCode, sub.IsAutoGenerated);
+                if (seenKeys.Add(key))
+                    merged.Add((sub.Url, sub.LanguageCode, sub.DisplayName, sub.IsAutoGenerated));
+            }
+        }
+
+        if (merged.Count == 0)
             return null;
 
         var preferredLang = options.Preferences.SubtitlesEnabled
             ? options.PreferredSubtitleLanguageOverride ?? options.Preferences.PreferredSubtitleLanguage
-            : null;
-        var selectedIndex = MpvTrackParser.FindPreferredSubtitleIndex(subtitles, preferredLang);
+            : options.PreferredSubtitleLanguageOverride;
+        var resolvedView = merged.Select(static s => new ResolvedSubtitleTrack(s.Url, s.Lang, s.Name, s.IsAuto)).ToArray();
+        var selectedIndex = string.IsNullOrWhiteSpace(preferredLang)
+            ? -1
+            : MpvTrackParser.FindPreferredSubtitleIndex(resolvedView, preferredLang);
 
-        var result = new MpvExternalSubtitle[subtitles.Count];
-        for (var i = 0; i < subtitles.Count; i++)
+        var result = new MpvExternalSubtitle[merged.Count];
+        for (var i = 0; i < merged.Count; i++)
         {
-            var sub = subtitles[i];
+            var item = merged[i];
             result[i] = new MpvExternalSubtitle(
-                sub.Url,
-                sub.LanguageCode,
-                sub.DisplayName,
+                item.Url,
+                item.Lang,
+                item.Name,
                 i == selectedIndex,
-                sub.IsAutoGenerated);
+                item.IsAuto);
         }
 
         return result;
     }
 
-    private static MpvExternalAudioTrack[]? BuildExternalAudioTracks(
-        IReadOnlyList<ResolvedAudioTrack>? audioTracks,
-        string? selectedAudioUrl)
+    private static MpvExternalAudioTrack[]? BuildMergedExternalAudioTracks(
+        LibraryEntry? bundle,
+        string? libraryDirectory,
+        IReadOnlyList<ResolvedAudioTrack>? onlineAudioTracks,
+        string? selectedOnlineAudioUrl,
+        PlaybackSourceOptions options)
     {
-        if (audioTracks is not { Count: > 0 } || string.IsNullOrWhiteSpace(selectedAudioUrl))
-            return null;
+        var merged = new List<(string Url, string TrackId, string Lang, string Name, bool IsDefault, bool IsAutoDubbed)>();
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var selectedIndex = -1;
-        for (var i = 0; i < audioTracks.Count; i++)
+        if (bundle is not null && !string.IsNullOrWhiteSpace(libraryDirectory))
         {
-            if (string.Equals(audioTracks[i].Url, selectedAudioUrl, StringComparison.Ordinal))
+            foreach (var audio in bundle.AudioTracks)
             {
-                selectedIndex = i;
-                break;
+                if (!audio.IsAvailable(libraryDirectory))
+                    continue;
+                if (seenKeys.Add(audio.CanonicalKey))
+                    merged.Add((audio.ResolveFilePath(libraryDirectory), audio.TrackId, audio.LanguageCode,
+                        audio.DisplayName, audio.IsDefault, audio.IsAutoDubbed));
             }
         }
 
-        if (selectedIndex < 0)
+        if (onlineAudioTracks is { Count: > 0 })
+        {
+            foreach (var audio in onlineAudioTracks)
+            {
+                var key = LibraryAudioTrack.BuildCanonicalKey(audio.TrackId, audio.LanguageCode, audio.IsAutoDubbed);
+                if (seenKeys.Add(key))
+                    merged.Add((audio.Url, audio.TrackId, audio.LanguageCode, audio.DisplayName,
+                        audio.IsDefault, audio.IsAutoDubbed));
+            }
+        }
+
+        if (merged.Count == 0)
             return null;
 
-        var result = new MpvExternalAudioTrack[audioTracks.Count];
-        for (var i = 0; i < audioTracks.Count; i++)
+        var selectedIndex = -1;
+        var overrideKey = options.PreferredAudioTrackOverride;
+        if (!string.IsNullOrWhiteSpace(overrideKey))
         {
-            var track = audioTracks[i];
+            selectedIndex = merged.FindIndex(t =>
+                string.Equals(t.TrackId, overrideKey, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(LibraryAudioTrack.BuildCanonicalKey(t.TrackId, t.Lang, t.IsAutoDubbed), overrideKey,
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t.Lang, overrideKey, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (selectedIndex < 0 && !string.IsNullOrWhiteSpace(selectedOnlineAudioUrl))
+            selectedIndex = merged.FindIndex(t => string.Equals(t.Url, selectedOnlineAudioUrl, StringComparison.Ordinal));
+
+        if (selectedIndex < 0)
+            selectedIndex = merged.FindIndex(static t => t.IsDefault);
+        if (selectedIndex < 0)
+            selectedIndex = 0;
+
+        var result = new MpvExternalAudioTrack[merged.Count];
+        for (var i = 0; i < merged.Count; i++)
+        {
+            var t = merged[i];
             result[i] = new MpvExternalAudioTrack(
-                track.Url,
-                track.TrackId,
-                track.LanguageCode,
-                track.DisplayName,
-                i == selectedIndex,
-                track.IsDefault,
-                track.IsAutoDubbed);
+                t.Url, t.TrackId, t.Lang, t.Name, i == selectedIndex, t.IsDefault, t.IsAutoDubbed);
         }
 
         return result;
