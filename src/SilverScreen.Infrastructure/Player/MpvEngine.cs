@@ -540,6 +540,31 @@ public sealed partial class MpvEngine : IMpvEngine
         }
     }
 
+    public void SeekToLiveEdge()
+    {
+        Enqueue(() =>
+        {
+            if (IsDisposing || _handle == 0)
+                return;
+
+            double? target = null;
+            lock (_gate)
+            {
+                // Leave a ~10s safety margin behind the absolute playlist end so jumping to live
+                // doesn't immediately starve the buffer and stall waiting for the next HLS segment.
+                if (_state.Duration > TimeSpan.FromSeconds(15))
+                    target = Math.Max(0, _state.Duration.TotalSeconds - 10.0);
+                else if (_state.Duration > TimeSpan.Zero)
+                    target = Math.Max(0, _state.Duration.TotalSeconds - 2.0);
+            }
+
+            if (target is { } secs)
+                Native.Command(_handle, "seek", secs.ToString(System.Globalization.CultureInfo.InvariantCulture), "absolute");
+            else
+                Native.Command(_handle, "seek", "100", "absolute-percent");
+        });
+    }
+
     public PlaybackStats? GetPlaybackStats(bool includeTracks = false, string? fallbackTitle = null)
     {
         EnsureInitialized();
@@ -642,6 +667,7 @@ public sealed partial class MpvEngine : IMpvEngine
             IsBuffering = false,
             BufferingPercent = 0,
             IsLive = nextSource?.IsLive ?? false,
+            IsDvrEnabled = nextSource?.IsDvrEnabled ?? false,
             SubtitleTracks = [],
             AudioTracks = [],
             Chapters = [],
@@ -747,6 +773,19 @@ public sealed partial class MpvEngine : IMpvEngine
             if (!string.IsNullOrWhiteSpace(source.AudioUri))
                 Check(Native.Command(_handle, "change-list", "audio-files", "append", source.AudioUri));
             Check(Native.SetPropertyString(_handle, "sid", source.AutoSelectEmbeddedSubtitles ? "auto" : "no"));
+            // VOD progressive/adaptive streams benefit from 10MB HTTP Range requests, whereas
+            // live HLS segments are small (2-5s) and playlists shouldn't use large Range requests.
+            var isHls = source.IsLive || source.VideoUri.Contains(".m3u8", StringComparison.OrdinalIgnoreCase);
+            Check(Native.SetPropertyString(_handle, "stream-lavf-o",
+                isHls ? string.Empty : "request_size=10485760"));
+            Check(Native.SetPropertyString(_handle, "demuxer-readahead-secs",
+                source.IsLive ? "30" : "20"));
+            Check(Native.SetPropertyString(_handle, "cache-pause-wait",
+                source.IsLive ? "2" : "1"));
+            Check(Native.SetPropertyString(_handle, "hls-bitrate",
+                source.IsLive && source.LiveTargetBitrate is { } bps and > 0
+                    ? bps.ToString(CultureInfo.InvariantCulture)
+                    : "max"));
             Check(Native.SetPropertyFlag(_handle, "pause", false));
             Check(Native.SetPropertyString(_handle, "keep-open", source.KeepOpen ? "always" : "no"));
 
@@ -993,6 +1032,7 @@ public sealed partial class MpvEngine : IMpvEngine
             {
                 HasMedia = true,
                 IsLive = source?.IsLive ?? _state.IsLive,
+                IsDvrEnabled = source?.IsDvrEnabled ?? _state.IsDvrEnabled,
                 SubtitleTracks = mergedSubtitles,
                 AudioTracks = mergedAudioTracks,
                 Chapters = chapters

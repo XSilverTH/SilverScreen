@@ -5,6 +5,7 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Comments;
+using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 
@@ -34,4 +35,7 @@ public sealed record PlayerDependencies(
     IDownloadService? Downloads = null,
     AccountViewModel? Account = null,
     INotificationService? Notifications = null,
-    IOfflineModeService? OfflineMode = null);
+    IOfflineModeService? OfflineMode = null,
+    ILiveStreamService? LiveStream = null,
+    ILiveChatService? LiveChat = null,
+    ILiveRecordingService? LiveRecording = null);

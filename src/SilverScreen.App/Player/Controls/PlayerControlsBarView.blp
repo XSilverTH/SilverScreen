@@ -32,44 +32,86 @@ Gtk.Box PlayerControlsBarView {
         ]
       }
 
-      Gtk.Button player_channel_button {
-        clicked => $OnChannelButtonClicked();
-        tooltip-text: "Open channel";
-        halign: start;
+      Gtk.Box {
+        orientation: horizontal;
+        spacing: 8;
+        valign: center;
 
-        styles [
-          "flat",
-          "player-channel-button",
-        ]
+        Gtk.Button player_channel_button {
+          clicked => $OnChannelButtonClicked();
+          tooltip-text: "Open channel";
+          halign: start;
 
-        child: Gtk.Box {
+          styles [
+            "flat",
+            "player-channel-button",
+          ]
+
+          child: Gtk.Box {
+            orientation: horizontal;
+            spacing: 4;
+            valign: center;
+
+            Gtk.Label player_channel_label {
+              label: "Choose a video to preview the embedded player.";
+              xalign: 0;
+              ellipsize: end;
+
+              styles [
+                "player-subtitle",
+              ]
+            }
+
+            Gtk.Image player_channel_chevron {
+              icon-name: "pan-down-symbolic";
+              pixel-size: 12;
+              valign: center;
+              visible: false;
+              accessible-role: presentation;
+
+              styles [
+                "player-subtitle",
+                "channel-chevron",
+              ]
+            }
+          };
+        }
+
+        Gtk.Box player_live_viewers_box {
           orientation: horizontal;
           spacing: 4;
           valign: center;
+          visible: false;
 
-          Gtk.Label player_channel_label {
-            label: "Choose a video to preview the embedded player.";
-            xalign: 0;
-            ellipsize: end;
+          Gtk.Label {
+            label: "·";
 
             styles [
               "player-subtitle",
             ]
           }
 
-          Gtk.Image player_channel_chevron {
-            icon-name: "pan-down-symbolic";
-            pixel-size: 12;
+          Gtk.Image {
+            icon-name: "view-reveal-symbolic";
+            pixel-size: 13;
             valign: center;
-            visible: false;
             accessible-role: presentation;
 
             styles [
               "player-subtitle",
-              "channel-chevron",
             ]
           }
-        };
+
+          Gtk.Label player_live_viewers_label {
+            label: "";
+
+            styles [
+              "caption",
+              "numeric",
+              "player-subtitle",
+            ]
+          }
+        }
       }
     }
 

@@ -93,8 +93,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             _dependencies.OfflineMode.OfflineModeChanged += OnOfflineModeChanged;
         if (_dependencies.Library is not null)
             _dependencies.Library.LibraryChanged += OnLibraryChanged;
+        if (_dependencies.LiveRecording is not null)
+            _dependencies.LiveRecording.RecordingChanged += OnLiveRecordingChanged;
         RefreshQueueState();
     }
+
+    private void OnLiveRecordingChanged(object? sender, Core.Player.Live.LiveRecordingProgress progress) =>
+        OnLiveRecordingUpdated(progress);
 
     public IMpvEngine Engine => _engine;
     public ResolvedMedia? CurrentResolvedMedia => _currentResolvedMedia;
@@ -379,6 +384,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             _dependencies.OfflineMode.OfflineModeChanged -= OnOfflineModeChanged;
         if (_dependencies.Library is not null)
             _dependencies.Library.LibraryChanged -= OnLibraryChanged;
+        if (_dependencies.LiveRecording is not null)
+            _dependencies.LiveRecording.RecordingChanged -= OnLiveRecordingChanged;
         _desktopMedia?.AttachController(null);
 
         SaveCurrentLocalProgress(force: true);
@@ -543,7 +550,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     public void SeekToFraction(double fraction)
     {
-        if (_disposed || !HasMedia || PlaybackState.IsLive) return;
+        if (_disposed || !HasMedia || (PlaybackState.IsLive && !PlaybackState.IsDvrEnabled)) return;
         var duration = PlaybackState.Duration > TimeSpan.Zero
             ? PlaybackState.Duration
             : CurrentVideo?.Duration ?? TimeSpan.Zero;
@@ -899,15 +906,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             : _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
 
         RefreshQueueState();
+        InitializeLiveStateForVideo(first);
         LoadSidecarsForVideo(first);
-        Loading = new PlayerLoadingState(true, false, 0);
+        var isUpcoming = first.BroadcastState == VideoBroadcastState.Upcoming;
+        Loading = isUpcoming ? PlayerLoadingState.Idle : new PlayerLoadingState(true, false, 0);
         RegisterChromeActivity();
         PresentRequested?.Invoke();
 
-        // Start resolving the stream immediately so YouTube network latency overlaps with
-        // GTK GLArea realization and libmpv renderer initialization.
-        _pendingLoadWhenRendererReady = !_isRendererReady;
-        StartLoadCurrentItem();
+        if (!isUpcoming)
+        {
+            // Start resolving the stream immediately so YouTube network latency overlaps with
+            // GTK GLArea realization and libmpv renderer initialization.
+            _pendingLoadWhenRendererReady = !_isRendererReady;
+            StartLoadCurrentItem();
+        }
 
         PlaybackStateChanged?.Invoke();
     }
@@ -996,6 +1008,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             {
                 case PlaybackSourceLoadResult.Success(var source, var resolved):
                     _currentResolvedMedia = resolved;
+                    if (resolved is not null)
+                        ApplyResolvedLiveMedia(resolved);
                     if (_isRendererReady)
                     {
                         _pendingSourceForRenderer = null;
@@ -1146,6 +1160,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         var failedVideo = CurrentVideo ?? GetSelectedVideo(_lastRequest);
         CancelSourceLoad();
         CancelSidecarLoads();
+        CancelLiveTasks();
         ReleaseSessionResources();
 
         _isResolvingSource = false;
@@ -1321,6 +1336,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     {
         CancelSourceLoad();
         CancelSidecarLoads();
+        CancelLiveTasks();
         ReleaseSessionResources();
 
         _isResolvingSource = false;
@@ -1346,6 +1362,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         IsStatsOpen = false;
         IsCommentsOpen = false;
         IsQueueOpen = false;
+        Live = PlayerLiveState.None;
+        ChatDisplayMode = LiveChatDisplayMode.Off;
+        ActiveRecording = null;
         Loading = PlayerLoadingState.Idle;
         Error = null;
         Prompt = PlayerPromptState.None;

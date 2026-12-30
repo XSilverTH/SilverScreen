@@ -731,6 +731,7 @@ public sealed partial class PlayerViewModel
 
         VideoDetails = new PlayerVideoDetailsState(details, false, null);
         ReplayHeatmap = details.ReplayHeatmap ?? [];
+        ApplyLiveVideoDetails(details);
 
         var enriched = current.WithDetails(details);
         if (!ReferenceEquals(enriched, current))

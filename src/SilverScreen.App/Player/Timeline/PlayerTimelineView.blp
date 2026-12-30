@@ -1,4 +1,5 @@
 using Gtk 4.0;
+using Adw 1;
 
 Gtk.Box PlayerTimelineView {
   orientation: vertical;
@@ -86,6 +87,43 @@ Gtk.Box PlayerTimelineView {
   }
 
   Gtk.Box player_time_row {
+    Gtk.Button player_live_pill_button {
+      visible: false;
+      halign: start;
+      valign: center;
+      clicked => $OnLivePillClicked();
+
+      styles [
+        "flat",
+        "player-live-pill",
+      ]
+
+      child: Gtk.Box {
+        orientation: horizontal;
+        spacing: 6;
+        valign: center;
+
+        Adw.Bin player_live_pill_dot {
+          valign: center;
+
+          styles [
+            "player-live-dot",
+          ]
+        }
+
+        Gtk.Label player_live_pill_label {
+          label: "Live";
+          xalign: 0;
+
+          styles [
+            "caption",
+            "numeric",
+            "player-live-pill-label",
+          ]
+        }
+      };
+    }
+
     Gtk.Label player_position_label {
       label: "--:--";
       xalign: 0;
@@ -95,6 +133,11 @@ Gtk.Box PlayerTimelineView {
         "caption",
         "player-time",
       ]
+    }
+
+    Gtk.Box player_live_spacer {
+      hexpand: true;
+      visible: false;
     }
 
     Gtk.Label player_duration_label {

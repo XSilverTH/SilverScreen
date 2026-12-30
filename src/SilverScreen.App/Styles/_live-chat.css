@@ -1,0 +1,235 @@
+/* Live playback, DVR pill, Recording indicator, Waiting Room, and Dual-Mode Live Chat */
+
+/* Timeline Live / DVR Pill */
+button.player-live-pill {
+    padding: 2px 6px;
+    min-height: 22px;
+    border-radius: 6px;
+    color: #ffffff;
+}
+
+button.player-live-pill:hover {
+    background-color: alpha(#ffffff, 0.14);
+}
+
+.player-live-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 9999px;
+    background-color: #e01b24;
+}
+
+.player-live-dot.dimmed-live-dot {
+    background-color: alpha(#ffffff, 0.45);
+}
+
+.player-live-pill-label {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* Header Record Button */
+.player-record-dot {
+    min-width: 10px;
+    min-height: 10px;
+    border-radius: 9999px;
+    border: 2px solid alpha(#ffffff, 0.85);
+}
+
+.player-record-dot.recording {
+    background-color: #e01b24;
+    border-color: #e01b24;
+}
+
+button.player-record-button.recording {
+    background-color: alpha(#e01b24, 0.24);
+    padding: 4px 10px;
+}
+
+.player-record-timer {
+    color: #ff9e9e;
+    font-weight: 600;
+}
+
+/* Waiting Room */
+.live-waiting-room {
+    background-image: radial-gradient(ellipse at 50% 35%, alpha(#e01b24, 0.18), transparent 60%),
+                      linear-gradient(to bottom, #12141e, #090b10);
+    color: #ffffff;
+}
+
+.live-waiting-kind-pill {
+    background-color: alpha(#ffffff, 0.12);
+    border-radius: 9999px;
+    padding: 3px 10px;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.live-waiting-countdown {
+    font-size: 42px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.live-waiting-title {
+    color: #ffffff;
+}
+
+.live-waiting-meta {
+    color: alpha(#ffffff, 0.68);
+}
+
+/* Shared Live Chat Components */
+.live-chat-ticker-pill {
+    padding: 2px 9px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.live-chat-ticker-superchat {
+    background-color: #f6c344;
+    color: #111111;
+}
+
+.live-chat-ticker-member {
+    background-color: #26a269;
+    color: #ffffff;
+}
+
+.live-chat-pinned-bar {
+    background-color: alpha(@window_fg_color, 0.07);
+    border: 1px solid alpha(@borders, 0.7);
+    border-radius: 8px;
+    padding: 5px 10px;
+}
+
+.live-chat-poll-card {
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
+    border-radius: 12px;
+    padding: 10px;
+}
+
+.live-chat-poll-bar trough {
+    min-height: 6px;
+    border-radius: 9999px;
+}
+
+.live-chat-poll-bar progress {
+    min-height: 6px;
+    border-radius: 9999px;
+}
+
+.live-chat-docked-msg {
+    font-size: 12.5px;
+}
+
+.live-chat-superchat {
+    border-radius: 10px;
+    background-color: alpha(#f6c344, 0.90);
+    color: #111111;
+    padding: 6px 10px;
+}
+
+.live-chat-supersticker {
+    border-radius: 10px;
+    background-color: alpha(#e01b24, 0.25);
+    border: 1px solid alpha(#e01b24, 0.40);
+    padding: 6px 10px;
+}
+
+.live-chat-membership {
+    border-radius: 10px;
+    background-color: alpha(#26a269, 0.25);
+    border: 1px solid alpha(#26a269, 0.45);
+    padding: 6px 10px;
+}
+
+.live-chat-card-author {
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.live-chat-card-amount {
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.live-chat-superchat-body,
+.live-chat-membership-body {
+    font-size: 12.5px;
+}
+
+.live-chat-notice {
+    color: alpha(@window_fg_color, 0.60);
+    padding: 2px 8px;
+}
+
+.live-chat-jump-btn {
+    background-color: @card_bg_color;
+    border: 1px solid @borders;
+    box-shadow: 0 2px 8px alpha(#000000, 0.35);
+}
+
+/* Mode 2: Full-Height Floating Video Overlay Chat */
+.live-chat-overlay {
+    background-color: transparent;
+    border-radius: 14px;
+    padding: 8px 10px;
+    transition: background-color 180ms ease-out;
+}
+
+.live-chat-overlay:hover {
+    background-color: alpha(#000000, 0.48);
+}
+
+.live-chat-overlay-msg {
+    color: #ffffff;
+    font-size: 12.5px;
+    text-shadow: 0 1px 3px alpha(#000000, 0.92), 0 0 8px alpha(#000000, 0.65);
+}
+
+.live-chat-overlay-notice {
+    color: alpha(#ffffff, 0.72);
+    text-shadow: 0 1px 2px alpha(#000000, 0.85);
+}
+
+.live-chat-overlay-pinned {
+    background-color: alpha(#000000, 0.52);
+    border: 1px solid alpha(#ffffff, 0.14);
+    border-radius: 10px;
+    padding: 5px 10px;
+    color: #ffffff;
+}
+
+.live-chat-overlay-poll {
+    background-color: alpha(#000000, 0.58);
+    border: 1px solid alpha(#ffffff, 0.16);
+    border-radius: 12px;
+    padding: 8px 10px;
+    color: #ffffff;
+}
+
+.live-chat-overlay-card {
+    box-shadow: 0 2px 8px alpha(#000000, 0.35);
+}
+
+.live-chat-overlay-entry {
+    background-color: alpha(#000000, 0.65);
+    border: 1px solid alpha(#ffffff, 0.22);
+    border-radius: 9999px;
+    color: #ffffff;
+    padding: 4px 12px;
+}
+
+.live-chat-overlay-compose-btn {
+    background-color: alpha(#000000, 0.52);
+    border: 1px solid alpha(#ffffff, 0.16);
+    color: #ffffff;
+}
+
+.live-chat-overlay-compose-btn:hover {
+    background-color: alpha(#000000, 0.75);
+}

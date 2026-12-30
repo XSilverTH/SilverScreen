@@ -175,7 +175,9 @@ public sealed class PlaybackSourceLoader(
             options.RestoreVolume,
             options.RestoreSpeed,
             externalSubtitles,
-            externalAudioTracks);
+            externalAudioTracks,
+            resolved.IsDvrEnabled,
+            resolved.LiveTargetBitrate);
 
         return new PlaybackSourceLoadResult.Success(source, resolved);
     }

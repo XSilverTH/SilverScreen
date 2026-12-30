@@ -58,3 +58,26 @@ public sealed record PlayerVideoDetailsState(
 }
 
 public sealed record PlayerErrorState(PlayerErrorInfo Info, VideoSummary? FailedVideo);
+
+public sealed record PlayerLiveState(
+    bool IsLive,
+    bool IsUpcoming,
+    bool IsPremiere,
+    bool IsDvrEnabled,
+    bool IsLowLatency,
+    bool HasLiveChat,
+    bool HasLiveChatReplay,
+    long? ConcurrentViewers,
+    DateTimeOffset? ScheduledStartTime,
+    DateTimeOffset? StartedAt,
+    string? OfflineMessage,
+    bool LiveEnded,
+    bool WaitingAutoPlay = true,
+    bool WaitingNotify = false)
+{
+    public static PlayerLiveState None { get; } = new(
+        false, false, false, false, false, false, false,
+        null, null, null, null, false);
+
+    public bool SupportsChat => IsLive || IsUpcoming || HasLiveChat || HasLiveChatReplay;
+}

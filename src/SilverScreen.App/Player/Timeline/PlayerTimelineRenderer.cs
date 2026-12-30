@@ -186,7 +186,7 @@ internal static class PlayerTimelineRenderer
         var drag = Math.Clamp(model.DragProgress, 0.0, 1.0);
         var interaction = Math.Max(hover, drag);
 
-        var progressFraction = model.IsLive ? 1.0 : Math.Clamp(model.ProgressFraction, 0.0, 1.0);
+        var progressFraction = model.IsLive && !model.CanSeek ? 1.0 : Math.Clamp(model.ProgressFraction, 0.0, 1.0);
         var progressX = HorizontalPadding + progressFraction * trackWidth;
 
         double? hoverX = model.HoverFraction is { } hf
@@ -301,9 +301,13 @@ internal static class PlayerTimelineRenderer
             // 3. Progress fill
             if (model.IsLive)
             {
-                cr.SetSourceRgba(0.90, 0.20, 0.20, 0.94);
-                cr.Rectangle(segLeft, segY, segWidth, segHeight);
-                cr.Fill();
+                var fillEnd = model.CanSeek ? Math.Min(segRight, progressX) : segRight;
+                if (fillEnd > segLeft)
+                {
+                    cr.SetSourceRgba(0.90, 0.20, 0.20, 0.94);
+                    cr.Rectangle(segLeft, segY, fillEnd - segLeft, segHeight);
+                    cr.Fill();
+                }
             }
             else if (progressX > segLeft)
             {
@@ -345,10 +349,10 @@ internal static class PlayerTimelineRenderer
             cr.Restore();
         }
 
-        // 5. Live edge indicator dot
+        // 5. Live edge / DVR playhead dot
         if (model.IsLive)
         {
-            var dotX = HorizontalPadding + trackWidth;
+            var dotX = model.CanSeek ? progressX : HorizontalPadding + trackWidth;
             cr.SetSourceRgba(0.90, 0.20, 0.20, 0.30);
             cr.Arc(dotX, centerY, 7.0, 0, Math.PI * 2.0);
             cr.Fill();

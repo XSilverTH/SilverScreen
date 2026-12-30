@@ -4,9 +4,11 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Common;
+using SilverScreen.Infrastructure.Player.Live;
 using YoutubeAPI;
 using YoutubeAPI.Exceptions;
 using YoutubeAPI.Models.Enums;
+using YoutubeAPI.Models.Live;
 using YoutubeAPI.Models.Streams;
 using YoutubeAPI.Models.ValueTypes;
 using YoutubeAPI.Models.Videos;
@@ -38,6 +40,7 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
     private readonly TimeSpan _timeout;
     private bool _disposed;
     private CancellationTokenSource? _preloadCts;
+    private LiveHlsDvrPlaylistServer? _activeDvrServer;
 
     public YoutubeApiMediaResolver(
         IPreferencesService preferencesService,
@@ -88,7 +91,19 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             preloadCts.Dispose();
         }
 
+        ReplaceDvrServer(null);
         _cache.Clear();
+    }
+
+    private void ReplaceDvrServer(LiveHlsDvrPlaylistServer? next)
+    {
+        LiveHlsDvrPlaylistServer? previous;
+        lock (_preloadGate)
+        {
+            previous = _activeDvrServer;
+            _activeDvrServer = next;
+        }
+        previous?.Dispose();
     }
 
     public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
@@ -225,7 +240,11 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             var cachedMedia = TrySelectMedia(cachedManifest, quality, prefs.PreferredCodec, cached.Details, videoId,
                 effectiveAudioTrack);
             if (cachedMedia is not null && !IsMediaExpired(cachedMedia.ExpiresAt) && IsCurrent(key))
+            {
+                if (NeedsHlsManifestEnrichment(cachedMedia) && key.Client is not null)
+                    cachedMedia = await TryEnrichLiveMediaAsync(key, cachedMedia, quality, cancellationToken).ConfigureAwait(false);
                 return new YouTubeMediaResolutionResult.Success(cachedMedia);
+            }
         }
 
         var manifestResult = await EnsureManifestCachedAsync(key, forceRefresh, allowExperimental, cancellationToken)
@@ -238,9 +257,131 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
         if (selected is null)
             return new YouTubeMediaResolutionResult.Failure("No suitable media formats found.");
 
+        if (NeedsHlsManifestEnrichment(selected) && key.Client is not null)
+            selected = await TryEnrichLiveMediaAsync(key, selected, quality, cancellationToken).ConfigureAwait(false);
+
         return IsCurrent(key)
             ? new YouTubeMediaResolutionResult.Success(selected)
             : new YouTubeMediaResolutionResult.Failure("YouTube account changed.");
+    }
+
+    private static bool NeedsHlsManifestEnrichment(ResolvedMedia media) =>
+        media.IsLive ||
+        media.VideoUrl.Contains("/api/manifest/hls_variant/", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<ResolvedMedia> TryEnrichLiveMediaAsync(
+        ResolverKey key,
+        ResolvedMedia fallback,
+        string preferredQuality,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(_timeout);
+            var liveManifest = await key.Client!.Live
+                .GetStreamManifestAsync(VideoId.Parse(key.VideoId), timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            var maxHeight = VideoQualities.ParseTargetHeight(preferredQuality);
+            var tracks = liveManifest.VideoVariants
+                .Where(static v => v.Height is > 0)
+                .GroupBy(static v => v.Height!.Value)
+                .OrderByDescending(static g => g.Key)
+                .Select(static g =>
+                {
+                    var fps = (int)Math.Round(g.Max(static v => v.Framerate ?? 0));
+                    return fps > 30 ? $"{g.Key}p{fps}" : $"{g.Key}p";
+                })
+                .ToArray();
+
+            var selectedVideo = liveManifest.GetBestVideoVariant(maxHeight, LiveStreamProtocol.Hls, preferMuxed: true)
+                                ?? liveManifest.GetBestVideoVariant(maxHeight, preferMuxed: true);
+
+            // Prefer a deciphered muxed HLS media playlist (contains both audio + video in one live
+            // playlist and avoids undeciphered /n/ tokens in WEB master manifests). When DVR is
+            // enabled, serve it through our loopback LiveHlsDvrPlaylistServer so mpv gets the full
+            // historical DVR rewind window (hours) and starts ~15s behind live for zero-stall playback.
+            string videoUrl;
+            var usingDvrRelay = false;
+            if (selectedVideo is { Protocol: LiveStreamProtocol.Hls, IsMuxed: true })
+            {
+                if (fallback.IsLive && liveManifest.IsDvrEnabled && _clientProvider is not null)
+                {
+                    var dvrWindow = liveManifest.DvrWindowDuration ?? fallback.Details?.MaxDvrDuration;
+                    var server = new LiveHlsDvrPlaylistServer(
+                        _clientProvider,
+                        selectedVideo.Url,
+                        liveManifest.UserAgent ?? fallback.UserAgent,
+                        dvrWindow);
+                    ReplaceDvrServer(server);
+                    videoUrl = server.PlaylistUrl;
+                    usingDvrRelay = true;
+                }
+                else
+                {
+                    ReplaceDvrServer(null);
+                    videoUrl = selectedVideo.Url.ToString();
+                }
+            }
+            else
+            {
+                ReplaceDvrServer(null);
+                videoUrl = liveManifest.HlsManifestUrl?.ToString()
+                           ?? liveManifest.DashManifestUrl?.ToString()
+                           ?? fallback.VideoUrl;
+            }
+
+            Logger.Information(
+                "Resolved HLS stream {VideoId}: IsLive={IsLive}, IsDvr={IsDvr}, DvrWindow={DvrWindow}, Variant={Variant}, Muxed={Muxed}, UsingDvrRelay={UsingRelay}",
+                key.VideoId, fallback.IsLive, liveManifest.IsDvrEnabled, liveManifest.DvrWindowDuration,
+                selectedVideo?.QualityLabel, selectedVideo?.IsMuxed, usingDvrRelay);
+            long? targetBitrate = selectedVideo is not { Protocol: LiveStreamProtocol.Hls, IsMuxed: true } &&
+                                  maxHeight.HasValue && selectedVideo?.Bitrate is > 0
+                ? selectedVideo.Bitrate
+                : null;
+
+            var subtitles = liveManifest.ClosedCaptions.Count > 0
+                ? liveManifest.ClosedCaptions
+                    .Where(static c => !string.IsNullOrWhiteSpace(c.Url))
+                    .Select(static c => new ResolvedSubtitleTrack(
+                        c.Url,
+                        c.LanguageCode,
+                        string.IsNullOrWhiteSpace(c.DisplayName) ? c.LanguageCode : c.DisplayName,
+                        c.IsAutoGenerated))
+                    .ToArray()
+                : fallback.Subtitles;
+
+            return new ResolvedMedia(
+                videoUrl,
+                null,
+                fallback.Quality,
+                liveManifest.ExpiresAt ?? fallback.ExpiresAt,
+                fallback.Details,
+                fallback.IsLive,
+                liveManifest.UserAgent ?? fallback.UserAgent,
+                subtitles,
+                fallback.AvailableAt,
+                fallback.AudioTracks,
+                fallback.IsLive && liveManifest.IsDvrEnabled,
+                liveManifest.DvrWindowDuration,
+                fallback.IsLive && liveManifest.IsLowLatency)
+            {
+                ClientProfile = fallback.ClientProfile,
+                UsedExperimentalFastStartup = fallback.UsedExperimentalFastStartup,
+                LiveQualityTracks = tracks,
+                LiveTargetBitrate = targetBitrate
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.Debug(ex, "Live manifest enrichment fell back to standard manifest for {VideoId}", key.VideoId);
+            return fallback;
+        }
     }
 
     internal async Task PreloadUpcomingAsync(
@@ -398,6 +539,15 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
             var thumbnailUrl = ThumbnailResolutionSelector.SelectCardThumbnail(video.Thumbnails);
             var channels = YoutubeApiFeedHelpers.MapChannels(video.Channels);
 
+            var liveDetails = video.LiveDetails;
+            var broadcastState = video.LiveState switch
+            {
+                LiveBroadcastState.Live => VideoBroadcastState.Live,
+                LiveBroadcastState.Upcoming => VideoBroadcastState.Upcoming,
+                LiveBroadcastState.Ended => VideoBroadcastState.Replay,
+                _ => VideoBroadcastState.None
+            };
+
             return (true, new YouTubeVideoDetails(
                 video.Description, video.Statistics.ViewCount, video.PublishedAt, video.Title,
                 video.Channel.Title, video.Statistics.LikeCount, video.Statistics.CommentCount,
@@ -406,7 +556,17 @@ public sealed class YoutubeApiMediaResolver : IYouTubeMediaResolver, IDisposable
                 video.Channel.Handle, video.Channel.Url.ToString(), video.Channel.SubscriberCount, video.Channel.IsVerified,
                 chapters, string.IsNullOrWhiteSpace(thumbnailUrl) ? null : thumbnailUrl,
                 channels.Count > 0 ? channels : (IReadOnlyList<VideoChannel>?)null,
-                replayHeatmap is { Length: > 0 } ? replayHeatmap : null), null);
+                replayHeatmap is { Length: > 0 } ? replayHeatmap : null,
+                broadcastState,
+                liveDetails?.IsPremiere ?? false,
+                liveDetails?.ConcurrentViewers,
+                liveDetails?.ScheduledStartTime,
+                liveDetails?.StartedAt,
+                liveDetails?.IsDvrEnabled ?? false,
+                liveDetails?.MaxDvrDuration,
+                liveDetails?.HasLiveChat ?? false,
+                liveDetails?.HasLiveChatReplay ?? false,
+                liveDetails?.OfflineMessage), null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

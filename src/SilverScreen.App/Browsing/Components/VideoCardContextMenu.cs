@@ -169,13 +169,6 @@ public sealed class VideoCardContextMenu : IDisposable
 
     public void Play(VideoSummary video)
     {
-        if (IsUpcoming(video))
-        {
-            if (GetWatchUrl(video) is { } url)
-                UiHelpers.OpenExternalUrlAsync(_parentWidget, url, _notifications).FireAndForget(Logger);
-            return;
-        }
-
         UiHelpers.PlayAndToastAsync(_playback, new PlaybackRequest([video]), _notifications, "video card",
             alternate: false, fallbackTitle: video.Title).FireAndForget(Logger);
     }

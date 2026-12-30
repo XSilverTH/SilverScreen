@@ -17,16 +17,20 @@ internal static class VideoCardFormatting
         switch (video.BroadcastState)
         {
             case VideoBroadcastState.Live:
-                return "Live";
+                return video.ConcurrentViewers is { } viewers and > 0
+                    ? $"● LIVE · {PresentationFormatting.FormatCompactNumber(viewers)}"
+                    : "● LIVE";
             case VideoBroadcastState.Upcoming:
-                return "Upcoming";
+                return video.ScheduledStartTime is { } start
+                    ? start.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)
+                    : "Upcoming";
         }
 
         var duration = video.Duration >= TimeSpan.FromSeconds(1) ? FormatDuration(video.Duration) : string.Empty;
         if (video.BroadcastState != VideoBroadcastState.Replay)
             return duration;
 
-        return duration.Length == 0 ? "Replay" : $"Replay · {duration}";
+        return duration.Length == 0 ? "Replay" : duration;
     }
 
     public static string FormatScheduledStart(DateTimeOffset start)
@@ -95,10 +99,11 @@ internal static class VideoCardFormatting
         {
             case VideoBroadcastState.Upcoming:
                 lines.Add(video.ScheduledStartTime is { } start ? FormatScheduledStart(start) : "Upcoming");
-                lines.Add("Open on YouTube to view the scheduled stream");
                 return string.Join("\n", lines);
             case VideoBroadcastState.Live:
-                lines.Add("Live");
+                lines.Add(video.ConcurrentViewers is { } viewers and > 0
+                    ? $"Live · {PresentationFormatting.FormatCompactNumber(viewers)}"
+                    : "Live");
                 return string.Join("\n", lines);
             case VideoBroadcastState.Replay:
                 lines.Add("Replay");

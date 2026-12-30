@@ -1,0 +1,174 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Box LiveChatView {
+  orientation: vertical;
+  width-request: 350;
+  vexpand: true;
+  visible: false;
+
+  styles [
+    "side-panel",
+    "side-panel-end",
+    "live-chat-docked",
+  ]
+
+  Gtk.ScrolledWindow ticker_scroller {
+    visible: false;
+    hscrollbar-policy: automatic;
+    vscrollbar-policy: never;
+    margin-start: 12;
+    margin-end: 12;
+    margin-top: 10;
+    margin-bottom: 6;
+
+    child: Gtk.Box ticker_box {
+      orientation: horizontal;
+      spacing: 6;
+    };
+  }
+
+  Gtk.Box pinned_banner_box {
+    visible: false;
+    orientation: horizontal;
+    spacing: 6;
+    margin-start: 12;
+    margin-end: 12;
+    margin-bottom: 6;
+
+    styles [
+      "live-chat-pinned-bar",
+    ]
+
+    Gtk.Label pinned_banner_label {
+      xalign: 0;
+      hexpand: true;
+      ellipsize: end;
+      single-line-mode: true;
+      width-chars: 1;
+      max-width-chars: 34;
+
+      styles [
+        "caption",
+      ]
+    }
+  }
+
+  Gtk.Box poll_card_box {
+    visible: false;
+    orientation: vertical;
+    spacing: 6;
+    margin-start: 12;
+    margin-end: 12;
+    margin-bottom: 6;
+
+    styles [
+      "live-chat-poll-card",
+    ]
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 8;
+
+      Gtk.Label poll_question_label {
+        xalign: 0;
+        hexpand: true;
+        wrap: true;
+        max-width-chars: 30;
+
+        styles [
+          "heading",
+        ]
+      }
+
+      Gtk.Label poll_meta_label {
+        xalign: 1;
+
+        styles [
+          "caption",
+          "dimmed",
+          "numeric",
+        ]
+      }
+    }
+
+    Gtk.Box poll_choices_box {
+      orientation: vertical;
+      spacing: 4;
+    }
+  }
+
+  Gtk.Overlay messages_overlay {
+    hexpand: true;
+    vexpand: true;
+
+    child: Gtk.ScrolledWindow messages_scroller {
+      hexpand: true;
+      vexpand: true;
+      hscrollbar-policy: never;
+
+      child: Gtk.Box messages_box {
+        orientation: vertical;
+        spacing: 8;
+        margin-start: 12;
+        margin-end: 12;
+        margin-top: 8;
+        margin-bottom: 8;
+        valign: end;
+      };
+    };
+
+    [overlay]
+    Adw.Spinner loading_spinner {
+      visible: false;
+      width-request: 28;
+      height-request: 28;
+      halign: center;
+      valign: center;
+    }
+
+    [overlay]
+    Gtk.Button scroll_bottom_button {
+      visible: false;
+      halign: center;
+      valign: end;
+      margin-bottom: 10;
+      icon-name: "pan-down-symbolic";
+      tooltip-text: "Jump to latest";
+      clicked => $OnScrollBottomClicked();
+
+      styles [
+        "circular",
+        "live-chat-jump-btn",
+      ]
+    }
+  }
+
+  Gtk.Box composer_box {
+    visible: false;
+    orientation: horizontal;
+    spacing: 6;
+    margin-start: 10;
+    margin-end: 10;
+    margin-top: 8;
+    margin-bottom: 10;
+
+    Gtk.Entry composer_entry {
+      hexpand: true;
+      placeholder-text: "Message…";
+      max-length: 200;
+      activate => $OnComposerActivate();
+    }
+
+    Gtk.Button send_button {
+      label: "↑";
+      tooltip-text: "Send";
+      clicked => $OnSendClicked();
+
+      styles [
+        "suggested-action",
+        "numeric",
+      ]
+    }
+  }
+}

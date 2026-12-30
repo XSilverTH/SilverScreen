@@ -8,8 +8,10 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
+using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Downloads;
+using SilverScreen.Player.Live;
 using HeaderBar = Adw.HeaderBar;
 
 namespace SilverScreen.Player.Controls;
@@ -22,7 +24,8 @@ public sealed partial class PlayerHeaderBarView(
     PlayerViewModel viewModel,
     IPreferencesService preferences,
     IDownloadService? downloads = null,
-    INotificationService? notifications = null)
+    INotificationService? notifications = null,
+    ILiveRecordingService? liveRecording = null)
     : View<HeaderBar>
 {
     private static readonly ILogger Logger = Log.ForContext<PlayerHeaderBarView>();
@@ -36,6 +39,9 @@ public sealed partial class PlayerHeaderBarView(
         bindings.Observe(static vm => vm.CurrentVideo, _ => UpdateDownloadButtonState());
         bindings.Observe(static vm => vm.IsCurrentVideoInLibrary, _ => UpdateDownloadButtonState());
         bindings.Observe(static vm => vm.IsOfflineMode, _ => UpdateDownloadButtonState());
+        bindings.Observe(static vm => vm.Live, _ => UpdateLiveHeaderControls());
+        bindings.Observe(static vm => vm.ChatDisplayMode, _ => UpdateLiveHeaderControls());
+        bindings.Observe(static vm => vm.ActiveRecording, _ => UpdateLiveHeaderControls());
         bindings.Observe(static vm => vm.IsFullscreen, ApplyFullscreen);
 
         var rightClick = GestureClick.New();
@@ -53,6 +59,65 @@ public sealed partial class PlayerHeaderBarView(
         });
 
         UpdateDownloadButtonState();
+        UpdateLiveHeaderControls();
+    }
+
+    private void UpdateLiveHeaderControls()
+    {
+        var live = viewModel.Live;
+        var isLive = live.IsLive && !viewModel.IsOfflineMode;
+
+        PlayerChatButton.Visible = live.SupportsChat;
+        PlayerChatButton.SetCssClass("active", viewModel.ChatDisplayMode != LiveChatDisplayMode.Off);
+
+        PlayerRecordButton.Visible = isLive && liveRecording is not null;
+        if (isLive)
+            PlayerDownloadButton.Visible = false;
+
+        var rec = viewModel.ActiveRecording;
+        var isRecording = rec is { IsActive: true };
+        PlayerRecordButton.SetCssClass("recording", isRecording);
+        PlayerRecordDot.SetCssClass("recording", isRecording);
+        PlayerRecordTimer.Visible = isRecording;
+        PlayerRecordButton.TooltipText = isRecording ? "Stop recording" : "Record livestream";
+        if (isRecording)
+            PlayerRecordTimer.SetText(TimeFormatting.FormatClockDuration(rec!.RecordedDuration, true));
+    }
+
+    private void OnChatButtonClicked()
+    {
+        viewModel.CycleChatDisplayMode();
+    }
+
+    private void OnRecordButtonClicked()
+    {
+        if (liveRecording is null || viewModel.CurrentVideo is not { } video)
+            return;
+
+        if (viewModel.ActiveRecording is { IsActive: true })
+        {
+            liveRecording.StopRecordingAsync(video.Id).FireAndForget(Logger);
+            return;
+        }
+
+        PresentRecordDialogAsync(video).FireAndForget(Logger);
+    }
+
+    private async Task PresentRecordDialogAsync(VideoSummary video)
+    {
+        var tracks = viewModel.QualityOptions
+            .Select(static q => q.Quality)
+            .Where(static q => !string.IsNullOrWhiteSpace(q))
+            .ToArray();
+        var req = new LiveRecordDialogRequest(viewModel.Live.IsDvrEnabled, tracks);
+        var result = await PlayerRecordButton
+            .ShowDialogAsync<LiveRecordDialog, LiveRecordDialogRequest, LiveRecordingOptions>(
+                Context, req);
+
+        if (result is not { HasResponse: true, Value: { } options } || liveRecording is null)
+            return;
+
+        await liveRecording.StartRecordingAsync(video, options);
     }
 
     private void ApplyFullscreen(bool isFullscreen)
@@ -68,7 +133,7 @@ public sealed partial class PlayerHeaderBarView(
                            video is { Id: { } id } &&
                            PlaybackRequest.LooksLikeYouTubeVideoId(id);
 
-        if (!isValidVideo)
+        if (!isValidVideo || viewModel.Live.IsLive)
         {
             PlayerDownloadButton.Visible = false;
             return;

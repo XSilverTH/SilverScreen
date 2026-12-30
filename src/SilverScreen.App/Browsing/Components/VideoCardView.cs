@@ -97,6 +97,7 @@ public sealed partial class VideoCardView(
         var badge = VideoCardFormatting.FormatThumbnailBadge(video);
         Duration.SetText(badge);
         Duration.Visible = badge.Length > 0;
+        Duration.SetCssClass("media-overlay-pill-live", video.BroadcastState == VideoBroadcastState.Live);
         ThumbnailPicture.AlternativeText = $"{video.Title} thumbnail";
 
         var fraction = video.PlaybackProgress?.WatchedFraction;

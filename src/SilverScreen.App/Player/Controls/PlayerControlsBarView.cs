@@ -2,6 +2,7 @@ using System.Globalization;
 using Giral;
 using Gtk;
 using SilverScreen.Browsing.Components;
+using SilverScreen.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
@@ -54,6 +55,7 @@ public sealed partial class PlayerControlsBarView(
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.CurrentVideo, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.VideoDetails, _ => ApplyMetadata());
+        bindings.Observe(static vm => vm.Live, _ => ApplyLiveViewers());
         bindings.Observe(static vm => vm.Error, _ => ApplyMetadata());
         bindings.Observe(static vm => vm.IsOfflineMode, _ => ApplyOfflineMode());
         bindings.Observe(static vm => vm.Queue, ApplyQueueControls);
@@ -65,6 +67,7 @@ public sealed partial class PlayerControlsBarView(
         bindings.Observe(static vm => vm.SelectedQualityIndex, _ => ApplySelectedQualityIndex());
 
         ApplyOfflineMode();
+        ApplyLiveViewers();
 
         EventHandler<AppPreferences> onPrefsChanged = (_, _) => ViewAsync.Post(UpdateSubtitleButton);
         preferences.PreferencesChanged += onPrefsChanged;
@@ -137,6 +140,18 @@ public sealed partial class PlayerControlsBarView(
             PlayerChannelButton.TooltipText = "Open channel";
             PlayerChannelButton.Sensitive = false;
         }
+        ApplyLiveViewers();
+    }
+
+    private void ApplyLiveViewers()
+    {
+        var live = viewModel.Live;
+        var show = viewModel.Error is null &&
+                   (live.IsLive || live.IsUpcoming) &&
+                   live.ConcurrentViewers is { } viewers and >= 0;
+        PlayerLiveViewersBox.Visible = show;
+        if (show)
+            PlayerLiveViewersLabel.SetText(PresentationFormatting.FormatCompactNumber(live.ConcurrentViewers!.Value));
     }
 
     private void ApplyQueueControls(PlayerQueueState queue)

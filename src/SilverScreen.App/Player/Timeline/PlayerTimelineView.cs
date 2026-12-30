@@ -189,7 +189,8 @@ public sealed partial class PlayerTimelineView(
             state.IsLoading,
             state.BufferedUntil,
             state.IsBuffering,
-            state.IsNetworkStream) && positionAccepted;
+            state.IsNetworkStream,
+            state.IsDvrEnabled || viewModel.Live.IsDvrEnabled) && positionAccepted;
 
         SyncBufferIndicator(updateWidgets);
 
@@ -197,12 +198,13 @@ public sealed partial class PlayerTimelineView(
             return;
 
         SyncCursor();
+        SyncLivePill();
 
         string durationText;
         if (state.Duration > TimeSpan.Zero)
             durationText = PlayerTimelineState.FormatTime(state.Duration);
         else if (_state.IsLive)
-            durationText = "Live";
+            durationText = string.Empty;
         else if (_state.ExpectedDuration is { } expected && expected > TimeSpan.Zero)
             durationText = PlayerTimelineState.FormatTime(expected);
         else
@@ -212,16 +214,38 @@ public sealed partial class PlayerTimelineView(
 
         SetDurationText(durationText);
 
-        if (accepted)
+        if (accepted && !_state.IsLive)
         {
             var posText = state.IsLoading && state.Position <= TimeSpan.Zero
-                ? _state.IsLive ? "Live" : "--:--"
+                ? "--:--"
                 : PlayerTimelineState.FormatTime(state.Position);
             SetPositionText(posText);
         }
 
         SyncHeatmapOverlay();
         PlayerTimelineCanvas.QueueDraw();
+    }
+
+    private void SyncLivePill()
+    {
+        var isLive = _state.IsLive;
+        PlayerLivePillButton.Visible = isLive;
+        PlayerLiveSpacer.Visible = isLive;
+        PlayerPositionLabel.Visible = !isLive;
+        if (!isLive)
+            return;
+
+        var atLive = _state.IsAtLiveEdge;
+        PlayerLivePillDot.SetCssClass("dimmed-live-dot", !atLive);
+        var label = atLive ? "Live" : PlayerTimelineState.FormatBehindLive(_state.BehindLiveOffset);
+        PlayerLivePillLabel.SetText(label);
+        PlayerLivePillButton.Sensitive = !atLive || _state.IsPaused;
+        PlayerLivePillButton.TooltipText = atLive ? null : "Jump to live";
+    }
+
+    private void OnLivePillClicked(Button sender, EventArgs args)
+    {
+        viewModel.SeekToLiveEdge();
     }
 
     private void SetExpectedMedia(TimeSpan duration, bool isLive)
@@ -231,8 +255,8 @@ public sealed partial class PlayerTimelineView(
 
         if (isLive)
         {
-            SetDurationText("Live");
-            SetPositionText("Live");
+            SyncLivePill();
+            SetDurationText(string.Empty);
         }
         else if (duration > TimeSpan.Zero)
         {

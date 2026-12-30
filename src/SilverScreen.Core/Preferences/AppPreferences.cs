@@ -44,6 +44,7 @@ public sealed record AppPreferences
     public bool ResumePlaybackAutomatically { get; set; }
     public bool ResumePlaybackOnDemand { get; set; }
     public bool ShortcutOsdEnabled { get; set; } = true;
+    public LiveChatDisplayMode DefaultLiveChatMode { get; set; } = LiveChatDisplayMode.Overlay;
     public int WindowWidth { get; set; } = 1180;
     public int WindowHeight { get; set; } = 760;
     public bool WindowMaximized { get; set; }

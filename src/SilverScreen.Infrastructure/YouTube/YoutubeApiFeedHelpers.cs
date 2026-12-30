@@ -2,6 +2,7 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using YoutubeAPI.Exceptions;
 using ApiChannelSummary = YoutubeAPI.Models.Channels.ChannelSummary;
+using ApiLiveBroadcastState = YoutubeAPI.Models.Enums.LiveBroadcastState;
 using ApiPlaybackProgress = YoutubeAPI.Models.Videos.VideoPlaybackProgress;
 using ApiVideoSummary = YoutubeAPI.Models.Videos.VideoSummary;
 
@@ -61,6 +62,14 @@ internal static class YoutubeApiFeedHelpers
                  string.Equals(channelTitle, channel.Id.Value, StringComparison.Ordinal))
             channelTitle = fallbackChannelName;
         var channels = MapChannels(video.Channels);
+        var broadcastState = video.LiveState switch
+        {
+            ApiLiveBroadcastState.Live => VideoBroadcastState.Live,
+            ApiLiveBroadcastState.Upcoming => VideoBroadcastState.Upcoming,
+            ApiLiveBroadcastState.Ended => VideoBroadcastState.Replay,
+            _ => VideoBroadcastState.None
+        };
+
         return new VideoSummary(
             video.Id.Value,
             video.Title,
@@ -74,6 +83,11 @@ internal static class YoutubeApiFeedHelpers
             channel.Url.ToString(),
             MapPlaybackProgress(video.PlaybackProgress),
             Channels: channels,
-            ViewCount: video.Statistics.ViewCount);
+            ViewCount: video.Statistics.ViewCount)
+        {
+            BroadcastState = broadcastState,
+            ScheduledStartTime = video.ScheduledStartTime,
+            ConcurrentViewers = video.ConcurrentViewers
+        };
     }
 }

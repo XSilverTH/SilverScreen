@@ -37,6 +37,59 @@ Adw.HeaderBar PlayerHeaderBarView {
   }
 
   [end]
+  Gtk.Button player_chat_button {
+    icon-name: "comments-symbolic";
+    tooltip-text: "Live chat (C)";
+    visible: false;
+    clicked => $OnChatButtonClicked();
+
+    styles [
+      "flat",
+      "player-overlay-button",
+    ]
+  }
+
+  [end]
+  Gtk.Button player_record_button {
+    tooltip-text: "Record livestream";
+    visible: false;
+    clicked => $OnRecordButtonClicked();
+
+    styles [
+      "flat",
+      "player-overlay-button",
+      "player-record-button",
+    ]
+
+    child: Gtk.Box {
+      orientation: horizontal;
+      spacing: 6;
+      halign: center;
+      valign: center;
+
+      Adw.Bin player_record_dot {
+        halign: center;
+        valign: center;
+
+        styles [
+          "player-record-dot",
+        ]
+      }
+
+      Gtk.Label player_record_timer {
+        visible: false;
+        label: "";
+
+        styles [
+          "caption",
+          "numeric",
+          "player-record-timer",
+        ]
+      }
+    };
+  }
+
+  [end]
   Gtk.Button player_download_button {
     icon-name: "folder-download-symbolic";
     tooltip-text: "Download video";

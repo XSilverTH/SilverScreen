@@ -26,88 +26,114 @@ Adw.OverlaySplitView EmbeddedPlayerView {
       lazy: true;
     };
 
-    content: Gtk.Overlay player_overlay {
+    content: Gtk.Box player_stage_box {
+      orientation: horizontal;
       hexpand: true;
       vexpand: true;
-      overflow: hidden;
 
-      styles [
-        "embedded-player",
-      ]
-
-      child: SilverScreen.PlayerSurfaceView surface_host {
+      Gtk.Overlay player_overlay {
         hexpand: true;
         vexpand: true;
-      };
+        overflow: hidden;
 
-      [overlay]
-      SilverScreen.PlayerLoadingView loading_host {
-        halign: center;
-        valign: center;
-        can-target: false;
+        styles [
+          "embedded-player",
+        ]
+
+        child: SilverScreen.PlayerSurfaceView surface_host {
+          hexpand: true;
+          vexpand: true;
+        };
+
+        [overlay]
+        SilverScreen.LiveWaitingRoomView waiting_room_host {
+          halign: fill;
+          valign: fill;
+          visible: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerLoadingView loading_host {
+          halign: center;
+          valign: center;
+          can-target: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerErrorView error_host {
+          visible: false;
+          can-target: false;
+          lazy: true;
+        }
+
+        [overlay]
+        SilverScreen.LiveChatOverlayView live_chat_overlay_host {
+          halign: end;
+          valign: fill;
+          visible: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerHeaderBarView header_bar_host {
+          valign: start;
+        }
+
+        [overlay]
+        SilverScreen.PlayerCenterControlsView center_controls_host {
+          halign: center;
+          valign: center;
+        }
+
+        [overlay]
+        SilverScreen.PlayerControlsBarView controls_bar_host {
+          hexpand: true;
+          halign: fill;
+          valign: end;
+        }
+
+        [overlay]
+        SilverScreen.PlayerStatsView stats_host {
+          halign: start;
+          valign: start;
+          can-target: false;
+          lazy: true;
+        }
+
+        [overlay]
+        SilverScreen.PlayerInfoPanelView info_panel_host {
+          halign: fill;
+          valign: fill;
+          can-target: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerCommentsCueView comments_cue_host {
+          halign: start;
+          valign: center;
+          visible: false;
+          can-target: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerPromptStackView prompt_stack_host {
+          halign: end;
+          valign: end;
+          visible: false;
+          can-target: false;
+        }
+
+        [overlay]
+        SilverScreen.PlayerOsdView osd_host {
+          halign: center;
+          valign: start;
+          can-target: false;
+        }
       }
 
-      [overlay]
-      SilverScreen.PlayerErrorView error_host {
+      SilverScreen.LiveChatView live_chat_docked_host {
+        hexpand: false;
+        vexpand: true;
         visible: false;
-        can-target: false;
-        lazy: true;
-      }
-
-      [overlay]
-      SilverScreen.PlayerHeaderBarView header_bar_host {
-        valign: start;
-      }
-
-      [overlay]
-      SilverScreen.PlayerCenterControlsView center_controls_host {
-        halign: center;
-        valign: center;
-      }
-
-      [overlay]
-      SilverScreen.PlayerControlsBarView controls_bar_host {
-        hexpand: true;
-        halign: fill;
-        valign: end;
-      }
-
-      [overlay]
-      SilverScreen.PlayerStatsView stats_host {
-        halign: start;
-        valign: start;
-        can-target: false;
-        lazy: true;
-      }
-
-      [overlay]
-      SilverScreen.PlayerInfoPanelView info_panel_host {
-        halign: fill;
-        valign: fill;
-        can-target: false;
-      }
-
-      [overlay]
-      SilverScreen.PlayerCommentsCueView comments_cue_host {
-        halign: start;
-        valign: center;
-        visible: false;
-        can-target: false;
-      }
-
-      [overlay]
-      SilverScreen.PlayerPromptStackView prompt_stack_host {
-        halign: end;
-        valign: end;
-        visible: false;
-        can-target: false;
-      }
-
-      [overlay]
-      SilverScreen.PlayerOsdView osd_host {
-        halign: center;
-        valign: start;
-        can-target: false;
       }
     };
   };

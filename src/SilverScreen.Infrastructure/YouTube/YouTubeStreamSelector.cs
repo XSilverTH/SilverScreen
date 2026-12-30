@@ -90,13 +90,19 @@ public static class YouTubeStreamSelector
             : preferredQuality.Trim();
         var subtitles = MapSubtitles(manifest.ClosedCaptions);
 
-        if (manifest.IsLive)
+        var hasBroadcastOnlyAdaptive =
+            !string.IsNullOrWhiteSpace(manifest.HlsManifestUrl) &&
+            (manifest.VideoOnlyStreams.Any(static s =>
+                 s.Url.Contains("source=yt_live_broadcast", StringComparison.OrdinalIgnoreCase)) ||
+             (manifest.VideoOnlyStreams.Count == 0 && manifest.MuxedStreams.Count == 0));
+
+        if (manifest.IsLive || hasBroadcastOnlyAdaptive)
         {
             var liveUrl = !string.IsNullOrWhiteSpace(manifest.HlsManifestUrl)
                 ? manifest.HlsManifestUrl
                 : manifest.DashManifestUrl;
             if (!string.IsNullOrWhiteSpace(liveUrl))
-                return BuildResult(liveUrl, null, normalizedQuality, manifest, details, subtitles, [], true);
+                return BuildResult(liveUrl, null, normalizedQuality, manifest, details, subtitles, [], manifest.IsLive);
         }
 
         var maxTargetHeight = VideoQualities.ParseTargetHeight(normalizedQuality);

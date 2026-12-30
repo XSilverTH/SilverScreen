@@ -103,6 +103,11 @@ button.icon-btn-compact {
     font-feature-settings: "tnum";
 }
 
+.media-overlay-pill-live {
+    background-color: #c01c28;
+    font-weight: 700;
+}
+
 /* Shared flat accent toggle buttons (likes, reactions) */
 button.flat.accent-toggle.accent,
 button.flat.accent-toggle.accent:hover,

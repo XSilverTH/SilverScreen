@@ -32,12 +32,17 @@ public sealed record ResolvedMedia(
     string? UserAgent = null,
     IReadOnlyList<ResolvedSubtitleTrack>? Subtitles = null,
     DateTimeOffset? AvailableAt = null,
-    IReadOnlyList<ResolvedAudioTrack>? AudioTracks = null)
+    IReadOnlyList<ResolvedAudioTrack>? AudioTracks = null,
+    bool IsDvrEnabled = false,
+    TimeSpan? DvrWindowDuration = null,
+    bool IsLowLatency = false)
 {
     public IReadOnlyList<ResolvedSubtitleTrack> Subtitles { get; } = Subtitles ?? [];
     public IReadOnlyList<ResolvedAudioTrack> AudioTracks { get; } = AudioTracks ?? [];
     public string? ClientProfile { get; init; }
     public bool UsedExperimentalFastStartup { get; init; }
+    public IReadOnlyList<string> LiveQualityTracks { get; init; } = [];
+    public long? LiveTargetBitrate { get; init; }
 }
 
 public union YouTubeMediaResolutionResult(

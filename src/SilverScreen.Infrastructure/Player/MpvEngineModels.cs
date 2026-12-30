@@ -52,7 +52,9 @@ public sealed record MpvMediaSource(
     double? RestoreVolume = null,
     double? RestoreSpeed = null,
     IReadOnlyList<MpvExternalSubtitle>? ExternalSubtitles = null,
-    IReadOnlyList<MpvExternalAudioTrack>? ExternalAudioTracks = null);
+    IReadOnlyList<MpvExternalAudioTrack>? ExternalAudioTracks = null,
+    bool IsDvrEnabled = false,
+    long? LiveTargetBitrate = null);
 
 public sealed record MpvState(
     TimeSpan Position,
@@ -72,7 +74,8 @@ public sealed record MpvState(
     bool IsEofReached = false,
     TimeSpan BufferedUntil = default,
     bool IsNetworkStream = false,
-    IReadOnlyList<MpvAudioTrack>? AudioTracks = null)
+    IReadOnlyList<MpvAudioTrack>? AudioTracks = null,
+    bool IsDvrEnabled = false)
 {
     public IReadOnlyList<MpvAudioTrack> AudioTracks { get; init; } = AudioTracks ?? [];
 
@@ -123,6 +126,7 @@ public interface IMpvEngine : IDisposable
     void TogglePause();
     void SeekRelative(double seconds);
     void SeekAbsolute(double seconds, bool exact = true);
+    void SeekToLiveEdge() { }
     void StepFrame(bool forward);
     void SetVolume(double volume);
     void AdjustVolume(double delta);

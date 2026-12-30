@@ -1,0 +1,155 @@
+using Gtk 4.0;
+
+Gtk.Box LiveChatOverlayView {
+  orientation: vertical;
+  width-request: 320;
+  hexpand: false;
+  halign: end;
+  valign: fill;
+  vexpand: true;
+  margin-end: 12;
+  margin-top: 56;
+  margin-bottom: 108;
+  visible: false;
+
+  styles [
+    "live-chat-overlay",
+  ]
+
+  Gtk.ScrolledWindow overlay_ticker_scroller {
+    visible: false;
+    hscrollbar-policy: automatic;
+    vscrollbar-policy: never;
+    margin-bottom: 6;
+
+    child: Gtk.Box overlay_ticker_box {
+      orientation: horizontal;
+      spacing: 6;
+    };
+  }
+
+  Gtk.Box overlay_poll_box {
+    visible: false;
+    orientation: vertical;
+    spacing: 5;
+    margin-bottom: 6;
+
+    styles [
+      "live-chat-overlay-poll",
+    ]
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 6;
+
+      Gtk.Label overlay_poll_question {
+        xalign: 0;
+        hexpand: true;
+        wrap: true;
+        max-width-chars: 30;
+
+        styles [
+          "caption",
+          "heading",
+        ]
+      }
+
+      Gtk.Label overlay_poll_meta {
+        xalign: 1;
+
+        styles [
+          "caption",
+          "numeric",
+        ]
+      }
+    }
+
+    Gtk.Box overlay_poll_choices {
+      orientation: vertical;
+      spacing: 4;
+    }
+  }
+
+  Gtk.Box overlay_pinned_box {
+    visible: false;
+    orientation: horizontal;
+    margin-bottom: 6;
+
+    styles [
+      "live-chat-overlay-pinned",
+    ]
+
+    Gtk.Label overlay_pinned_label {
+      xalign: 0;
+      hexpand: true;
+      ellipsize: end;
+      single-line-mode: true;
+      width-chars: 1;
+      max-width-chars: 34;
+
+      styles [
+        "caption",
+      ]
+    }
+  }
+
+  Gtk.ScrolledWindow overlay_messages_scroller {
+    hexpand: true;
+    vexpand: true;
+    hscrollbar-policy: never;
+    vscrollbar-policy: automatic;
+
+    styles [
+      "live-chat-overlay-scroller",
+    ]
+
+    child: Gtk.Box overlay_messages_box {
+      orientation: vertical;
+      spacing: 6;
+      valign: end;
+      vexpand: true;
+    };
+  }
+
+  Gtk.Box overlay_composer_row {
+    visible: false;
+    orientation: horizontal;
+    spacing: 6;
+    halign: end;
+    margin-top: 6;
+
+    Gtk.Entry overlay_composer_entry {
+      visible: false;
+      hexpand: true;
+      placeholder-text: "Message…";
+      max-length: 200;
+      activate => $OnOverlayComposerActivate();
+
+      styles [
+        "live-chat-overlay-entry",
+      ]
+    }
+
+    Gtk.Button overlay_send_button {
+      visible: false;
+      label: "↑";
+      clicked => $OnOverlaySendClicked();
+
+      styles [
+        "circular",
+        "suggested-action",
+      ]
+    }
+
+    Gtk.ToggleButton overlay_compose_toggle {
+      icon-name: "document-edit-symbolic";
+      tooltip-text: "Write a message";
+      toggled => $OnComposeToggleToggled();
+
+      styles [
+        "circular",
+        "live-chat-overlay-compose-btn",
+      ]
+    }
+  }
+}

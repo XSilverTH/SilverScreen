@@ -134,7 +134,19 @@ public sealed partial class NowPlayingPillView(
         var hasChannel = !string.IsNullOrWhiteSpace(channel);
 
         if (snapshot.IsLive)
-            return hasChannel ? $"{channel} · Live" : "Live";
+        {
+            var liveLabel = snapshot.Video?.ConcurrentViewers is { } viewers and > 0
+                ? $"Live · {PresentationFormatting.FormatCompactNumber(viewers)}"
+                : "Live";
+            return hasChannel ? $"{channel} · {liveLabel}" : liveLabel;
+        }
+
+        if (snapshot.Video?.BroadcastState == VideoBroadcastState.Upcoming &&
+            snapshot.Video.ScheduledStartTime is { } scheduled)
+        {
+            var timeStr = scheduled.ToLocalTime().ToString("t", System.Globalization.CultureInfo.CurrentCulture);
+            return hasChannel ? $"{channel} · {timeStr}" : timeStr;
+        }
 
         if (snapshot.Duration > TimeSpan.Zero)
         {

@@ -30,6 +30,9 @@ public sealed record VideoSummary(
 
     public VideoBroadcastState BroadcastState { get; init; }
     public DateTimeOffset? ScheduledStartTime { get; init; }
+    public long? ConcurrentViewers { get; init; }
+    public bool IsPremiere { get; init; }
+    public bool HasLiveChatReplay { get; init; }
 
     public bool HasPlaceholderTitle =>
         string.IsNullOrWhiteSpace(Title) ||
@@ -107,6 +110,15 @@ public sealed record VideoSummary(
         var viewCount = details.ViewCount is { } detailViews and >= 0
             ? detailViews
             : ViewCount;
+        var broadcastState = details.BroadcastState != VideoBroadcastState.None
+            ? details.BroadcastState
+            : details.IsLive
+                ? VideoBroadcastState.Live
+                : BroadcastState;
+        var scheduledStartTime = details.ScheduledStartTime ?? ScheduledStartTime;
+        var concurrentViewers = details.ConcurrentViewers ?? ConcurrentViewers;
+        var isPremiere = details.IsPremiere || IsPremiere;
+        var hasLiveChatReplay = details.HasLiveChatReplay || HasLiveChatReplay;
 
         if (string.Equals(title, Title, StringComparison.Ordinal) &&
             string.Equals(channelName, ChannelName, StringComparison.Ordinal) &&
@@ -116,7 +128,12 @@ public sealed record VideoSummary(
             string.Equals(thumbnailUrl, ThumbnailUrl, StringComparison.Ordinal) &&
             publishedAt == PublishedAt &&
             approximateUploadDate == ApproximateUploadDate &&
-            viewCount == ViewCount)
+            viewCount == ViewCount &&
+            broadcastState == BroadcastState &&
+            scheduledStartTime == ScheduledStartTime &&
+            concurrentViewers == ConcurrentViewers &&
+            isPremiere == IsPremiere &&
+            hasLiveChatReplay == HasLiveChatReplay)
             return this;
 
         return this with
@@ -129,7 +146,12 @@ public sealed record VideoSummary(
             ThumbnailUrl = thumbnailUrl,
             PublishedAt = publishedAt,
             ApproximateUploadDate = approximateUploadDate,
-            ViewCount = viewCount
+            ViewCount = viewCount,
+            BroadcastState = broadcastState,
+            ScheduledStartTime = scheduledStartTime,
+            ConcurrentViewers = concurrentViewers,
+            IsPremiere = isPremiere,
+            HasLiveChatReplay = hasLiveChatReplay
         };
     }
 

@@ -47,6 +47,15 @@ public enum PlaybackBackendKind
     ExternalMpv = 1
 }
 
+/// <summary>Default live chat display mode when opening a livestream.</summary>
+[JsonConverter(typeof(StandardEnumJsonConverter<LiveChatDisplayMode>))]
+public enum LiveChatDisplayMode
+{
+    Overlay = 0,
+    Docked = 1,
+    Off = 2
+}
+
 public static class VideoQualities
 {
     /// <summary>Quality options in display order (descending).</summary>

@@ -17,10 +17,10 @@ public class VideoCardFormattingTests
     }
 
     [Theory]
-    [InlineData(VideoBroadcastState.Live, 0, "Live")]
+    [InlineData(VideoBroadcastState.Live, 0, "● LIVE")]
     [InlineData(VideoBroadcastState.Upcoming, 75, "Upcoming")]
     [InlineData(VideoBroadcastState.Replay, 0, "Replay")]
-    [InlineData(VideoBroadcastState.Replay, 75, "Replay · 1:15")]
+    [InlineData(VideoBroadcastState.Replay, 75, "1:15")]
     [InlineData(VideoBroadcastState.None, 0, "")]
     [InlineData(VideoBroadcastState.None, 75, "1:15")]
     public void FormatThumbnailBadge_LabelsStreamsWithoutInventingDurations(

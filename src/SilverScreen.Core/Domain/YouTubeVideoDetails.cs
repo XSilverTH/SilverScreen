@@ -42,7 +42,17 @@ public sealed record YouTubeVideoDetails(
     IReadOnlyList<YouTubeVideoChapter>? Chapters = null,
     string? ThumbnailUrl = null,
     IReadOnlyList<VideoChannel>? Channels = null,
-    IReadOnlyList<YouTubeReplayHeatmapSegment>? ReplayHeatmap = null);
+    IReadOnlyList<YouTubeReplayHeatmapSegment>? ReplayHeatmap = null,
+    VideoBroadcastState BroadcastState = VideoBroadcastState.None,
+    bool IsPremiere = false,
+    long? ConcurrentViewers = null,
+    DateTimeOffset? ScheduledStartTime = null,
+    DateTimeOffset? StartedAt = null,
+    bool IsDvrEnabled = false,
+    TimeSpan? MaxDvrDuration = null,
+    bool HasLiveChat = false,
+    bool HasLiveChatReplay = false,
+    string? OfflineMessage = null);
 
 public sealed record YouTubeVideoDetailsResult(
     YouTubeVideoDetails? Details,

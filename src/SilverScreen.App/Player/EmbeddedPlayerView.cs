@@ -10,10 +10,12 @@ using SilverScreen.Core.Common;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Comments;
+using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Player.Comments;
+using SilverScreen.Player.LiveChat;
 using SilverScreen.Player.RichText;
 using SilverScreen.Queue;
 using Window = Gtk.Window;
@@ -44,7 +46,8 @@ public sealed partial class EmbeddedPlayerView(
     INavigationService navigation,
     PlayerDependencies dependencies,
     PlayerViewModel viewModel,
-    QueueViewModel queueViewModel)
+    QueueViewModel queueViewModel,
+    LiveChatViewModel liveChatViewModel)
     : View<OverlaySplitView>, IFeatureScope, IEmbeddedPlayerPresenter
 {
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
@@ -65,6 +68,7 @@ public sealed partial class EmbeddedPlayerView(
     private PlayerStatsView? Stats => StatsHost.MountedView as PlayerStatsView;
     private PlayerInfoPanelView InfoPanel => (PlayerInfoPanelView)InfoPanelHost.MountedView!;
     private PlayerCommentsCueView CommentsCue => (PlayerCommentsCueView)CommentsCueHost.MountedView!;
+    private LiveChatOverlayView LiveChatOverlay => (LiveChatOverlayView)LiveChatOverlayHost.MountedView!;
 
     public bool HasMedia => viewModel.HasMedia;
 
@@ -175,6 +179,13 @@ public sealed partial class EmbeddedPlayerView(
             new QueueViewModel(
                 sp.GetRequiredService<IQueueService>(),
                 new PlayerViewModelPlaybackService(sp.GetRequiredService<PlayerViewModel>())));
+        services.AddScoped<LiveChatViewModel>(static sp =>
+        {
+            var dispatcher = sp.GetRequiredService<IUiDispatcher>();
+            return new LiveChatViewModel(
+                sp.GetService<ILiveChatService>(),
+                action => DispatchSafe(dispatcher, action));
+        });
     }
 
     protected override void OnInitialized()
@@ -211,7 +222,7 @@ public sealed partial class EmbeddedPlayerView(
             HeaderBarHost,
             CenterControlsHost,
             ControlsBarHost,
-            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing,
+            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing || LiveChatOverlay.IsComposerOpen,
             () => viewModel.IsPlaying && !Root.ShowSidebar && !PlayerQueueSplitView.ShowSidebar,
             (x, y) =>
             {
@@ -227,6 +238,7 @@ public sealed partial class EmbeddedPlayerView(
             {
                 viewModel.SetChromeVisible(visible);
                 _subtitlePosition.SetControlsVisible(visible);
+                UpdateLiveChatOverlayInsets(visible);
             },
             () =>
             {
@@ -244,6 +256,21 @@ public sealed partial class EmbeddedPlayerView(
 
         // Reactive bindings between PlayerViewModel and shell/sidebar widgets
         var bindings = ViewBindings.For(viewModel);
+        bindings.Observe(static vm => vm.CurrentVideo, _ => SyncLiveChatSession());
+        bindings.Observe(static vm => vm.Live, _ => SyncLiveChatSession());
+        bindings.Observe(static vm => vm.ChatDisplayMode, _ => SyncLiveChatSession());
+        bindings.Observe(static vm => vm.PlaybackState, state =>
+        {
+            if (liveChatViewModel.IsReplay)
+                liveChatViewModel.UpdatePlaybackPosition(state.Position);
+        });
+        Action<double, bool> onLiveChatSeek = (seconds, _) =>
+        {
+            if (liveChatViewModel.IsReplay)
+                liveChatViewModel.OnPlaybackSeek(TimeSpan.FromSeconds(seconds));
+        };
+        viewModel.SeekPerformed += onLiveChatSeek;
+        Lifetime.OnRetire(() => viewModel.SeekPerformed -= onLiveChatSeek);
         bindings.Observe(static vm => vm.Error, error =>
         {
             var suppressed = error is not null;
@@ -670,6 +697,85 @@ public sealed partial class EmbeddedPlayerView(
     private void ExecuteTogglePlayerQueue()
     {
         viewModel.ToggleQueue();
+    }
+
+    [Action("view.cycle-live-chat",
+        Title = "Cycle live chat",
+        Category = "Player",
+        CategoryOrder = 40,
+        Order = 25,
+        Shortcut = "c",
+        ActiveOnly = true,
+        AllowBareKeys = true,
+        EditingPolicy = ShortcutEditingPolicy.IgnoreWhenEditing,
+        PropagationPhase = PropagationPhase.Capture,
+        ContextGroup = "player")]
+    private void ExecuteCycleLiveChat()
+    {
+        viewModel.CycleChatDisplayMode();
+    }
+
+    private void UpdateLiveChatOverlayInsets(bool chromeVisible)
+    {
+        if (!Lifetime.IsActive) return;
+        if (!chromeVisible)
+        {
+            LiveChatOverlay.SetChromeInsets(12, 12);
+            return;
+        }
+
+        var headerH = HeaderBarHost.GetAllocatedHeight();
+        var controlsH = ControlsBarHost.GetAllocatedHeight();
+        LiveChatOverlay.SetChromeInsets(
+            headerH > 0 ? headerH + 8 : 56,
+            controlsH > 0 ? controlsH + 8 : 108);
+    }
+
+    private void SyncLiveChatSession()
+    {
+        var video = viewModel.CurrentVideo;
+        var live = viewModel.Live;
+        if (video is null || !live.SupportsChat || viewModel.ChatDisplayMode == LiveChatDisplayMode.Off)
+        {
+            liveChatViewModel.Disconnect();
+            return;
+        }
+
+        var isReplay = !live.IsLive && !live.IsUpcoming;
+        var offlineArchive = TryFindOfflineChatArchive(video);
+        if (viewModel.IsOfflineMode && offlineArchive is null)
+        {
+            liveChatViewModel.Disconnect();
+            return;
+        }
+
+        liveChatViewModel.AttachVideo(
+            video.Id,
+            isReplay,
+            offlineArchive,
+            isReplay ? viewModel.PlaybackState.Position : null);
+
+        if (viewModel.ChatDisplayMode == LiveChatDisplayMode.Overlay)
+            UpdateLiveChatOverlayInsets(viewModel.IsChromeVisible);
+    }
+
+    private string? TryFindOfflineChatArchive(Core.Domain.VideoSummary video)
+    {
+        var localPath = video.LocalFilePath;
+        if (string.IsNullOrWhiteSpace(localPath) &&
+            viewModel.CurrentLibraryEntry is { } entry &&
+            dependencies.Library is { } library)
+        {
+            var track = entry.GetPreferredVideoTrack(library.LibraryDirectory);
+            if (track is not null)
+                localPath = Path.Combine(library.LibraryDirectory, track.RelativeFilePath);
+        }
+
+        if (string.IsNullOrWhiteSpace(localPath))
+            return null;
+
+        var candidate = Path.ChangeExtension(localPath, ".live_chat.ndjson");
+        return File.Exists(candidate) ? candidate : null;
     }
 
     // --- View Callbacks ---

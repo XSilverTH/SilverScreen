@@ -1,0 +1,81 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog LiveRecordDialog {
+  title: "Record Livestream";
+  content-width: 360;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-end-title-buttons: false;
+      show-start-title-buttons: false;
+
+      [start]
+      Gtk.Button cancel_button {
+        label: "Cancel";
+        clicked => $OnCancelClicked();
+      }
+
+      [end]
+      Gtk.Button record_button {
+        label: "Record";
+        clicked => $OnRecordClicked();
+
+        styles [
+          "destructive-action",
+        ]
+      }
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+      margin-top: 12;
+      margin-bottom: 18;
+      margin-start: 16;
+      margin-end: 16;
+
+      Gtk.ListBox {
+        selection-mode: none;
+
+        styles [
+          "boxed-list",
+        ]
+
+        Adw.ComboRow start_row {
+          title: "Start";
+
+          model: Gtk.StringList start_model {
+            strings: [
+              "Now",
+              "Start of DVR",
+            ];
+          };
+
+          selected: 0;
+        }
+
+        Adw.ComboRow quality_row {
+          title: "Quality";
+
+          model: Gtk.StringList quality_model {
+            strings: [
+              "Best",
+              "1080p",
+              "720p",
+              "480p",
+              "Audio only",
+            ];
+          };
+
+          selected: 0;
+        }
+
+        Adw.SwitchRow archive_chat_row {
+          title: "Archive chat";
+          active: true;
+        }
+      }
+    };
+  };
+}

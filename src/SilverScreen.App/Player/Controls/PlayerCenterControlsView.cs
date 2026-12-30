@@ -15,7 +15,10 @@ public sealed partial class PlayerCenterControlsView(PlayerViewModel viewModel) 
         var bindings = ViewBindings.For(viewModel);
         bindings.Observe(static vm => vm.IsPlaying, _ => ApplyPlaybackState());
         bindings.Observe(static vm => vm.IsEnded, _ => ApplyPlaybackState());
-        bindings.Observe(static vm => vm.Loading, loading => ApplyLoading(loading.IsLoading));
+        bindings.Observe(static vm => vm.Loading, _ => ApplyVisibility());
+        bindings.Observe(static vm => vm.Live, _ => ApplyVisibility());
+        bindings.Observe(static vm => vm.HasMedia, _ => ApplyVisibility());
+        ApplyVisibility();
     }
 
     private void ApplyPlaybackState()
@@ -34,13 +37,14 @@ public sealed partial class PlayerCenterControlsView(PlayerViewModel viewModel) 
         PlayerPlayPauseButton.SetTooltipText(isPlaying ? "Pause" : "Play");
     }
 
-    private void ApplyLoading(bool isLoading)
+    private void ApplyVisibility()
     {
-        PlayerRewindButton.SetVisible(!isLoading);
-        PlayerPlayPauseButton.SetVisible(!isLoading);
-        PlayerForwardButton.SetVisible(!isLoading);
-        Root.SetCanTarget(!isLoading);
+        var hidden = viewModel.Loading.IsLoading || (viewModel.Live.IsUpcoming && !viewModel.HasMedia);
+        PlayerRewindButton.SetVisible(!hidden);
+        PlayerPlayPauseButton.SetVisible(!hidden);
+        PlayerForwardButton.SetVisible(!hidden);
+        Root.SetCanTarget(!hidden);
         if (Root.GetParent() is ViewHost host)
-            host.CanTarget = !isLoading;
+            host.CanTarget = !hidden;
     }
 }

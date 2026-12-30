@@ -50,6 +50,7 @@ public sealed class PlayerTimelineState(
     public long ReconciliationLatchExpiry { get; private set; }
     public long LastThrottledSeekTime { get; private set; }
     public bool IsLive { get; private set; }
+    public bool IsDvrEnabled { get; private set; }
     public TimeSpan? ExpectedDuration { get; private set; }
     private TimeSpan BufferedUntil { get; set; }
     public bool IsBuffering { get; private set; }
@@ -62,7 +63,13 @@ public sealed class PlayerTimelineState(
                 ? TimeSpan.Zero
                 : ExpectedDuration ?? TimeSpan.Zero;
 
-    public bool CanSeek => HasMedia && IsSeekable && !IsLoading && Duration > TimeSpan.Zero && !IsLive;
+    public bool CanSeek => HasMedia && IsSeekable && !IsLoading && Duration > TimeSpan.Zero && (!IsLive || IsDvrEnabled);
+
+    public bool IsAtLiveEdge =>
+        !IsLive || !CanSeek || Duration <= TimeSpan.Zero || (Duration - DisplayPosition).TotalSeconds <= 25.0;
+
+    public TimeSpan BehindLiveOffset =>
+        IsLive && Duration > DisplayPosition ? Duration - DisplayPosition : TimeSpan.Zero;
 
     public TimeSpan DisplayPosition =>
         IsScrubbing ? TimeSpan.FromSeconds(LatestScrubPositionSeconds) : PlaybackPosition;
@@ -163,7 +170,8 @@ public sealed class PlayerTimelineState(
         bool? isLoading = null,
         TimeSpan? bufferedUntil = null,
         bool? isBuffering = null,
-        bool? isNetworkStream = null)
+        bool? isNetworkStream = null,
+        bool? isDvrEnabled = null)
     {
         HasMedia = hasMedia;
         if (isSeekable is { } seekable) IsSeekable = seekable;
@@ -171,6 +179,7 @@ public sealed class PlayerTimelineState(
         if (bufferedUntil is { } buffered) BufferedUntil = buffered > TimeSpan.Zero ? buffered : TimeSpan.Zero;
         if (isBuffering is { } buffering) IsBuffering = buffering;
         if (isNetworkStream is { } networkStream) IsNetworkStream = networkStream;
+        if (isDvrEnabled is { } dvr) IsDvrEnabled = dvr;
 
         if (Duration != duration)
         {
@@ -252,6 +261,7 @@ public sealed class PlayerTimelineState(
         ReconciliationLatchExpiry = 0;
         LastThrottledSeekTime = 0;
         IsLive = false;
+        IsDvrEnabled = false;
         ExpectedDuration = null;
         BufferedUntil = TimeSpan.Zero;
         IsBuffering = false;
@@ -400,6 +410,15 @@ public sealed class PlayerTimelineState(
         return abs.TotalHours >= 1
             ? $"{sign}{(int)abs.TotalHours}:{abs.Minutes:D2}:{abs.Seconds:D2}"
             : $"{sign}{(int)abs.TotalMinutes}:{abs.Seconds:D2}";
+    }
+
+    public static string FormatBehindLive(TimeSpan behind)
+    {
+        if (behind <= TimeSpan.Zero)
+            return "Live";
+        return behind.TotalHours >= 1
+            ? $"-{(int)behind.TotalHours}:{behind.Minutes:D2}:{behind.Seconds:D2}"
+            : $"-{(int)behind.TotalMinutes}:{behind.Seconds:D2}";
     }
 
     public static string FormatDurationLabel(TimeSpan duration, bool isLive = false)

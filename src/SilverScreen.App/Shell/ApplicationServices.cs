@@ -21,6 +21,7 @@ using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Comments;
+using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Infrastructure.Account.Profile;
@@ -36,6 +37,7 @@ using SilverScreen.Infrastructure.Domain;
 using SilverScreen.Infrastructure.Downloads;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Infrastructure.Player.Comments;
+using SilverScreen.Infrastructure.Player.Live;
 using SilverScreen.Infrastructure.Preferences;
 using SilverScreen.Infrastructure.Queue;
 using SilverScreen.Infrastructure.YouTube;
@@ -111,6 +113,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<IDownloadService>(static provider =>
             provider.GetRequiredService<DownloadCoordinatorService>());
         services.AddSingleton<IYouTubeCommentService, YoutubeApiCommentService>();
+        services.AddSingleton<ILiveStreamService, YoutubeApiLiveStreamService>();
+        services.AddSingleton<ILiveChatService, YoutubeApiLiveChatService>();
+        services.AddSingleton<ILiveRecordingService, YoutubeApiLiveRecordingService>();
         services.AddSingleton<IAuthenticatedHomeFeedService, YoutubeApiHomeFeedService>();
         services.AddSingleton<IAuthenticatedHistoryService, YoutubeApiHistoryService>();
         services.AddSingleton<IAuthenticatedSubscriptionsService, YoutubeApiSubscriptionsService>();

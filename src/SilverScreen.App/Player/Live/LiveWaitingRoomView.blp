@@ -1,0 +1,107 @@
+using Gtk 4.0;
+
+Gtk.Box LiveWaitingRoomView {
+  orientation: vertical;
+  hexpand: true;
+  vexpand: true;
+  halign: fill;
+  valign: fill;
+  visible: false;
+
+  styles [
+    "live-waiting-room",
+  ]
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 10;
+    halign: center;
+    valign: center;
+    hexpand: true;
+    vexpand: true;
+
+    Gtk.Label waiting_kind_pill {
+      label: "Premiere";
+      halign: center;
+      visible: false;
+
+      styles [
+        "caption",
+        "live-waiting-kind-pill",
+      ]
+    }
+
+    Gtk.Label waiting_countdown_label {
+      label: "--:--:--";
+      halign: center;
+
+      styles [
+        "numeric",
+        "live-waiting-countdown",
+      ]
+    }
+
+    Gtk.Label waiting_meta_label {
+      label: "";
+      halign: center;
+      visible: false;
+
+      styles [
+        "caption",
+        "numeric",
+        "live-waiting-meta",
+      ]
+    }
+
+    Gtk.Label waiting_title_label {
+      label: "";
+      halign: center;
+      justify: center;
+      wrap: true;
+      max-width-chars: 48;
+      margin-top: 6;
+
+      styles [
+        "title-3",
+        "live-waiting-title",
+      ]
+    }
+
+    Gtk.Label waiting_channel_label {
+      label: "";
+      halign: center;
+
+      styles [
+        "caption",
+        "live-waiting-meta",
+      ]
+    }
+
+    Gtk.Box {
+      orientation: horizontal;
+      spacing: 10;
+      halign: center;
+      margin-top: 12;
+
+      Gtk.ToggleButton waiting_notify_button {
+        label: "Notify";
+        toggled => $OnNotifyToggled();
+
+        styles [
+          "pill",
+          "suggested-action",
+        ]
+      }
+
+      Gtk.ToggleButton waiting_autoplay_button {
+        label: "Auto-play";
+        active: true;
+        toggled => $OnAutoPlayToggled();
+
+        styles [
+          "pill",
+        ]
+      }
+    }
+  }
+}
