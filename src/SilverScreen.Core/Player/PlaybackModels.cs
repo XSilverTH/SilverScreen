@@ -34,8 +34,10 @@ public sealed record PlaybackPresenceState(
     double Speed,
     DateTimeOffset ObservedAt)
 {
-    public static PlaybackPresenceState CreateInitial(DateTimeOffset observedAt) =>
-        new(0, TimeSpan.Zero, TimeSpan.Zero, true, 1, observedAt);
+    public static PlaybackPresenceState CreateInitial(DateTimeOffset observedAt)
+    {
+        return new PlaybackPresenceState(0, TimeSpan.Zero, TimeSpan.Zero, true, 1, observedAt);
+    }
 }
 
 public sealed record PlaybackRequest(
@@ -47,12 +49,17 @@ public sealed record PlaybackRequest(
 
     public int EffectiveStartIndex => Videos.IsDefaultOrEmpty ? 0 : Math.Clamp(StartIndex, 0, Videos.Length - 1);
 
-    public static string? BuildWatchUrl(string videoId) =>
-        LooksLikeYouTubeVideoId(videoId)
+    public static string? BuildWatchUrl(string videoId)
+    {
+        return LooksLikeYouTubeVideoId(videoId)
             ? $"https://www.youtube.com/watch?v={Uri.EscapeDataString(videoId)}"
             : null;
+    }
 
-    public static bool LooksLikeYouTubeVideoId(string id) => YouTubeUrlParser.IsValidVideoId(id);
+    public static bool LooksLikeYouTubeVideoId(string id)
+    {
+        return YouTubeUrlParser.IsValidVideoId(id);
+    }
 }
 
 public static class PlaybackResult

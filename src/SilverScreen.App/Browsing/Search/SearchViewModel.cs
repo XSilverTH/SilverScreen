@@ -299,7 +299,8 @@ public sealed class SearchViewModel : IVideoListSource
         if (videoId is null || parsedUrl.CanonicalWatchUrl is null)
             return ShowUnsupportedUrlNotice();
 
-        var video = VideoSummary.CreatePlaceholder(videoId, parsedUrl is YouTubeUrlParseResult.Shorts, parsedUrl.CanonicalWatchUrl);
+        var video = VideoSummary.CreatePlaceholder(videoId, parsedUrl is YouTubeUrlParseResult.Shorts,
+            parsedUrl.CanonicalWatchUrl);
         try
         {
             var result = await _playbackService.PlayAsync(new PlaybackRequest([video])).ConfigureAwait(false);

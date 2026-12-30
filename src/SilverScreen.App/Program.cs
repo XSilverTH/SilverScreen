@@ -11,7 +11,6 @@ using Serilog.Events;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Domain;
 using SilverScreen.Infrastructure.Player;
@@ -269,7 +268,9 @@ internal abstract partial class Program
                 }
             }
         }
-        catch { }
+        catch
+        {
+        }
 
         Log.Warning("mpv not found or failed to report a version");
     }

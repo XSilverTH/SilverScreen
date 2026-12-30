@@ -82,19 +82,17 @@ internal static class DownloadPostProcessor
                     metadataFile = Path.Combine(directory, $".{baseName}.ffmeta-{Guid.NewGuid():N}.txt");
                     await File.WriteAllTextAsync(metadataFile, BuildChaptersMetadata(sponsorBlockSegments),
                         new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-                    args.AddRange(["-i", metadataFile, "-map_metadata", nextInputIndex.ToString(CultureInfo.InvariantCulture)]);
+                    args.AddRange([
+                        "-i", metadataFile, "-map_metadata", nextInputIndex.ToString(CultureInfo.InvariantCulture)
+                    ]);
                 }
 
                 args.AddRange(["-map", "0:v?", "-map", "0:a?"]);
                 if (subtitleInputIndices.Count > 0)
-                {
                     foreach (var idx in subtitleInputIndices)
                         args.AddRange(["-map", idx.ToString(CultureInfo.InvariantCulture)]);
-                }
                 else
-                {
                     args.AddRange(["-map", "0:s?"]);
-                }
 
                 args.AddRange(["-c", "copy"]);
             }

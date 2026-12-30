@@ -172,6 +172,7 @@ public sealed class ShellNavigator : ObservableObject, INavigationService, IDisp
                 else
                     _dispatcher.Post(() => setPlayer(true).FireAndForget(Logger));
             }
+
             return true;
         }
 

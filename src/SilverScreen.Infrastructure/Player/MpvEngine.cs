@@ -54,12 +54,12 @@ public sealed partial class MpvEngine : IMpvEngine
     });
 
     private readonly List<(long VirtualId, MpvExternalSubtitle Subtitle)> _deferredSubtitles = [];
-    private readonly List<ExternalAudioSlot> _externalAudioSlots = [];
-    private readonly List<string> _ownedTempSubtitleFiles = [];
     private readonly Action<Action> _dispatch;
+    private readonly List<ExternalAudioSlot> _externalAudioSlots = [];
     private readonly Lock _gate = new();
     private readonly Lock _initLock = new();
     private readonly Lazy<ILibMpvNativeApi> _lazyNative;
+    private readonly List<string> _ownedTempSubtitleFiles = [];
     private readonly Lock _seekGate = new();
     private readonly Lock _subPosGate = new();
     private readonly IExternalSubtitlePreparer? _subtitlePreparer;
@@ -73,6 +73,7 @@ public sealed partial class MpvEngine : IMpvEngine
     private Task? _initTask;
     private bool _initialized;
     private bool _isAvailable = true;
+    private double _lastAppliedSubtitlePosition = 100.0;
     private long _lastCacheTimeEmitTimestamp;
     private TimeSpan _lastEmittedBufferedUntil;
     private TimeSpan _lastEmittedPosition;
@@ -88,9 +89,8 @@ public sealed partial class MpvEngine : IMpvEngine
     private long? _playingEntryId;
     private nint _renderContext;
     private bool _seekQueued;
-    private bool _subPosQueued;
-    private double _lastAppliedSubtitlePosition = 100.0;
     private MpvState _state = MpvState.Idle;
+    private bool _subPosQueued;
     private long? _submittedEntryId;
     private long _submittedGeneration;
     private CancellationTokenSource? _subtitlePrepCts;
@@ -559,7 +559,7 @@ public sealed partial class MpvEngine : IMpvEngine
             }
 
             if (target is { } secs)
-                Native.Command(_handle, "seek", secs.ToString(System.Globalization.CultureInfo.InvariantCulture), "absolute");
+                Native.Command(_handle, "seek", secs.ToString(CultureInfo.InvariantCulture), "absolute");
             else
                 Native.Command(_handle, "seek", "100", "absolute-percent");
         });
@@ -1313,10 +1313,8 @@ public sealed partial class MpvEngine : IMpvEngine
 
         var claimedNativeIds = new HashSet<long>();
         foreach (var slot in _externalAudioSlots)
-        {
             if (slot.NativeId is { } nativeId && nativeById.ContainsKey(nativeId))
                 claimedNativeIds.Add(nativeId);
-        }
 
         for (var i = 0; i < _externalAudioSlots.Count; i++)
         {
@@ -1351,9 +1349,7 @@ public sealed partial class MpvEngine : IMpvEngine
 
         var merged = new List<MpvAudioTrack>(_externalAudioSlots.Count);
         foreach (var slot in _externalAudioSlots.OrderBy(static s => s.Order))
-        {
             if (slot.NativeId is { } nativeId && nativeById.TryGetValue(nativeId, out var native))
-            {
                 merged.Add(new MpvAudioTrack(
                     native.Id,
                     slot.Track.TrackId,
@@ -1362,9 +1358,7 @@ public sealed partial class MpvEngine : IMpvEngine
                     native.IsSelected,
                     slot.Track.IsDefault,
                     slot.Track.IsAutoDubbed));
-            }
             else
-            {
                 merged.Add(new MpvAudioTrack(
                     slot.VirtualId,
                     slot.Track.TrackId,
@@ -1373,8 +1367,6 @@ public sealed partial class MpvEngine : IMpvEngine
                     slot.IsLoading,
                     slot.Track.IsDefault,
                     slot.Track.IsAutoDubbed));
-            }
-        }
 
         return merged;
     }
@@ -1392,16 +1384,12 @@ public sealed partial class MpvEngine : IMpvEngine
             lock (_gate)
             {
                 if (generation == _loadGeneration)
-                {
                     for (var i = 0; i < _externalAudioSlots.Count; i++)
-                    {
                         if (_externalAudioSlots[i].VirtualId == virtualId)
                         {
                             _externalAudioSlots[i] = _externalAudioSlots[i] with { IsLoading = false };
                             break;
                         }
-                    }
-                }
             }
         }
     }

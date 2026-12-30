@@ -40,19 +40,32 @@ public sealed partial class VideoCardView(
 
         CardInputHelper.Attach(
             Card, Lifetime,
-            onActivate: () => { if (TryGetViewModel(out var v)) _contextMenu?.Play(v); },
-            onMiddleClick: () => { if (TryGetViewModel(out var v)) _contextMenu?.AddToQueue(v); },
-            onContextMenu: (x, y) => { if (HasViewModel) _contextMenu?.ShowAt(x, y); },
-            onKeyboardContextMenu: () => { if (HasViewModel) _contextMenu?.ShowAt(); });
+            () =>
+            {
+                if (TryGetViewModel(out var v)) _contextMenu?.Play(v);
+            },
+            () =>
+            {
+                if (TryGetViewModel(out var v)) _contextMenu?.AddToQueue(v);
+            },
+            (x, y) =>
+            {
+                if (HasViewModel) _contextMenu?.ShowAt(x, y);
+            },
+            () =>
+            {
+                if (HasViewModel) _contextMenu?.ShowAt();
+            });
 
         var cardKey = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onCardKey = (_, args) =>
-        {
-            if (IsRetired || !TryGetViewModel(out var v) || args.Keyval is not (Constants.KEY_c or Constants.KEY_C))
-                return false;
-            _contextMenu?.OpenChannel(v);
-            return true;
-        };
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onCardKey =
+            (_, args) =>
+            {
+                if (IsRetired || !TryGetViewModel(out var v) || args.Keyval is not (Constants.KEY_c or Constants.KEY_C))
+                    return false;
+                _contextMenu?.OpenChannel(v);
+                return true;
+            };
         cardKey.OnKeyPressed += onCardKey;
         Card.AddController(cardKey);
 
@@ -69,7 +82,7 @@ public sealed partial class VideoCardView(
 
         CardInputHelper.Attach(
             ChannelTrigger, Lifetime,
-            onActivate: OpenChannelOrPicker,
+            OpenChannelOrPicker,
             onKeyboardContextMenu: () => _contextMenu?.ShowAt());
 
         Lifetime.OnRetire(() =>
@@ -135,7 +148,9 @@ public sealed partial class VideoCardView(
 
         string? dateText = null, dateTooltip = null;
         if (video.BroadcastState == VideoBroadcastState.Upcoming && video.ScheduledStartTime is { } start)
+        {
             dateText = dateTooltip = VideoCardFormatting.FormatScheduledStart(start);
+        }
         else if (isReplayOrUpload && video.PublishedAt is { } publishedAt)
         {
             dateText = VideoCardFormatting.FormatUploadAge(publishedAt, DateTimeOffset.Now);
@@ -176,7 +191,10 @@ public sealed partial class VideoCardView(
             return await ImagePixbufLoader.LoadVideoThumbnailTextureAsync(
                 services.Thumbnails, video, CardWidth, ThumbnailHeight, services.Library, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) { return null; }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to load thumbnail for video");
@@ -233,7 +251,11 @@ public sealed partial class VideoCardView(
             return resolved;
 
         return VideoChannel.IsNavigableUrl(details.ChannelUrl)
-            ? [new VideoChannel(details.ChannelName, details.ChannelUrl!, details.ChannelHandle, null, details.SubscriberCount, details.IsChannelVerified)]
+            ?
+            [
+                new VideoChannel(details.ChannelName, details.ChannelUrl!, details.ChannelHandle, null,
+                    details.SubscriberCount, details.IsChannelVerified)
+            ]
             : [];
     }
 }

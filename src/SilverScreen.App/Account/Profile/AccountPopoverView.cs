@@ -119,8 +119,10 @@ public sealed partial class AccountPopoverView(
         SignOutButton.Visible = signOut;
     }
 
-    private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct) =>
-        await ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, 128, 128, ct).ConfigureAwait(false);
+    private async Task<Paintable?> LoadAvatarAsync(string? avatarUrl, CancellationToken ct)
+    {
+        return await ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, 128, 128, ct).ConfigureAwait(false);
+    }
 
     private void OnGoogleSignInClicked()
     {

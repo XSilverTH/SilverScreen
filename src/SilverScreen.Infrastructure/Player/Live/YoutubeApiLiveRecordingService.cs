@@ -22,13 +22,33 @@ public sealed class YoutubeApiLiveRecordingService(
     private readonly ConcurrentDictionary<string, ActiveRecording> _active = new(StringComparer.Ordinal);
     private bool _disposed;
 
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var rec in _active.Values)
+            try
+            {
+                _ = rec.Job.StopRecordingAsync();
+            }
+            catch
+            {
+            }
+
+        _active.Clear();
+    }
+
     public event EventHandler<LiveRecordingProgress>? RecordingChanged;
 
-    public LiveRecordingProgress? GetActiveRecording(string videoId) =>
-        _active.TryGetValue(videoId, out var rec) ? rec.Current : null;
+    public LiveRecordingProgress? GetActiveRecording(string videoId)
+    {
+        return _active.TryGetValue(videoId, out var rec) ? rec.Current : null;
+    }
 
-    public IReadOnlyList<LiveRecordingProgress> GetActiveRecordings() =>
-        _active.Values.Select(static r => r.Current).ToArray();
+    public IReadOnlyList<LiveRecordingProgress> GetActiveRecordings()
+    {
+        return _active.Values.Select(static r => r.Current).ToArray();
+    }
 
     public Task<bool> StartRecordingAsync(
         VideoSummary video,
@@ -161,29 +181,18 @@ public sealed class YoutubeApiLiveRecordingService(
             var relPath = Path.GetRelativePath(libraryDir, result.Path);
             var fileSize = new FileInfo(result.Path).Length;
             var track = new LibraryVideoTrack(
-                QualityLabel: "Live",
-                Height: 0,
-                Codec: "live",
-                RelativeFilePath: relPath,
-                FileSizeBytes: fileSize,
-                DownloadedAt: DateTimeOffset.UtcNow);
+                "Live",
+                0,
+                "live",
+                relPath,
+                fileSize,
+                DateTimeOffset.UtcNow);
             await libraryService.AddVideoTrackAsync(video, track).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to register recorded livestream {VideoId} in library", video.Id);
         }
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        foreach (var rec in _active.Values)
-        {
-            try { _ = rec.Job.StopRecordingAsync(); } catch { }
-        }
-        _active.Clear();
     }
 
     private sealed class ActiveRecording(VideoSummary video, ApiDownloadJob job, LiveRecordingProgress current)

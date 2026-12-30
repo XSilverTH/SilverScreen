@@ -33,7 +33,8 @@ public static class ApplicationPaths
 
         foreach (var directory in searchPath.Split(Path.PathSeparator))
         {
-            var candidate = Path.Combine(string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory, trimmed);
+            var candidate = Path.Combine(string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory,
+                trimmed);
             if (IsExecutableFile(candidate))
                 return candidate;
         }
@@ -48,7 +49,8 @@ public static class ApplicationPaths
             if (!File.Exists(path))
                 return false;
 
-            const UnixFileMode executeBits = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+            const UnixFileMode executeBits =
+                UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
             return (File.GetUnixFileMode(path) & executeBits) != 0;
         }
         catch

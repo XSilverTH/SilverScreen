@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Gdk;
 using Giral;
 using Gtk;
 
@@ -48,7 +49,7 @@ internal sealed class PlayerSubtitlePositionController
             return;
 
         _controlsVisible = visible;
-        UpdateTarget(animate: true);
+        UpdateTarget(true);
     }
 
     public void SetControlsSuppressed(bool suppressed)
@@ -57,7 +58,7 @@ internal sealed class PlayerSubtitlePositionController
             return;
 
         _controlsSuppressed = suppressed;
-        UpdateTarget(animate: true);
+        UpdateTarget(true);
     }
 
     public void OnLayoutChanged()
@@ -65,7 +66,7 @@ internal sealed class PlayerSubtitlePositionController
         if (!_lifetime.IsActive)
             return;
 
-        UpdateTarget(animate: _tickCallbackId != 0);
+        UpdateTarget(_tickCallbackId != 0);
     }
 
     internal static double ComputeTargetPosition(bool controlsVisible, double viewportHeight, double controlsHeight)
@@ -119,7 +120,7 @@ internal sealed class PlayerSubtitlePositionController
             _tickCallbackId = _viewportWidget.AddTickCallback(OnAnimationTick);
     }
 
-    private bool OnAnimationTick(Widget widget, Gdk.FrameClock frameClock)
+    private bool OnAnimationTick(Widget widget, FrameClock frameClock)
     {
         if (!_lifetime.IsActive)
         {

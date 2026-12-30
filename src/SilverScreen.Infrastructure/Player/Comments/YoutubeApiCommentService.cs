@@ -109,7 +109,7 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
                 return Task.FromResult(Failure($"Comments are unavailable for this {TargetKind}."));
             if (threadContinuation is null)
                 return Task.FromResult(new YouTubeCommentsResult(
-                    [], true, $"No additional comments are available for this {TargetKind}.", false));
+                    [], true, $"No additional comments are available for this {TargetKind}."));
 
             return FetchThreadPageAsync(ParseTargetId(targetId), sort, threadContinuation, cancellationToken);
         }, cancellationToken);
@@ -164,7 +164,9 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
         {
             Comment? cachedComment;
             lock (_gate)
+            {
                 _apiComments.TryGetValue(commentId, out cachedComment);
+            }
 
             var commentsClient = ClientProvider.GetClient().Videos.Comments;
             var translated = cachedComment is not null
@@ -440,7 +442,9 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
     private bool TryGetApiComment(string commentId, out Comment comment)
     {
         lock (_gate)
+        {
             return _apiComments.TryGetValue(commentId, out comment!);
+        }
     }
 
     private async Task<YouTubeCommentsResult> FetchThreadPageAsync(
@@ -642,20 +646,29 @@ public sealed class YoutubeApiCommentService(IYouTubeClientProvider clientProvid
         return false;
     }
 
-    protected override VideoId ParseTargetId(string canonicalId) => VideoId.Parse(canonicalId);
+    protected override VideoId ParseTargetId(string canonicalId)
+    {
+        return VideoId.Parse(canonicalId);
+    }
 
     protected override Task<Page<CommentThread, CommentThreadsContinuation>> GetThreadsPageAsync(
         YouTubeClient client, VideoId targetId, CommentSort sort, CommentThreadsContinuation? continuation,
-        CancellationToken cancellationToken) =>
-        continuation is null
+        CancellationToken cancellationToken)
+    {
+        return continuation is null
             ? client.Videos.Comments.GetThreadsPageAsync(targetId, sort, cancellationToken)
             : client.Videos.Comments.GetThreadsPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Page<Comment, CommentRepliesContinuation>> GetRepliesPageAsync(
-        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken) =>
-        client.Videos.Comments.GetRepliesPageAsync(continuation, cancellationToken);
+        YouTubeClient client, CommentRepliesContinuation continuation, CancellationToken cancellationToken)
+    {
+        return client.Videos.Comments.GetRepliesPageAsync(continuation, cancellationToken);
+    }
 
     protected override Task<Comment> CreateTopLevelCommentAsync(
-        YouTubeClient client, VideoId targetId, string text, CancellationToken cancellationToken) =>
-        client.Videos.Comments.CreateAsync(targetId, text, cancellationToken);
+        YouTubeClient client, VideoId targetId, string text, CancellationToken cancellationToken)
+    {
+        return client.Videos.Comments.CreateAsync(targetId, text, cancellationToken);
+    }
 }

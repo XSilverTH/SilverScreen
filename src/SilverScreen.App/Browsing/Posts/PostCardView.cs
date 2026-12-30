@@ -382,7 +382,7 @@ public sealed partial class PostCardView(
     private Stack CreateImageStack(YouTubePostImage image, CancellationToken ct)
     {
         var (stack, picture) = MediaStackFactory.Create(
-            0, 0, "image-missing-symbolic", fallbackPixelSize: 32, contentFit: ContentFit.Contain);
+            0, 0, "image-missing-symbolic", 32, contentFit: ContentFit.Contain);
         stack.Hexpand = stack.Vexpand = picture.Hexpand = picture.Vexpand = true;
         picture.AlternativeText = "Post image";
         LoadAttachmentImageAsync(image.Url, stack, picture, InlineDecodeWidth, InlineDecodeHeight, true, ct)
@@ -888,8 +888,8 @@ public sealed partial class PostCardView(
             : null;
         var (stack, picture) = MediaStackFactory.Create(
             width, height, fallbackIconName,
-            fallbackPixelSize: Math.Min(20, Math.Min(width, height) / 2),
-            stackCssClass: cssClass, skeletonCssClass: skeletonCss, contentFit: fit);
+            Math.Min(20, Math.Min(width, height) / 2),
+            cssClass, skeletonCss, fit);
         stack.Overflow = Overflow.Hidden;
 
         if (string.IsNullOrWhiteSpace(imageUrl))
@@ -1012,11 +1012,15 @@ public sealed partial class PostCardView(
         interactions.OpenComments(state.Post);
     }
 
-    private bool OnBodyActivateLink(Label sender, Label.ActivateLinkSignalArgs args) =>
-        linkRouter.Activate(args.Uri);
+    private bool OnBodyActivateLink(Label sender, Label.ActivateLinkSignalArgs args)
+    {
+        return linkRouter.Activate(args.Uri);
+    }
 
-    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default) =>
-        UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
+    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default)
+    {
+        return UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
+    }
 
     private void ClearAttachmentWidgets()
     {

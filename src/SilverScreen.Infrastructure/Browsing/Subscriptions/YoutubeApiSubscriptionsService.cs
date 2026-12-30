@@ -16,26 +16,30 @@ public sealed class YoutubeApiSubscriptionsService(
     ISessionService sessionService,
     IYouTubeClientProvider clientProvider)
     : YoutubeApiAuthenticatedFeedServiceBase<SubscriptionsContinuation>(
-        sessionService,
-        clientProvider,
-        new AuthenticatedFeedMessages(
-            "subscriptions",
-            SessionGate.SubscriptionsSignedOutMessage,
-            "No subscription videos were returned.",
-            "No additional subscription videos are available.",
-            "Invalid subscription continuation.",
-            "Subscriptions loaded.",
-            SessionGate.SubscriptionsErrorMessage),
-        Log.ForContext<YoutubeApiSubscriptionsService>()),
-      IAuthenticatedSubscriptionsService
+            sessionService,
+            clientProvider,
+            new AuthenticatedFeedMessages(
+                "subscriptions",
+                SessionGate.SubscriptionsSignedOutMessage,
+                "No subscription videos were returned.",
+                "No additional subscription videos are available.",
+                "Invalid subscription continuation.",
+                "Subscriptions loaded.",
+                SessionGate.SubscriptionsErrorMessage),
+            Log.ForContext<YoutubeApiSubscriptionsService>()),
+        IAuthenticatedSubscriptionsService
 {
     public Task<AuthenticatedFeedResult> LoadFirstFeedPageAsync(
-        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default) =>
-        LoadFirstPageCoreAsync(count, ct);
+        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default)
+    {
+        return LoadFirstPageCoreAsync(count, ct);
+    }
 
     public Task<AuthenticatedFeedResult> LoadNextFeedPageAsync(
-        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default) =>
-        LoadNextPageCoreAsync(count, ct);
+        int count = VideoFeedConstants.DefaultPageSize, CancellationToken ct = default)
+    {
+        return LoadNextPageCoreAsync(count, ct);
+    }
 
     public async Task<SubscribedChannelsResult> LoadSubscribedChannelsAsync(CancellationToken ct = default)
     {
@@ -57,7 +61,10 @@ public sealed class YoutubeApiSubscriptionsService(
                 channels,
                 channels.Length > 0 ? "Subscribed channels loaded." : "No subscribed channels were returned.");
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (YouTubeException ex) when (YoutubeApiFeedHelpers.IsAuthenticationFailure(ex))
         {
             Logger.Warning(ex, "YoutubeAPI rejected authentication while loading subscribed channels");
@@ -73,15 +80,20 @@ public sealed class YoutubeApiSubscriptionsService(
         }
     }
 
-    protected override SubscriptionsContinuation ImportContinuation(string token) => SubscriptionsContinuation.Import(token);
+    protected override SubscriptionsContinuation ImportContinuation(string token)
+    {
+        return SubscriptionsContinuation.Import(token);
+    }
 
     protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         SubscriptionsContinuation? continuation, int pageSize, bool isFirstPage,
         HashSet<string> knownVideoIds, CancellationToken cancellationToken)
     {
         var page = continuation is null
-            ? await ClientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(cancellationToken).ConfigureAwait(false)
-            : await ClientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(continuation, cancellationToken).ConfigureAwait(false);
+            ? await ClientProvider.GetAuthenticatedClient().Account.GetSubscriptionsFeedPageAsync(cancellationToken)
+                .ConfigureAwait(false)
+            : await ClientProvider.GetAuthenticatedClient().Account
+                .GetSubscriptionsFeedPageAsync(continuation, cancellationToken).ConfigureAwait(false);
         var videos = page.Items
             .OfType<VideoFeedItem>()
             .Where(static item => !item.Video.IsShort)
@@ -90,8 +102,10 @@ public sealed class YoutubeApiSubscriptionsService(
         return (videos, page.Next?.Export());
     }
 
-    private static SubscribedChannel MapChannel(ChannelSummary channel) =>
-        new(channel.Id.Value, channel.Title, channel.Url.ToString(),
+    private static SubscribedChannel MapChannel(ChannelSummary channel)
+    {
+        return new SubscribedChannel(channel.Id.Value, channel.Title, channel.Url.ToString(),
             channel.Thumbnails.Count > 0 ? channel.Thumbnails[0].Url.ToString() : null,
             null, channel.SubscriberCount);
+    }
 }

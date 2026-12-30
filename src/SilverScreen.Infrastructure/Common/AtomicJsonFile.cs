@@ -17,11 +17,13 @@ internal static class AtomicJsonFile
         return Path.Combine(ApplicationPaths.CacheAppDirectory, fileName);
     }
 
-    public static string? TryGetActiveSessionHash(ISessionService sessionService) =>
-        SessionGate.TryGetActiveManualCookies(sessionService, out var cookies) &&
-        cookies is { Format: SessionCookieFormat.NetscapeCookiesText }
-            ? ComputeSha256Hex(cookies.Content, zeroBuffer: true)
+    public static string? TryGetActiveSessionHash(ISessionService sessionService)
+    {
+        return SessionGate.TryGetActiveManualCookies(sessionService, out var cookies) &&
+               cookies is { Format: SessionCookieFormat.NetscapeCookiesText }
+            ? ComputeSha256Hex(cookies.Content, true)
             : null;
+    }
 
     public static string ComputeSha256Hex(string input, bool zeroBuffer = false, bool lowerCase = false)
     {
@@ -52,8 +54,10 @@ internal static class AtomicJsonFile
         }
     }
 
-    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo) =>
+    public static void Write<T>(string filePath, T value, JsonTypeInfo<T> typeInfo)
+    {
         WriteRaw(filePath, stream => JsonSerializer.Serialize(stream, value, typeInfo));
+    }
 
     public static void WriteRaw(string filePath, Action<FileStream> writeContent, int bufferSize = 4096)
     {

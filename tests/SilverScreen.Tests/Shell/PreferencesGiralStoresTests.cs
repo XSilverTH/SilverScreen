@@ -1,5 +1,4 @@
 using Giral;
-using SilverScreen.Core.Common;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Tests.Shell;

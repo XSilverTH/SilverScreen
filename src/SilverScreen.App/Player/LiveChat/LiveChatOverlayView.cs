@@ -2,9 +2,11 @@ using System.Collections.Specialized;
 using Giral;
 using GObject;
 using Gtk;
+using Pango;
 using SilverScreen.Common;
 using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
+using Functions = GLib.Functions;
 
 namespace SilverScreen.Player.LiveChat;
 
@@ -28,8 +30,8 @@ public sealed partial class LiveChatOverlayView(
         };
         vadj.OnValueChanged += onScrollChanged;
 
-        Action<LiveChatItem> onAppended = AppendRow;
-        Action onReset = RebuildAllRows;
+        var onAppended = AppendRow;
+        var onReset = RebuildAllRows;
         NotifyCollectionChangedEventHandler onTickerChanged = (_, _) => RebuildTicker();
 
         chatViewModel.MessageAppended += onAppended;
@@ -77,7 +79,7 @@ public sealed partial class LiveChatOverlayView(
     {
         var visible = playerViewModel.ChatDisplayMode == LiveChatDisplayMode.Overlay &&
                       playerViewModel.Live.SupportsChat;
-        Root.SetHostVisible(visible, syncCanTarget: true);
+        Root.SetHostVisible(visible, true);
         if (visible)
             ScrollToBottom();
     }
@@ -100,8 +102,15 @@ public sealed partial class LiveChatOverlayView(
             OverlayComposerEntry.GrabFocus();
     }
 
-    private void OnOverlayComposerActivate(Entry sender, EventArgs args) => SubmitMessage();
-    private void OnOverlaySendClicked(Button sender, EventArgs args) => SubmitMessage();
+    private void OnOverlayComposerActivate(Entry sender, EventArgs args)
+    {
+        SubmitMessage();
+    }
+
+    private void OnOverlaySendClicked(Button sender, EventArgs args)
+    {
+        SubmitMessage();
+    }
 
     private void SubmitMessage()
     {
@@ -144,7 +153,7 @@ public sealed partial class LiveChatOverlayView(
             var label = Label.New(choice.Text);
             label.SetXalign(0);
             label.SetHexpand(true);
-            label.SetEllipsize(Pango.EllipsizeMode.End);
+            label.SetEllipsize(EllipsizeMode.End);
             label.AddCssClass("caption");
 
             var pct = Label.New(choice.VotePercentage ?? string.Empty);
@@ -175,7 +184,7 @@ public sealed partial class LiveChatOverlayView(
     {
         ClearBox(OverlayMessagesBox);
         foreach (var item in chatViewModel.Messages)
-            OverlayMessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, isOverlay: true, showTimestamp: false));
+            OverlayMessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, true));
 
         if (_autoScroll)
             ScrollToBottom();
@@ -184,7 +193,7 @@ public sealed partial class LiveChatOverlayView(
     private void AppendRow(LiveChatItem item)
     {
         if (!Lifetime.IsActive) return;
-        OverlayMessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, isOverlay: true, showTimestamp: false));
+        OverlayMessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, true));
 
         var count = 0;
         for (var child = OverlayMessagesBox.GetFirstChild(); child is not null; child = child.GetNextSibling())
@@ -201,7 +210,7 @@ public sealed partial class LiveChatOverlayView(
 
     private void ScrollToBottom()
     {
-        GLib.Functions.IdleAdd(0, () =>
+        Functions.IdleAdd(0, () =>
         {
             if (!Lifetime.IsActive) return false;
             var vadj = OverlayMessagesScroller.GetVadjustment();

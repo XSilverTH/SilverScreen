@@ -32,7 +32,7 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
         IPreferencesService preferencesService)
         : this(
             (httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
-                .CreateClient(HttpClientNames.ReturnYouTubeDislike),
+            .CreateClient(HttpClientNames.ReturnYouTubeDislike),
             preferencesService,
             true)
     {

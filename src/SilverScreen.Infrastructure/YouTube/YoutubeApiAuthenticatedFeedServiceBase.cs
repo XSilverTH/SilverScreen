@@ -26,11 +26,13 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
     ILogger logger) : IDisposable
     where TContinuation : class
 {
-    private readonly List<VideoSummary> _loadedVideos = [];
     private readonly HashSet<string> _loadedVideoIds = new(StringComparer.Ordinal);
+    private readonly List<VideoSummary> _loadedVideos = [];
     private readonly Lock _lock = new();
     private string? _continuationToken;
     private long _requestGeneration;
+
+    private bool _subscribed;
 
     protected ISessionService SessionService { get; } =
         InitSession(sessionService ?? throw new ArgumentNullException(nameof(sessionService)));
@@ -40,9 +42,16 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
 
     protected ILogger Logger => logger;
 
-    private bool _subscribed;
+    public void Dispose()
+    {
+        if (_subscribed)
+            SessionService.SessionChanged -= OnSessionChanged;
+    }
 
-    private static ISessionService InitSession(ISessionService session) => session;
+    private static ISessionService InitSession(ISessionService session)
+    {
+        return session;
+    }
 
     private void EnsureSubscribed()
     {
@@ -55,21 +64,19 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
         }
     }
 
-    public void Dispose()
-    {
-        if (_subscribed)
-            SessionService.SessionChanged -= OnSessionChanged;
-    }
-
     public Task<AuthenticatedFeedResult> LoadFirstPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadFirstPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadFirstPageCoreAsync(count, cancellationToken);
+    }
 
     public Task<AuthenticatedFeedResult> LoadNextPageAsync(
         int count = VideoFeedConstants.DefaultPageSize,
-        CancellationToken cancellationToken = default) =>
-        LoadNextPageCoreAsync(count, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return LoadNextPageCoreAsync(count, cancellationToken);
+    }
 
     protected abstract TContinuation ImportContinuation(string token);
 
@@ -104,7 +111,10 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
 
         var generation = BeginRequest();
         string? token;
-        lock (_lock) token = _continuationToken;
+        lock (_lock)
+        {
+            token = _continuationToken;
+        }
 
         if (string.IsNullOrWhiteSpace(token))
             return Task.FromResult(new AuthenticatedFeedResult(
@@ -132,9 +142,11 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
         {
             HashSet<string> knownVideoIds;
             lock (_lock)
+            {
                 knownVideoIds = isFirstPage
                     ? new HashSet<string>(StringComparer.Ordinal)
                     : new HashSet<string>(_loadedVideoIds, StringComparer.Ordinal);
+            }
 
             var (videos, nextToken) = await FetchRawPageAsync(continuation, pageSize, isFirstPage, knownVideoIds, ct)
                 .ConfigureAwait(false);
@@ -200,12 +212,17 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
     protected FeedPage GetCachedFeedPage()
     {
         lock (_lock)
+        {
             return _loadedVideos.Count == 0 && _continuationToken is null
                 ? FeedPage.Empty
                 : new FeedPage([.. _loadedVideos], _continuationToken);
+        }
     }
 
-    protected bool IsSessionActive() => SessionGate.RequireSignedIn(SessionService);
+    protected bool IsSessionActive()
+    {
+        return SessionGate.RequireSignedIn(SessionService);
+    }
 
     protected void InvalidateAndClearCachedResults()
     {
@@ -229,7 +246,24 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
         }
     }
 
-    protected long BeginRequest() { lock (_lock) return ++_requestGeneration; }
-    protected long GetCurrentGeneration() { lock (_lock) return _requestGeneration; }
-    private void OnSessionChanged(object? sender, EventArgs e) => InvalidateAndClearCachedResults();
+    protected long BeginRequest()
+    {
+        lock (_lock)
+        {
+            return ++_requestGeneration;
+        }
+    }
+
+    protected long GetCurrentGeneration()
+    {
+        lock (_lock)
+        {
+            return _requestGeneration;
+        }
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e)
+    {
+        InvalidateAndClearCachedResults();
+    }
 }

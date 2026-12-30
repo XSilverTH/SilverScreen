@@ -1,3 +1,4 @@
+using System.Globalization;
 using Gdk;
 using Giral;
 using Gtk;
@@ -33,7 +34,7 @@ public sealed partial class NowPlayingPillView(
     {
         playback.PlaybackStateChanged += OnStateChanged;
         navigationService.PageChanged += OnStateChanged;
-        Root.BindAutoHideRevealer(Lifetime, syncViewHost: true);
+        Root.BindAutoHideRevealer(Lifetime, true);
 
         Lifetime.OnRetire(() =>
         {
@@ -70,7 +71,10 @@ public sealed partial class NowPlayingPillView(
         playback.StopAsync().FireAndForget(Logger);
     }
 
-    private void OnStateChanged(object? sender, EventArgs e) => ViewAsync.Post(UpdateState);
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        ViewAsync.Post(UpdateState);
+    }
 
     private void UpdateState()
     {
@@ -85,14 +89,14 @@ public sealed partial class NowPlayingPillView(
 
         if (!show)
         {
-            Root.SetHostVisible(Root.ChildRevealed, syncCanTarget: false);
+            Root.SetHostVisible(Root.ChildRevealed, false);
             Root.CanTarget = false;
             if (Root.GetParent() is ViewHost hiddenHost) hiddenHost.CanTarget = false;
             Root.RevealChild = false;
             return;
         }
 
-        Root.SetHostVisible(true, syncCanTarget: true);
+        Root.SetHostVisible(true, true);
         Root.RevealChild = true;
 
         var video = snapshot.Video;
@@ -144,7 +148,7 @@ public sealed partial class NowPlayingPillView(
         if (snapshot.Video?.BroadcastState == VideoBroadcastState.Upcoming &&
             snapshot.Video.ScheduledStartTime is { } scheduled)
         {
-            var timeStr = scheduled.ToLocalTime().ToString("t", System.Globalization.CultureInfo.CurrentCulture);
+            var timeStr = scheduled.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
             return hasChannel ? $"{channel} · {timeStr}" : timeStr;
         }
 

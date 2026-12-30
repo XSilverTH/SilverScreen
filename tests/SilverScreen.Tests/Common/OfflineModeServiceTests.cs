@@ -5,22 +5,6 @@ namespace SilverScreen.Tests.Common;
 
 public sealed class OfflineModeServiceTests
 {
-    private sealed class FakeNetworkMonitor(bool initialAvailable) : INetworkAvailabilityMonitor
-    {
-        public bool IsNetworkAvailable { get; private set; } = initialAvailable;
-        public event EventHandler<bool>? NetworkAvailabilityChanged;
-
-        public void SetAvailable(bool available)
-        {
-            IsNetworkAvailable = available;
-            NetworkAvailabilityChanged?.Invoke(this, available);
-        }
-
-        public void Dispose()
-        {
-        }
-    }
-
     [Fact]
     public async Task InitializeAsync_WhenOsReportsNoNetwork_EntersOfflineModeWithoutProbing()
     {
@@ -74,7 +58,7 @@ public sealed class OfflineModeServiceTests
         var notified = false;
         service.ConnectivityRestored += (_, _) => notified = true;
 
-        service.SetOfflineMode(true, OfflineModeReason.Manual);
+        service.SetOfflineMode(true);
         monitor.SetAvailable(false);
         monitor.SetAvailable(true);
         await Task.Delay(50);
@@ -82,5 +66,21 @@ public sealed class OfflineModeServiceTests
         Assert.True(service.IsOfflineMode);
         Assert.Equal(OfflineModeReason.Manual, service.Reason);
         Assert.False(notified);
+    }
+
+    private sealed class FakeNetworkMonitor(bool initialAvailable) : INetworkAvailabilityMonitor
+    {
+        public bool IsNetworkAvailable { get; private set; } = initialAvailable;
+        public event EventHandler<bool>? NetworkAvailabilityChanged;
+
+        public void Dispose()
+        {
+        }
+
+        public void SetAvailable(bool available)
+        {
+            IsNetworkAvailable = available;
+            NetworkAvailabilityChanged?.Invoke(this, available);
+        }
     }
 }

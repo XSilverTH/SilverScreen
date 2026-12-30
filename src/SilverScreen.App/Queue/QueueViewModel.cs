@@ -54,9 +54,6 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
     public bool IsVisible => State.IsVisible;
     public bool CanPlay => State.CanPlay;
 
-    public event EventHandler<QueuePresentationState>? StateChanged;
-    public event Action<string>? PlayFailed;
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -64,10 +61,28 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
         _queue.Changed -= OnQueueChanged;
     }
 
-    public IReadOnlyList<VideoSummary> GetQueuedVideos() => [.. _queue.Items.Select(static item => item.Video)];
-    public void Move(Guid itemId, int destinationIndex) => _queue.Move(itemId, destinationIndex);
-    public void Remove(Guid itemId) => _queue.Remove(itemId);
-    public void Clear() => _queue.Clear();
+    public event EventHandler<QueuePresentationState>? StateChanged;
+    public event Action<string>? PlayFailed;
+
+    public IReadOnlyList<VideoSummary> GetQueuedVideos()
+    {
+        return [.. _queue.Items.Select(static item => item.Video)];
+    }
+
+    public void Move(Guid itemId, int destinationIndex)
+    {
+        _queue.Move(itemId, destinationIndex);
+    }
+
+    public void Remove(Guid itemId)
+    {
+        _queue.Remove(itemId);
+    }
+
+    public void Clear()
+    {
+        _queue.Clear();
+    }
 
     public void SetCurrentPlayingIndex(int index)
     {
@@ -127,8 +142,10 @@ public sealed class QueueViewModel : ObservableObject, IDisposable
         }
     }
 
-    private QueuePresentationState Snapshot() =>
-        new([.. _queue.Items], _queue.TotalDuration, _isLaunching, _currentPlayingIndex);
+    private QueuePresentationState Snapshot()
+    {
+        return new QueuePresentationState([.. _queue.Items], _queue.TotalDuration, _isLaunching, _currentPlayingIndex);
+    }
 
     private void OnQueueChanged(object? sender, EventArgs eventArgs)
     {

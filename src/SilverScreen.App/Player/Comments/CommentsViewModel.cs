@@ -97,8 +97,6 @@ public sealed class CommentsViewModel(
 
     public CommentsViewState State { get; private set; } = new(CommentsViewStatus.Unavailable, [], string.Empty);
 
-    public event EventHandler<CommentsViewState>? StateChanged;
-
     public void Dispose()
     {
         if (_disposed)
@@ -111,11 +109,17 @@ public sealed class CommentsViewModel(
         _comments.Clear();
     }
 
-    public void SetVideo(string? videoId) =>
-        SetTarget(videoId is not null && PlaybackRequest.LooksLikeYouTubeVideoId(videoId) ? videoId : null);
+    public event EventHandler<CommentsViewState>? StateChanged;
 
-    public void SetPost(string? postId) =>
+    public void SetVideo(string? videoId)
+    {
+        SetTarget(videoId is not null && PlaybackRequest.LooksLikeYouTubeVideoId(videoId) ? videoId : null);
+    }
+
+    public void SetPost(string? postId)
+    {
         SetTarget(YouTubeUrlParser.IsValidPostId(postId) ? postId!.Trim() : null);
+    }
 
     private void SetTarget(string? targetId)
     {
@@ -195,7 +199,8 @@ public sealed class CommentsViewModel(
             videoId,
             () => _comments.PostCommentAsync(videoId, trimmedText),
             () => _isPostingComment = false,
-            static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post comment. Try again shortly."),
+            static () =>
+                new YouTubeCommentPostResult(false, ErrorMessage: "Could not post comment. Try again shortly."),
             "Failed to post comment for video {VideoId}",
             videoId).ConfigureAwait(false);
         if (canceled)
@@ -298,7 +303,7 @@ public sealed class CommentsViewModel(
         var trimmedText = text.Trim();
         return RunNodeActionAsync(
             commentId,
-            prepare: (target, state) =>
+            (target, state) =>
             {
                 if (!target.CanReply || state.IsPostingReply || state.IsDeleting)
                     return false;
@@ -307,11 +312,11 @@ public sealed class CommentsViewModel(
                 state.ReplyDraft = trimmedText;
                 return true;
             },
-            executeAsync: _ => _comments.PostReplyAsync(commentId, trimmedText),
-            clearBusy: static s => s.IsPostingReply = false,
-            onError: static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply. Try again shortly."),
-            logMessage: "Failed to post reply to comment {CommentId}",
-            applyResult: result =>
+            _ => _comments.PostReplyAsync(commentId, trimmedText),
+            static s => s.IsPostingReply = false,
+            static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not post reply. Try again shortly."),
+            "Failed to post reply to comment {CommentId}",
+            result =>
             {
                 if (result is { IsSuccess: true, Comment: { } posted })
                 {
@@ -388,7 +393,7 @@ public sealed class CommentsViewModel(
         var trimmedText = newText.Trim();
         return RunNodeActionAsync(
             commentId,
-            prepare: (original, state) =>
+            (original, state) =>
             {
                 if (!original.CanEdit || state.IsSavingEdit || state.IsDeleting)
                     return false;
@@ -396,24 +401,25 @@ public sealed class CommentsViewModel(
                 state.EditError = null;
                 return true;
             },
-            executeAsync: _ => _comments.UpdateCommentAsync(commentId, trimmedText),
-            clearBusy: static s => s.IsSavingEdit = false,
-            onError: static () => new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment. Try again shortly."),
-            logMessage: "Failed to update comment {CommentId}",
-            applyResult: result =>
+            _ => _comments.UpdateCommentAsync(commentId, trimmedText),
+            static s => s.IsSavingEdit = false,
+            static () =>
+                new YouTubeCommentPostResult(false, ErrorMessage: "Could not update comment. Try again shortly."),
+            "Failed to update comment {CommentId}",
+            result =>
             {
                 if (result is { IsSuccess: true, Comment: { } updated })
                 {
                     if (_commentsById.TryGetValue(commentId, out var current))
                         _commentsById[commentId] = ResolvePostedAuthor(
-                            updated, current.AuthorName, current.AuthorAvatarUrl, current.AuthorName) with
-                        {
-                            Id = current.Id,
-                            ParentId = current.ParentId,
-                            ReplyCount = current.ReplyCount,
-                            HasMoreReplies = current.HasMoreReplies,
-                            IsEdited = true
-                        };
+                                updated, current.AuthorName, current.AuthorAvatarUrl, current.AuthorName) with
+                            {
+                                Id = current.Id,
+                                ParentId = current.ParentId,
+                                ReplyCount = current.ReplyCount,
+                                HasMoreReplies = current.HasMoreReplies,
+                                IsEdited = true
+                            };
 
                     if (_nodeStates.TryGetValue(commentId, out var state))
                     {
@@ -443,7 +449,7 @@ public sealed class CommentsViewModel(
 
         return RunNodeActionAsync(
             commentId,
-            prepare: (comment, state) =>
+            (comment, state) =>
             {
                 if (!comment.CanDelete || state.IsDeleting)
                     return false;
@@ -451,17 +457,19 @@ public sealed class CommentsViewModel(
                 state.DeleteError = null;
                 return true;
             },
-            executeAsync: _ => _comments.DeleteCommentAsync(commentId),
-            clearBusy: static s => s.IsDeleting = false,
-            onError: static () => new YouTubeCommentActionResult(false, "Could not delete comment. Try again shortly."),
-            logMessage: "Failed to delete comment {CommentId}",
-            applyResult: result =>
+            _ => _comments.DeleteCommentAsync(commentId),
+            static s => s.IsDeleting = false,
+            static () => new YouTubeCommentActionResult(false, "Could not delete comment. Try again shortly."),
+            "Failed to delete comment {CommentId}",
+            result =>
             {
                 if (result.IsSuccess)
                 {
                     RemoveCommentTree(commentId);
                     Publish(_topLevelCommentIds.Count == 0 ? CommentsViewStatus.Empty : CommentsViewStatus.List,
-                        _topLevelCommentIds.Count == 0 ? "No comments are available for this video." : State.StatusMessage);
+                        _topLevelCommentIds.Count == 0
+                            ? "No comments are available for this video."
+                            : State.StatusMessage);
                     return true;
                 }
 
@@ -572,7 +580,7 @@ public sealed class CommentsViewModel(
     {
         return RunNodeActionAsync(
             parentCommentId,
-            prepare: (parent, state) =>
+            (parent, state) =>
             {
                 if (_videoId is null || !parent.HasMoreReplies || state.IsLoadingReplies)
                     return false;
@@ -580,11 +588,11 @@ public sealed class CommentsViewModel(
                 state.IsLoadingReplies = true;
                 return true;
             },
-            executeAsync: _ => _comments.LoadRepliesAsync(parentCommentId),
-            clearBusy: static s => s.IsLoadingReplies = false,
-            onError: static () => new YouTubeCommentsResult([], false, "Could not load replies."),
-            logMessage: "Failed to load replies for comment {CommentId}",
-            applyResult: result =>
+            _ => _comments.LoadRepliesAsync(parentCommentId),
+            static s => s.IsLoadingReplies = false,
+            static () => new YouTubeCommentsResult([], false, "Could not load replies."),
+            "Failed to load replies for comment {CommentId}",
+            result =>
             {
                 if (result.IsSuccess)
                     MergeComments(result.Comments);
@@ -602,7 +610,7 @@ public sealed class CommentsViewModel(
                              ?? AppPreferences.DefaultYouTubeLanguage;
         return RunNodeActionAsync(
             commentId,
-            prepare: (_, state) =>
+            (_, state) =>
             {
                 if (state.IsTranslating)
                     return false;
@@ -618,11 +626,11 @@ public sealed class CommentsViewModel(
                 state.TranslationError = null;
                 return true;
             },
-            executeAsync: comment => _comments.TranslateCommentAsync(commentId, comment.Text, targetLanguage),
-            clearBusy: static s => s.IsTranslating = false,
-            onError: static () => new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."),
-            logMessage: "Failed to translate comment {CommentId}",
-            applyResult: result =>
+            comment => _comments.TranslateCommentAsync(commentId, comment.Text, targetLanguage),
+            static s => s.IsTranslating = false,
+            static () => new YouTubeCommentTranslationResult(false, ErrorMessage: "Could not translate comment."),
+            "Failed to translate comment {CommentId}",
+            result =>
             {
                 var state = GetOrCreateState(commentId);
                 if (result.IsSuccess && !string.IsNullOrEmpty(result.TranslatedText))
@@ -639,7 +647,7 @@ public sealed class CommentsViewModel(
                 PublishVisibleState();
                 return true;
             },
-            publishOnCancel: false);
+            false);
     }
 
     public async Task ToggleLikeAsync(string commentId)
@@ -650,7 +658,7 @@ public sealed class CommentsViewModel(
 
         await RunNodeActionAsync(
             commentId,
-            prepare: (comment, state) =>
+            (comment, state) =>
             {
                 if (!comment.CanLike || state.IsLiking)
                     return false;
@@ -665,11 +673,11 @@ public sealed class CommentsViewModel(
                 };
                 return true;
             },
-            executeAsync: _ => _comments.SetCommentLikeAsync(commentId, targetLiked),
-            clearBusy: static s => s.IsLiking = false,
-            onError: static () => false,
-            logMessage: "Failed to toggle like for comment {CommentId}",
-            applyResult: success =>
+            _ => _comments.SetCommentLikeAsync(commentId, targetLiked),
+            static s => s.IsLiking = false,
+            static () => false,
+            "Failed to toggle like for comment {CommentId}",
+            success =>
             {
                 if (!success)
                 {
@@ -681,7 +689,7 @@ public sealed class CommentsViewModel(
 
                 return success;
             },
-            publishOnCancel: false).ConfigureAwait(false);
+            false).ConfigureAwait(false);
 
         if (shouldShowNotification)
             notifications?.ShowToast(targetLiked ? "Could not like comment." : "Could not remove like.");
@@ -1027,8 +1035,10 @@ public sealed class CommentsViewModel(
         return end > start ? text[start..end] : null;
     }
 
-    private static bool IsIgnorableWhitespaceOrZeroWidth(char ch) =>
-        char.IsWhiteSpace(ch) || ch is '\u200B' or '\u200C' or '\u200D' or '\uFEFF' or '\u00A0';
+    private static bool IsIgnorableWhitespaceOrZeroWidth(char ch)
+    {
+        return char.IsWhiteSpace(ch) || ch is '\u200B' or '\u200C' or '\u200D' or '\uFEFF' or '\u00A0';
+    }
 
     private int CountLoadedDescendants(string commentId)
     {
@@ -1118,7 +1128,8 @@ public sealed class CommentsViewModel(
             var loadMoreRemaining = 0;
             if (loadMoreRepliesParentId is not null &&
                 _commentsById.TryGetValue(loadMoreRepliesParentId, out var loadMoreParent))
-                loadMoreRemaining = Math.Max(0, loadMoreParent.ReplyCount - CountLoadedDescendants(loadMoreRepliesParentId));
+                loadMoreRemaining = Math.Max(0,
+                    loadMoreParent.ReplyCount - CountLoadedDescendants(loadMoreRepliesParentId));
 
             var replyToAuthorName = depth > 0 && ancestorCommentIds.Count > 0 &&
                                     _commentsById.TryGetValue(ancestorCommentIds[^1], out var parentComment)
@@ -1144,7 +1155,8 @@ public sealed class CommentsViewModel(
                 comment.HasMoreReplies,
                 state?.IsLoadingReplies == true,
                 loadMoreRepliesParentId,
-                loadMoreRepliesParentId is not null && GetStateOrDefault(loadMoreRepliesParentId)?.IsLoadingReplies == true,
+                loadMoreRepliesParentId is not null &&
+                GetStateOrDefault(loadMoreRepliesParentId)?.IsLoadingReplies == true,
                 isFirstSibling,
                 isLastInThread,
                 currentRootId,
@@ -1211,7 +1223,7 @@ public sealed class CommentsViewModel(
             _repliesByParentId.TryGetValue(commentId, out var replies) &&
             replies.Count > 0)
         {
-            EquatableArray<bool> nextAncestors = depth == 0
+            var nextAncestors = depth == 0
                 ? EquatableArray<bool>.Empty
                 : [.. ancestorHasMoreSiblings, !isLastSibling];
             EquatableArray<string> nextAncestorIds = [.. ancestorCommentIds, commentId];
@@ -1242,10 +1254,17 @@ public sealed class CommentsViewModel(
         }
     }
 
-    private CommentNodeState? GetStateOrDefault(string commentId) => _nodeStates.GetValueOrDefault(commentId);
+    private CommentNodeState? GetStateOrDefault(string commentId)
+    {
+        return _nodeStates.GetValueOrDefault(commentId);
+    }
 
-    private CommentNodeState GetOrCreateState(string commentId) =>
-        _nodeStates.TryGetValue(commentId, out var state) ? state : _nodeStates[commentId] = new CommentNodeState();
+    private CommentNodeState GetOrCreateState(string commentId)
+    {
+        return _nodeStates.TryGetValue(commentId, out var state)
+            ? state
+            : _nodeStates[commentId] = new CommentNodeState();
+    }
 
     private void ClearFlagLocked(string commentId, Action<CommentNodeState> clear)
     {
@@ -1253,8 +1272,11 @@ public sealed class CommentsViewModel(
             clear(state);
     }
 
-    private bool IsCurrentGenerationLocked(long generation, string? videoId) =>
-        !_disposed && generation == _loadGeneration && string.Equals(_videoId, videoId, StringComparison.Ordinal);
+    private bool IsCurrentGenerationLocked(long generation, string? videoId)
+    {
+        return !_disposed && generation == _loadGeneration &&
+               string.Equals(_videoId, videoId, StringComparison.Ordinal);
+    }
 
     private async Task<(bool Canceled, TResult Result)> RunGuardedAsync<TResult>(
         long generation,

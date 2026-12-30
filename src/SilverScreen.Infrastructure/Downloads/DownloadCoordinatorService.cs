@@ -9,10 +9,12 @@ using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.Player;
 using SilverScreen.Infrastructure.YouTube;
 using YoutubeAPI.Downloads;
+using YoutubeAPI.Models.ValueTypes;
 using ApiDownloadOptions = YoutubeAPI.Downloads.DownloadOptions;
 using ApiDownloadProgress = YoutubeAPI.Downloads.DownloadProgress;
 using ApiDownloadResult = YoutubeAPI.Downloads.DownloadResult;
 using CoreDownloadJob = SilverScreen.Core.Downloads.DownloadJob;
+using DownloadOptions = SilverScreen.Core.Downloads.DownloadOptions;
 
 namespace SilverScreen.Infrastructure.Downloads;
 
@@ -35,7 +37,10 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
     private readonly Dictionary<Guid, CancellationTokenSource> _activeCts = [];
     private readonly Dictionary<Guid, Task> _activeTasks = [];
+
+    private readonly LibraryBundleDownloader? _bundleDownloader;
     private readonly HashSet<Guid> _cancelRequested = [];
+    private readonly IYouTubeClientProvider? _clientProvider;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly bool _enablePostProcessing;
 
@@ -45,7 +50,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     private readonly Func<CoreDownloadJob, ApiDownloadOptions, DownloadBatchOptions, Action<DownloadBatchProgress>,
         CancellationToken, Task<DownloadBatchResult>>? _executePlaylistDownloadAsync;
 
-    private readonly LibraryBundleDownloader? _bundleDownloader;
     private readonly List<CoreDownloadJob> _jobs = [];
     private readonly ILibraryService _libraryService;
     private readonly Lock _lock = new();
@@ -55,7 +59,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     private readonly ISponsorBlockService? _sponsorBlockService;
     private readonly ISubtitleDownloadService? _subtitleDownloadService;
     private readonly IThumbnailService? _thumbnailService;
-    private readonly IYouTubeClientProvider? _clientProvider;
     private bool _disposed;
     private long _lastPersistTick;
     private long _lastProgressNotifyTick;
@@ -243,7 +246,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             return Task.FromResult(new DownloadEnqueueResult(0, 1, "Video cannot be downloaded."));
 
         var prefs = _preferencesService.GetPreferences();
-        var options = new SilverScreen.Core.Downloads.DownloadOptions
+        var options = new DownloadOptions
         {
             DestinationKind = DownloadDestinationKind.Library,
             PreferredCodec = request.PreferredCodec,
@@ -350,20 +353,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         JobsChanged?.Invoke(this, EventArgs.Empty);
 
         return Task.FromResult(new DownloadEnqueueResult(1, 0, $"Queued playlist “{title}” for download."));
-    }
-
-    public Task PauseAllActiveAsync()
-    {
-        List<Guid> toPause;
-        lock (_lock)
-        {
-            if (_disposed) return Task.CompletedTask;
-            toPause = _jobs.Where(static j => j.CanPause).Select(static j => j.Id).ToList();
-        }
-
-        foreach (var id in toPause)
-            _ = PauseAsync(id);
-        return Task.CompletedTask;
     }
 
     public Task PauseAsync(Guid jobId)
@@ -476,6 +465,20 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         if (removed > 0)
             JobsChanged?.Invoke(this, EventArgs.Empty);
 
+        return Task.CompletedTask;
+    }
+
+    public Task PauseAllActiveAsync()
+    {
+        List<Guid> toPause;
+        lock (_lock)
+        {
+            if (_disposed) return Task.CompletedTask;
+            toPause = _jobs.Where(static j => j.CanPause).Select(static j => j.Id).ToList();
+        }
+
+        foreach (var id in toPause)
+            _ = PauseAsync(id);
         return Task.CompletedTask;
     }
 
@@ -652,10 +655,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         List<string>? styledSubsToEmbed = null;
         if (!isLibrary && options.SubtitleMode != DownloadSubtitleMode.None && options.StyledSubtitles &&
             _subtitleDownloadService is not null && _clientProvider is not null)
-        {
             styledSubsToEmbed = await DownloadStyledCustomFolderSubtitlesBestEffortAsync(
                 initialJob, resolvedPath, options, cancellationToken).ConfigureAwait(false);
-        }
 
         if (_enablePostProcessing)
         {
@@ -895,7 +896,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
     private async Task<List<string>?> DownloadStyledCustomFolderSubtitlesBestEffortAsync(
         CoreDownloadJob job,
         string mediaPath,
-        SilverScreen.Core.Downloads.DownloadOptions options,
+        DownloadOptions options,
         CancellationToken cancellationToken)
     {
         if (_subtitleDownloadService is null || _clientProvider is null)
@@ -904,7 +905,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
         try
         {
             var manifest = await _clientProvider.GetClient().Videos
-                .GetStreamManifestAsync(YoutubeAPI.Models.ValueTypes.VideoId.Parse(job.Video.Id), false, cancellationToken)
+                .GetStreamManifestAsync(VideoId.Parse(job.Video.Id), false, cancellationToken)
                 .ConfigureAwait(false);
             var available = YouTubeStreamSelector.GetAvailableTracks(manifest).Subtitles;
             if (available.Count == 0)
@@ -912,7 +913,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
             var selected = new List<ResolvedSubtitleTrack>();
             if (options.SelectedSubtitleKeys is { Length: > 0 } keys)
-            {
                 foreach (var key in keys)
                 {
                     var match = available.FirstOrDefault(s =>
@@ -921,9 +921,7 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     if (match is not null)
                         selected.Add(match);
                 }
-            }
             else
-            {
                 foreach (var lang in YoutubeApiDownloadOptionsMapper.ParseSubtitleLanguages(options.SubtitleLanguage))
                 {
                     var match = available.FirstOrDefault(s =>
@@ -934,7 +932,6 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
                     if (match is not null)
                         selected.Add(match);
                 }
-            }
 
             if (selected.Count == 0)
                 return null;
@@ -954,7 +951,10 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
             return downloaded.Count > 0 ? downloaded : null;
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Styled subtitle download failed for custom folder export of {VideoId}", job.Video.Id);
@@ -982,30 +982,26 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
 
         var relativeThumbPath = await CacheLibraryThumbnailAsync(job.Video, libraryDir).ConfigureAwait(false);
         var fileSize = new FileInfo(resolvedPath).Length;
-        var qualityLabel = QualityMismatchHelper.FormatQualityLabel(job.Options.MediaMode, job.Options.Quality, actualHeight);
+        var qualityLabel =
+            QualityMismatchHelper.FormatQualityLabel(job.Options.MediaMode, job.Options.Quality, actualHeight);
         var now = DateTimeOffset.UtcNow;
 
         if (job.Options.MediaMode == DownloadMediaMode.AudioOnly)
-        {
             await _libraryService.AddAudioTrackAsync(
                 job.Video,
                 new LibraryAudioTrack("default", "und", "Default", true, false, relativeFilePath, fileSize, now),
                 relativeThumbPath).ConfigureAwait(false);
-        }
         else
-        {
             await _libraryService.AddVideoTrackAsync(
                 job.Video,
-                new LibraryVideoTrack(qualityLabel, actualHeight ?? 0, actualExt ?? "mkv", relativeFilePath, fileSize, now),
+                new LibraryVideoTrack(qualityLabel, actualHeight ?? 0, actualExt ?? "mkv", relativeFilePath, fileSize,
+                    now),
                 relativeThumbPath).ConfigureAwait(false);
-        }
 
         if (sponsorSegments.Count > 0)
-        {
             await _libraryService.SaveMetadataAsync(
                 job.Video.Id,
                 new LibraryBundleMetadata(null, [.. sponsorSegments], now)).ConfigureAwait(false);
-        }
     }
 
     private async Task<string?> CacheLibraryThumbnailAsync(VideoSummary video, string libraryDir)
@@ -1065,7 +1061,8 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             {
                 DownloadState.Resolving => (DownloadJobStatus.Downloading, "Resolving…"),
                 DownloadState.Downloading => (DownloadJobStatus.Downloading, "Downloading…"),
-                DownloadState.Muxing or DownloadState.PostProcessing => (DownloadJobStatus.PostProcessing, "Processing…"),
+                DownloadState.Muxing or DownloadState.PostProcessing => (DownloadJobStatus.PostProcessing,
+                    "Processing…"),
                 _ => (job.Status, job.StatusText ?? "Downloading…")
             };
 
@@ -1219,8 +1216,10 @@ public sealed class DownloadCoordinatorService : IDownloadService, IDisposable
             .Where(file => Path.GetFileName(file).Contains(idToken, StringComparison.Ordinal));
     }
 
-    private static bool IsPartFile(string fileName) =>
-        fileName.Contains(".part", StringComparison.OrdinalIgnoreCase);
+    private static bool IsPartFile(string fileName)
+    {
+        return fileName.Contains(".part", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string? ResolveOutputFilePath(string? finalFilePath, string targetDirectory, string videoId)
     {

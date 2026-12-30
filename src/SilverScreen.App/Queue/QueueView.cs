@@ -72,9 +72,20 @@ public sealed partial class QueueView(
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
     }
 
-    private void OnPlayFailed(string error) => ViewAsync.Post(() => PlayFailed?.Invoke(this, error));
-    private void OnCloseButtonClicked() => CloseRequested?.Invoke(this, EventArgs.Empty);
-    private void OnClearButtonClicked() => viewModel.Clear();
+    private void OnPlayFailed(string error)
+    {
+        ViewAsync.Post(() => PlayFailed?.Invoke(this, error));
+    }
+
+    private void OnCloseButtonClicked()
+    {
+        CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnClearButtonClicked()
+    {
+        viewModel.Clear();
+    }
 
     private void OnDownloadAllButtonClicked()
     {
@@ -86,7 +97,10 @@ public sealed partial class QueueView(
             preferences, downloads, notifications, ref _downloadPopover);
     }
 
-    private void OnPlayButtonClicked() => viewModel.PlayAllAndNotifyAsync().FireAndForget(Logger);
+    private void OnPlayButtonClicked()
+    {
+        viewModel.PlayAllAndNotifyAsync().FireAndForget(Logger);
+    }
 
     private void OnItemsReordered(int fromIndex, int toIndex)
     {

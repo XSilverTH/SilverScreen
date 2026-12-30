@@ -15,14 +15,14 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
     private readonly ILiveChatService? _chatService;
     private readonly Action<Action> _dispatch;
     private readonly Queue<LiveChatItem> _replayBuffer = new();
+    private ILiveChatSession? _activeSession;
+    private TimeSpan _currentPosition;
+    private bool _disposed;
+    private string? _offlineArchivePath;
 
     private CancellationTokenSource? _sessionCts;
-    private ILiveChatSession? _activeSession;
-    private string? _videoId;
-    private string? _offlineArchivePath;
-    private TimeSpan _currentPosition;
     private long _sessionVersion;
-    private bool _disposed;
+    private string? _videoId;
 
     public LiveChatViewModel(ILiveChatService? chatService, Action<Action> dispatch)
     {
@@ -93,6 +93,13 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref field, value);
     }
 
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        CancelCurrentSession();
+    }
+
     public event Action<LiveChatItem>? MessageAppended;
     public event Action? MessagesReset;
 
@@ -114,9 +121,7 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
             IsReplay == isReplay &&
             string.Equals(_offlineArchivePath, offlineArchivePath, StringComparison.Ordinal) &&
             (_activeSession is not null || IsLoading))
-        {
             return;
-        }
 
         _videoId = videoId;
         _offlineArchivePath = offlineArchivePath;
@@ -201,13 +206,6 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
         ClearState();
     }
 
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        CancelCurrentSession();
-    }
-
     private void RestartConnection(TimeSpan? replayStartOffset)
     {
         CancelCurrentSession();
@@ -248,8 +246,9 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                     {
                         if (token.IsCancellationRequested || version != _sessionVersion)
                             break;
-                        EnqueueOrApply(item, version, isReplay: true);
+                        EnqueueOrApply(item, version, true);
                     }
+
                     return;
                 }
 
@@ -280,7 +279,9 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                     EnqueueOrApply(item, version, session.IsReplay);
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
                 Logger.Warning(ex, "Live chat session failed for {VideoId}", videoId);
@@ -398,14 +399,12 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(targetId)) return;
         for (var i = Messages.Count - 1; i >= 0; i--)
-        {
             if (string.Equals(Messages[i].Id, targetId, StringComparison.Ordinal))
             {
                 Messages.RemoveAt(i);
                 MessagesReset?.Invoke();
                 return;
             }
-        }
     }
 
     private void RemoveByAuthor(string? channelId)
@@ -471,14 +470,28 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
         _sessionVersion++;
         if (_sessionCts is not null)
         {
-            try { _sessionCts.Cancel(); } catch (ObjectDisposedException) { }
+            try
+            {
+                _sessionCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
             _sessionCts.Dispose();
             _sessionCts = null;
         }
 
         if (_activeSession is not null)
         {
-            try { _activeSession.Dispose(); } catch { }
+            try
+            {
+                _activeSession.Dispose();
+            }
+            catch
+            {
+            }
+
             _activeSession = null;
         }
     }

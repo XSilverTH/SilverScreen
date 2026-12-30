@@ -58,13 +58,18 @@ public sealed class JsonLibraryServiceTests : IDisposable
         await library.AddVideoTrackAsync(video,
             new LibraryVideoTrack("1080p", 1080, "vp9", Path.GetRelativePath(_libraryDirA, videoPath), 11, now));
         await library.AddAudioTrackAsync(video,
-            new LibraryAudioTrack("en.4", "en", "English", true, false, Path.GetRelativePath(_libraryDirA, audioPath), 11, now));
+            new LibraryAudioTrack("en.4", "en", "English", true, false, Path.GetRelativePath(_libraryDirA, audioPath),
+                11, now));
         await library.AddSubtitleTrackAsync(video,
-            new LibrarySubtitleTrack("en", "English", false, true, Path.GetRelativePath(_libraryDirA, subPath), 13, now));
+            new LibrarySubtitleTrack("en", "English", false, true, Path.GetRelativePath(_libraryDirA, subPath), 13,
+                now));
 
         await library.SaveMetadataAsync(video.Id, new LibraryBundleMetadata(
             new YouTubeVideoDetails("Static description", 1000, now, "Sample", "Channel"),
-            [new SponsorBlockSegment("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(25), SponsorBlockCategories.Sponsor)],
+            [
+                new SponsorBlockSegment("seg1", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(25),
+                    SponsorBlockCategories.Sponsor)
+            ],
             now));
 
         await library.SaveLocalProgressAsync(video.Id,
@@ -106,11 +111,12 @@ public sealed class JsonLibraryServiceTests : IDisposable
         await File.WriteAllTextAsync(videoPath, "video-bytes");
 
         await library.AddVideoTrackAsync(video,
-            new LibraryVideoTrack("720p", 720, "h264", Path.GetRelativePath(_libraryDirA, videoPath), 11, DateTimeOffset.UtcNow));
+            new LibraryVideoTrack("720p", 720, "h264", Path.GetRelativePath(_libraryDirA, videoPath), 11,
+                DateTimeOffset.UtcNow));
 
         Assert.True(library.ContainsPlayable("dQw4w9WgXcQ"));
 
-        await library.RemoveVideoTrackAsync("dQw4w9WgXcQ", "720p", deleteFileFromDisk: true);
+        await library.RemoveVideoTrackAsync("dQw4w9WgXcQ", "720p", true);
 
         Assert.False(library.ContainsPlayable("dQw4w9WgXcQ"));
         Assert.False(Directory.Exists(bundleDir));
@@ -130,7 +136,8 @@ public sealed class JsonLibraryServiceTests : IDisposable
         await File.WriteAllTextAsync(fileA, "a");
 
         await library.AddVideoTrackAsync(video,
-            new LibraryVideoTrack("1080p", 1080, "av1", Path.GetRelativePath(_libraryDirA, fileA), 1, DateTimeOffset.UtcNow));
+            new LibraryVideoTrack("1080p", 1080, "av1", Path.GetRelativePath(_libraryDirA, fileA), 1,
+                DateTimeOffset.UtcNow));
 
         Assert.Single(library.Entries);
 

@@ -6,11 +6,13 @@ All notable changes to SilverScreen are documented in this file.
 
 ### New Features
 
-- **Expanded channel pages:** Added a banner, an About dialog, and dedicated tabs to browse more of a channel inside SilverScreen:
-  - **Live:** Browse live broadcasts and replays.
-  - **Playlists:** Open a playlist to pick videos without leaving the app, or right-click it to play all, shuffle, add all to Watch Queue, download the playlist, or copy its link.
-  - **Posts:** Read a channel's community posts, view attached images, and browse post comments.
-  - **Featured channels:** Browse channels featured by the creator.
+- **Expanded channel pages:** Added a banner, an About dialog, and dedicated tabs to browse more of a channel inside
+  SilverScreen:
+    - **Live:** Browse live broadcasts and replays.
+    - **Playlists:** Open a playlist to pick videos without leaving the app, or right-click it to play all, shuffle, add
+      all to Watch Queue, download the playlist, or copy its link.
+    - **Posts:** Read a channel's community posts, view attached images, and browse post comments.
+    - **Featured channels:** Browse channels featured by the creator.
 - **Multi-channel uploads:** Videos uploaded by more than one creator now show a picker to choose which channel to open.
 - **Inline GIFs in comments:** YouTube GIF attachments now play inline in comments and replies.
 - **Pause watch history:** Added a toggle to pause watch history for the current session.
@@ -19,28 +21,37 @@ All notable changes to SilverScreen are documented in this file.
 ### Player
 
 - **Richer timeline:** Added video chapters, a "most replayed" graph, and a buffer bar.
-- **Floating mini-player:** Replaced the header bar now-playing buttons with a floating mini-player pill at the bottom of the window.
-- **Updated overlay:** Moved on-screen notices to a top-center overlay with an inline volume bar, directional seek animations, a notice when SponsorBlock skips a segment, and a restart button when a video ends.
-- **More controls:** Added right-click to play/pause, double-click for fullscreen, scroll-wheel volume, `1`–`9` to jump to a percentage of the video, and an auto-hiding cursor.
-- **Watch Queue separation:** Playing a standalone video no longer affects your Watch Queue, and the queue indicator hides when empty.
-- **Offline quality indicator:** Downloaded qualities now show a download icon in the quality selector instead of online tags.
+- **Floating mini-player:** Replaced the header bar now-playing buttons with a floating mini-player pill at the bottom
+  of the window.
+- **Updated overlay:** Moved on-screen notices to a top-center overlay with an inline volume bar, directional seek
+  animations, a notice when SponsorBlock skips a segment, and a restart button when a video ends.
+- **More controls:** Added right-click to play/pause, double-click for fullscreen, scroll-wheel volume, `1`–`9` to jump
+  to a percentage of the video, and an auto-hiding cursor.
+- **Watch Queue separation:** Playing a standalone video no longer affects your Watch Queue, and the queue indicator
+  hides when empty.
+- **Offline quality indicator:** Downloaded qualities now show a download icon in the quality selector instead of online
+  tags.
 
 ### Comments
 
 - **Reworked reply threads:** Improved nested replies with compact thread lines, pagination, and animations.
-- **Preserved sidebar state:** Closing and reopening the comments sidebar now keeps your scroll position and loaded comments.
+- **Preserved sidebar state:** Closing and reopening the comments sidebar now keeps your scroll position and loaded
+  comments.
 
 ### Downloads & Interface
 
 - **Download queue popover:** Moved the download queue into a popover in the header bar.
 - **Instant feedback:** Liking, disliking, and subscribing now update immediately with notifications.
-- **Consistent loading states:** Unified loading indicators across the app and stopped entire lists from flashing when refreshing.
+- **Consistent loading states:** Unified loading indicators across the app and stopped entire lists from flashing when
+  refreshing.
 
 ### Performance & Memory
 
-- **Faster startup and browsing:** The app launches faster, loads feeds and search results more quickly, and keeps loading as you scroll so pages stay filled.
+- **Faster startup and browsing:** The app launches faster, loads feeds and search results more quickly, and keeps
+  loading as you scroll so pages stay filled.
 - **Smoother playback:** Reduced stutters when opening the player, opening comments, or leaving a video.
-- **Lower memory usage:** Reduced memory use while browsing, viewing long comment threads, scrolling the Library, and when the player is idle.
+- **Lower memory usage:** Reduced memory use while browsing, viewing long comment threads, scrolling the Library, and
+  when the player is idle.
 
 ### Fixes
 
@@ -62,39 +73,58 @@ All notable changes to SilverScreen are documented in this file.
 
 ## [0.5.0] - 2026-12-17
 
-- **Giral UI migration:** Rebuilt the app's UI, navigation, preferences, keybinds, dialogs, and list virtualization on Giral.
-- **Native playback & downloads (`yt-dlp` removed):** Replaced `yt-dlp` with native `YoutubeAPI` stream extraction and downloading, removing the `yt-dlp` dependency.
-- **Redesigned video info pane:** Updated the description panel with a Libadwaita layout, structured metadata, and shortened social link chips.
-- **Privacy, ratings & comments:** Made Return YouTube Dislike lookups opt-in (used only for dislikes), fetched video likes directly via `YoutubeAPI`, and added comment replies.
-- **Playback fixes:** Fixed live replay seeking, desktop idle-lock inhibition, subtitle state persistence, expired-stream recovery, 0.25x speed slider snapping, 100% volume clamping, and telemetry throttling.
+- **Giral UI migration:** Rebuilt the app's UI, navigation, preferences, keybinds, dialogs, and list virtualization on
+  Giral.
+- **Native playback & downloads (`yt-dlp` removed):** Replaced `yt-dlp` with native `YoutubeAPI` stream extraction and
+  downloading, removing the `yt-dlp` dependency.
+- **Redesigned video info pane:** Updated the description panel with a Libadwaita layout, structured metadata, and
+  shortened social link chips.
+- **Privacy, ratings & comments:** Made Return YouTube Dislike lookups opt-in (used only for dislikes), fetched video
+  likes directly via `YoutubeAPI`, and added comment replies.
+- **Playback fixes:** Fixed live replay seeking, desktop idle-lock inhibition, subtitle state persistence,
+  expired-stream recovery, 0.25x speed slider snapping, 100% volume clamping, and telemetry throttling.
 
 ## [0.4.0] - 2026-11-27
 
 ### Offline Library & Downloads
 
-- **Built-in downloader & Library tab:** Added a **Library** tab powered by a `yt-dlp` worker pool with configurable concurrency, live progress/speed/ETA tracking, pause and resume across restarts, retry, and cancel cleanup.
-- **Presets & download options:** Added a download options dialog (quality, codec, container, audio-only, embedded/sidecar subtitles, metadata and thumbnail embedding, and SponsorBlock modes), named presets, and a **Downloads** page in Preferences. Downloads can be started from video card menus, the player header, or Watch Queue (**Download all**) into either the managed Library (`~/Videos/SilverScreen` by default) or any custom folder.
-- **Local-first playback & offline indicators:** Automatically plays downloaded Library copies in both the embedded player and external `mpv` (indicating online-only qualities in the selector and notifying on quality mismatches), stores SponsorBlock segments locally for offline skipping, continues loading online comments and ratings when connected, and displays an offline badge on downloaded videos in feeds.
+- **Built-in downloader & Library tab:** Added a **Library** tab powered by a `yt-dlp` worker pool with configurable
+  concurrency, live progress/speed/ETA tracking, pause and resume across restarts, retry, and cancel cleanup.
+- **Presets & download options:** Added a download options dialog (quality, codec, container, audio-only,
+  embedded/sidecar subtitles, metadata and thumbnail embedding, and SponsorBlock modes), named presets, and a
+  **Downloads** page in Preferences. Downloads can be started from video card menus, the player header, or Watch Queue
+  (**Download all**) into either the managed Library (`~/Videos/SilverScreen` by default) or any custom folder.
+- **Local-first playback & offline indicators:** Automatically plays downloaded Library copies in both the embedded
+  player and external `mpv` (indicating online-only qualities in the selector and notifying on quality mismatches),
+  stores SponsorBlock segments locally for offline skipping, continues loading online comments and ratings when
+  connected, and displays an offline badge on downloaded videos in feeds.
 
 ### Comments
 
-- **Threaded replies & card redesign:** Added hierarchical comment trees with thread lines and on-demand reply loading, alongside redesigned comment cards with header like controls and a unified footer reply bar.
-- **Commenting & engagement:** Added a comment composer to the sidebar and support for posting, replying, editing, deleting, and liking comments.
-- **Translation & readability:** Added on-demand comment translation with automatic language detection, a configurable YouTube language (`hl`) preference, and expand/collapse toggles for long comments (fixing a text clipping crash and empty short comments).
+- **Threaded replies & card redesign:** Added hierarchical comment trees with thread lines and on-demand reply loading,
+  alongside redesigned comment cards with header like controls and a unified footer reply bar.
+- **Commenting & engagement:** Added a comment composer to the sidebar and support for posting, replying, editing,
+  deleting, and liking comments.
+- **Translation & readability:** Added on-demand comment translation with automatic language detection, a configurable
+  YouTube language (`hl`) preference, and expand/collapse toggles for long comments (fixing a text clipping crash and
+  empty short comments).
 
 ### Channels & Player
 
-- **Channel subscriptions:** Added subscribe and unsubscribe support on channel pages, backed by updated channel ID extraction in `YoutubeAPI`.
+- **Channel subscriptions:** Added subscribe and unsubscribe support on channel pages, backed by updated channel ID
+  extraction in `YoutubeAPI`.
 - **Player & seeking fixes:**
-  - Enabled `gtk-primary-button-warps-slider` so clicking the timeline seeks directly on KDE Plasma.
-  - Scoped hit-testing on the description cue so it no longer blocks clicks on the progress bar and playhead.
-  - Hid center transport controls while loading so they no longer overlap the spinner.
-  - Focused the embedded player when re-selecting an already-playing video.
+    - Enabled `gtk-primary-button-warps-slider` so clicking the timeline seeks directly on KDE Plasma.
+    - Scoped hit-testing on the description cue so it no longer blocks clicks on the progress bar and playhead.
+    - Hid center transport controls while loading so they no longer overlap the spinner.
+    - Focused the embedded player when re-selecting an already-playing video.
 
 ### Visual Polish & Platform
 
-- **Bundled symbolic icons:** Bundled app symbolic icons—including a monochrome `subscriptions-symbolic` icon to prevent theme fallbacks to colored emojis—and minified SVG assets.
-- **Runtime async:** Enabled .NET 11 `runtime-async` across `SilverScreen.App`, `SilverScreen.Core`, and `SilverScreen.Infrastructure`.
+- **Bundled symbolic icons:** Bundled app symbolic icons—including a monochrome `subscriptions-symbolic` icon to prevent
+  theme fallbacks to colored emojis—and minified SVG assets.
+- **Runtime async:** Enabled .NET 11 `runtime-async` across `SilverScreen.App`, `SilverScreen.Core`, and
+  `SilverScreen.Infrastructure`.
 
 ## [0.3.0] - 2026-11-26
 

@@ -1,11 +1,11 @@
 using System.Collections.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Serilog;
-using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
+using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Infrastructure.Player;
 
@@ -30,10 +30,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     private readonly PlayerOsdState _osdState = new();
     private readonly PlaybackSourceLoader _sourceLoader;
 
-    private string _activeQuality = "Best";
     private IReadOnlyList<MpvChapter> _apiChapters = [];
-    private AvailableVideoTracks? _currentAvailableOnlineTracks;
-    private ResolvedMedia? _currentResolvedMedia;
     private bool _disposed;
     private PlayerEngagementState _engagement;
     private bool _forceOnlineVideo;
@@ -98,17 +95,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         RefreshQueueState();
     }
 
-    private void OnLiveRecordingChanged(object? sender, Core.Player.Live.LiveRecordingProgress progress) =>
-        OnLiveRecordingUpdated(progress);
-
     public IMpvEngine Engine => _engine;
-    public ResolvedMedia? CurrentResolvedMedia => _currentResolvedMedia;
-    public AvailableVideoTracks? CurrentAvailableOnlineTracks => _currentAvailableOnlineTracks;
+    public ResolvedMedia? CurrentResolvedMedia { get; private set; }
+
+    public AvailableVideoTracks? CurrentAvailableOnlineTracks { get; private set; }
+
     public bool IsOfflineMode => _dependencies.OfflineMode?.IsOfflineMode ?? false;
+
     public LibraryEntry? CurrentLibraryEntry =>
         CurrentVideo is { } v ? _dependencies.Library?.TryGetPlayableEntry(v.Id) : null;
+
     public bool IsCurrentVideoInLibrary => CurrentLibraryEntry is not null;
-    public string ActiveQuality => _activeQuality;
+    public string ActiveQuality { get; private set; } = "Best";
+
     private PlaybackRequest? Request { get; set; }
 
     public MpvState PlaybackState
@@ -388,9 +387,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             _dependencies.LiveRecording.RecordingChanged -= OnLiveRecordingChanged;
         _desktopMedia?.AttachController(null);
 
-        SaveCurrentLocalProgress(force: true);
+        SaveCurrentLocalProgress(true);
         ResetSession(false);
         _osdState.Reset();
+    }
+
+    private void OnLiveRecordingChanged(object? sender, LiveRecordingProgress progress)
+    {
+        OnLiveRecordingUpdated(progress);
     }
 
     public event Action<OsdDisplayModel>? OsdRequested;
@@ -475,7 +479,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     public void EndSession(bool stopEngine = true)
     {
         if (_disposed) return;
-        SaveCurrentLocalProgress(force: true);
+        SaveCurrentLocalProgress(true);
         ResetSession(stopEngine);
         PlaybackStateChanged?.Invoke();
     }
@@ -631,7 +635,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         if (_disposed || Request is null || index < 0 || index >= Request.Videos.Length)
             return;
 
-        SaveCurrentLocalProgress(force: true);
+        SaveCurrentLocalProgress(true);
         var video = Request.Videos[index];
         CurrentPlaylistIndex = index;
         CurrentVideo = video;
@@ -640,11 +644,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         Error = null;
         _hasRetriedCurrentItem = false;
         _lastRecoveryAt = null;
-        _currentResolvedMedia = null;
-        _currentAvailableOnlineTracks = null;
+        CurrentResolvedMedia = null;
+        CurrentAvailableOnlineTracks = null;
         _forceOnlineVideo = false;
         _mergeOnlineTracksIntoNextLoad = false;
-        _activeQuality = ResolveInitialQualityForVideo(video);
+        ActiveQuality = ResolveInitialQualityForVideo(video);
 
         RefreshQueueState();
         LoadSidecarsForVideo(video);
@@ -659,11 +663,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         if (_disposed) return;
 
         var selected = SubtitleTracks.FirstOrDefault(t => t.Id == trackId);
-        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && _currentAvailableOnlineTracks is not null)
+        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && CurrentAvailableOnlineTracks is not null)
         {
             // Selected an online-only subtitle while playing a local bundle: reload with merged online tracks
             _mergeOnlineTracksIntoNextLoad = true;
-            ReloadCurrentItemPreservingPlayback(preferredSubtitleOverride: selected.Language);
+            ReloadCurrentItemPreservingPlayback(selected.Language);
             if (savePreference)
                 PersistSubtitlePreference(selected.Language, true);
             return;
@@ -699,7 +703,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         if (_disposed || trackId == 0) return;
 
         var selected = AudioTracks.FirstOrDefault(t => t.Id == trackId);
-        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && _currentAvailableOnlineTracks is not null)
+        if (selected is { IsLoadedInEngine: false } && !IsOfflineMode && CurrentAvailableOnlineTracks is not null)
         {
             // Selected an online-only audio track while playing a local bundle: keep local video + attach online audio
             _mergeOnlineTracksIntoNextLoad = true;
@@ -749,7 +753,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
         var localEntry = _dependencies.Library?.TryGetPlayableEntry(current.Id);
         _forceOnlineVideo = !option.IsOffline;
-        _activeQuality = option.Quality;
+        ActiveQuality = option.Quality;
 
         var idxInList = FindQualityOptionIndex(QualityOptions, option.Quality, option.IsOffline);
         if (idxInList >= 0)
@@ -779,8 +783,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     {
         var preservePosition = HasMedia ? PlaybackState.Position : (TimeSpan?)null;
         var preservePaused = HasMedia && PlaybackState.IsPaused;
-        var selectedSubLang = preferredSubtitleOverride ?? SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
-        var selectedAudioTrack = preferredAudioTrackOverride ?? AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
+        var selectedSubLang = preferredSubtitleOverride ??
+                              SubtitleTracks.FirstOrDefault(static t => t.IsSelected)?.Language;
+        var selectedAudioTrack =
+            preferredAudioTrackOverride ?? AudioTracks.FirstOrDefault(static t => t.IsSelected)?.TrackId;
 
         StartLoadCurrentItem(
             startPosition: preservePosition,
@@ -897,10 +903,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         CurrentVideo = first;
         OnPropertyChanged(nameof(CurrentLibraryEntry));
         OnPropertyChanged(nameof(IsCurrentVideoInLibrary));
-        _currentAvailableOnlineTracks = null;
+        CurrentAvailableOnlineTracks = null;
         _forceOnlineVideo = false;
         _mergeOnlineTracksIntoNextLoad = false;
-        _activeQuality = ResolveInitialQualityForVideo(first);
+        ActiveQuality = ResolveInitialQualityForVideo(first);
         _playbackId = IsOfflineMode
             ? 0
             : _dependencies.PlaybackCoordinator.RegisterActivePlayback(request);
@@ -949,7 +955,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         var prefs = _dependencies.Preferences.GetPreferences();
         var localBundle = _dependencies.Library?.TryGetPlayableEntry(video.Id);
         var options = new PlaybackSourceOptions(
-            _activeQuality,
+            ActiveQuality,
             prefs,
             !ShouldAutoAdvance(),
             mode,
@@ -964,7 +970,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             localBundle,
             _dependencies.Library?.LibraryDirectory,
             _forceOnlineVideo,
-            _mergeOnlineTracksIntoNextLoad && !IsOfflineMode ? _currentAvailableOnlineTracks : null);
+            _mergeOnlineTracksIntoNextLoad && !IsOfflineMode ? CurrentAvailableOnlineTracks : null);
 
         _sourceLoader.PreloadUpcoming(Request.Videos, CurrentPlaylistIndex, IsOfflineMode);
         ResolveAndLoadAsync(video, options, version, cts.Token).FireAndForget(Logger);
@@ -1007,7 +1013,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             switch (result)
             {
                 case PlaybackSourceLoadResult.Success(var source, var resolved):
-                    _currentResolvedMedia = resolved;
+                    CurrentResolvedMedia = resolved;
                     if (resolved is not null)
                         ApplyResolvedLiveMedia(resolved);
                     if (_isRendererReady)
@@ -1074,7 +1080,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         {
             EvaluateResume(state);
             EvaluateSponsorBlock(state, previousPosition);
-            SaveCurrentLocalProgress(force: state.IsPaused && !_wasPaused || state.IsEofReached);
+            SaveCurrentLocalProgress((state.IsPaused && !_wasPaused) || state.IsEofReached);
         }
 
         _lastPlaybackVideoId = CurrentVideo?.Id;
@@ -1108,7 +1114,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
             case MpvEndReason.Error:
                 var hadMedia = HasMedia;
                 var plan = _sourceLoader.TryPlanRecovery(
-                    CurrentVideo, args, _currentResolvedMedia, hadMedia, _hasRetriedCurrentItem, _lastRecoveryAt);
+                    CurrentVideo, args, CurrentResolvedMedia, hadMedia, _hasRetriedCurrentItem, _lastRecoveryAt);
 
                 if (plan is not null)
                 {
@@ -1341,7 +1347,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
         _isResolvingSource = false;
         _pendingLoadWhenRendererReady = false;
-        _currentResolvedMedia = null;
+        CurrentResolvedMedia = null;
         _hasRetriedCurrentItem = false;
         _lastRecoveryAt = null;
         _lastPlaybackVideoId = null;

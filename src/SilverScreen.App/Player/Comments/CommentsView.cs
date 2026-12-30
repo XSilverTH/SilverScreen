@@ -43,8 +43,16 @@ public sealed class CommentsRowContext : ObservableObject
     }
 
     internal IEnumerable<CommentRowView> ActiveRows => _activeRows;
-    internal void RegisterRow(CommentRowView row) => _activeRows.Add(row);
-    internal void UnregisterRow(CommentRowView row) => _activeRows.Remove(row);
+
+    internal void RegisterRow(CommentRowView row)
+    {
+        _activeRows.Add(row);
+    }
+
+    internal void UnregisterRow(CommentRowView row)
+    {
+        _activeRows.Remove(row);
+    }
 
     internal string GetOrBuildMarkup(string commentId, string text)
     {
@@ -68,9 +76,20 @@ public sealed class CommentsRowContext : ObservableObject
         }
     }
 
-    internal void MarkPendingEnter(string commentId) => _pendingEnterIds.Add(commentId);
-    internal bool ConsumePendingEnter(string commentId) => _pendingEnterIds.Remove(commentId);
-    internal void ClearPendingEnters() => _pendingEnterIds.Clear();
+    internal void MarkPendingEnter(string commentId)
+    {
+        _pendingEnterIds.Add(commentId);
+    }
+
+    internal bool ConsumePendingEnter(string commentId)
+    {
+        return _pendingEnterIds.Remove(commentId);
+    }
+
+    internal void ClearPendingEnters()
+    {
+        _pendingEnterIds.Clear();
+    }
 
     internal void ClearMarkupCache()
     {
@@ -98,8 +117,10 @@ public sealed partial class CommentsView(
     private CommentsViewState _state = new(CommentsViewStatus.Unavailable, [], string.Empty);
     private string? _stickyCollapseCommentId;
 
-    public static void ConfigureServices(IServiceCollection services) =>
+    public static void ConfigureServices(IServiceCollection services)
+    {
         services.AddScoped<CommentsRowContext>();
+    }
 
     public event EventHandler? CloseRequested;
 
@@ -137,10 +158,10 @@ public sealed partial class CommentsView(
         CommentsStack.VisibleChildName = "unavailable";
 
         _composer = new CommentComposerWidget(
-            submitLabel: "Comment",
-            minHeight: 54,
-            maxHeight: 140,
-            onSubmit: text => SubmitTopLevelCommentAsync(text).FireAndForget(Logger),
+            "Comment",
+            54,
+            140,
+            text => SubmitTopLevelCommentAsync(text).FireAndForget(Logger),
             onTextChanged: _ =>
             {
                 if (!string.IsNullOrEmpty(_state.PostCommentError))
@@ -219,9 +240,20 @@ public sealed partial class CommentsView(
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnRetryButtonClicked() => viewModel.Retry();
-    private void OnPaginationRetryClicked() => viewModel.LoadMoreAsync().FireAndForget(Logger);
-    private void OnSortDropdownSelected() => viewModel.SetSortSelection(CommentsSortDropdown.GetSelected());
+    private void OnRetryButtonClicked()
+    {
+        viewModel.Retry();
+    }
+
+    private void OnPaginationRetryClicked()
+    {
+        viewModel.LoadMoreAsync().FireAndForget(Logger);
+    }
+
+    private void OnSortDropdownSelected()
+    {
+        viewModel.SetSortSelection(CommentsSortDropdown.GetSelected());
+    }
 
     private void OnScrollValueChanged(Adjustment sender, EventArgs args)
     {
@@ -355,11 +387,17 @@ public sealed partial class CommentsView(
     {
         _state = state;
         if (state.Status is CommentsViewStatus.Unavailable or CommentsViewStatus.Loading)
+        {
             ClearMountedRows();
+        }
         else if (_isSidebarVisible)
+        {
             SyncVisibleRows();
+        }
         else if (state.VisibleComments.Count == 0 && _lastVisibleComments is { Count: > 0 })
+        {
             ClearMountedRows();
+        }
         else if (state.Status == CommentsViewStatus.List && state.VisibleComments.Count > 0)
         {
             var snapshot = state.VisibleComments;

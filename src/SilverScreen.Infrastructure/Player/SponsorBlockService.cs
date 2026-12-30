@@ -30,7 +30,7 @@ public sealed class SponsorBlockService : ISponsorBlockService, IDisposable
     public SponsorBlockService(IHttpClientFactory httpClientFactory)
         : this(
             (httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
-                .CreateClient(HttpClientNames.SponsorBlock),
+            .CreateClient(HttpClientNames.SponsorBlock),
             true)
     {
     }

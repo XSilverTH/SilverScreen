@@ -221,13 +221,15 @@ public sealed partial class PlayerHeaderBarView(
         if (!isAudioOnly &&
             !string.IsNullOrWhiteSpace(activeQuality) &&
             !string.Equals(activeQuality, "Best", StringComparison.OrdinalIgnoreCase))
-        {
             selectedQualities = [activeQuality];
-        }
 
         var selectedAudio = viewModel.AudioTracks.FirstOrDefault(static t => t.IsSelected);
         string[]? selectedAudioIds = selectedAudio is not null
-            ? [LibraryAudioTrack.BuildCanonicalKey(selectedAudio.TrackId, selectedAudio.Language, selectedAudio.IsAutoDubbed)]
+            ?
+            [
+                LibraryAudioTrack.BuildCanonicalKey(selectedAudio.TrackId, selectedAudio.Language,
+                    selectedAudio.IsAutoDubbed)
+            ]
             : null;
 
         var selectedSub = viewModel.SubtitleTracks.FirstOrDefault(static t => t.IsSelected);

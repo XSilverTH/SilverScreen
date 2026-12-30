@@ -1,7 +1,6 @@
 using Serilog;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Player;
-using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.YouTube;
 using YoutubeAPI.Models.Enums;
 using YoutubeAPI.Models.ValueTypes;
@@ -97,5 +96,8 @@ public sealed class YoutubeApiRatingService(
         }
     }
 
-    private bool HasAuthenticatedSession() => SessionGate.TryGetActiveManualCookies(_sessionService, out _);
+    private bool HasAuthenticatedSession()
+    {
+        return SessionGate.TryGetActiveManualCookies(_sessionService, out _);
+    }
 }

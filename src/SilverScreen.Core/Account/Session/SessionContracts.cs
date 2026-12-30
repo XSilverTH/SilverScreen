@@ -45,22 +45,49 @@ public interface ISecretServiceAvailability
 
 public interface ISessionService : ICookieFileProvider
 {
-    CookieFileLease? ICookieFileProvider.CreateCookieFile() => AcquireCookieFileLease();
+    CookieFileLease? ICookieFileProvider.CreateCookieFile()
+    {
+        return AcquireCookieFileLease();
+    }
+
     event EventHandler? SessionChanged;
     AccountSession GetCurrentSession();
     ManualSessionCookies? GetManualSessionCookies();
     void SetManualSession(string cookieContent, SessionCookieFormat format);
-    Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format) =>
-        Task.Run(() => SetManualSession(cookieContent, format));
+
+    Task SetManualSessionAsync(string cookieContent, SessionCookieFormat format)
+    {
+        return Task.Run(() => SetManualSession(cookieContent, format));
+    }
+
     void ClearSession();
-    Task ClearSessionAsync() => Task.Run(ClearSession);
+
+    Task ClearSessionAsync()
+    {
+        return Task.Run(ClearSession);
+    }
+
     CookieFileLease? AcquireCookieFileLease();
 }
 
 public sealed class SessionPersistenceException : Exception
 {
-    public SessionPersistenceException() : base(RuntimeDependencyGuidance.SecretServiceUnavailable) { }
-    public SessionPersistenceException(string? message) : base(message ?? RuntimeDependencyGuidance.SecretServiceUnavailable) { }
-    public SessionPersistenceException(Exception? innerException) : base(RuntimeDependencyGuidance.SecretServiceUnavailable, innerException) { }
-    public SessionPersistenceException(string? message, Exception? innerException) : base(message ?? RuntimeDependencyGuidance.SecretServiceUnavailable, innerException) { }
+    public SessionPersistenceException() : base(RuntimeDependencyGuidance.SecretServiceUnavailable)
+    {
+    }
+
+    public SessionPersistenceException(string? message) : base(message ??
+                                                               RuntimeDependencyGuidance.SecretServiceUnavailable)
+    {
+    }
+
+    public SessionPersistenceException(Exception? innerException) : base(
+        RuntimeDependencyGuidance.SecretServiceUnavailable, innerException)
+    {
+    }
+
+    public SessionPersistenceException(string? message, Exception? innerException) : base(
+        message ?? RuntimeDependencyGuidance.SecretServiceUnavailable, innerException)
+    {
+    }
 }

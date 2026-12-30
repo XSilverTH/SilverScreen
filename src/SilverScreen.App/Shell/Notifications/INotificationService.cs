@@ -13,5 +13,8 @@ public interface INotificationService
     /// <summary>
     ///     Shows a toast with a clickable action button (e.g. "Go Online").
     /// </summary>
-    void ShowActionToast(string message, string actionLabel, Action onAction) => ShowToast(message);
+    void ShowActionToast(string message, string actionLabel, Action onAction)
+    {
+        ShowToast(message);
+    }
 }

@@ -76,12 +76,100 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
         }
     }
 
+    internal static LiveChatItem MapEvent(LiveChatEvent evt)
+    {
+        return evt switch
+        {
+            LiveChatTextMessage m => MapTextMessage(m),
+            LiveChatSuperChat sc => new LiveChatSuperChatItem(
+                sc.Id, sc.Timestamp, sc.VideoOffset, MapAuthor(sc.Author),
+                sc.Message, MapRuns(sc.Runs), sc.AmountText, sc.Amount, sc.Currency, MapColors(sc.Colors)),
+            LiveChatSuperSticker ss => new LiveChatSuperStickerItem(
+                ss.Id, ss.Timestamp, ss.VideoOffset, MapAuthor(ss.Author),
+                ss.AmountText, ss.Amount, ss.Currency, PickThumb(ss.StickerThumbnails),
+                ss.StickerAccessibilityLabel, MapColors(ss.Colors)),
+            LiveChatMembership mem => new LiveChatMembershipItem(
+                mem.Id, mem.Timestamp, mem.VideoOffset, MapAuthor(mem.Author),
+                mem.HeaderText, mem.Subtext, mem.Message, MapRuns(mem.Runs), mem.IsMilestone),
+            LiveChatGiftMembership gift => new LiveChatGiftMembershipItem(
+                gift.Id, gift.Timestamp, gift.VideoOffset, MapAuthor(gift.Author),
+                gift.HeaderText, gift.IsPurchaseAnnouncement, gift.GiftCount),
+            LiveChatPinnedMessage pin => new LiveChatPinnedBannerItem(
+                pin.Id, pin.Timestamp, pin.VideoOffset, pin.BannerId, pin.HeaderText,
+                pin.Content is not null ? MapEvent(pin.Content) : null),
+            LiveChatBannerRemoved br => new LiveChatBannerClearedItem(
+                br.Id, br.Timestamp, br.VideoOffset, br.TargetBannerId),
+            LiveChatMessageDeleted del => new LiveChatDeletedItem(
+                del.Id, del.Timestamp, del.VideoOffset, del.TargetMessageId),
+            LiveChatAuthorMessagesDeleted adel => new LiveChatAuthorClearedItem(
+                adel.Id, adel.Timestamp, adel.VideoOffset, adel.TargetChannelId?.Value ?? adel.RawChannelId),
+            LiveChatModeChanged mc => new LiveChatModeChangeItem(
+                mc.Id, mc.Timestamp, mc.VideoOffset, mc.Text, mc.Subtext),
+            LiveChatPollUpdate poll => new LiveChatPollItem(
+                poll.Id, poll.Timestamp, poll.VideoOffset, poll.PollId, poll.Question, poll.MetadataText,
+                poll.Choices.Select(static c =>
+                    new LiveChatPollOption(c.Text, c.VoteRatio, c.VotePercentage, c.IsSelected)).ToArray(),
+                poll.IsClosed),
+            LiveChatPollClosed pc => new LiveChatPollClosedItem(
+                pc.Id, pc.Timestamp, pc.VideoOffset, pc.TargetPanelId),
+            LiveChatSystemNotice sn => new LiveChatNoticeItem(
+                sn.Id, sn.Timestamp, sn.VideoOffset, sn.Text),
+            _ => new LiveChatNoticeItem(evt.Id, evt.Timestamp, evt.VideoOffset, string.Empty)
+        };
+    }
+
+    private static LiveChatMessageItem MapTextMessage(LiveChatTextMessage m)
+    {
+        return new LiveChatMessageItem(
+            m.Id, m.Timestamp, m.VideoOffset, MapAuthor(m.Author), m.Message, MapRuns(m.Runs));
+    }
+
+    private static LiveChatAuthorInfo MapAuthor(LiveChatAuthor author)
+    {
+        return new LiveChatAuthorInfo(
+            author.ChannelId?.Value,
+            author.Name,
+            PickThumb(author.Thumbnails),
+            author.Badges.Select(static b => new LiveChatAuthorBadge(
+                b.Label, b.IconType, PickThumb(b.Thumbnails),
+                b.IsOwner, b.IsModerator, b.IsMember, b.IsVerified)).ToArray(),
+            author.IsOwner,
+            author.IsModerator,
+            author.IsMember,
+            author.IsVerified);
+    }
+
+    private static LiveChatTextRun[] MapRuns(IReadOnlyList<LiveChatMessageRun> runs)
+    {
+        return runs.Select(static r => new LiveChatTextRun(
+            r.Text,
+            r.Emoji is { } e
+                ? new LiveChatEmojiInfo(e.EmojiId, e.Shortcut, e.AccessibilityLabel, e.IsCustomEmoji,
+                    PickThumb(e.Thumbnails))
+                : null)).ToArray();
+    }
+
+    private static LiveChatColorPalette MapColors(LiveChatColors c)
+    {
+        return new LiveChatColorPalette(
+            c.HeaderBackground, c.HeaderText, c.BodyBackground, c.BodyText, c.AuthorNameText, c.TimestampText);
+    }
+
+    private static string? PickThumb(IReadOnlyList<Thumbnail> thumbs)
+    {
+        return thumbs.Count == 0
+            ? null
+            : thumbs.OrderByDescending(static t => t.Width * t.Height).First().Url.ToString();
+    }
+
     private sealed class WrappedLiveChatSession(LiveChatSession inner) : ILiveChatSession
     {
         public string VideoId => inner.VideoId.Value;
+
         public LiveChatFeedMode Mode => inner.Mode == LiveChatMode.LiveChat
             ? LiveChatFeedMode.LiveChat
             : LiveChatFeedMode.TopChat;
+
         public bool IsReplay => inner.IsReplay;
         public bool CanSendMessages => inner.CanSendMessages;
 
@@ -100,76 +188,11 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
             return sent is null ? null : MapTextMessage(sent);
         }
 
-        public void Dispose() => inner.Dispose();
+        public void Dispose()
+        {
+            inner.Dispose();
+        }
     }
-
-    internal static LiveChatItem MapEvent(LiveChatEvent evt) => evt switch
-    {
-        LiveChatTextMessage m => MapTextMessage(m),
-        LiveChatSuperChat sc => new LiveChatSuperChatItem(
-            sc.Id, sc.Timestamp, sc.VideoOffset, MapAuthor(sc.Author),
-            sc.Message, MapRuns(sc.Runs), sc.AmountText, sc.Amount, sc.Currency, MapColors(sc.Colors)),
-        LiveChatSuperSticker ss => new LiveChatSuperStickerItem(
-            ss.Id, ss.Timestamp, ss.VideoOffset, MapAuthor(ss.Author),
-            ss.AmountText, ss.Amount, ss.Currency, PickThumb(ss.StickerThumbnails),
-            ss.StickerAccessibilityLabel, MapColors(ss.Colors)),
-        LiveChatMembership mem => new LiveChatMembershipItem(
-            mem.Id, mem.Timestamp, mem.VideoOffset, MapAuthor(mem.Author),
-            mem.HeaderText, mem.Subtext, mem.Message, MapRuns(mem.Runs), mem.IsMilestone),
-        LiveChatGiftMembership gift => new LiveChatGiftMembershipItem(
-            gift.Id, gift.Timestamp, gift.VideoOffset, MapAuthor(gift.Author),
-            gift.HeaderText, gift.IsPurchaseAnnouncement, gift.GiftCount),
-        LiveChatPinnedMessage pin => new LiveChatPinnedBannerItem(
-            pin.Id, pin.Timestamp, pin.VideoOffset, pin.BannerId, pin.HeaderText,
-            pin.Content is not null ? MapEvent(pin.Content) : null),
-        LiveChatBannerRemoved br => new LiveChatBannerClearedItem(
-            br.Id, br.Timestamp, br.VideoOffset, br.TargetBannerId),
-        LiveChatMessageDeleted del => new LiveChatDeletedItem(
-            del.Id, del.Timestamp, del.VideoOffset, del.TargetMessageId),
-        LiveChatAuthorMessagesDeleted adel => new LiveChatAuthorClearedItem(
-            adel.Id, adel.Timestamp, adel.VideoOffset, adel.TargetChannelId?.Value ?? adel.RawChannelId),
-        LiveChatModeChanged mc => new LiveChatModeChangeItem(
-            mc.Id, mc.Timestamp, mc.VideoOffset, mc.Text, mc.Subtext),
-        LiveChatPollUpdate poll => new LiveChatPollItem(
-            poll.Id, poll.Timestamp, poll.VideoOffset, poll.PollId, poll.Question, poll.MetadataText,
-            poll.Choices.Select(static c => new LiveChatPollOption(c.Text, c.VoteRatio, c.VotePercentage, c.IsSelected)).ToArray(),
-            poll.IsClosed),
-        LiveChatPollClosed pc => new LiveChatPollClosedItem(
-            pc.Id, pc.Timestamp, pc.VideoOffset, pc.TargetPanelId),
-        LiveChatSystemNotice sn => new LiveChatNoticeItem(
-            sn.Id, sn.Timestamp, sn.VideoOffset, sn.Text),
-        _ => new LiveChatNoticeItem(evt.Id, evt.Timestamp, evt.VideoOffset, string.Empty)
-    };
-
-    private static LiveChatMessageItem MapTextMessage(LiveChatTextMessage m) => new(
-        m.Id, m.Timestamp, m.VideoOffset, MapAuthor(m.Author), m.Message, MapRuns(m.Runs));
-
-    private static LiveChatAuthorInfo MapAuthor(LiveChatAuthor author) => new(
-        author.ChannelId?.Value,
-        author.Name,
-        PickThumb(author.Thumbnails),
-        author.Badges.Select(static b => new LiveChatAuthorBadge(
-            b.Label, b.IconType, PickThumb(b.Thumbnails),
-            b.IsOwner, b.IsModerator, b.IsMember, b.IsVerified)).ToArray(),
-        author.IsOwner,
-        author.IsModerator,
-        author.IsMember,
-        author.IsVerified);
-
-    private static LiveChatTextRun[] MapRuns(IReadOnlyList<LiveChatMessageRun> runs) =>
-        runs.Select(static r => new LiveChatTextRun(
-            r.Text,
-            r.Emoji is { } e
-                ? new LiveChatEmojiInfo(e.EmojiId, e.Shortcut, e.AccessibilityLabel, e.IsCustomEmoji, PickThumb(e.Thumbnails))
-                : null)).ToArray();
-
-    private static LiveChatColorPalette MapColors(LiveChatColors c) => new(
-        c.HeaderBackground, c.HeaderText, c.BodyBackground, c.BodyText, c.AuthorNameText, c.TimestampText);
-
-    private static string? PickThumb(IReadOnlyList<Thumbnail> thumbs) =>
-        thumbs.Count == 0
-            ? null
-            : thumbs.OrderByDescending(static t => t.Width * t.Height).First().Url.ToString();
 
     [JsonSourceGenerationOptions(
         PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -204,19 +227,27 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
 
     private sealed class ChannelIdStringConverter : JsonConverter<ChannelId>
     {
-        public override ChannelId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            ChannelId.Parse(reader.GetString() ?? string.Empty);
+        public override ChannelId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return ChannelId.Parse(reader.GetString() ?? string.Empty);
+        }
 
-        public override void Write(Utf8JsonWriter writer, ChannelId value, JsonSerializerOptions options) =>
+        public override void Write(Utf8JsonWriter writer, ChannelId value, JsonSerializerOptions options)
+        {
             writer.WriteStringValue(value.Value);
+        }
     }
 
     private sealed class VideoIdStringConverter : JsonConverter<VideoId>
     {
-        public override VideoId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            VideoId.Parse(reader.GetString() ?? string.Empty);
+        public override VideoId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return VideoId.Parse(reader.GetString() ?? string.Empty);
+        }
 
-        public override void Write(Utf8JsonWriter writer, VideoId value, JsonSerializerOptions options) =>
+        public override void Write(Utf8JsonWriter writer, VideoId value, JsonSerializerOptions options)
+        {
             writer.WriteStringValue(value.Value);
+        }
     }
 }

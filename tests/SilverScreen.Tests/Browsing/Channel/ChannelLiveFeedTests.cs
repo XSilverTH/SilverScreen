@@ -66,8 +66,10 @@ public sealed class ChannelLiveFeedTests
     private sealed class LiveService(Func<string?, ChannelTabPage<VideoSummary>> getPage) : IChannelService
     {
         public Task<ChannelPage> GetChannelAsync(string channelUrl, string fallbackName, ChannelVideoSort sort,
-            string? continuationToken, int count, CancellationToken cancellationToken) =>
+            string? continuationToken, int count, CancellationToken cancellationToken)
+        {
             throw new NotSupportedException();
+        }
 
         public Task<ChannelTabPage<VideoSummary>> GetLivePageAsync(
             string channel, string? continuationToken, CancellationToken cancellationToken)

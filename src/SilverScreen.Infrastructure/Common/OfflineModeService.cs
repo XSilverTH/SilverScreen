@@ -14,17 +14,17 @@ public sealed class OfflineModeService : IOfflineModeService
     private static readonly ILogger Logger = Log.ForContext<OfflineModeService>();
 
     private readonly Func<CancellationToken, Task<bool>> _checkReachabilityAsync;
+    private readonly CancellationTokenSource _disposeCts = new();
     private readonly Lock _lock = new();
     private readonly INetworkAvailabilityMonitor? _networkMonitor;
-    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _connectivityRestoredNotified;
+    private bool _disposed;
 
     private Task? _initializeTask;
     private bool _isOfflineMode;
-    private OfflineModeReason _reason = OfflineModeReason.None;
     private bool _isStartupProbeComplete;
-    private bool _connectivityRestoredNotified;
+    private OfflineModeReason _reason = OfflineModeReason.None;
     private int _recoveryCheckInFlight;
-    private bool _disposed;
 
     public OfflineModeService(
         IYouTubeClientProvider clientProvider,
@@ -40,7 +40,8 @@ public sealed class OfflineModeService : IOfflineModeService
         Func<CancellationToken, Task<bool>> checkReachabilityAsync,
         INetworkAvailabilityMonitor? networkMonitor = null)
     {
-        _checkReachabilityAsync = checkReachabilityAsync ?? throw new ArgumentNullException(nameof(checkReachabilityAsync));
+        _checkReachabilityAsync =
+            checkReachabilityAsync ?? throw new ArgumentNullException(nameof(checkReachabilityAsync));
         _networkMonitor = networkMonitor;
 
         if (_networkMonitor is not null)
@@ -51,7 +52,10 @@ public sealed class OfflineModeService : IOfflineModeService
     {
         get
         {
-            lock (_lock) return _isOfflineMode;
+            lock (_lock)
+            {
+                return _isOfflineMode;
+            }
         }
     }
 
@@ -59,7 +63,10 @@ public sealed class OfflineModeService : IOfflineModeService
     {
         get
         {
-            lock (_lock) return _reason;
+            lock (_lock)
+            {
+                return _reason;
+            }
         }
     }
 
@@ -67,7 +74,10 @@ public sealed class OfflineModeService : IOfflineModeService
     {
         get
         {
-            lock (_lock) return _isStartupProbeComplete;
+            lock (_lock)
+            {
+                return _isStartupProbeComplete;
+            }
         }
     }
 
@@ -121,7 +131,14 @@ public sealed class OfflineModeService : IOfflineModeService
         if (_networkMonitor is not null)
             _networkMonitor.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
 
-        try { _disposeCts.Cancel(); } catch (ObjectDisposedException) { }
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         _disposeCts.Dispose();
     }
 
@@ -159,7 +176,11 @@ public sealed class OfflineModeService : IOfflineModeService
     {
         if (!isAvailable)
         {
-            lock (_lock) _connectivityRestoredNotified = false;
+            lock (_lock)
+            {
+                _connectivityRestoredNotified = false;
+            }
+
             return;
         }
 

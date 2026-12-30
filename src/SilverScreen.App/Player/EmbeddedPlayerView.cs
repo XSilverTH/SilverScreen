@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Common;
-using SilverScreen.Core.Downloads;
+using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Comments;
 using SilverScreen.Core.Player.Live;
@@ -53,13 +53,13 @@ public sealed partial class EmbeddedPlayerView(
     private static readonly ILogger Logger = Log.ForContext<EmbeddedPlayerView>();
     private static readonly TimeSpan CommentsPrewarmDelay = TimeSpan.FromMilliseconds(450);
     private PlayerChromeController? _chrome;
-    private PlayerSubtitlePositionController? _subtitlePosition;
     private Task<CommentsView?>? _commentsLoadTask;
     private ScopedDelay? _commentsPrewarmDelay;
     private Task<PlayerErrorView?>? _errorLoadTask;
     private Func<Window?>? _hostWindowProvider;
     private bool _playerQueueWired;
     private Task<PlayerStatsView?>? _statsLoadTask;
+    private PlayerSubtitlePositionController? _subtitlePosition;
 
     private PlayerSurfaceView Surface => (PlayerSurfaceView)SurfaceHost.MountedView!;
     private PlayerHeaderBarView HeaderBar => (PlayerHeaderBarView)HeaderBarHost.MountedView!;
@@ -222,7 +222,8 @@ public sealed partial class EmbeddedPlayerView(
             HeaderBarHost,
             CenterControlsHost,
             ControlsBarHost,
-            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing || LiveChatOverlay.IsComposerOpen,
+            () => ControlsBar.IsPopoverOpen || InfoPanel.IsOpen || HeaderBar.IsPopoverOpen || Timeline.IsScrubbing ||
+                  LiveChatOverlay.IsComposerOpen,
             () => viewModel.IsPlaying && !Root.ShowSidebar && !PlayerQueueSplitView.ShowSidebar,
             (x, y) =>
             {
@@ -309,14 +310,12 @@ public sealed partial class EmbeddedPlayerView(
         // Pre-warm the comments sidebar after initial player presentation settles so opening
         // comments later is immediate without adding work to first-time player open.
         if (!viewModel.IsOfflineMode)
-        {
             _commentsPrewarmDelay = ViewAsync.Delay(CommentsPrewarmDelay, () =>
             {
                 _commentsPrewarmDelay = null;
                 if (!IsRetired && HasActiveSession && !viewModel.IsOfflineMode)
                     EnsureCommentsLoadedAsync().FireAndForget(Logger);
             });
-        }
 
         viewModel.PlaybackStateChanged += OnViewModelPlaybackStateChanged;
         viewModel.PresentRequested += OnPresentRequested;
@@ -759,7 +758,7 @@ public sealed partial class EmbeddedPlayerView(
             UpdateLiveChatOverlayInsets(viewModel.IsChromeVisible);
     }
 
-    private string? TryFindOfflineChatArchive(Core.Domain.VideoSummary video)
+    private string? TryFindOfflineChatArchive(VideoSummary video)
     {
         var localPath = video.LocalFilePath;
         if (string.IsNullOrWhiteSpace(localPath) &&
@@ -897,16 +896,24 @@ public sealed partial class EmbeddedPlayerView(
         viewModel.SetCommentsOpen(Root.ShowSidebar);
     }
 
-    private Task<CommentsView?> EnsureCommentsLoadedAsync() =>
-        EnsureLazyViewAsync(CommentsSidebarHost.MountedView, () => CommentsSidebarHost.LoadAsync(), ref _commentsLoadTask);
+    private Task<CommentsView?> EnsureCommentsLoadedAsync()
+    {
+        return EnsureLazyViewAsync(CommentsSidebarHost.MountedView, () => CommentsSidebarHost.LoadAsync(),
+            ref _commentsLoadTask);
+    }
 
-    private Task<PlayerStatsView?> EnsureStatsLoadedAsync() =>
-        EnsureLazyViewAsync(StatsHost.MountedView, () => StatsHost.LoadAsync(), ref _statsLoadTask);
+    private Task<PlayerStatsView?> EnsureStatsLoadedAsync()
+    {
+        return EnsureLazyViewAsync(StatsHost.MountedView, () => StatsHost.LoadAsync(), ref _statsLoadTask);
+    }
 
-    private Task<PlayerErrorView?> EnsureErrorViewLoadedAsync() =>
-        EnsureLazyViewAsync(ErrorHost.MountedView, () => ErrorHost.LoadAsync(), ref _errorLoadTask);
+    private Task<PlayerErrorView?> EnsureErrorViewLoadedAsync()
+    {
+        return EnsureLazyViewAsync(ErrorHost.MountedView, () => ErrorHost.LoadAsync(), ref _errorLoadTask);
+    }
 
-    private Task<TView?> EnsureLazyViewAsync<TView>(object? mountedView, Func<ValueTask<TView>> loadAsync, ref Task<TView?>? cache)
+    private Task<TView?> EnsureLazyViewAsync<TView>(object? mountedView, Func<ValueTask<TView>> loadAsync,
+        ref Task<TView?>? cache)
         where TView : class
     {
         if (IsRetired) return Task.FromResult<TView?>(null);
@@ -953,10 +960,15 @@ public sealed partial class EmbeddedPlayerView(
         Lifetime.OnRetire(() => queueView.CloseRequested -= onClose);
     }
 
-    private void OpenExternalLink(string url) =>
+    private void OpenExternalLink(string url)
+    {
         UiHelpers.OpenExternalUrlAsync(Root, url).FireAndForget(Logger);
+    }
 
-    private static void DispatchSafe(IUiDispatcher dispatcher, Action action) => dispatcher.TryDispatch(action);
+    private static void DispatchSafe(IUiDispatcher dispatcher, Action action)
+    {
+        dispatcher.TryDispatch(action);
+    }
 
     private sealed class HostWindowAccessor
     {

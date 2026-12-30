@@ -5,7 +5,11 @@ namespace SilverScreen.Core.Player;
 public interface IPlaybackService
 {
     Task<string> PlayAsync(PlaybackRequest request);
-    Task<string> PlayAlternateAsync(PlaybackRequest request) => PlayAsync(request);
+
+    Task<string> PlayAlternateAsync(PlaybackRequest request)
+    {
+        return PlayAsync(request);
+    }
 }
 
 public interface IPlaybackPresenceService : IDisposable
@@ -36,8 +40,10 @@ public interface IYouTubeMediaResolver
         string videoId, CancellationToken cancellationToken = default);
 
     Task<AvailableVideoTracks?> GetAvailableTracksAsync(
-        string videoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<AvailableVideoTracks?>(null);
+        string videoId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<AvailableVideoTracks?>(null);
+    }
 
     void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3);
     void Invalidate(string videoId);

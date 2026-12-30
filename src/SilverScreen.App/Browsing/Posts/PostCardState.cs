@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
-using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Player;
@@ -38,7 +37,8 @@ internal static class PostCommentsFeature
 {
     private static readonly ILogger Logger = Log.ForContext(typeof(PostCommentsFeature));
 
-    public static void RegisterPostCommentsAndLinks<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TVm>(
+    public static void RegisterPostCommentsAndLinks<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TVm>(
         IServiceCollection services,
         Func<TVm, Action<string>> externalLinkSelector)
         where TVm : class, IPostInteractionHandler
@@ -75,7 +75,10 @@ internal static class PostMutationsHelper
             ? Math.Max(0, count + (targetLike ? 1 : -1))
             : post.LikeCount;
 
-        return post with { IsLiked = targetLike, IsDisliked = targetLike ? false : post.IsDisliked, LikeCount = likeCount };
+        return post with
+        {
+            IsLiked = targetLike, IsDisliked = targetLike ? false : post.IsDisliked, LikeCount = likeCount
+        };
     }
 
     public static YouTubePost ApplyOptimisticDislike(YouTubePost post, bool targetDislike)
@@ -84,7 +87,10 @@ internal static class PostMutationsHelper
             ? Math.Max(0, count - 1)
             : post.LikeCount;
 
-        return post with { IsLiked = targetDislike ? false : post.IsLiked, IsDisliked = targetDislike, LikeCount = likeCount };
+        return post with
+        {
+            IsLiked = targetDislike ? false : post.IsLiked, IsDisliked = targetDislike, LikeCount = likeCount
+        };
     }
 
     public static YouTubePost ApplyOptimisticPollVote(YouTubePost post, int? selectedChoiceIndex)
@@ -105,23 +111,43 @@ internal static class PostMutationsHelper
         return post with { Attachment = quiz with { Choices = [.. updated] } };
     }
 
-    public static Task RunLikeAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
-        exec(postId, false, "Sign in to like posts.", static p => ApplyOptimisticLike(p, !p.IsLiked),
+    public static Task RunLikeAsync(IPostService service,
+        Func<string, bool, string, Func<YouTubePost, YouTubePost>,
+            Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId)
+    {
+        return exec(postId, false, "Sign in to like posts.", static p => ApplyOptimisticLike(p, !p.IsLiked),
             (id, original) => service.SetLikeAsync(id, !original.IsLiked));
+    }
 
-    public static Task RunDislikeAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
-        exec(postId, false, "Sign in to dislike posts.", static p => ApplyOptimisticDislike(p, !p.IsDisliked),
+    public static Task RunDislikeAsync(IPostService service,
+        Func<string, bool, string, Func<YouTubePost, YouTubePost>,
+            Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId)
+    {
+        return exec(postId, false, "Sign in to dislike posts.", static p => ApplyOptimisticDislike(p, !p.IsDisliked),
             (id, original) => service.SetDislikeAsync(id, !original.IsDisliked));
+    }
 
-    public static Task RunVotePollAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx) =>
-        exec(postId, true, "Sign in to vote in polls.", p => ApplyOptimisticPollVote(p, idx),
+    public static Task RunVotePollAsync(IPostService service,
+        Func<string, bool, string, Func<YouTubePost, YouTubePost>,
+            Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx)
+    {
+        return exec(postId, true, "Sign in to vote in polls.", p => ApplyOptimisticPollVote(p, idx),
             (id, _) => service.VotePollAsync(id, idx));
+    }
 
-    public static Task RunUnvotePollAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId) =>
-        exec(postId, true, "Sign in to vote in polls.", static p => ApplyOptimisticPollVote(p, null),
+    public static Task RunUnvotePollAsync(IPostService service,
+        Func<string, bool, string, Func<YouTubePost, YouTubePost>,
+            Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId)
+    {
+        return exec(postId, true, "Sign in to vote in polls.", static p => ApplyOptimisticPollVote(p, null),
             (id, _) => service.UnvotePollAsync(id));
+    }
 
-    public static Task RunAnswerQuizAsync(IPostService service, Func<string, bool, string, Func<YouTubePost, YouTubePost>, Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx) =>
-        exec(postId, true, "Sign in to answer quizzes.", p => ApplyOptimisticQuizAnswer(p, idx),
+    public static Task RunAnswerQuizAsync(IPostService service,
+        Func<string, bool, string, Func<YouTubePost, YouTubePost>,
+            Func<string, YouTubePost, Task<YouTubePostActionResult>>, Task> exec, string postId, int idx)
+    {
+        return exec(postId, true, "Sign in to answer quizzes.", p => ApplyOptimisticQuizAnswer(p, idx),
             (id, _) => service.AnswerQuizAsync(id, idx));
+    }
 }

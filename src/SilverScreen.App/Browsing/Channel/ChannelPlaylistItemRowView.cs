@@ -1,8 +1,6 @@
 using Adw;
 using Gdk;
 using Giral;
-using GObject;
-using Gtk;
 using Serilog;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Common;
@@ -10,7 +8,6 @@ using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Downloads;
-using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -49,9 +46,18 @@ public sealed partial class ChannelPlaylistItemRowView(
 
         CardInputHelper.Attach(
             RowCard, Lifetime,
-            onActivate: () => { if (TryGetViewModel(out var row) && row.Item.Video is { } v) row.PlayVideo(v); },
-            onContextMenu: (x, y) => { if (TryGetViewModel(out var row) && row.Item.Video is not null) _contextMenu?.ShowAt(x, y); },
-            onKeyboardContextMenu: () => { if (TryGetViewModel(out var row) && row.Item.Video is not null) _contextMenu?.ShowAt(); });
+            () =>
+            {
+                if (TryGetViewModel(out var row) && row.Item.Video is { } v) row.PlayVideo(v);
+            },
+            onContextMenu: (x, y) =>
+            {
+                if (TryGetViewModel(out var row) && row.Item.Video is not null) _contextMenu?.ShowAt(x, y);
+            },
+            onKeyboardContextMenu: () =>
+            {
+                if (TryGetViewModel(out var row) && row.Item.Video is not null) _contextMenu?.ShowAt();
+            });
 
         Lifetime.OnRetire(() =>
         {

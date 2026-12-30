@@ -550,7 +550,7 @@ public sealed class PlayerViewModelTests : IDisposable
         var audioTracks = new MpvAudioTrack[]
         {
             new(-1, "en.3", "en", "English", false, false, true),
-            new(1, "ja.4", "ja", "Japanese original", true, true, false)
+            new(1, "ja.4", "ja", "Japanese original", true, true)
         };
         _engine.EmitState(PlayingState(30, 120) with { AudioTracks = audioTracks });
 

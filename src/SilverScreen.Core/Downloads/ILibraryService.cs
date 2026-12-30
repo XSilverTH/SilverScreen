@@ -25,7 +25,8 @@ public interface ILibraryService
 
     Task<LibraryBundleMetadata?> LoadMetadataAsync(string videoId, CancellationToken cancellationToken = default);
 
-    Task SaveMetadataAsync(string videoId, LibraryBundleMetadata metadata, CancellationToken cancellationToken = default);
+    Task SaveMetadataAsync(string videoId, LibraryBundleMetadata metadata,
+        CancellationToken cancellationToken = default);
 
     Task UpsertAsync(LibraryEntry entry, CancellationToken cancellationToken = default);
 

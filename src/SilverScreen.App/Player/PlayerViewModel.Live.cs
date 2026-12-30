@@ -1,4 +1,3 @@
-using Serilog;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Live;
@@ -85,20 +84,20 @@ public sealed partial class PlayerViewModel
         var isReplay = video.BroadcastState == VideoBroadcastState.Replay;
 
         Live = new PlayerLiveState(
-            IsLive: isLive,
-            IsUpcoming: isUpcoming,
-            IsPremiere: video.IsPremiere,
-            IsDvrEnabled: false,
-            IsLowLatency: false,
-            HasLiveChat: isLive || isUpcoming,
-            HasLiveChatReplay: isReplay || video.HasLiveChatReplay,
-            ConcurrentViewers: video.ConcurrentViewers,
-            ScheduledStartTime: video.ScheduledStartTime,
-            StartedAt: null,
-            OfflineMessage: null,
-            LiveEnded: false,
-            WaitingAutoPlay: true,
-            WaitingNotify: false);
+            isLive,
+            isUpcoming,
+            video.IsPremiere,
+            false,
+            false,
+            isLive || isUpcoming,
+            isReplay || video.HasLiveChatReplay,
+            video.ConcurrentViewers,
+            video.ScheduledStartTime,
+            null,
+            null,
+            false,
+            true,
+            false);
 
         if (isLive || isUpcoming)
         {
@@ -143,7 +142,7 @@ public sealed partial class PlayerViewModel
         }
 
         if (resolved.LiveQualityTracks.Count > 0)
-            ApplyQualityTracks(resolved.LiveQualityTracks, _activeQuality, CurrentLibraryEntry, false);
+            ApplyQualityTracks(resolved.LiveQualityTracks, ActiveQuality, CurrentLibraryEntry, false);
     }
 
     internal void ApplyLiveVideoDetails(YouTubeVideoDetails details)
@@ -220,7 +219,6 @@ public sealed partial class PlayerViewModel
                 await foreach (var update in _dependencies.LiveStream
                                    .WatchMetadataUpdatesAsync(videoId, token)
                                    .ConfigureAwait(false))
-                {
                     Dispatch(() =>
                     {
                         if (_disposed || token.IsCancellationRequested ||
@@ -240,13 +238,12 @@ public sealed partial class PlayerViewModel
                         if (!string.IsNullOrWhiteSpace(update.Title) &&
                             CurrentVideo is { } cv &&
                             !string.Equals(cv.Title, update.Title, StringComparison.Ordinal))
-                        {
                             CurrentVideo = cv with { Title = update.Title };
-                        }
                     });
-                }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
                 Logger.Debug(ex, "Live metadata watcher ended for {VideoId}", videoId);
@@ -323,7 +320,9 @@ public sealed partial class PlayerViewModel
                         StartLoadCurrentItem();
                 });
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
                 Logger.Debug(ex, "WaitUntilLive ended for {VideoId}", video.Id);
@@ -340,7 +339,14 @@ public sealed partial class PlayerViewModel
     private void CancelLiveMetadataWatcher()
     {
         if (_liveMetadataCts is null) return;
-        try { _liveMetadataCts.Cancel(); } catch (ObjectDisposedException) { }
+        try
+        {
+            _liveMetadataCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         _liveMetadataCts.Dispose();
         _liveMetadataCts = null;
     }
@@ -348,7 +354,14 @@ public sealed partial class PlayerViewModel
     private void CancelLiveWaiting()
     {
         if (_liveWaitingCts is null) return;
-        try { _liveWaitingCts.Cancel(); } catch (ObjectDisposedException) { }
+        try
+        {
+            _liveWaitingCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         _liveWaitingCts.Dispose();
         _liveWaitingCts = null;
     }

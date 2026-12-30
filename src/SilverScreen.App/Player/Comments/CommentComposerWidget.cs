@@ -3,6 +3,7 @@ using Gdk;
 using GObject;
 using Gtk;
 using SilverScreen.Common;
+using Constants = Gdk.Constants;
 using Spinner = Adw.Spinner;
 
 namespace SilverScreen.Player.Comments;
@@ -12,10 +13,10 @@ namespace SilverScreen.Player.Comments;
 /// </summary>
 internal sealed class CommentComposerWidget : IDisposable
 {
+    private readonly Button? _cancelButton;
     private readonly Action _cleanup;
     private readonly Label _errorLabel;
     private readonly Label? _placeholderLabel;
-    private readonly Button? _cancelButton;
     private readonly Button _submitButton;
     private readonly Stack _submitStack;
     private readonly TextView _textView;
@@ -132,7 +133,7 @@ internal sealed class CommentComposerWidget : IDisposable
 
         var keyController = EventControllerKey.New();
         ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
-            static (_, args) => args.Keyval == Gdk.Constants.KEY_Escape;
+            static (_, args) => args.Keyval == Constants.KEY_Escape;
         keyController.OnKeyPressed += onKey;
         _textView.AddController(keyController);
 
@@ -151,6 +152,11 @@ internal sealed class CommentComposerWidget : IDisposable
     public Box Root { get; }
     public Stack? AvatarStack { get; }
     public Avatar? AvatarPicture { get; }
+
+    public void Dispose()
+    {
+        _cleanup();
+    }
 
     public string GetText()
     {
@@ -208,15 +214,16 @@ internal sealed class CommentComposerWidget : IDisposable
         AvatarStack.VisibleChildName = texture is not null ? MediaStackState.Picture : MediaStackState.Fallback;
     }
 
-    public void Focus() => _textView.GrabFocus();
+    public void Focus()
+    {
+        _textView.GrabFocus();
+    }
 
     public void Reset()
     {
         SetText(string.Empty);
         SetState(false, null);
     }
-
-    public void Dispose() => _cleanup();
 
     private string UpdateInputState()
     {

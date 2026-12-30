@@ -12,7 +12,6 @@ using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
 using SilverScreen.Downloads;
 using Menu = Gio.Menu;
-using Task = System.Threading.Tasks.Task;
 
 namespace SilverScreen.Browsing.Components;
 
@@ -170,7 +169,7 @@ public sealed class VideoCardContextMenu : IDisposable
     public void Play(VideoSummary video)
     {
         UiHelpers.PlayAndToastAsync(_playback, new PlaybackRequest([video]), _notifications, "video card",
-            alternate: false, fallbackTitle: video.Title).FireAndForget(Logger);
+            false, video.Title).FireAndForget(Logger);
     }
 
     public void AddToQueue(VideoSummary video)
@@ -295,14 +294,21 @@ public sealed class VideoCardContextMenu : IDisposable
         });
     }
 
-    private void PlayAlternate(VideoSummary video) =>
+    private void PlayAlternate(VideoSummary video)
+    {
         UiHelpers.PlayAndToastAsync(_playback, new PlaybackRequest([video]), _notifications, "video card",
-            alternate: true, fallbackTitle: video.Title).FireAndForget(Logger);
+            true, video.Title).FireAndForget(Logger);
+    }
 
-    private static bool IsUpcoming(VideoSummary video) => video.BroadcastState == VideoBroadcastState.Upcoming;
+    private static bool IsUpcoming(VideoSummary video)
+    {
+        return video.BroadcastState == VideoBroadcastState.Upcoming;
+    }
 
-    private static string? GetWatchUrl(VideoSummary video) =>
-        string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+    private static string? GetWatchUrl(VideoSummary video)
+    {
+        return string.IsNullOrWhiteSpace(video.WatchUrl) ? PlaybackRequest.BuildWatchUrl(video.Id) : video.WatchUrl;
+    }
 
     private void CopyLink(VideoSummary video)
     {

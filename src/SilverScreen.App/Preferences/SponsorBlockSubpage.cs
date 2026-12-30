@@ -11,11 +11,13 @@ public sealed partial class SponsorBlockSubpage(PreferencesViewModel viewModel)
     private static readonly (string Id, string Title, string Subtitle)[] Categories =
     [
         (SponsorBlockCategories.Sponsor, "Sponsors", "Paid promotions, referrals, and direct advertisements"),
-        (SponsorBlockCategories.SelfPromotion, "Self-promotion", "Unpaid plugs for the creator’s own merch, channel, or links"),
+        (SponsorBlockCategories.SelfPromotion, "Self-promotion",
+            "Unpaid plugs for the creator’s own merch, channel, or links"),
         (SponsorBlockCategories.InteractionReminder, "Interaction reminders", "Prompts to like, subscribe, or follow"),
         (SponsorBlockCategories.Intro, "Intros and intermissions", "Opening animations, title cards, or pauses"),
         (SponsorBlockCategories.Outro, "Outros and credits", "End cards, credits, and sign-offs"),
-        (SponsorBlockCategories.Preview, "Previews and recaps", "Teasers of upcoming content or recaps of previous videos"),
+        (SponsorBlockCategories.Preview, "Previews and recaps",
+            "Teasers of upcoming content or recaps of previous videos"),
         (SponsorBlockCategories.Hook, "Hooks and greetings", "Brief openings or greetings before the main topic"),
         (SponsorBlockCategories.Filler, "Filler and tangents", "Off-topic jokes or tangents added for entertainment")
     ];

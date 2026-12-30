@@ -42,9 +42,7 @@ public sealed record DownloadOptions
             MediaMode == DownloadMediaMode.VideoAndAudio &&
             RequiresMkvContainer &&
             normalizedContainer is DownloadContainerFormat.Mp4 or DownloadContainerFormat.Webm)
-        {
             normalizedContainer = DownloadContainerFormat.Mkv;
-        }
 
         return this with
         {

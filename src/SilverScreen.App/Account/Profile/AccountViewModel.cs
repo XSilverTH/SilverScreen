@@ -27,10 +27,10 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
     private static readonly ILogger Logger = Log.ForContext<AccountViewModel>();
     private readonly IAccountProfileService _accountProfileService;
     private readonly Action<Action>? _mainThreadDispatch;
+    private readonly IOfflineModeService? _offlineMode;
     private readonly IPreferencesService? _preferencesService;
     private readonly ISessionService _sessionService;
     private readonly IWatchHistoryPauseState? _watchHistoryPause;
-    private readonly IOfflineModeService? _offlineMode;
     private bool _disposed;
     private AccountProfile? _profile;
     private CancellationTokenSource? _profileCancellation;
@@ -87,6 +87,7 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
         !HasManualSession ? AccountProfilePresentationStatus.SignedOut : ProfileStatus;
 
     public bool HasManualSession => SessionGate.RequireSignedIn(_sessionService);
+
     public string? ManualSessionError
     {
         get;
@@ -144,11 +145,6 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void SetOfflineMode(bool offline)
-    {
-        _offlineMode?.SetOfflineMode(offline, offline ? OfflineModeReason.Manual : OfflineModeReason.None);
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -162,6 +158,11 @@ public sealed class AccountViewModel : ObservableObject, IDisposable
             _watchHistoryPause.Changed -= OnWatchHistoryPauseChanged;
         if (_offlineMode is not null)
             _offlineMode.OfflineModeChanged -= OnOfflineModeChanged;
+    }
+
+    public void SetOfflineMode(bool offline)
+    {
+        _offlineMode?.SetOfflineMode(offline, offline ? OfflineModeReason.Manual : OfflineModeReason.None);
     }
 
     public event EventHandler? StateChanged;

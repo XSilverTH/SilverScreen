@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using SilverScreen.Core.Domain;
-using SilverScreen.Core.Player;
 
 namespace SilverScreen.Core.Downloads;
 
@@ -27,11 +26,9 @@ public sealed record LibraryEntry(
         AudioTracks.Sum(static t => Math.Max(0, t.FileSizeBytes)) +
         SubtitleTracks.Sum(static t => Math.Max(0, t.FileSizeBytes));
 
-    [JsonIgnore]
-    public bool HasVideo => VideoTracks.Length > 0;
+    [JsonIgnore] public bool HasVideo => VideoTracks.Length > 0;
 
-    [JsonIgnore]
-    public bool HasAudio => AudioTracks.Length > 0;
+    [JsonIgnore] public bool HasAudio => AudioTracks.Length > 0;
 
     [JsonIgnore]
     public DownloadMediaMode MediaMode => HasVideo ? DownloadMediaMode.VideoAndAudio : DownloadMediaMode.AudioOnly;
@@ -60,11 +57,15 @@ public sealed record LibraryEntry(
             : $"{best} (+{VideoTracks.Length - 1})";
     }
 
-    public string ResolveBundleDirectory(string libraryDirectory) =>
-        LibraryPathHelper.Resolve(libraryDirectory, RelativeBundleDirectory);
+    public string ResolveBundleDirectory(string libraryDirectory)
+    {
+        return LibraryPathHelper.Resolve(libraryDirectory, RelativeBundleDirectory);
+    }
 
-    public string ResolveMetadataPath(string libraryDirectory) =>
-        Path.Combine(ResolveBundleDirectory(libraryDirectory), MetadataFileName);
+    public string ResolveMetadataPath(string libraryDirectory)
+    {
+        return Path.Combine(ResolveBundleDirectory(libraryDirectory), MetadataFileName);
+    }
 
     public string? ResolveThumbnailPath(string libraryDirectory)
     {

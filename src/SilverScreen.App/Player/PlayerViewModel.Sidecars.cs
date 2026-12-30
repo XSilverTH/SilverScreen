@@ -228,7 +228,7 @@ public sealed partial class PlayerViewModel
 
         var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
         var isPlayingLocal = localEntry is not null && !_forceOnlineVideo;
-        ApplyQualityTracks([], _activeQuality, localEntry, isPlayingLocal);
+        ApplyQualityTracks([], ActiveQuality, localEntry, isPlayingLocal);
 
         if (!PlaybackRequest.LooksLikeYouTubeVideoId(video.Id))
         {
@@ -253,7 +253,7 @@ public sealed partial class PlayerViewModel
         }
 
         VideoDetails = new PlayerVideoDetailsState(null, true, null);
-        StartOnlineSidecars(video.Id, null, false, prefs, hasCachedDetails: false, hasCachedSponsorBlock: false,
+        StartOnlineSidecars(video.Id, null, false, prefs, false, false,
             version, cts.Token);
     }
 
@@ -267,14 +267,18 @@ public sealed partial class PlayerViewModel
     {
         LibraryBundleMetadata? bundleMeta = null;
         if (_dependencies.Library is not null)
-        {
             try
             {
                 bundleMeta = await _dependencies.Library.LoadMetadataAsync(videoId, ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex) { Logger.Debug(ex, "Failed to load bundle metadata for {VideoId}", videoId); }
-        }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug(ex, "Failed to load bundle metadata for {VideoId}", videoId);
+            }
 
         Dispatch(() =>
         {
@@ -285,7 +289,8 @@ public sealed partial class PlayerViewModel
             if (bundleMeta?.Details is { } cachedDetails)
             {
                 hasCachedDetails = true;
-                ApplyVideoDetailsResult(videoId, false, new YouTubeVideoDetailsResult(cachedDetails, true, string.Empty));
+                ApplyVideoDetailsResult(videoId, false,
+                    new YouTubeVideoDetailsResult(cachedDetails, true, string.Empty));
             }
             else if (IsOfflineMode)
             {
@@ -348,7 +353,7 @@ public sealed partial class PlayerViewModel
         if (!hasCachedDetails)
             FetchVideoDetailsAsync(videoId, version, false, ct).FireAndForget(Logger);
 
-        FetchAvailableOnlineTracksAsync(videoId, _activeQuality, localEntry, isPlayingLocal, version, ct)
+        FetchAvailableOnlineTracksAsync(videoId, ActiveQuality, localEntry, isPlayingLocal, version, ct)
             .FireAndForget(Logger);
 
         if (prefs.RydEnabled)
@@ -381,7 +386,7 @@ public sealed partial class PlayerViewModel
             },
             available =>
             {
-                _currentAvailableOnlineTracks = available;
+                CurrentAvailableOnlineTracks = available;
                 ApplyQualityTracks(available.Qualities, targetQuality, localEntry, isPlayingLocal);
                 SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
                 AudioTracks = MergeAudioTracksWithOfflineAnnotations(PlaybackState.AudioTracks);
@@ -416,15 +421,15 @@ public sealed partial class PlayerViewModel
                 CancelSidecarLoads();
                 if (IsCommentsOpen)
                     SetCommentsOpen(false);
-                _currentAvailableOnlineTracks = null;
+                CurrentAvailableOnlineTracks = null;
             }
 
             if (CurrentVideo is { } video)
             {
                 var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
                 ApplyQualityTracks(
-                    e.IsOfflineMode ? [] : _currentAvailableOnlineTracks?.Qualities ?? [],
-                    _activeQuality,
+                    e.IsOfflineMode ? [] : CurrentAvailableOnlineTracks?.Qualities ?? [],
+                    ActiveQuality,
                     localEntry,
                     localEntry is not null && !_forceOnlineVideo);
                 SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
@@ -447,8 +452,8 @@ public sealed partial class PlayerViewModel
             {
                 var localEntry = _dependencies.Library?.TryGetPlayableEntry(video.Id);
                 ApplyQualityTracks(
-                    IsOfflineMode ? [] : _currentAvailableOnlineTracks?.Qualities ?? [],
-                    _activeQuality,
+                    IsOfflineMode ? [] : CurrentAvailableOnlineTracks?.Qualities ?? [],
+                    ActiveQuality,
                     localEntry,
                     localEntry is not null && !_forceOnlineVideo);
                 SubtitleTracks = MergeTrackListsWithOfflineAnnotations(PlaybackState.SubtitleTracks);
@@ -474,7 +479,8 @@ public sealed partial class PlayerViewModel
             return;
 
         _lastLocalProgressSavedAt = now;
-        var isCompleted = IsEnded || (duration > TimeSpan.Zero && PlaybackState.Position >= duration - TimeSpan.FromSeconds(10));
+        var isCompleted = IsEnded ||
+                          (duration > TimeSpan.Zero && PlaybackState.Position >= duration - TimeSpan.FromSeconds(10));
         var progress = new LocalPlaybackProgress(PlaybackState.Position, duration, isCompleted, now);
         _dependencies.Library.SaveLocalProgressAsync(video.Id, progress).FireAndForget(Logger);
     }
@@ -490,7 +496,8 @@ public sealed partial class PlayerViewModel
                 .ToHashSet(StringComparer.OrdinalIgnoreCase)
             : null;
 
-        var result = new List<MpvSubtitleTrack>(engineTracks.Count + (_currentAvailableOnlineTracks?.Subtitles.Count ?? 0));
+        var result =
+            new List<MpvSubtitleTrack>(engineTracks.Count + (CurrentAvailableOnlineTracks?.Subtitles.Count ?? 0));
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var t in engineTracks)
@@ -502,7 +509,7 @@ public sealed partial class PlayerViewModel
             result.Add(t with { IsOffline = isOffline, IsAutoGenerated = isAuto });
         }
 
-        if (!IsOfflineMode && _currentAvailableOnlineTracks is { Subtitles.Count: > 0 } online)
+        if (!IsOfflineMode && CurrentAvailableOnlineTracks is { Subtitles.Count: > 0 } online)
         {
             long syntheticId = -100000;
             foreach (var sub in online.Subtitles)
@@ -515,10 +522,10 @@ public sealed partial class PlayerViewModel
                     syntheticId--,
                     sub.LanguageCode,
                     sub.DisplayName,
-                    IsSelected: false,
-                    IsOffline: localKeys?.Contains(key) == true,
-                    IsAutoGenerated: sub.IsAutoGenerated,
-                    IsLoadedInEngine: false));
+                    false,
+                    localKeys?.Contains(key) == true,
+                    sub.IsAutoGenerated,
+                    false));
             }
         }
 
@@ -536,7 +543,8 @@ public sealed partial class PlayerViewModel
                 .ToHashSet(StringComparer.OrdinalIgnoreCase)
             : null;
 
-        var result = new List<MpvAudioTrack>(engineTracks.Count + (_currentAvailableOnlineTracks?.AudioTracks.Count ?? 0));
+        var result =
+            new List<MpvAudioTrack>(engineTracks.Count + (CurrentAvailableOnlineTracks?.AudioTracks.Count ?? 0));
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var t in engineTracks)
@@ -547,7 +555,7 @@ public sealed partial class PlayerViewModel
             result.Add(t with { IsOffline = isOffline });
         }
 
-        if (!IsOfflineMode && _currentAvailableOnlineTracks is { AudioTracks.Count: > 0 } online)
+        if (!IsOfflineMode && CurrentAvailableOnlineTracks is { AudioTracks.Count: > 0 } online)
         {
             long syntheticId = -100000;
             foreach (var audio in online.AudioTracks)
@@ -561,11 +569,11 @@ public sealed partial class PlayerViewModel
                     audio.TrackId,
                     audio.LanguageCode,
                     audio.DisplayName,
-                    IsSelected: false,
-                    IsDefault: audio.IsDefault,
-                    IsAutoDubbed: audio.IsAutoDubbed,
-                    IsOffline: localKeys?.Contains(key) == true,
-                    IsLoadedInEngine: false));
+                    false,
+                    audio.IsDefault,
+                    audio.IsAutoDubbed,
+                    localKeys?.Contains(key) == true,
+                    false));
             }
         }
 
@@ -862,13 +870,9 @@ public sealed partial class PlayerViewModel
         var downloadedQualities = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         if (localEntry is not null && !string.IsNullOrWhiteSpace(libraryDir))
-        {
             foreach (var v in localEntry.VideoTracks)
-            {
                 if (v.IsAvailable(libraryDir))
                     downloadedQualities[v.QualityLabel] = v.Height;
-            }
-        }
 
         if (IsOfflineMode)
         {
@@ -898,10 +902,8 @@ public sealed partial class PlayerViewModel
             }
 
             foreach (var q in downloadedQualities.OrderByDescending(static kv => kv.Value).Select(static kv => kv.Key))
-            {
                 if (seen.Add(q))
                     options.Add(new QualityOption(q, q, true));
-            }
 
             if (!string.IsNullOrWhiteSpace(libraryDir) &&
                 localEntry.AudioTracks.Any(a => a.IsAvailable(libraryDir)))
@@ -921,7 +923,8 @@ public sealed partial class PlayerViewModel
 
         var selectedIdx = FindQualityOptionIndex(options, targetQuality, isPlayingLocal);
         if (selectedIdx < 0)
-            selectedIdx = options.FindIndex(o => string.Equals(o.Quality, targetQuality, StringComparison.OrdinalIgnoreCase));
+            selectedIdx = options.FindIndex(o =>
+                string.Equals(o.Quality, targetQuality, StringComparison.OrdinalIgnoreCase));
         if (selectedIdx < 0 && isPlayingLocal)
             selectedIdx = options.FindIndex(static o => o.IsOffline);
 

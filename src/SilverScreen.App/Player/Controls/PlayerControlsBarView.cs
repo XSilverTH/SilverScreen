@@ -1,6 +1,7 @@
 using System.Globalization;
 using Giral;
 using Gtk;
+using Pango;
 using SilverScreen.Browsing.Components;
 using SilverScreen.Common;
 using SilverScreen.Core.Domain;
@@ -24,6 +25,7 @@ public sealed partial class PlayerControlsBarView(
     private const double SpeedStep = 0.25;
     private const double MinSpeed = 0.25;
     private const double MaxSpeed = 4.0;
+    private IReadOnlyList<MpvAudioTrack> _audioTracks = [];
 
     private ChannelPickerPopover? _channelPicker;
     private string? _channelUrl;
@@ -36,7 +38,6 @@ public sealed partial class PlayerControlsBarView(
     private bool _suppressSpeedNotification;
     private bool _suppressSubtitleNotification;
     private bool _suppressVolumeNotification;
-    private IReadOnlyList<MpvAudioTrack> _audioTracks = [];
     private IReadOnlyList<MpvSubtitleTrack> _tracks = [];
 
     public PlayerTimelineView? Timeline => PlayerTimelineHost.MountedView as PlayerTimelineView;
@@ -126,7 +127,8 @@ public sealed partial class PlayerControlsBarView(
                 : isMulti
                     ? "Show channels"
                     : "Open channel";
-            PlayerChannelButton.Sensitive = !viewModel.IsOfflineMode && (isMulti || VideoChannel.IsNavigableUrl(_channelUrl));
+            PlayerChannelButton.Sensitive =
+                !viewModel.IsOfflineMode && (isMulti || VideoChannel.IsNavigableUrl(_channelUrl));
         }
         else
         {
@@ -140,6 +142,7 @@ public sealed partial class PlayerControlsBarView(
             PlayerChannelButton.TooltipText = "Open channel";
             PlayerChannelButton.Sensitive = false;
         }
+
         ApplyLiveViewers();
     }
 
@@ -275,7 +278,7 @@ public sealed partial class PlayerControlsBarView(
 
         var label = Label.New(string.Empty);
         label.SetXalign(0);
-        label.SetEllipsize(Pango.EllipsizeMode.End);
+        label.SetEllipsize(EllipsizeMode.End);
 
         var autoDubIcon = Image.NewFromIconName("audio-auto-dub-symbolic");
         autoDubIcon.SetPixelSize(14);
@@ -336,7 +339,7 @@ public sealed partial class PlayerControlsBarView(
 
         var label = Label.New(string.Empty);
         label.SetXalign(0);
-        label.SetEllipsize(Pango.EllipsizeMode.End);
+        label.SetEllipsize(EllipsizeMode.End);
 
         row.Append(downloadedIcon);
         row.Append(label);
@@ -378,13 +381,11 @@ public sealed partial class PlayerControlsBarView(
 
         uint selected = 0;
         for (var i = 0; i < tracks.Count; i++)
-        {
             if (tracks[i].IsSelected)
             {
                 selected = (uint)i;
                 break;
             }
-        }
 
         Suppress(ref _suppressAudioTrackNotification, () =>
         {

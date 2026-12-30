@@ -2,7 +2,6 @@ using Adw;
 using Giral;
 using Giral.Adwaita;
 using Serilog;
-using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 
 namespace SilverScreen.Preferences;

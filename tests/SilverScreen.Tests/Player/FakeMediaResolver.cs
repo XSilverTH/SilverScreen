@@ -8,8 +8,13 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
 {
     private readonly ConcurrentDictionary<string, ResolvedMedia> _byId = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ResolvedMedia> _forceRefreshById = new(StringComparer.Ordinal);
-    public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh, string? PreferredAudioTrack)> ResolveCalls { get; } = [];
-    public ConcurrentQueue<(string VideoId, string? Quality, string? PreferredAudioTrack)> StockResolveCalls { get; } = [];
+
+    public ConcurrentQueue<(string VideoId, string? Quality, bool ForceRefresh, string? PreferredAudioTrack)>
+        ResolveCalls { get; } = [];
+
+    public ConcurrentQueue<(string VideoId, string? Quality, string? PreferredAudioTrack)> StockResolveCalls { get; } =
+        [];
+
     public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
     public ConcurrentQueue<string> InvalidatedIds { get; } = [];
     public TaskCompletionSource? ResolutionStarted { get; init; }

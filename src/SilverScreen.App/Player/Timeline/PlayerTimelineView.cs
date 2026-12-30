@@ -33,13 +33,13 @@ public sealed partial class PlayerTimelineView(
     private readonly TimelineBufferRange[] _singleBufferRange = new TimelineBufferRange[1];
 
     private readonly PlayerTimelineState _state = new();
-
-    private DoubleAnimator _hoverAnim = null!;
-    private DoubleAnimator _dragAnim = null!;
     private DoubleAnimator _bufferEndAnim = null!;
     private DoubleAnimator _bufferFadeAnim = null!;
     private DoubleAnimator _bufferingPulseAnim = null!;
+    private DoubleAnimator _dragAnim = null!;
     private double _dragStartX;
+
+    private DoubleAnimator _hoverAnim = null!;
     private double? _hoverX;
     private bool _isHovered;
     private double _lastBufferStartFraction;
@@ -585,17 +585,21 @@ public sealed partial class PlayerTimelineView(
         _throttledSeekDelay = null;
     }
 
-    private void AnimateHover(double target) =>
+    private void AnimateHover(double target)
+    {
         _hoverAnim.AnimateTo(target, HoverAnimationDurationMs, Easing.EaseOutCubic, _ =>
         {
             if (Lifetime.IsActive) QueueTimelineAndHeatmapDraw();
         });
+    }
 
-    private void AnimateDrag(double target) =>
+    private void AnimateDrag(double target)
+    {
         _dragAnim.AnimateTo(target, DragAnimationDurationMs, Easing.EaseOutCubic, _ =>
         {
             if (Lifetime.IsActive) QueueTimelineAndHeatmapDraw();
         });
+    }
 
     private void SyncBufferIndicator(bool animate)
     {
@@ -604,14 +608,20 @@ public sealed partial class PlayerTimelineView(
         {
             _bufferEndAnim.Stop();
             var shouldFadeOut = animate && AreAnimationsEnabled() && _bufferFadeAnim.Value > 0.001 &&
-                                _state is { HasMedia: true, IsNetworkStream: true, IsLive: false, IsFullyBuffered: true } &&
+                                _state is
+                                {
+                                    HasMedia: true, IsNetworkStream: true, IsLive: false, IsFullyBuffered: true
+                                } &&
                                 _bufferEndAnim.Value > _lastBufferStartFraction;
 
             if (shouldFadeOut)
             {
                 _bufferEndAnim.SetImmediate(1.0);
                 _bufferFadeAnim.AnimateTo(0.0, BufferFadeOutDurationMs, Easing.EaseOutCubic,
-                    _ => { if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw(); },
+                    _ =>
+                    {
+                        if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw();
+                    },
                     () =>
                     {
                         if (!Lifetime.IsActive) return;
@@ -642,12 +652,18 @@ public sealed partial class PlayerTimelineView(
                 _bufferEndAnim.SetImmediate(targetEnd);
             else
                 _bufferEndAnim.AnimateTo(targetEnd, BufferAnimationDurationMs, Easing.EaseOutCubic,
-                    _ => { if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw(); });
+                    _ =>
+                    {
+                        if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw();
+                    });
         }
 
         if (animate && _state is { IsBuffering: true, HasMedia: true, IsLive: false } && AreAnimationsEnabled())
             _bufferingPulseAnim.Loop(0.0, 1.0, BufferingPulseDurationMs, Easing.Linear,
-                _ => { if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw(); });
+                _ =>
+                {
+                    if (Lifetime.IsActive) PlayerTimelineCanvas.QueueDraw();
+                });
         else
             _bufferingPulseAnim.SetImmediate(0.0);
     }
@@ -670,7 +686,10 @@ public sealed partial class PlayerTimelineView(
         _bufferingPulseAnim.SetImmediate(0.0);
     }
 
-    private static bool AreAnimationsEnabled() => Settings.GetDefault()?.GtkEnableAnimations ?? true;
+    private static bool AreAnimationsEnabled()
+    {
+        return Settings.GetDefault()?.GtkEnableAnimations ?? true;
+    }
 
     private void StopAnimations()
     {

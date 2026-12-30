@@ -93,11 +93,30 @@ public sealed class ChannelPostsViewModel
         StateChanged = null;
     }
 
-    public Task ToggleLikeAsync(string postId) => PostMutationsHelper.RunLikeAsync(_postService, ExecuteMutationAsync, postId);
-    public Task ToggleDislikeAsync(string postId) => PostMutationsHelper.RunDislikeAsync(_postService, ExecuteMutationAsync, postId);
-    public Task VotePollAsync(string postId, int choiceIndex) => PostMutationsHelper.RunVotePollAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
-    public Task UnvotePollAsync(string postId) => PostMutationsHelper.RunUnvotePollAsync(_postService, ExecuteMutationAsync, postId);
-    public Task AnswerQuizAsync(string postId, int choiceIndex) => PostMutationsHelper.RunAnswerQuizAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
+    public Task ToggleLikeAsync(string postId)
+    {
+        return PostMutationsHelper.RunLikeAsync(_postService, ExecuteMutationAsync, postId);
+    }
+
+    public Task ToggleDislikeAsync(string postId)
+    {
+        return PostMutationsHelper.RunDislikeAsync(_postService, ExecuteMutationAsync, postId);
+    }
+
+    public Task VotePollAsync(string postId, int choiceIndex)
+    {
+        return PostMutationsHelper.RunVotePollAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
+    }
+
+    public Task UnvotePollAsync(string postId)
+    {
+        return PostMutationsHelper.RunUnvotePollAsync(_postService, ExecuteMutationAsync, postId);
+    }
+
+    public Task AnswerQuizAsync(string postId, int choiceIndex)
+    {
+        return PostMutationsHelper.RunAnswerQuizAsync(_postService, ExecuteMutationAsync, postId, choiceIndex);
+    }
 
     public void OpenComments(YouTubePost post)
     {

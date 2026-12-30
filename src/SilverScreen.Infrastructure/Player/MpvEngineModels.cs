@@ -126,14 +126,22 @@ public interface IMpvEngine : IDisposable
     void TogglePause();
     void SeekRelative(double seconds);
     void SeekAbsolute(double seconds, bool exact = true);
-    void SeekToLiveEdge() { }
+
+    void SeekToLiveEdge()
+    {
+    }
+
     void StepFrame(bool forward);
     void SetVolume(double volume);
     void AdjustVolume(double delta);
     void ToggleMute();
     void SetSpeed(double speed);
     void SelectSubtitleTrack(long trackId);
-    void SetSubtitlePosition(double percent) { }
+
+    void SetSubtitlePosition(double percent)
+    {
+    }
+
     void SelectAudioTrack(long trackId);
     void SetKeepOpen(bool keepOpen);
     PlaybackStats? GetPlaybackStats(bool includeTracks = false, string? fallbackTitle = null);

@@ -110,7 +110,7 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
 
         var language = _preferencesService?.GetPreferences().GetEffectiveYouTubeLanguage()
                        ?? AppPreferences.DefaultYouTubeLanguage;
-        var sessionKey = $"{language}|{AtomicJsonFile.ComputeSha256Hex(cookieContent, zeroBuffer: true)}";
+        var sessionKey = $"{language}|{AtomicJsonFile.ComputeSha256Hex(cookieContent, true)}";
 
         // Fast path: check cached client by cookie hash before parsing Netscape cookies.
         lock (_gate)

@@ -101,9 +101,11 @@ public sealed partial class PlayerPromptStackView(PlayerViewModel viewModel) : V
         });
     }
 
-    private void SyncStackVisibility() =>
+    private void SyncStackVisibility()
+    {
         Root.SetHostVisible(PlayerSponsorblockRevealer.GetVisible() || PlayerResumeRevealer.GetVisible(),
-            syncCanTarget: true);
+            true);
+    }
 
     private void SetSkipButtonColor(string category)
     {

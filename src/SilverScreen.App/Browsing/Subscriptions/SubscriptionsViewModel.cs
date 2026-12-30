@@ -38,14 +38,14 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
     private readonly Action? _openWebLogin;
     private readonly ISessionService _sessionService;
     private readonly IAuthenticatedSubscriptionsService _subscriptionsService;
-
-    private CancellationTokenSource? _loadCts;
     private bool _disposed;
     private AuthenticatedFeedStatus _feedStatus = AuthenticatedFeedStatus.Success;
-    private FeedEngineSnapshot? _savedFeedSnapshot;
     private uint _generation;
     private int _lastRequestedCount = VideoFeedConstants.DefaultPageSize;
+
+    private CancellationTokenSource? _loadCts;
     private bool _loadedAtLeastOnce;
+    private FeedEngineSnapshot? _savedFeedSnapshot;
     private SubscribedChannel? _selectedChannel;
 
     public SubscriptionsViewModel(
@@ -106,9 +106,6 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         remove => VideoListStateChanged -= value;
     }
 
-    private event EventHandler<VideoListPresentationState>? VideoListStateChanged;
-    public event EventHandler<SubscriptionsViewState>? StateChanged;
-
     public void Dispose()
     {
         lock (_lock)
@@ -120,17 +117,6 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
 
         _sessionService.SessionChanged -= OnSessionChanged;
         _engine.Dispose();
-    }
-
-    public Task LoadAsync(int count = VideoFeedConstants.DefaultPageSize)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (State.IsLoading || State.IsLoadingMore ||
-            (_loadedAtLeastOnce && !SessionGate.IsAuthInvalid(State.Status) &&
-             (State.Videos.Count > 0 || State.Channels.Count > 0 || State.IsSuccess)))
-            return Task.CompletedTask;
-
-        return RefreshAsync(count);
     }
 
     public async Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize)
@@ -150,7 +136,10 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         try
         {
             SubscribedChannel? activeChannel;
-            lock (_lock) activeChannel = _selectedChannel;
+            lock (_lock)
+            {
+                activeChannel = _selectedChannel;
+            }
 
             if (activeChannel is not null)
             {
@@ -191,10 +180,16 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
                 !string.IsNullOrEmpty(feedRes.FeedPage.ContinuationToken),
                 statusMessage: feedRes.StatusMessage,
                 isSuccess: feedSuccess);
-            lock (_lock) _savedFeedSnapshot = _engine.CaptureSnapshot();
+            lock (_lock)
+            {
+                _savedFeedSnapshot = _engine.CaptureSnapshot();
+            }
+
             UpdateViewState();
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to refresh subscriptions");
@@ -218,6 +213,20 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
 
         _lastRequestedCount = Math.Max(count, 1);
         return _engine.LoadMoreAsync(count);
+    }
+
+    private event EventHandler<VideoListPresentationState>? VideoListStateChanged;
+    public event EventHandler<SubscriptionsViewState>? StateChanged;
+
+    public Task LoadAsync(int count = VideoFeedConstants.DefaultPageSize)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (State.IsLoading || State.IsLoadingMore ||
+            (_loadedAtLeastOnce && !SessionGate.IsAuthInvalid(State.Status) &&
+             (State.Videos.Count > 0 || State.Channels.Count > 0 || State.IsSuccess)))
+            return Task.CompletedTask;
+
+        return RefreshAsync(count);
     }
 
     public async Task SelectChannelAsync(SubscribedChannel? channel, int batchSize = VideoFeedConstants.DefaultPageSize)
@@ -278,7 +287,9 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         {
             await LoadChannelUploadsAsync(channel, pageSize, gen, ct, inMemoryMatches).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
             Logger.Warning(ex, "Failed to load background channel uploads");
@@ -321,7 +332,11 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
     {
         SubscribedChannel? selected;
         uint gen;
-        lock (_lock) { selected = _selectedChannel; gen = _generation; }
+        lock (_lock)
+        {
+            selected = _selectedChannel;
+            gen = _generation;
+        }
 
         if (selected is not null)
         {
@@ -377,7 +392,11 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
     private List<VideoSummary> GetFeedVideosForChannel(SubscribedChannel channel)
     {
         FeedEngineSnapshot? snap;
-        lock (_lock) snap = _savedFeedSnapshot;
+        lock (_lock)
+        {
+            snap = _savedFeedSnapshot;
+        }
+
         return snap is null ? [] : [.. snap.Videos.Where(v => IsMatchingChannel(v, channel))];
     }
 
@@ -395,8 +414,13 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
     {
         if (!string.IsNullOrWhiteSpace(videoUrl) && !string.IsNullOrWhiteSpace(channel.Url))
         {
-            static string TrimVideos(string u) =>
-                u.TrimEnd('/') is var t && t.EndsWith("/videos", StringComparison.OrdinalIgnoreCase) ? t[..^7] : t;
+            static string TrimVideos(string u)
+            {
+                return u.TrimEnd('/') is var t && t.EndsWith("/videos", StringComparison.OrdinalIgnoreCase)
+                    ? t[..^7]
+                    : t;
+            }
+
             if (string.Equals(TrimVideos(videoUrl), TrimVideos(channel.Url), StringComparison.OrdinalIgnoreCase))
                 return true;
         }
@@ -409,7 +433,10 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
                string.Equals(videoName, channel.Title, StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool IsSessionActive() => SessionGate.RequireSignedIn(_sessionService);
+    private bool IsSessionActive()
+    {
+        return SessionGate.RequireSignedIn(_sessionService);
+    }
 
     private void OnSessionChanged(object? sender, EventArgs e)
     {
@@ -438,9 +465,12 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         State = SignedOutState();
     }
 
-    private static SubscriptionsViewState SignedOutState() => new(
-        [], null, [], false, false, false,
-        AuthenticatedFeedStatus.AuthenticationRequired, SessionGate.SubscriptionsSignedOutMessage, false);
+    private static SubscriptionsViewState SignedOutState()
+    {
+        return new SubscriptionsViewState(
+            [], null, [], false, false, false,
+            AuthenticatedFeedStatus.AuthenticationRequired, SessionGate.SubscriptionsSignedOutMessage, false);
+    }
 
     private (uint Generation, CancellationToken Token) BeginOperation()
     {
@@ -462,7 +492,10 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
 
     private bool IsCurrent(uint gen, CancellationToken ct)
     {
-        lock (_lock) return !_disposed && !ct.IsCancellationRequested && gen == _generation;
+        lock (_lock)
+        {
+            return !_disposed && !ct.IsCancellationRequested && gen == _generation;
+        }
     }
 
     private static VideoListPresentationState MapState(
@@ -473,7 +506,8 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
             : "YouTube couldn’t load more subscription videos. Try again in a moment.";
 
         VideoListStatus status;
-        if (state.Status is AuthenticatedFeedStatus.AuthenticationRequired or AuthenticatedFeedStatus.AuthenticationRejected)
+        if (state.Status is AuthenticatedFeedStatus.AuthenticationRequired
+            or AuthenticatedFeedStatus.AuthenticationRejected)
         {
             var rejected = state.Status == AuthenticatedFeedStatus.AuthenticationRejected;
             var action = authService is not null
@@ -489,13 +523,16 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         else if (state.Status == AuthenticatedFeedStatus.TemporaryBackendFailure || !state.IsSuccess)
         {
             status = new VideoListStatus(
-                SessionGate.SubscriptionsErrorTitle, SessionGate.SubscriptionsErrorMessage, "network-error-symbolic", true);
+                SessionGate.SubscriptionsErrorTitle, SessionGate.SubscriptionsErrorMessage, "network-error-symbolic",
+                true);
         }
         else if (state.Videos.Count == 0)
         {
             status = state.SelectedChannel is not null
-                ? new VideoListStatus("No videos found", $"No videos found for {state.SelectedChannel.Title}.", "video-x-generic-symbolic")
-                : new VideoListStatus(SessionGate.SubscriptionsEmptyTitle, SessionGate.SubscriptionsEmptyMessage, "subscriptions-symbolic");
+                ? new VideoListStatus("No videos found", $"No videos found for {state.SelectedChannel.Title}.",
+                    "video-x-generic-symbolic")
+                : new VideoListStatus(SessionGate.SubscriptionsEmptyTitle, SessionGate.SubscriptionsEmptyMessage,
+                    "subscriptions-symbolic");
         }
         else
         {

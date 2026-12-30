@@ -25,8 +25,6 @@ public sealed partial class DownloadJobRowView(
     private PrimaryAction _primaryAction;
     private bool _secondaryCancels;
 
-    private enum PrimaryAction { None, Play, OpenFolder, Pause, Resume, Retry }
-
     protected override void OnViewModelBound()
     {
         var job = ViewModel;
@@ -34,7 +32,9 @@ public sealed partial class DownloadJobRowView(
         TitleLabel.TooltipText = job.Video.Title;
 
         ProgressBar.Visible = !job.IsFinished;
-        ProgressBar.Fraction = job.Status == DownloadJobStatus.PostProcessing ? 1.0 : Math.Clamp(job.ProgressFraction, 0, 1);
+        ProgressBar.Fraction = job.Status == DownloadJobStatus.PostProcessing
+            ? 1.0
+            : Math.Clamp(job.ProgressFraction, 0, 1);
         ProgressBar.SetCssClass("downloads-progress-paused", job.Status == DownloadJobStatus.Paused);
 
         StatusLabel.SetText(FormatStatusLine(job));
@@ -82,15 +82,16 @@ public sealed partial class DownloadJobRowView(
                       library.ContainsPlayable(job.Video.Id);
         var canOpenFolder = isCompleted && !canPlay && !string.IsNullOrWhiteSpace(ResolveFolderPath(job));
 
-        (_primaryAction, var icon, var tooltip) = (canPlay, canOpenFolder, job.CanPause, job.CanResume, job.CanRetry) switch
-        {
-            (true, _, _, _, _) => (PrimaryAction.Play, "media-playback-start-symbolic", "Play"),
-            (_, true, _, _, _) => (PrimaryAction.OpenFolder, "folder-open-symbolic", "Open folder"),
-            (_, _, true, _, _) => (PrimaryAction.Pause, "media-playback-pause-symbolic", "Pause download"),
-            (_, _, _, true, _) => (PrimaryAction.Resume, "media-playback-start-symbolic", "Resume download"),
-            (_, _, _, _, true) => (PrimaryAction.Retry, "view-refresh-symbolic", "Retry download"),
-            _ => (PrimaryAction.None, null, null)
-        };
+        (_primaryAction, var icon, var tooltip) =
+            (canPlay, canOpenFolder, job.CanPause, job.CanResume, job.CanRetry) switch
+            {
+                (true, _, _, _, _) => (PrimaryAction.Play, "media-playback-start-symbolic", "Play"),
+                (_, true, _, _, _) => (PrimaryAction.OpenFolder, "folder-open-symbolic", "Open folder"),
+                (_, _, true, _, _) => (PrimaryAction.Pause, "media-playback-pause-symbolic", "Pause download"),
+                (_, _, _, true, _) => (PrimaryAction.Resume, "media-playback-start-symbolic", "Resume download"),
+                (_, _, _, _, true) => (PrimaryAction.Retry, "view-refresh-symbolic", "Retry download"),
+                _ => (PrimaryAction.None, null, null)
+            };
 
         PrimaryActionButton.Visible = _primaryAction != PrimaryAction.None;
         if (icon is not null) PrimaryActionButton.IconName = icon;
@@ -101,17 +102,23 @@ public sealed partial class DownloadJobRowView(
         SecondaryActionButton.TooltipText = job.CanCancel ? "Cancel download" : "Dismiss";
     }
 
-    private static string FormatStatusLine(DownloadJob job) => job.Status switch
+    private static string FormatStatusLine(DownloadJob job)
     {
-        DownloadJobStatus.Queued => "Queued",
-        DownloadJobStatus.Paused => job is { DownloadedBytes: > 0, TotalBytes: > 0 }
-            ? $"Paused · {job.ProgressFraction * 100:0}%" : "Paused",
-        DownloadJobStatus.PostProcessing => "Processing…",
-        DownloadJobStatus.Failed => string.IsNullOrWhiteSpace(job.ErrorMessage) ? "Download failed" : job.ErrorMessage,
-        DownloadJobStatus.Canceled => "Canceled",
-        DownloadJobStatus.Completed => FormatCompletedStatus(job),
-        _ => FormatActiveStatus(job)
-    };
+        return job.Status switch
+        {
+            DownloadJobStatus.Queued => "Queued",
+            DownloadJobStatus.Paused => job is { DownloadedBytes: > 0, TotalBytes: > 0 }
+                ? $"Paused · {job.ProgressFraction * 100:0}%"
+                : "Paused",
+            DownloadJobStatus.PostProcessing => "Processing…",
+            DownloadJobStatus.Failed => string.IsNullOrWhiteSpace(job.ErrorMessage)
+                ? "Download failed"
+                : job.ErrorMessage,
+            DownloadJobStatus.Canceled => "Canceled",
+            DownloadJobStatus.Completed => FormatCompletedStatus(job),
+            _ => FormatActiveStatus(job)
+        };
+    }
 
     private static string FormatCompletedStatus(DownloadJob job)
     {
@@ -129,16 +136,23 @@ public sealed partial class DownloadJobRowView(
     {
         var parts = new List<string>(4);
         if (job.IsPlaylist)
+        {
             parts.Add(job.StatusText ?? "Downloading playlist…");
+        }
         else if (job is { TotalBytes: > 0, DownloadedBytes: >= 0 })
         {
             parts.Add($"{job.ProgressFraction * 100:0}%");
-            parts.Add($"{DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}");
+            parts.Add(
+                $"{DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value)} / {DownloadActionHelper.FormatBytes(job.TotalBytes.Value)}");
         }
         else if (job.DownloadedBytes is > 0)
+        {
             parts.Add(DownloadActionHelper.FormatBytes(job.DownloadedBytes.Value));
+        }
         else
+        {
             parts.Add(job.StatusText ?? "Starting…");
+        }
 
         if (job.SpeedBytesPerSecond is > 0)
             parts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
@@ -169,10 +183,16 @@ public sealed partial class DownloadJobRowView(
         {
             case PrimaryAction.Play:
                 var entry = library.TryGetPlayableEntry(job.Video.Id);
-                if (entry is null) { notifications.ShowToast("Downloaded file is missing from disk."); return; }
+                if (entry is null)
+                {
+                    notifications.ShowToast("Downloaded file is missing from disk.");
+                    return;
+                }
+
                 Root.PopdownAncestorPopover();
                 var playable = entry.ToPlayableVideoSummary(library.LibraryDirectory);
-                UiHelpers.PlayAndToastAsync(playback, new PlaybackRequest([playable]), notifications, "Downloads", fallbackTitle: playable.Title)
+                UiHelpers.PlayAndToastAsync(playback, new PlaybackRequest([playable]), notifications, "Downloads",
+                        fallbackTitle: playable.Title)
                     .FireAndForget(Logger);
                 break;
             case PrimaryAction.OpenFolder:
@@ -189,5 +209,15 @@ public sealed partial class DownloadJobRowView(
     {
         if (!TryGetViewModel(out var job)) return;
         (_secondaryCancels ? downloads.CancelAsync(job.Id) : downloads.RemoveAsync(job.Id)).FireAndForget(Logger);
+    }
+
+    private enum PrimaryAction
+    {
+        None,
+        Play,
+        OpenFolder,
+        Pause,
+        Resume,
+        Retry
     }
 }

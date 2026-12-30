@@ -4,7 +4,12 @@ using SilverScreen.Core.Domain;
 
 namespace SilverScreen.Browsing.Components;
 
-public enum FeedAuthenticationStatus { None, Required, Rejected }
+public enum FeedAuthenticationStatus
+{
+    None,
+    Required,
+    Rejected
+}
 
 public sealed record FeedPageResult(
     IReadOnlyList<VideoSummary> Videos,
@@ -18,11 +23,14 @@ public sealed record FeedPageResult(
 
     public static FeedPageResult Failed(
         string message, bool clearExisting = false,
-        FeedAuthenticationStatus authenticationStatus = FeedAuthenticationStatus.None) =>
-        new([], null, false, message, clearExisting, authenticationStatus);
+        FeedAuthenticationStatus authenticationStatus = FeedAuthenticationStatus.None)
+    {
+        return new FeedPageResult([], null, false, message, clearExisting, authenticationStatus);
+    }
 }
 
-public delegate Task<FeedPageResult> FeedPageFetcher(string? continuationToken, int count, CancellationToken cancellationToken);
+public delegate Task<FeedPageResult> FeedPageFetcher(string? continuationToken, int count,
+    CancellationToken cancellationToken);
 
 public delegate VideoListStatus FeedStatusMapper(FeedPageResult? lastResult, Exception? error, FeedEngineState state);
 
@@ -52,11 +60,17 @@ public sealed record FeedEngineSnapshot(
 public class PagedFeedEngine : IVideoListSource
 {
     private static readonly ILogger Logger = Log.ForContext<PagedFeedEngine>();
-    private readonly string _defaultEmptyDescription, _defaultEmptyIcon, _defaultEmptyTitle, _defaultIcon, _defaultTitle;
+
+    private readonly string _defaultEmptyDescription,
+        _defaultEmptyIcon,
+        _defaultEmptyTitle,
+        _defaultIcon,
+        _defaultTitle;
+
     private readonly Lock _lock = new();
     private readonly string _paginationLoadingMessage;
-    private readonly List<VideoSummary> _videos = [];
     private readonly HashSet<string> _videoIds = new(StringComparer.Ordinal);
+    private readonly List<VideoSummary> _videos = [];
     private FeedAuthenticationStatus _authenticationStatus;
     private string? _continuationToken;
     private CancellationTokenSource? _cts;
@@ -96,7 +110,6 @@ public class PagedFeedEngine : IVideoListSource
     }
 
     public FeedEngineState EngineState { get; private set; } = null!;
-    public VideoListPresentationState State { get; private set; } = null!;
 
     public IReadOnlyList<VideoSummary> Videos => EngineState.Videos;
     public bool IsLoading => EngineState.IsLoading;
@@ -105,30 +118,10 @@ public class PagedFeedEngine : IVideoListSource
     public bool IsSuccess => EngineState.IsSuccess;
     public string? StatusMessage => EngineState.StatusMessage;
     public string? PaginationError => EngineState.PaginationError;
+    public VideoListPresentationState State { get; private set; } = null!;
     public bool HasMore => EngineState.HasMore;
 
     public event EventHandler<VideoListPresentationState>? StateChanged;
-    public event EventHandler<FeedEngineState>? EngineStateChanged;
-
-    public static PagedFeedEngine Create<TPage>(
-        Func<int, CancellationToken, Task<TPage>> fetchFirstPage,
-        Func<string?, int, CancellationToken, Task<TPage>> fetchNextPage,
-        Func<TPage, FeedPageResult> extractResult,
-        FeedStatusMapper? statusMapper = null,
-        string? loadingMessage = null,
-        string paginationLoadingMessage = "Loading more videos…",
-        VideoListStatus? initialStatus = null,
-        string defaultTitle = "Videos",
-        string defaultEmptyTitle = "No videos found",
-        string defaultEmptyDescription = "No videos are available right now.",
-        string defaultEmptyIcon = "applications-internet-symbolic",
-        string defaultIcon = "video-x-generic-symbolic") =>
-        new(async (token, count, ct) =>
-            extractResult(token is null
-                ? await fetchFirstPage(count, ct).ConfigureAwait(false)
-                : await fetchNextPage(token, count, ct).ConfigureAwait(false)),
-            statusMapper, loadingMessage, paginationLoadingMessage, initialStatus,
-            defaultTitle, defaultEmptyTitle, defaultEmptyDescription, defaultEmptyIcon, defaultIcon);
 
     public async Task RefreshAsync(int count = VideoFeedConstants.DefaultPageSize)
     {
@@ -157,6 +150,30 @@ public class PagedFeedEngine : IVideoListSource
         }
 
         GC.SuppressFinalize(this);
+    }
+
+    public event EventHandler<FeedEngineState>? EngineStateChanged;
+
+    public static PagedFeedEngine Create<TPage>(
+        Func<int, CancellationToken, Task<TPage>> fetchFirstPage,
+        Func<string?, int, CancellationToken, Task<TPage>> fetchNextPage,
+        Func<TPage, FeedPageResult> extractResult,
+        FeedStatusMapper? statusMapper = null,
+        string? loadingMessage = null,
+        string paginationLoadingMessage = "Loading more videos…",
+        VideoListStatus? initialStatus = null,
+        string defaultTitle = "Videos",
+        string defaultEmptyTitle = "No videos found",
+        string defaultEmptyDescription = "No videos are available right now.",
+        string defaultEmptyIcon = "applications-internet-symbolic",
+        string defaultIcon = "video-x-generic-symbolic")
+    {
+        return new PagedFeedEngine(async (token, count, ct) =>
+                extractResult(token is null
+                    ? await fetchFirstPage(count, ct).ConfigureAwait(false)
+                    : await fetchNextPage(token, count, ct).ConfigureAwait(false)),
+            statusMapper, loadingMessage, paginationLoadingMessage, initialStatus,
+            defaultTitle, defaultEmptyTitle, defaultEmptyDescription, defaultEmptyIcon, defaultIcon);
     }
 
     public void Configure(
@@ -195,12 +212,16 @@ public class PagedFeedEngine : IVideoListSource
 
     public void SetVideos(
         IReadOnlyList<VideoSummary> videos, string? continuationToken = null, bool? hasMore = null,
-        VideoListStatus? status = null, string? statusMessage = null, bool isSuccess = true) =>
+        VideoListStatus? status = null, string? statusMessage = null, bool isSuccess = true)
+    {
         ApplyState(videos, continuationToken, hasMore ?? !string.IsNullOrEmpty(continuationToken),
             statusMessage, isSuccess, null, null, status ?? _explicitStatus, FeedAuthenticationStatus.None);
+    }
 
-    public void Reset(VideoListStatus? status = null, string? statusMessage = null) =>
+    public void Reset(VideoListStatus? status = null, string? statusMessage = null)
+    {
         ApplyState([], null, false, statusMessage, _isSuccess, null, null, status, FeedAuthenticationStatus.None);
+    }
 
     public FeedEngineSnapshot CaptureSnapshot()
     {
@@ -368,7 +389,9 @@ public class PagedFeedEngine : IVideoListSource
 
             PublishState();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
             lock (_lock)
@@ -418,16 +441,21 @@ public class PagedFeedEngine : IVideoListSource
             _isLoading ? _loadingMessage : null, _paginationLoadingMessage, _paginationError);
     }
 
-    private static string ResolvePaginationError(string? detail) =>
-        !string.IsNullOrWhiteSpace(detail)
+    private static string ResolvePaginationError(string? detail)
+    {
+        return !string.IsNullOrWhiteSpace(detail)
             ? detail
             : "Could not load more videos. Check your connection and try again.";
+    }
 
-    private VideoListStatus ComputeDefaultStatus(Exception? error, VideoSummary[] videos, bool isSuccess, string? statusMessage)
+    private VideoListStatus ComputeDefaultStatus(Exception? error, VideoSummary[] videos, bool isSuccess,
+        string? statusMessage)
     {
         if (error is not null || !isSuccess)
             return new VideoListStatus(_defaultTitle,
-                !string.IsNullOrWhiteSpace(statusMessage) ? statusMessage : "Failed to load videos. Check your network connection and try again.",
+                !string.IsNullOrWhiteSpace(statusMessage)
+                    ? statusMessage
+                    : "Failed to load videos. Check your network connection and try again.",
                 "network-error-symbolic", true);
 
         return videos.Length != 0

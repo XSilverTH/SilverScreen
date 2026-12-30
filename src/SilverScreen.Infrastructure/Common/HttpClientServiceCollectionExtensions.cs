@@ -43,17 +43,20 @@ public static class HttpClientServiceCollectionExtensions
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
     }
 
-    private static SocketsHttpHandler CreateSocketsHttpHandler() => new()
+    private static SocketsHttpHandler CreateSocketsHttpHandler()
     {
-        MaxConnectionsPerServer = 12,
-        EnableMultipleHttp2Connections = true,
-        KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
-        KeepAlivePingDelay = TimeSpan.FromSeconds(30),
-        KeepAlivePingTimeout = TimeSpan.FromSeconds(5),
-        ConnectTimeout = TimeSpan.FromSeconds(5),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(60),
-        ResponseDrainTimeout = TimeSpan.FromSeconds(2),
-        AutomaticDecompression = DecompressionMethods.All
-    };
+        return new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = 12,
+            EnableMultipleHttp2Connections = true,
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(5),
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(60),
+            ResponseDrainTimeout = TimeSpan.FromSeconds(2),
+            AutomaticDecompression = DecompressionMethods.All
+        };
+    }
 }

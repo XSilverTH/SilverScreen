@@ -41,8 +41,10 @@ public static class PlaybackStatsFormatter
         };
     }
 
-    private static string FormatBytes(long? bytes) =>
-        bytes is > 0 ? TimeFormatting.FormatBytes(bytes.Value) : "—";
+    private static string FormatBytes(long? bytes)
+    {
+        return bytes is > 0 ? TimeFormatting.FormatBytes(bytes.Value) : "—";
+    }
 
     private static string FormatFps(double? containerFps, double? estimatedFps)
     {

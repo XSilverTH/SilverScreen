@@ -18,7 +18,13 @@ internal sealed class BoundedLruCache<TKey, TValue>(
 
     public int Count
     {
-        get { lock (_gate) return _lookup.Count; }
+        get
+        {
+            lock (_gate)
+            {
+                return _lookup.Count;
+            }
+        }
     }
 
     public bool TryGetValue(TKey key, out TValue value)

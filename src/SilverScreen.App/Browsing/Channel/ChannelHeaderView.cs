@@ -38,7 +38,8 @@ public sealed partial class ChannelHeaderView(
         Observe(static vm => vm.State, Render);
 
         Bind(ChannelAvatarPicture, p => p.Paintable)
-            .FromAsync(static vm => vm.AvatarUrl, (url, ct) => LoadImageAsync(url, AvatarSize, AvatarSize, "channel avatar", ct))
+            .FromAsync(static vm => vm.AvatarUrl,
+                (url, ct) => LoadImageAsync(url, AvatarSize, AvatarSize, "channel avatar", ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
@@ -49,7 +50,8 @@ public sealed partial class ChannelHeaderView(
             });
 
         Bind(ChannelBannerPicture, p => p.Paintable)
-            .FromAsync(static vm => vm.BannerUrl, (url, ct) => LoadImageAsync(url, BannerDecodeWidth, BannerDecodeHeight, "channel banner", ct))
+            .FromAsync(static vm => vm.BannerUrl,
+                (url, ct) => LoadImageAsync(url, BannerDecodeWidth, BannerDecodeHeight, "channel banner", ct))
             .LatestWins()
             .Owned()
             .PendingValue(null)
@@ -240,10 +242,15 @@ public sealed partial class ChannelHeaderView(
         ViewModel.QueueLatestUploads();
     }
 
-    private void OnCopyLinkClicked() => CopyFromMenu(ViewModel.State.Url, "Channel link copied");
+    private void OnCopyLinkClicked()
+    {
+        CopyFromMenu(ViewModel.State.Url, "Channel link copied");
+    }
 
-    private void OnCopyRssClicked() =>
+    private void OnCopyRssClicked()
+    {
         CopyFromMenu(ChannelFormatter.GetRssFeedUrl(ViewModel.State.ChannelId), "RSS feed URL copied");
+    }
 
     private void CopyFromMenu(string? text, string toast)
     {
@@ -256,11 +263,30 @@ public sealed partial class ChannelHeaderView(
         notifications?.ShowToast(toast);
     }
 
-    private void OnSectionVideosToggled() => SelectSection(SectionVideosButton, ChannelSection.Videos);
-    private void OnSectionPlaylistsToggled() => SelectSection(SectionPlaylistsButton, ChannelSection.Playlists);
-    private void OnSectionLiveToggled() => SelectSection(SectionLiveButton, ChannelSection.Live);
-    private void OnSectionPostsToggled() => SelectSection(SectionPostsButton, ChannelSection.Posts);
-    private void OnSectionChannelsToggled() => SelectSection(SectionChannelsButton, ChannelSection.Channels);
+    private void OnSectionVideosToggled()
+    {
+        SelectSection(SectionVideosButton, ChannelSection.Videos);
+    }
+
+    private void OnSectionPlaylistsToggled()
+    {
+        SelectSection(SectionPlaylistsButton, ChannelSection.Playlists);
+    }
+
+    private void OnSectionLiveToggled()
+    {
+        SelectSection(SectionLiveButton, ChannelSection.Live);
+    }
+
+    private void OnSectionPostsToggled()
+    {
+        SelectSection(SectionPostsButton, ChannelSection.Posts);
+    }
+
+    private void OnSectionChannelsToggled()
+    {
+        SelectSection(SectionChannelsButton, ChannelSection.Channels);
+    }
 
     private void SelectSection(ToggleButton button, ChannelSection section)
     {

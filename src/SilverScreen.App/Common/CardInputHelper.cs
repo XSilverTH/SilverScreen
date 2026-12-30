@@ -3,6 +3,7 @@ using Giral;
 using GObject;
 using Gtk;
 using Action = System.Action;
+using Constants = Gdk.Constants;
 
 namespace SilverScreen.Common;
 
@@ -57,25 +58,26 @@ internal static class CardInputHelper
         if (onActivate is not null || onKeyboardContextMenu is not null)
         {
             var key = EventControllerKey.New();
-            ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey = (_, args) =>
-            {
-                if (onActivate is not null &&
-                    args.Keyval is Gdk.Constants.KEY_Return or Gdk.Constants.KEY_KP_Enter or Gdk.Constants.KEY_space)
+            ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
+                (_, args) =>
                 {
-                    onActivate();
-                    return true;
-                }
+                    if (onActivate is not null &&
+                        args.Keyval is Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space)
+                    {
+                        onActivate();
+                        return true;
+                    }
 
-                if (onKeyboardContextMenu is not null &&
-                    (args.Keyval == Gdk.Constants.KEY_Menu ||
-                     (args.Keyval == Gdk.Constants.KEY_F10 && args.State.HasFlag(ModifierType.ShiftMask))))
-                {
-                    onKeyboardContextMenu();
-                    return true;
-                }
+                    if (onKeyboardContextMenu is not null &&
+                        (args.Keyval == Constants.KEY_Menu ||
+                         (args.Keyval == Constants.KEY_F10 && args.State.HasFlag(ModifierType.ShiftMask))))
+                    {
+                        onKeyboardContextMenu();
+                        return true;
+                    }
 
-                return false;
-            };
+                    return false;
+                };
             key.OnKeyPressed += onKey;
             target.AddController(key);
             lifetime.OnRetire(() =>

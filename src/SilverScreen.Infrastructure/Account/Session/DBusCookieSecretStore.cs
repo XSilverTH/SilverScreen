@@ -42,7 +42,8 @@ internal sealed class DBusCookieSecretStore(Func<Task<SecretService>> secretServ
                 {
                     await target.UnlockAsync().ConfigureAwait(false);
                     if (await target.IsLockedAsync().ConfigureAwait(false))
-                        throw new SessionPersistenceException("The Secret Service item is locked and could not be unlocked.");
+                        throw new SessionPersistenceException(
+                            "The Secret Service item is locked and could not be unlocked.");
                 }
             }
 
@@ -69,7 +70,8 @@ internal sealed class DBusCookieSecretStore(Func<Task<SecretService>> secretServ
             var item = await collection.CreateItemAsync(Label, CreateLookupAttributes(), secret, ContentType, true)
                 .ConfigureAwait(false);
             if (item is null)
-                throw new SessionPersistenceException("Failed to store secret item in Secret Service (prompt dismissed or rejected).");
+                throw new SessionPersistenceException(
+                    "Failed to store secret item in Secret Service (prompt dismissed or rejected).");
         }
         catch (Exception ex) when (ex is not SessionPersistenceException)
         {
@@ -111,22 +113,30 @@ internal sealed class DBusCookieSecretStore(Func<Task<SecretService>> secretServ
     private static async Task<Collection> GetOrCreateCollectionAsync(SecretService service)
     {
         Collection? collection = null;
-        try { collection = await service.GetDefaultCollectionAsync().ConfigureAwait(false); }
-        catch (Exception ex) { Logger.Warning(ex, "Failed to retrieve default Secret Service collection by alias"); }
+        try
+        {
+            collection = await service.GetDefaultCollectionAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(ex, "Failed to retrieve default Secret Service collection by alias");
+        }
 
         if (collection is null)
-        {
             try
             {
                 var collections = await service.GetAllCollectionsAsync().ConfigureAwait(false);
                 if (collections.Length > 0) collection = collections[0];
             }
-            catch (Exception ex) { Logger.Warning(ex, "Failed to retrieve all Secret Service collections"); }
-        }
+            catch (Exception ex)
+            {
+                Logger.Warning(ex, "Failed to retrieve all Secret Service collections");
+            }
 
         collection ??= await service.CreateCollectionAsync("Default", DefaultCollectionAlias).ConfigureAwait(false);
         if (collection is null)
-            throw new SessionPersistenceException("No Secret Service collection is available and default collection could not be created.");
+            throw new SessionPersistenceException(
+                "No Secret Service collection is available and default collection could not be created.");
 
         if (!await collection.IsLockedAsync().ConfigureAwait(false))
             return collection;
@@ -138,9 +148,12 @@ internal sealed class DBusCookieSecretStore(Func<Task<SecretService>> secretServ
         return collection;
     }
 
-    private static Dictionary<string, string> CreateLookupAttributes() => new()
+    private static Dictionary<string, string> CreateLookupAttributes()
     {
-        ["application"] = ApplicationPaths.Name,
-        ["credential"] = "youtube-manual-session"
-    };
+        return new Dictionary<string, string>
+        {
+            ["application"] = ApplicationPaths.Name,
+            ["credential"] = "youtube-manual-session"
+        };
+    }
 }

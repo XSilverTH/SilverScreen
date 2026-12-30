@@ -11,20 +11,23 @@ namespace SilverScreen.Infrastructure.Browsing.Home;
 /// <summary>Keeps the current YoutubeAPI home-feed page sequence for the active session.</summary>
 public sealed class YoutubeApiHomeFeedService(ISessionService sessionService, IYouTubeClientProvider clientProvider)
     : YoutubeApiAuthenticatedFeedServiceBase<HomeContinuation>(
-        sessionService,
-        clientProvider,
-        new AuthenticatedFeedMessages(
-            "home recommendations",
-            SessionGate.HomeServiceAuthenticationRequiredMessage,
-            "No usable recommendations were returned.",
-            "No additional recommendations are available.",
-            "Invalid recommendation continuation.",
-            "Recommendations loaded.",
-            SessionGate.HomeLoadErrorMessage),
-        Log.ForContext<YoutubeApiHomeFeedService>()),
-      IAuthenticatedHomeFeedService
+            sessionService,
+            clientProvider,
+            new AuthenticatedFeedMessages(
+                "home recommendations",
+                SessionGate.HomeServiceAuthenticationRequiredMessage,
+                "No usable recommendations were returned.",
+                "No additional recommendations are available.",
+                "Invalid recommendation continuation.",
+                "Recommendations loaded.",
+                SessionGate.HomeLoadErrorMessage),
+            Log.ForContext<YoutubeApiHomeFeedService>()),
+        IAuthenticatedHomeFeedService
 {
-    protected override HomeContinuation ImportContinuation(string token) => HomeContinuation.Import(token);
+    protected override HomeContinuation ImportContinuation(string token)
+    {
+        return HomeContinuation.Import(token);
+    }
 
     protected override async Task<(IReadOnlyList<VideoSummary> Videos, string? NextToken)> FetchRawPageAsync(
         HomeContinuation? continuation, int pageSize, bool isFirstPage,
@@ -38,8 +41,10 @@ public sealed class YoutubeApiHomeFeedService(ISessionService sessionService, IY
             cancellationToken.ThrowIfCancellationRequested();
             var currentToken = currentContinuation?.Export();
             var page = currentContinuation is null
-                ? await ClientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(cancellationToken).ConfigureAwait(false)
-                : await ClientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(currentContinuation, cancellationToken).ConfigureAwait(false);
+                ? await ClientProvider.GetAuthenticatedClient().Account.GetHomeFeedPageAsync(cancellationToken)
+                    .ConfigureAwait(false)
+                : await ClientProvider.GetAuthenticatedClient().Account
+                    .GetHomeFeedPageAsync(currentContinuation, cancellationToken).ConfigureAwait(false);
 
             videos.AddRange(page.Items.OfType<VideoFeedItem>()
                 .Where(static item => !item.Video.IsShort)

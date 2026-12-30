@@ -21,11 +21,11 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
         _progressRing = new CircularProgressRing(
             ProgressRingCanvas,
             Lifetime,
-            lineWidth: 2.2,
-            trackAlpha: 0.16,
-            useLightTrack: false,
-            minimumActiveFraction: 0.06,
-            initialTone: CircularProgressTone.Accent);
+            2.2,
+            0.16,
+            false,
+            0.06,
+            CircularProgressTone.Accent);
         SetButtonVisible(false);
 
         downloads.JobsChanged += OnJobsChanged;

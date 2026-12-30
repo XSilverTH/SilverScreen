@@ -93,8 +93,7 @@ public sealed partial class ChannelView(
             static playlist => playlist.Id,
             (grid, model) => ViewBindings.BindItems(grid)
                 .ItemsSource(model).Selection(ItemSelectionMode.None).PreserveScroll()
-                .Template<ChannelPlaylistCardView>().Connect(),
-            6);
+                .Template<ChannelPlaylistCardView>().Connect());
         ChannelPlaylistsSlot.Child = _playlistsGrid.Widget;
         Lifetime.OnRetire(_playlistsGrid.Dispose);
 
@@ -188,8 +187,10 @@ public sealed partial class ChannelView(
         }
     }
 
-    private void OnViewModelStateChanged(object? sender, ChannelViewState state) =>
+    private void OnViewModelStateChanged(object? sender, ChannelViewState state)
+    {
         ViewAsync.Post(() => ShowSection(viewModel.State));
+    }
 
     private void ShowSection(ChannelViewState state)
     {
@@ -208,14 +209,16 @@ public sealed partial class ChannelView(
         GetSectionView(state.ActiveSection)?.SetChannel(args.Url, state.Name);
     }
 
-    private IChannelSectionView? GetSectionView(ChannelSection section) =>
-        section switch
+    private IChannelSectionView? GetSectionView(ChannelSection section)
+    {
+        return section switch
         {
             ChannelSection.Playlists => _playlistsGrid,
             ChannelSection.Live => ChannelLiveHost.MountedView as IChannelSectionView,
             ChannelSection.Channels => _featuredChannelsGrid,
             _ => null
         };
+    }
 
     private void AttachSection(ChannelSection section, ChannelHeaderView? header)
     {
@@ -272,7 +275,10 @@ public sealed partial class ChannelView(
             postsViewModel.CloseComments();
     }
 
-    private void OnCommentsCloseRequested(object? sender, EventArgs e) => postsViewModel.CloseComments();
+    private void OnCommentsCloseRequested(object? sender, EventArgs e)
+    {
+        postsViewModel.CloseComments();
+    }
 
     private void OpenExternalLink(string url)
     {
@@ -300,7 +306,10 @@ public sealed partial class ChannelView(
         }
     }
 
-    private void OnLoadingChanged(object? sender, bool _) => refreshCoordinator.NotifyLoadingChanged();
+    private void OnLoadingChanged(object? sender, bool _)
+    {
+        refreshCoordinator.NotifyLoadingChanged();
+    }
 
     private sealed record ChannelPageState(
         ChannelNavigationState ViewModel,

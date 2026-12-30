@@ -26,7 +26,8 @@ internal sealed record BundleDownloadProgress(
 /// <summary>
 ///     Orchestrates per-video Library bundle downloads (<c>&lt;LibraryDirectory&gt;/&lt;videoId&gt;/</c>)
 ///     by delegating all YouTube stream transfers to <c>YoutubeAPI.Downloads</c> (<see cref="DownloadMode.VideoOnly" />
-///     and <see cref="DownloadMode.AudioOnly" />) and saving static <c>metadata.json</c>, thumbnails, and styled subtitles.
+///     and <see cref="DownloadMode.AudioOnly" />) and saving static <c>metadata.json</c>, thumbnails, and styled
+///     subtitles.
 /// </summary>
 internal sealed class LibraryBundleDownloader(
     IYouTubeClientProvider clientProvider,
@@ -139,7 +140,8 @@ internal sealed class LibraryBundleDownloader(
             var result = await RunYoutubeApiDownloadAsync(
                 videoId,
                 apiOptions,
-                p => ReportAggregateProgress(p, completedBytes, totalBytes, $"Downloading audio ({displayName})…", onProgress),
+                p => ReportAggregateProgress(p, completedBytes, totalBytes, $"Downloading audio ({displayName})…",
+                    onProgress),
                 cancellationToken).ConfigureAwait(false);
 
             var finalSize = new FileInfo(result.Path).Length;
@@ -262,7 +264,8 @@ internal sealed class LibraryBundleDownloader(
                 var relThumb = await thumbTask.ConfigureAwait(false);
                 await libraryService.AddVideoTrackAsync(
                     video,
-                    new LibraryVideoTrack(qualityLabel, stream.Height ?? 0, codec, relPath, finalSize, DateTimeOffset.UtcNow),
+                    new LibraryVideoTrack(qualityLabel, stream.Height ?? 0, codec, relPath, finalSize,
+                        DateTimeOffset.UtcNow),
                     relThumb,
                     cancellationToken).ConfigureAwait(false);
                 return result.Path;
@@ -422,7 +425,6 @@ internal sealed class LibraryBundleDownloader(
 
             SponsorBlockSegment[]? segments = null;
             if (sponsorBlockService is not null)
-            {
                 try
                 {
                     var fetched = await sponsorBlockService
@@ -431,22 +433,25 @@ internal sealed class LibraryBundleDownloader(
                     if (fetched.Count > 0)
                         segments = [.. fetched];
                 }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     Logger.Debug(ex, "SponsorBlock fetch failed during bundle download for {VideoId}", video.Id);
                 }
-            }
 
             if (details is not null || segments is { Length: > 0 })
-            {
                 await libraryService.SaveMetadataAsync(
                     video.Id,
                     new LibraryBundleMetadata(details, segments, DateTimeOffset.UtcNow),
                     ct).ConfigureAwait(false);
-            }
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to save static metadata for bundle {VideoId}", video.Id);
@@ -471,7 +476,10 @@ internal sealed class LibraryBundleDownloader(
             File.Copy(result.LocalPath, destPath, true);
             return Path.GetRelativePath(libraryService.LibraryDirectory, destPath);
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Logger.Debug(ex, "Failed to cache bundle thumbnail for {VideoId}", video.Id);
@@ -498,7 +506,8 @@ internal sealed class LibraryBundleDownloader(
                     continue;
 
                 var height = VideoQualities.ParseTargetHeight(q);
-                var stream = YouTubeStreamSelector.SelectVideoStreamForDownload(manifest, height, options.PreferredCodec);
+                var stream =
+                    YouTubeStreamSelector.SelectVideoStreamForDownload(manifest, height, options.PreferredCodec);
                 if (stream is null) continue;
                 var label = FormatVideoQualityLabel(stream);
                 if (seenLabels.Add(label))
@@ -527,16 +536,15 @@ internal sealed class LibraryBundleDownloader(
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (options.SelectedAudioTrackIds is { Length: > 0 } selectedIds)
-        {
             foreach (var id in selectedIds)
             {
                 var stream = YouTubeStreamSelector.SelectAudioStreamForDownload(manifest, id);
                 if (stream is null) continue;
-                var key = LibraryAudioTrack.BuildCanonicalKey(GetAudioTrackId(stream), stream.AudioLanguage, stream.IsAutoDubbed);
+                var key = LibraryAudioTrack.BuildCanonicalKey(GetAudioTrackId(stream), stream.AudioLanguage,
+                    stream.IsAutoDubbed);
                 if (seenKeys.Add(key))
                     result.Add(stream);
             }
-        }
 
         if (result.Count == 0)
         {
@@ -568,7 +576,8 @@ internal sealed class LibraryBundleDownloader(
                         LibrarySubtitleTrack.BuildCanonicalKey(s.LanguageCode, s.IsAutoGenerated),
                         key,
                         StringComparison.OrdinalIgnoreCase));
-                if (match is not null && seen.Add(LibrarySubtitleTrack.BuildCanonicalKey(match.LanguageCode, match.IsAutoGenerated)))
+                if (match is not null &&
+                    seen.Add(LibrarySubtitleTrack.BuildCanonicalKey(match.LanguageCode, match.IsAutoGenerated)))
                     result.Add(match);
             }
 
@@ -586,7 +595,8 @@ internal sealed class LibraryBundleDownloader(
                             string.Equals(s.LanguageCode, lang, StringComparison.OrdinalIgnoreCase))
                         ?? available.FirstOrDefault(s =>
                             string.Equals(s.LanguageCode, lang, StringComparison.OrdinalIgnoreCase));
-            if (match is not null && seen.Add(LibrarySubtitleTrack.BuildCanonicalKey(match.LanguageCode, match.IsAutoGenerated)))
+            if (match is not null &&
+                seen.Add(LibrarySubtitleTrack.BuildCanonicalKey(match.LanguageCode, match.IsAutoGenerated)))
                 result.Add(match);
         }
 
@@ -600,16 +610,26 @@ internal sealed class LibraryBundleDownloader(
         long total = 0;
         var hasAny = false;
         foreach (var (_, v) in videoStreams)
-        {
-            if (v.ContentLength is > 0) { total += v.ContentLength.Value; hasAny = true; }
-            else return null;
-        }
+            if (v.ContentLength is > 0)
+            {
+                total += v.ContentLength.Value;
+                hasAny = true;
+            }
+            else
+            {
+                return null;
+            }
 
         foreach (var a in audioStreams)
-        {
-            if (a.ContentLength is > 0) { total += a.ContentLength.Value; hasAny = true; }
-            else return null;
-        }
+            if (a.ContentLength is > 0)
+            {
+                total += a.ContentLength.Value;
+                hasAny = true;
+            }
+            else
+            {
+                return null;
+            }
 
         return hasAny ? total : null;
     }
@@ -618,7 +638,7 @@ internal sealed class LibraryBundleDownloader(
     {
         var h = stream.Height ?? 0;
         var fps = stream.Framerate ?? 0;
-        return h > 0 ? (fps > 30 ? $"{h}p{fps}" : $"{h}p") : "Video";
+        return h > 0 ? fps > 30 ? $"{h}p{fps}" : $"{h}p" : "Video";
     }
 
     private static string GetAudioTrackId(AudioStreamInfo stream)

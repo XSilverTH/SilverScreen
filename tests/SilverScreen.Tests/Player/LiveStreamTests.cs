@@ -1,6 +1,5 @@
 using SilverScreen.Core.Player.Live;
 using SilverScreen.Player.LiveChat;
-using SilverScreen.Player.Timeline;
 
 namespace SilverScreen.Tests.Player;
 
@@ -11,15 +10,15 @@ public class LiveStreamTests
     {
         var state = new PlayerTimelineState();
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromMinutes(20),
-            duration: TimeSpan.FromMinutes(30),
-            chapters: [],
+            true,
+            TimeSpan.FromMinutes(20),
+            TimeSpan.FromMinutes(30),
+            [],
             out _,
-            isLive: true,
-            isPaused: false,
-            isSeekable: true,
-            isLoading: false,
+            true,
+            false,
+            true,
+            false,
             isDvrEnabled: true);
 
         Assert.True(state.IsLive);
@@ -35,15 +34,15 @@ public class LiveStreamTests
     {
         var state = new PlayerTimelineState();
         state.UpdatePlaybackState(
-            hasMedia: true,
-            position: TimeSpan.FromMinutes(20),
-            duration: TimeSpan.FromMinutes(30),
-            chapters: [],
+            true,
+            TimeSpan.FromMinutes(20),
+            TimeSpan.FromMinutes(30),
+            [],
             out _,
-            isLive: true,
-            isPaused: false,
-            isSeekable: true,
-            isLoading: false,
+            true,
+            false,
+            true,
+            false,
             isDvrEnabled: false);
 
         Assert.True(state.IsLive);

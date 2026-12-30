@@ -2,8 +2,6 @@ using Adw;
 using Gdk;
 using Giral;
 using Giral.Adwaita;
-using GObject;
-using Gtk;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Browsing.Channel;
@@ -13,7 +11,6 @@ using SilverScreen.Core.Downloads;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Preferences;
 using SilverScreen.Core.Queue;
-using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -50,9 +47,18 @@ public sealed partial class ChannelPlaylistCardView(
 
         CardInputHelper.Attach(
             Card, Lifetime,
-            onActivate: () => { if (TryGetViewModel(out var p)) ViewAsync.Run(ct => OpenPlaylistAsync(p, ct)); },
-            onContextMenu: (x, y) => { if (HasViewModel) _contextMenu?.ShowAt(x, y); },
-            onKeyboardContextMenu: () => { if (HasViewModel) _contextMenu?.ShowAt(); });
+            () =>
+            {
+                if (TryGetViewModel(out var p)) ViewAsync.Run(ct => OpenPlaylistAsync(p, ct));
+            },
+            onContextMenu: (x, y) =>
+            {
+                if (HasViewModel) _contextMenu?.ShowAt(x, y);
+            },
+            onKeyboardContextMenu: () =>
+            {
+                if (HasViewModel) _contextMenu?.ShowAt();
+            });
 
         Lifetime.OnRetire(() =>
         {

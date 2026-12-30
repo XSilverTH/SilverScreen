@@ -2,6 +2,7 @@ using System.Globalization;
 using Giral;
 using Gtk;
 using SilverScreen.Common;
+using Functions = GLib.Functions;
 
 namespace SilverScreen.Player.Live;
 
@@ -9,8 +10,8 @@ namespace SilverScreen.Player.Live;
 public sealed partial class LiveWaitingRoomView(PlayerViewModel viewModel)
     : View<Box>
 {
-    private uint _tickTimerId;
     private bool _suppressToggles;
+    private uint _tickTimerId;
 
     protected override void OnInitialized()
     {
@@ -28,7 +29,7 @@ public sealed partial class LiveWaitingRoomView(PlayerViewModel viewModel)
     {
         var live = viewModel.Live;
         var show = live.IsUpcoming && !viewModel.HasMedia && viewModel.Error is null;
-        Root.SetHostVisible(show, syncCanTarget: true);
+        Root.SetHostVisible(show, true);
 
         if (!show)
         {
@@ -89,7 +90,7 @@ public sealed partial class LiveWaitingRoomView(PlayerViewModel viewModel)
     private void EnsureTimer()
     {
         if (_tickTimerId != 0) return;
-        _tickTimerId = GLib.Functions.TimeoutAddSeconds(0, 1, () =>
+        _tickTimerId = Functions.TimeoutAddSeconds(0, 1, () =>
         {
             if (!Lifetime.IsActive || !Root.Visible)
             {
@@ -105,7 +106,7 @@ public sealed partial class LiveWaitingRoomView(PlayerViewModel viewModel)
     private void StopTimer()
     {
         if (_tickTimerId == 0) return;
-        GLib.Functions.SourceRemove(_tickTimerId);
+        Functions.SourceRemove(_tickTimerId);
         _tickTimerId = 0;
     }
 

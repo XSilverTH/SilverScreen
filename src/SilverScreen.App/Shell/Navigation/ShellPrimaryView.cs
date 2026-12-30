@@ -88,10 +88,8 @@ public sealed partial class ShellPrimaryView(
     private void ApplyOfflineTabVisibility(bool isOffline)
     {
         foreach (var tabId in OnlineTabIds)
-        {
             if (Root.GetChildByName(tabId) is { } child && Root.GetPage(child) is { } page)
                 page.SetVisible(!isOffline);
-        }
     }
 
     private void OnSelectionChanged(object? sender, EventArgs args)

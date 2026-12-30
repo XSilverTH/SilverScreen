@@ -84,39 +84,45 @@ public static class DownloadActionHelper
         MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
         AppPreferences preferences, Func<IReadOnlyList<VideoSummary>> getVideos,
         Widget parentWidget, ViewContext context, IDownloadService downloadService,
-        INotificationService? notifications) =>
+        INotificationService? notifications)
+    {
         PopulatePresets(menuBuilder, actions, routeLifetime, preferences, "dl",
-            includeCustomWhenEmpty: false,
-            onPreset: preset =>
+            false,
+            preset =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
-                    EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications).FireAndForget(Logger);
+                    EnqueueAsync(videos, preset.Options, preset.Name, downloadService, notifications)
+                        .FireAndForget(Logger);
             },
-            onCustom: () =>
+            () =>
             {
                 var videos = getVideos();
                 if (videos.Count > 0)
                     PresentOptionsDialog(parentWidget, context, videos, downloadService, notifications);
             });
+    }
 
     public static void PopulatePlaylistMenuSection(
         MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
         AppPreferences preferences, Func<DownloadPlaylistTarget?> getPlaylist,
         Widget parentWidget, ViewContext context, IDownloadService downloadService,
-        INotificationService? notifications) =>
+        INotificationService? notifications)
+    {
         PopulatePresets(menuBuilder, actions, routeLifetime, preferences, "dl-pl",
-            includeCustomWhenEmpty: true,
-            onPreset: preset =>
+            true,
+            preset =>
             {
                 if (getPlaylist() is { } playlist)
-                    EnqueuePlaylistAsync(playlist, preset.Options, preset.Name, downloadService, notifications).FireAndForget(Logger);
+                    EnqueuePlaylistAsync(playlist, preset.Options, preset.Name, downloadService, notifications)
+                        .FireAndForget(Logger);
             },
-            onCustom: () =>
+            () =>
             {
                 if (getPlaylist() is { } playlist)
                     PresentPlaylistOptionsDialog(parentWidget, context, playlist, downloadService, notifications);
             });
+    }
 
     private static void PopulatePresets(
         MenuBuilder menuBuilder, ActionScope actions, LifetimeScope routeLifetime,
@@ -143,11 +149,13 @@ public static class DownloadActionHelper
     public static void PresentPlaylistOptionsDialog(
         Widget parentWidget, ViewContext context, DownloadPlaylistTarget playlist,
         IDownloadService downloadService, INotificationService? notifications,
-        DownloadOptions? initialOptions = null) =>
+        DownloadOptions? initialOptions = null)
+    {
         PresentDialogCoreAsync(parentWidget, context,
                 new DownloadOptionsRequest([], initialOptions, Playlist: playlist),
                 opts => EnqueuePlaylistAsync(playlist, opts, null, downloadService, notifications))
             .FireAndForget(Logger);
+    }
 
     public static void PresentOptionsDialog(
         Widget parentWidget, ViewContext context, IReadOnlyList<VideoSummary> videos,
@@ -170,7 +178,8 @@ public static class DownloadActionHelper
         parentWidget
             .ShowDialogAsync<DownloadOptionsDialog, DownloadOptionsRequest, DownloadOptionsResult>(
                 context,
-                new DownloadOptionsRequest([video], IsManageOffline: true, InitialAvailableTracks: initialAvailableTracks))
+                new DownloadOptionsRequest([video], IsManageOffline: true,
+                    InitialAvailableTracks: initialAvailableTracks))
             .FireAndForget(Logger);
     }
 
@@ -187,18 +196,22 @@ public static class DownloadActionHelper
 
     public static Task EnqueuePlaylistAsync(
         DownloadPlaylistTarget playlist, DownloadOptions options, string? presetName,
-        IDownloadService downloadService, INotificationService? notifications) =>
-        EnqueueCoreAsync(
+        IDownloadService downloadService, INotificationService? notifications)
+    {
+        return EnqueueCoreAsync(
             () => downloadService.EnqueuePlaylistAsync(new PlaylistDownloadEnqueueRequest(
                 playlist.PlaylistId, playlist.Title, playlist.ThumbnailUrl, playlist.ItemCount, options, presetName)),
             notifications, "Could not start playlist download. Try again.");
+    }
 
     public static Task EnqueueAsync(
         IReadOnlyList<VideoSummary> videos, DownloadOptions options, string? presetName,
-        IDownloadService downloadService, INotificationService? notifications) =>
-        EnqueueCoreAsync(
+        IDownloadService downloadService, INotificationService? notifications)
+    {
+        return EnqueueCoreAsync(
             () => downloadService.EnqueueAsync(new DownloadEnqueueRequest(videos, options, presetName)),
             notifications, "Could not start download. Try again.");
+    }
 
     private static async Task EnqueueCoreAsync(
         Func<Task<DownloadEnqueueResult>> enqueue, INotificationService? notifications, string errorMessage)
@@ -235,10 +248,20 @@ public static class DownloadActionHelper
         popover.Popup();
     }
 
-    public static string FormatBytes(long bytes) => TimeFormatting.FormatBytes(bytes);
-    public static string FormatSpeed(double bytesPerSecond) =>
-        bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
-    public static string FormatEta(TimeSpan eta) => TimeFormatting.FormatClockDuration(eta, clampNegative: true);
+    public static string FormatBytes(long bytes)
+    {
+        return TimeFormatting.FormatBytes(bytes);
+    }
+
+    public static string FormatSpeed(double bytesPerSecond)
+    {
+        return bytesPerSecond <= 0 ? string.Empty : $"{FormatBytes((long)bytesPerSecond)}/s";
+    }
+
+    public static string FormatEta(TimeSpan eta)
+    {
+        return TimeFormatting.FormatClockDuration(eta, true);
+    }
 
     public sealed class PresetPopoverHandle : IDisposable
     {

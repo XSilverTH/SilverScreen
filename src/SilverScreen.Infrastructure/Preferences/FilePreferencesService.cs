@@ -25,7 +25,10 @@ public sealed class FilePreferencesService : IPreferencesService
 
     public event EventHandler<AppPreferences>? PreferencesChanged;
 
-    public AppPreferences GetPreferences() => Normalize(Volatile.Read(ref _current));
+    public AppPreferences GetPreferences()
+    {
+        return Normalize(Volatile.Read(ref _current));
+    }
 
     public void SavePreferences(AppPreferences preferences)
     {
@@ -52,21 +55,24 @@ public sealed class FilePreferencesService : IPreferencesService
         PreferencesChanged?.Invoke(this, Normalize(normalized));
     }
 
-    private static AppPreferences Normalize(AppPreferences preferences) => preferences with
+    private static AppPreferences Normalize(AppPreferences preferences)
     {
-        MpvExecutablePath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
-            ? AppPreferences.DefaultMpvExecutablePath
-            : preferences.MpvExecutablePath.Trim(),
-        PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage?.Trim() ?? string.Empty,
-        YouTubeLanguage = preferences.YouTubeLanguage?.Trim() ?? string.Empty,
-        LibraryDirectory = string.IsNullOrWhiteSpace(preferences.LibraryDirectory)
-            ? AppPreferences.GetDefaultLibraryDirectory()
-            : preferences.LibraryDirectory.Trim(),
-        MaxConcurrentDownloads = Math.Clamp(
-            preferences.MaxConcurrentDownloads,
-            AppPreferences.MinConcurrentDownloads,
-            AppPreferences.MaxConcurrentDownloadsLimit)
-    };
+        return preferences with
+        {
+            MpvExecutablePath = string.IsNullOrWhiteSpace(preferences.MpvExecutablePath)
+                ? AppPreferences.DefaultMpvExecutablePath
+                : preferences.MpvExecutablePath.Trim(),
+            PreferredSubtitleLanguage = preferences.PreferredSubtitleLanguage?.Trim() ?? string.Empty,
+            YouTubeLanguage = preferences.YouTubeLanguage?.Trim() ?? string.Empty,
+            LibraryDirectory = string.IsNullOrWhiteSpace(preferences.LibraryDirectory)
+                ? AppPreferences.GetDefaultLibraryDirectory()
+                : preferences.LibraryDirectory.Trim(),
+            MaxConcurrentDownloads = Math.Clamp(
+                preferences.MaxConcurrentDownloads,
+                AppPreferences.MinConcurrentDownloads,
+                AppPreferences.MaxConcurrentDownloadsLimit)
+        };
+    }
 
     private AppPreferences LoadOrCreate()
     {

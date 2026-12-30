@@ -68,7 +68,6 @@ public sealed class YoutubeApiLiveStreamService(IYouTubeClientProvider clientPro
         await foreach (var update in client.Live
                            .WatchMetadataUpdatesAsync(VideoId.Parse(videoId), cancellationToken)
                            .ConfigureAwait(false))
-        {
             yield return new LiveMetadataSnapshot(
                 update.VideoId.Value,
                 update.ConcurrentViewers,
@@ -78,26 +77,31 @@ public sealed class YoutubeApiLiveStreamService(IYouTubeClientProvider clientPro
                 update.Description,
                 update.IsLive,
                 update.ObservedAt);
-        }
     }
 
-    internal static VideoBroadcastState MapBroadcastState(LiveBroadcastState state) => state switch
+    internal static VideoBroadcastState MapBroadcastState(LiveBroadcastState state)
     {
-        LiveBroadcastState.Upcoming => VideoBroadcastState.Upcoming,
-        LiveBroadcastState.Live => VideoBroadcastState.Live,
-        LiveBroadcastState.Ended => VideoBroadcastState.Replay,
-        _ => VideoBroadcastState.None
-    };
+        return state switch
+        {
+            LiveBroadcastState.Upcoming => VideoBroadcastState.Upcoming,
+            LiveBroadcastState.Live => VideoBroadcastState.Live,
+            LiveBroadcastState.Ended => VideoBroadcastState.Replay,
+            _ => VideoBroadcastState.None
+        };
+    }
 
-    private static LiveStatusInfo MapStatus(LiveStatusSnapshot snapshot) => new(
-        snapshot.VideoId.Value,
-        MapBroadcastState(snapshot.State),
-        snapshot.IsPremiere,
-        snapshot.ScheduledStartTime,
-        snapshot.StartedAt,
-        snapshot.EndedAt,
-        snapshot.ConcurrentViewers,
-        snapshot.SuggestedPollInterval,
-        snapshot.OfflineMessage,
-        snapshot.IsPlayable);
+    private static LiveStatusInfo MapStatus(LiveStatusSnapshot snapshot)
+    {
+        return new LiveStatusInfo(
+            snapshot.VideoId.Value,
+            MapBroadcastState(snapshot.State),
+            snapshot.IsPremiere,
+            snapshot.ScheduledStartTime,
+            snapshot.StartedAt,
+            snapshot.EndedAt,
+            snapshot.ConcurrentViewers,
+            snapshot.SuggestedPollInterval,
+            snapshot.OfflineMessage,
+            snapshot.IsPlayable);
+    }
 }

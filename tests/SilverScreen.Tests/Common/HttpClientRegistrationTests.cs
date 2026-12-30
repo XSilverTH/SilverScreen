@@ -5,7 +5,6 @@ using SilverScreen.Core.Player;
 using SilverScreen.Infrastructure.Common;
 using SilverScreen.Infrastructure.Domain;
 using SilverScreen.Infrastructure.Player;
-using SilverScreen.Shell;
 
 namespace SilverScreen.Tests.Common;
 

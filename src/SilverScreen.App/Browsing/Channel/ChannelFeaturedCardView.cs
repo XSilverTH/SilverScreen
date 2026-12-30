@@ -1,14 +1,11 @@
 using Adw;
 using Gdk;
 using Giral;
-using GObject;
-using Gtk;
 using Serilog;
 using SilverScreen.Common;
 using SilverScreen.Core.Browsing.Channel;
 using SilverScreen.Core.Common;
 using SilverScreen.Core.Domain;
-using Constants = Gdk.Constants;
 
 namespace SilverScreen.Browsing.Channel;
 
@@ -27,7 +24,10 @@ public sealed partial class ChannelFeaturedCardView(
 
         CardInputHelper.Attach(
             Card, Lifetime,
-            onActivate: () => { if (TryGetViewModel(out var ch)) navigation.NavigateToChannel(ch.Url, ch.Name); });
+            () =>
+            {
+                if (TryGetViewModel(out var ch)) navigation.NavigateToChannel(ch.Url, ch.Name);
+            });
     }
 
     protected override void OnViewModelBound()

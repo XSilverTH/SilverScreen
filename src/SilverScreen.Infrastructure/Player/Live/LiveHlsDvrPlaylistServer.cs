@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Serilog;
 using SilverScreen.Infrastructure.YouTube;
+using YoutubeAPI.Models.Live;
 
 namespace SilverScreen.Infrastructure.Player.Live;
 
@@ -17,24 +18,24 @@ namespace SilverScreen.Infrastructure.Player.Live;
 /// </summary>
 public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
 {
+    private const long MaxDvrSegments = 14_400L;
     private static readonly TimeSpan DefaultDvrWindow = TimeSpan.FromHours(4);
     private static readonly TimeSpan MaxDvrWindow = TimeSpan.FromHours(12);
-    private const long MaxDvrSegments = 14_400L;
     private static readonly ILogger Logger = Log.ForContext<LiveHlsDvrPlaylistServer>();
-
-    private readonly IYouTubeClientProvider _clientProvider;
-    private readonly Uri _upstreamPlaylistUrl;
-    private readonly string? _userAgent;
-    private readonly TimeSpan _dvrWindow;
-    private readonly TcpListener _listener;
-    private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
 
-    private string? _cachedPlaylistBody;
-    private long _cachedAtMs;
-    private long? _pinnedStartSeq;
+    private readonly IYouTubeClientProvider _clientProvider;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly TimeSpan _dvrWindow;
     private readonly SemaphoreSlim _fetchLock = new(1, 1);
+    private readonly TcpListener _listener;
+    private readonly Uri _upstreamPlaylistUrl;
+    private readonly string? _userAgent;
+    private long _cachedAtMs;
+
+    private string? _cachedPlaylistBody;
     private bool _disposed;
+    private long? _pinnedStartSeq;
 
     public LiveHlsDvrPlaylistServer(
         IYouTubeClientProvider clientProvider,
@@ -57,6 +58,30 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
     }
 
     public string PlaylistUrl { get; }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _cts.Cancel();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            _listener.Stop();
+        }
+        catch
+        {
+        }
+
+        _cts.Dispose();
+        _fetchLock.Dispose();
+    }
 
     private async Task AcceptLoopAsync()
     {
@@ -128,7 +153,9 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
                 await stream.WriteAsync(bodyBytes, _cts.Token).ConfigureAwait(false);
                 await stream.FlushAsync(_cts.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
                 Logger.Debug(ex, "Live HLS DVR relay client handler error");
@@ -177,7 +204,7 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         }
     }
 
-    private string BuildExpandedDvrPlaylist(YoutubeAPI.Models.Live.LiveMediaPlaylist playlist)
+    private string BuildExpandedDvrPlaylist(LiveMediaPlaylist playlist)
     {
         var lastSeg = playlist.Segments[^1];
         var segUrl = lastSeg.Url.AbsoluteUri;
@@ -210,7 +237,8 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         sb.Append("#EXT-X-MEDIA-SEQUENCE:").Append(startSeq).Append('\n');
         // Start playback ~15s behind the live edge for buttery-smooth zero-stall buffering.
         var startOffset = -Math.Max(12.0, segDur * 3.0);
-        sb.Append("#EXT-X-START:TIME-OFFSET=").Append(startOffset.ToString("0.0", CultureInfo.InvariantCulture)).Append(",PRECISE=YES\n");
+        sb.Append("#EXT-X-START:TIME-OFFSET=").Append(startOffset.ToString("0.0", CultureInfo.InvariantCulture))
+            .Append(",PRECISE=YES\n");
 
         // Emit historical DVR segments up to the first upstream segment.
         var firstUpstreamSeq = playlist.Segments[0].Sequence;
@@ -225,7 +253,8 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         {
             if (seg.IsDiscontinuity)
                 sb.Append("#EXT-X-DISCONTINUITY\n");
-            sb.Append("#EXTINF:").Append(seg.Duration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("#EXTINF:").Append(seg.Duration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture))
+                .Append(",\n");
             sb.Append(seg.Url.AbsoluteUri).Append('\n');
         }
 
@@ -235,7 +264,7 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         return sb.ToString();
     }
 
-    private static string BuildPassthroughPlaylist(YoutubeAPI.Models.Live.LiveMediaPlaylist playlist, double targetSec)
+    private static string BuildPassthroughPlaylist(LiveMediaPlaylist playlist, double targetSec)
     {
         var sb = new StringBuilder(4096);
         sb.Append("#EXTM3U\n");
@@ -246,7 +275,8 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         {
             if (seg.IsDiscontinuity)
                 sb.Append("#EXT-X-DISCONTINUITY\n");
-            sb.Append("#EXTINF:").Append(seg.Duration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("#EXTINF:").Append(seg.Duration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture))
+                .Append(",\n");
             sb.Append(seg.Url.AbsoluteUri).Append('\n');
         }
 
@@ -257,14 +287,4 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
 
     [GeneratedRegex(@"/sq/(\d+)/", RegexOptions.CultureInvariant)]
     private static partial Regex SqRegex();
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        try { _cts.Cancel(); } catch { }
-        try { _listener.Stop(); } catch { }
-        _cts.Dispose();
-        _fetchLock.Dispose();
-    }
 }

@@ -37,7 +37,10 @@ public sealed partial class PlayerErrorView(PlayerViewModel viewModel) : View<St
         SyncOverlayTarget(true);
     }
 
-    private void SyncOverlayTarget(bool visible) => Root.SetHostVisible(visible, syncCanTarget: true);
+    private void SyncOverlayTarget(bool visible)
+    {
+        Root.SetHostVisible(visible, true);
+    }
 
     private void OnRetryClicked()
     {

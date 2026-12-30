@@ -168,7 +168,8 @@ public sealed class MpvEngineTests
             UserAgent: "TestUA/2.0",
             ExternalSubtitles:
             [
-                new MpvExternalSubtitle("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt", "en", "English", true)
+                new MpvExternalSubtitle("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt", "en", "English",
+                    true)
             ]));
         Assert.True(SpinWait.SpinUntil(() => native.EntryId == 1, TimeSpan.FromSeconds(2)));
         SendEvent(engine, LibMpvEventId.StartFile, new LibMpvEventStartFile(1));
@@ -204,17 +205,6 @@ public sealed class MpvEngineTests
         Assert.True(SpinWait.SpinUntil(
             () => native.DoubleProperties.Contains(("sub-pos", 150.0)),
             TimeSpan.FromSeconds(2)));
-    }
-
-    private sealed class FakeSubtitlePreparer(
-        Func<MpvExternalSubtitle, string?, CancellationToken, Task<PreparedExternalSubtitle>> prepare)
-        : IExternalSubtitlePreparer
-    {
-        public Task<PreparedExternalSubtitle> PrepareAsync(
-            MpvExternalSubtitle subtitle,
-            string? userAgent = null,
-            CancellationToken cancellationToken = default) =>
-            prepare(subtitle, userAgent, cancellationToken);
     }
 
     [Fact]
@@ -413,16 +403,16 @@ public sealed class MpvEngineTests
         var native = new RecordingNative();
         native.ReadableProperties["aid"] = "1";
         native.ReadableProperties["track-list"] = """
-            [
-              { "id": 1, "type": "audio", "selected": true, "default": true }
-            ]
-            """;
+                                                  [
+                                                    { "id": 1, "type": "audio", "selected": true, "default": true }
+                                                  ]
+                                                  """;
         using var engine = new MpvEngine(native, static action => action());
 
         var externalAudio = new MpvExternalAudioTrack[]
         {
             new("https://cdn.example.com/en.webm", "en.3", "en", "English", false, false, true),
-            new("https://cdn.example.com/ja.webm", "ja.4", "ja", "Japanese original", true, true, false)
+            new("https://cdn.example.com/ja.webm", "ja.4", "ja", "Japanese original", true, true)
         };
 
         engine.Load(new MpvMediaSource(
@@ -453,11 +443,11 @@ public sealed class MpvEngineTests
         // Simulate mpv adding track id 2 and selecting it
         native.ReadableProperties["aid"] = "2";
         native.ReadableProperties["track-list"] = """
-            [
-              { "id": 1, "type": "audio", "selected": false, "default": true },
-              { "id": 2, "type": "audio", "title": "English", "lang": "en", "selected": true, "default": false }
-            ]
-            """;
+                                                  [
+                                                    { "id": 1, "type": "audio", "selected": false, "default": true },
+                                                    { "id": 2, "type": "audio", "title": "English", "lang": "en", "selected": true, "default": false }
+                                                  ]
+                                                  """;
         SendInt64Property(engine, "track-list/count", 2);
 
         // Order is preserved, metadata is preserved, English is now native id 2 and selected
@@ -571,6 +561,19 @@ public sealed class MpvEngineTests
             Marshal.FreeCoTaskMem(msgPtr);
             Marshal.FreeCoTaskMem(textPtr);
             Marshal.FreeCoTaskMem(prefixPtr);
+        }
+    }
+
+    private sealed class FakeSubtitlePreparer(
+        Func<MpvExternalSubtitle, string?, CancellationToken, Task<PreparedExternalSubtitle>> prepare)
+        : IExternalSubtitlePreparer
+    {
+        public Task<PreparedExternalSubtitle> PrepareAsync(
+            MpvExternalSubtitle subtitle,
+            string? userAgent = null,
+            CancellationToken cancellationToken = default)
+        {
+            return prepare(subtitle, userAgent, cancellationToken);
         }
     }
 

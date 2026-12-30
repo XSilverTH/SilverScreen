@@ -157,7 +157,14 @@ public static class TemporaryCookieFile
                     file.LinkTarget is not null)
                     continue;
 
-                try { File.Delete(file.FullName); } catch { /* best-effort */ }
+                try
+                {
+                    File.Delete(file.FullName);
+                }
+                catch
+                {
+                    /* best-effort */
+                }
             }
 
             directory.Delete(false);

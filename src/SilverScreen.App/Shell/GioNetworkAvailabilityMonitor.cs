@@ -12,8 +12,8 @@ namespace SilverScreen.Shell;
 public sealed class GioNetworkAvailabilityMonitor : INetworkAvailabilityMonitor
 {
     private static readonly ILogger Logger = Log.ForContext<GioNetworkAvailabilityMonitor>();
-    private readonly NetworkMonitor? _monitor;
     private readonly SignalHandler<NetworkMonitor, NetworkMonitor.NetworkChangedSignalArgs>? _handler;
+    private readonly NetworkMonitor? _monitor;
     private bool _disposed;
 
     public GioNetworkAvailabilityMonitor()

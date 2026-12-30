@@ -63,7 +63,8 @@ public sealed class PlayerTimelineState(
                 ? TimeSpan.Zero
                 : ExpectedDuration ?? TimeSpan.Zero;
 
-    public bool CanSeek => HasMedia && IsSeekable && !IsLoading && Duration > TimeSpan.Zero && (!IsLive || IsDvrEnabled);
+    public bool CanSeek =>
+        HasMedia && IsSeekable && !IsLoading && Duration > TimeSpan.Zero && (!IsLive || IsDvrEnabled);
 
     public bool IsAtLiveEdge =>
         !IsLive || !CanSeek || Duration <= TimeSpan.Zero || (Duration - DisplayPosition).TotalSeconds <= 25.0;

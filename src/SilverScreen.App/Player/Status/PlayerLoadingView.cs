@@ -14,25 +14,25 @@ public sealed partial class PlayerLoadingView(PlayerViewModel viewModel) : View<
 {
     private const string SpinnerPage = "spinner";
     private const string ProgressPage = "progress";
+    private bool _delayActive;
+    private double _delayFraction;
 
     private PlayerLoadingState _loading = PlayerLoadingState.Idle;
     private CircularProgressRing? _progressRing;
     private PlayerStreamDelayController? _streamDelayController;
-    private bool _delayActive;
-    private double _delayFraction;
 
     protected override void OnInitialized()
     {
         _progressRing = new CircularProgressRing(
             PlayerProgressRing,
             Lifetime,
-            lineWidth: 8.0,
-            trackAlpha: 0.15,
-            useLightTrack: true,
-            minimumActiveFraction: 0.0,
-            initialTone: CircularProgressTone.Light,
-            maxDiameter: 64.0,
-            padding: 0.0);
+            8.0,
+            0.15,
+            true,
+            0.0,
+            CircularProgressTone.Light,
+            64.0,
+            0.0);
 
         _streamDelayController = new PlayerStreamDelayController(
             Lifetime, ViewAsync, viewModel, OnStreamDelayChanged);

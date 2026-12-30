@@ -15,8 +15,7 @@ public sealed record AppPreferences
     public const int MaxConcurrentDownloadsLimit = 8;
     public const string DefaultYouTubeLanguage = "en";
 
-    [JsonPropertyName("Theme")]
-    public ThemeMode ThemeMode { get; set; } = ThemeMode.System;
+    [JsonPropertyName("Theme")] public ThemeMode ThemeMode { get; set; } = ThemeMode.System;
 
     [JsonPropertyName("PlaybackBackend")]
     public PlaybackBackendKind PlaybackBackendKind { get; set; } = PlaybackBackendKind.Embedded;
@@ -26,8 +25,7 @@ public sealed record AppPreferences
     public bool DisableExperimentalFastStartup { get; set; }
     public string MpvExecutablePath { get; set; } = DefaultMpvExecutablePath;
 
-    [JsonPropertyName("VideoQuality")]
-    public VideoQualityEnum Quality { get; set; } = DefaultVideoQuality;
+    [JsonPropertyName("VideoQuality")] public VideoQualityEnum Quality { get; set; } = DefaultVideoQuality;
 
     [JsonPropertyName("PreferredCodec")]
     public PreferredVideoCodec PreferredCodec { get; set; } = PreferredVideoCodec.Any;

@@ -258,9 +258,7 @@ public static class YouTubeStreamSelector
             var key = GetAudioTrackKey(stream);
             if (!bestByTrackKey.TryGetValue(key, out var existing) ||
                 CompareAudioQuality(stream, existing) > 0)
-            {
                 bestByTrackKey[key] = stream;
-            }
         }
 
         if (bestByTrackKey.Count == 0)

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Adw;
 using Giral;
+using Gtk;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace SilverScreen.Preferences;
@@ -50,8 +51,9 @@ public sealed partial class PreferencesDialog(
         };
     }
 
-    private TView CreateView<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TView, TRoot>()
-        where TRoot : Gtk.Widget
+    private TView CreateView<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TView,
+        TRoot>()
+        where TRoot : Widget
         where TView : View<TRoot, PreferencesViewModel>
     {
         var view = ActivatorUtilities.CreateInstance<TView>(Context.Services);

@@ -25,8 +25,10 @@ public sealed record ChannelPage(
     string? BannerUrl = null,
     string? Handle = null)
 {
-    public static ChannelPage Failed(string url, string name, ChannelVideoSort sort, string message) =>
-        new(url, name, null, null, null, [], sort, message, false);
+    public static ChannelPage Failed(string url, string name, ChannelVideoSort sort, string message)
+    {
+        return new ChannelPage(url, name, null, null, null, [], sort, message, false);
+    }
 }
 
 public sealed record ChannelSubscriptionResult(
@@ -49,27 +51,39 @@ public interface IChannelService
         string? continuationToken, int count, CancellationToken cancellationToken);
 
     Task<ChannelSubscriptionResult> SubscribeAsync(string channelIdOrUrl,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ChannelSubscriptionResult(false, false, "Subscribing is not supported."));
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new ChannelSubscriptionResult(false, false, "Subscribing is not supported."));
+    }
 
     Task<ChannelSubscriptionResult> UnsubscribeAsync(string channelIdOrUrl,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ChannelSubscriptionResult(false, true, "Unsubscribing is not supported."));
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new ChannelSubscriptionResult(false, true, "Unsubscribing is not supported."));
+    }
 
     Task<ChannelTabPage<VideoSummary>> GetLivePageAsync(
-        string channel, string? continuationToken, CancellationToken cancellationToken) =>
-        Task.FromResult(new ChannelTabPage<VideoSummary>([]));
+        string channel, string? continuationToken, CancellationToken cancellationToken)
+    {
+        return Task.FromResult(new ChannelTabPage<VideoSummary>([]));
+    }
 
     Task<ChannelTabPage<ChannelPlaylist>> GetPlaylistsPageAsync(
-        string channel, string? continuationToken, CancellationToken cancellationToken) =>
-        Task.FromResult(new ChannelTabPage<ChannelPlaylist>([]));
+        string channel, string? continuationToken, CancellationToken cancellationToken)
+    {
+        return Task.FromResult(new ChannelTabPage<ChannelPlaylist>([]));
+    }
 
     /// <returns>The playlist page, or <see langword="null" /> if the playlist itself is unavailable.</returns>
     Task<ChannelTabPage<ChannelPlaylistItem>?> GetPlaylistItemsPageAsync(
-        string playlistId, string? continuationToken, CancellationToken cancellationToken) =>
-        Task.FromResult<ChannelTabPage<ChannelPlaylistItem>?>(null);
+        string playlistId, string? continuationToken, CancellationToken cancellationToken)
+    {
+        return Task.FromResult<ChannelTabPage<ChannelPlaylistItem>?>(null);
+    }
 
     Task<ChannelTabPage<FeaturedChannel>> GetFeaturedChannelsPageAsync(
-        string channel, string? continuationToken, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ChannelTabPage<FeaturedChannel>([]));
+        string channel, string? continuationToken, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(new ChannelTabPage<FeaturedChannel>([]));
+    }
 }

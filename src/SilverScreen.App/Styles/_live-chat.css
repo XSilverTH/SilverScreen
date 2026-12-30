@@ -54,7 +54,7 @@ button.player-record-button.recording {
 /* Waiting Room */
 .live-waiting-room {
     background-image: radial-gradient(ellipse at 50% 35%, alpha(#e01b24, 0.18), transparent 60%),
-                      linear-gradient(to bottom, #12141e, #090b10);
+    linear-gradient(to bottom, #12141e, #090b10);
     color: #ffffff;
 }
 

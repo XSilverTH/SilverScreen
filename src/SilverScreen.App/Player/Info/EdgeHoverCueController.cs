@@ -9,11 +9,15 @@ internal static class PlayerCueGeometry
     private const double CueActiveDistance = 140;
     private const double CueEdgeMargin = 80;
 
-    public static bool IsCommentsCueActive(double x, double y, double width, double height, bool isCurrentlyActive) =>
-        width > 0 && height > 0 && IsEdgeZoneActive(x, y, height, isCurrentlyActive);
+    public static bool IsCommentsCueActive(double x, double y, double width, double height, bool isCurrentlyActive)
+    {
+        return width > 0 && height > 0 && IsEdgeZoneActive(x, y, height, isCurrentlyActive);
+    }
 
-    public static bool IsInfoCueActive(double x, double y, double width, double height, bool isCurrentlyActive) =>
-        width > 0 && height > 0 && IsEdgeZoneActive(height - y, x, width, isCurrentlyActive);
+    public static bool IsInfoCueActive(double x, double y, double width, double height, bool isCurrentlyActive)
+    {
+        return width > 0 && height > 0 && IsEdgeZoneActive(height - y, x, width, isCurrentlyActive);
+    }
 
     private static bool IsEdgeZoneActive(double edgeDist, double crossCoord, double crossSpan, bool isActive)
     {

@@ -105,7 +105,7 @@ public sealed class YoutubeApiAccountProfileService : IAccountProfileService, ID
             }
 
             var accountProfile = new AccountProfile(profile.DisplayName, profile.Avatar?.Url.ToString());
-            SaveCachedProfile(AtomicJsonFile.ComputeSha256Hex(cookies.Content, zeroBuffer: true), accountProfile);
+            SaveCachedProfile(AtomicJsonFile.ComputeSha256Hex(cookies.Content, true), accountProfile);
             Logger.Information("YouTube account profile fetched successfully ({ElapsedTime}ms)",
                 Stopwatch.GetElapsedTime(startTime).Milliseconds);
             return new AccountProfileResult.Success(accountProfile);

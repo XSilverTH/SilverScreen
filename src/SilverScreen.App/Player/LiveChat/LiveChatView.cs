@@ -2,9 +2,11 @@ using System.Collections.Specialized;
 using Giral;
 using GObject;
 using Gtk;
+using Pango;
 using SilverScreen.Common;
 using SilverScreen.Core.Player.Live;
 using SilverScreen.Core.Preferences;
+using Functions = GLib.Functions;
 
 namespace SilverScreen.Player.LiveChat;
 
@@ -16,8 +18,8 @@ public sealed partial class LiveChatView(
 {
     private const int MaxRenderedChildren = 250;
     private bool _autoScroll = true;
-    private uint _cooldownTimerId;
     private int _cooldownRemaining;
+    private uint _cooldownTimerId;
 
     protected override void OnInitialized()
     {
@@ -25,8 +27,8 @@ public sealed partial class LiveChatView(
         SignalHandler<Adjustment> onScrollChanged = (_, _) => UpdateAutoScrollState();
         vadj.OnValueChanged += onScrollChanged;
 
-        Action<LiveChatItem> onAppended = AppendRow;
-        Action onReset = RebuildAllRows;
+        var onAppended = AppendRow;
+        var onReset = RebuildAllRows;
         NotifyCollectionChangedEventHandler onTickerChanged = (_, _) => RebuildTicker();
 
         chatViewModel.MessageAppended += onAppended;
@@ -78,8 +80,15 @@ public sealed partial class LiveChatView(
         ScrollToBottom();
     }
 
-    private void OnComposerActivate(Entry sender, EventArgs args) => SubmitComposer();
-    private void OnSendClicked(Button sender, EventArgs args) => SubmitComposer();
+    private void OnComposerActivate(Entry sender, EventArgs args)
+    {
+        SubmitComposer();
+    }
+
+    private void OnSendClicked(Button sender, EventArgs args)
+    {
+        SubmitComposer();
+    }
 
     private void SubmitComposer()
     {
@@ -103,7 +112,7 @@ public sealed partial class LiveChatView(
         StopCooldownTimer();
         _cooldownRemaining = seconds;
         SyncComposer();
-        _cooldownTimerId = GLib.Functions.TimeoutAddSeconds(0, 1, () =>
+        _cooldownTimerId = Functions.TimeoutAddSeconds(0, 1, () =>
         {
             if (!Lifetime.IsActive)
             {
@@ -126,7 +135,7 @@ public sealed partial class LiveChatView(
     private void StopCooldownTimer()
     {
         if (_cooldownTimerId == 0) return;
-        GLib.Functions.SourceRemove(_cooldownTimerId);
+        Functions.SourceRemove(_cooldownTimerId);
         _cooldownTimerId = 0;
         _cooldownRemaining = 0;
     }
@@ -172,7 +181,7 @@ public sealed partial class LiveChatView(
             var label = Label.New(choice.Text);
             label.SetXalign(0);
             label.SetHexpand(true);
-            label.SetEllipsize(Pango.EllipsizeMode.End);
+            label.SetEllipsize(EllipsizeMode.End);
             label.AddCssClass("caption");
 
             var pct = Label.New(choice.VotePercentage ?? string.Empty);
@@ -205,7 +214,7 @@ public sealed partial class LiveChatView(
     {
         ClearBox(MessagesBox);
         foreach (var item in chatViewModel.Messages)
-            MessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, isOverlay: false, showTimestamp: chatViewModel.IsReplay));
+            MessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, false, chatViewModel.IsReplay));
 
         if (_autoScroll)
             ScrollToBottom();
@@ -214,7 +223,7 @@ public sealed partial class LiveChatView(
     private void AppendRow(LiveChatItem item)
     {
         if (!Lifetime.IsActive) return;
-        MessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, isOverlay: false, showTimestamp: chatViewModel.IsReplay));
+        MessagesBox.Append(LiveChatMessageWidgetFactory.CreateRow(item, false, chatViewModel.IsReplay));
 
         var count = 0;
         for (var child = MessagesBox.GetFirstChild(); child is not null; child = child.GetNextSibling())
@@ -241,7 +250,7 @@ public sealed partial class LiveChatView(
 
     private void ScrollToBottom()
     {
-        GLib.Functions.IdleAdd(0, () =>
+        Functions.IdleAdd(0, () =>
         {
             if (!Lifetime.IsActive) return false;
             var vadj = MessagesScroller.GetVadjustment();

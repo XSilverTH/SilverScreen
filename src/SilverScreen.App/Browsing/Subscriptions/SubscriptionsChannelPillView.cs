@@ -31,23 +31,29 @@ public sealed partial class SubscriptionsChannelPillView(
     {
         CardInputHelper.Attach(
             Root, Lifetime,
-            onActivate: () =>
+            () =>
             {
                 if (TryGetViewModel(out var channel))
                     subscriptionsViewModel.SelectChannelAsync(channel, barActions.GetBatchSize()).FireAndForget(Logger);
             },
-            onContextMenu: (x, y) => { if (HasViewModel) ShowContextMenu(x, y); });
+            onContextMenu: (x, y) =>
+            {
+                if (HasViewModel) ShowContextMenu(x, y);
+            });
 
         var leftKey = EventControllerKey.New();
-        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onLeftKey = (_, args) =>
-        {
-            if (args.Keyval == Constants.KEY_Left && _itemContext?.Index == 0 && barActions.FocusAllButton is not null)
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onLeftKey =
+            (_, args) =>
             {
-                barActions.FocusAllButton();
-                return true;
-            }
-            return false;
-        };
+                if (args.Keyval == Constants.KEY_Left && _itemContext?.Index == 0 &&
+                    barActions.FocusAllButton is not null)
+                {
+                    barActions.FocusAllButton();
+                    return true;
+                }
+
+                return false;
+            };
         leftKey.OnKeyPressed += onLeftKey;
         Root.AddController(leftKey);
 

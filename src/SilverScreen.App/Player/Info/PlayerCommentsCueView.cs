@@ -45,7 +45,10 @@ public sealed partial class PlayerCommentsCueView(PlayerViewModel viewModel) : V
         _cue?.ClearPointer();
     }
 
-    private void SyncHostVisibility(bool visible) => Root.SetHostVisible(visible, syncCanTarget: true);
+    private void SyncHostVisibility(bool visible)
+    {
+        Root.SetHostVisible(visible, true);
+    }
 
     private void OnCueButtonClicked()
     {

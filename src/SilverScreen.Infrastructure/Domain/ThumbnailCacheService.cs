@@ -29,7 +29,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 
     public ThumbnailCacheService(IHttpClientFactory httpClientFactory)
         : this((httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory)))
-                .CreateClient(HttpClientNames.Thumbnails),
+            .CreateClient(HttpClientNames.Thumbnails),
             Path.Combine(ApplicationPaths.CacheAppDirectory, "thumbnails"),
             disposeHttpClient: true)
     {
@@ -82,23 +82,41 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
             return;
 
         CancellationToken token;
-        try { token = _disposeCts.Token; }
-        catch (ObjectDisposedException) { return; }
+        try
+        {
+            token = _disposeCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
 
         Parallel.ForEachAsync(
             thumbnailUrls.Where(static u => !string.IsNullOrWhiteSpace(u)),
             new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentPrefetches, CancellationToken = token },
             async (url, ct) =>
             {
-                try { _ = await GetThumbnailAsync(url, ct).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
-                catch (Exception ex) { Logger.Debug(ex, "Thumbnail prefetch failed"); }
+                try
+                {
+                    _ = await GetThumbnailAsync(url, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug(ex, "Thumbnail prefetch failed");
+                }
             }).FireAndForget(Logger);
     }
 
     public async Task<ThumbnailResult?> GetThumbnailAsync(VideoSummary video,
-        CancellationToken cancellationToken = default) =>
-        video.IsShort ? null : await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken = default)
+    {
+        return video.IsShort
+            ? null
+            : await GetThumbnailAsync(video.ThumbnailUrl, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<ThumbnailResult?> GetThumbnailAsync(string thumbnailUrl,
         CancellationToken cancellationToken = default)
@@ -159,7 +177,7 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
                     return null;
             }
 
-            File.Move(tempPath, cachePath, overwrite: true);
+            File.Move(tempPath, cachePath, true);
             RecordAccess(cachePath, true);
             return new ThumbnailResult(cachePath, false);
         }
@@ -183,7 +201,8 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
     {
         var ext = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
         var safeExt = ext is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".bmp" ? ext : ".img";
-        return Path.Combine(CacheDirectory, $"{AtomicJsonFile.ComputeSha256Hex(uri.AbsoluteUri, lowerCase: true)}{safeExt}");
+        return Path.Combine(CacheDirectory,
+            $"{AtomicJsonFile.ComputeSha256Hex(uri.AbsoluteUri, lowerCase: true)}{safeExt}");
     }
 
     private static bool TryCreateHttpUri(string thumbnailUrl, out Uri uri)
@@ -201,7 +220,8 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         return false;
     }
 
-    private static async Task<bool> CopyWithLimitAsync(Stream source, Stream target, long maxBytes, CancellationToken ct)
+    private static async Task<bool> CopyWithLimitAsync(Stream source, Stream target, long maxBytes,
+        CancellationToken ct)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(16384);
         try
@@ -231,13 +251,11 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         {
             if (_initialized) return;
             if (Directory.Exists(CacheDirectory))
-            {
                 try
                 {
                     var tmpCutoff = DateTime.UtcNow.AddMinutes(-5);
                     var entries = new List<(string Path, DateTime LastWriteUtc)>();
                     foreach (var fileInfo in new DirectoryInfo(CacheDirectory).EnumerateFiles())
-                    {
                         try
                         {
                             if (fileInfo.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
@@ -249,8 +267,9 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 
                             entries.Add((fileInfo.FullName, fileInfo.LastWriteTimeUtc));
                         }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                    }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                        }
 
                     entries.Sort(static (a, b) => a.LastWriteUtc.CompareTo(b.LastWriteUtc));
                     var excess = entries.Count - _maxFileCount;
@@ -259,11 +278,11 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
                     for (var i = Math.Max(0, excess); i < entries.Count; i++)
                         _lru.Set(entries[i].Path, entries[i].LastWriteUtc);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                               or DirectoryNotFoundException)
                 {
                     Logger.Warning(ex, "Failed to initialize thumbnail cache index from disk");
                 }
-            }
 
             _initialized = true;
         }
@@ -296,8 +315,13 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
         if (shouldTouchDisk)
             Task.Run(() =>
             {
-                try { File.SetLastWriteTimeUtc(cachePath, DateTime.UtcNow); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                try
+                {
+                    File.SetLastWriteTimeUtc(cachePath, DateTime.UtcNow);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
             }).FireAndForget(Logger);
     }
 }

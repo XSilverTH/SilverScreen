@@ -67,9 +67,15 @@ public static class VideoQualities
 
     extension(VideoQuality quality)
     {
-        public int? GetTargetHeight() => quality == VideoQuality.Best || !Enum.IsDefined(quality) ? null : (int)quality;
+        public int? GetTargetHeight()
+        {
+            return quality == VideoQuality.Best || !Enum.IsDefined(quality) ? null : (int)quality;
+        }
 
-        public string ToPersistedString() => quality.GetTargetHeight() is { } h ? $"{h}p" : "Best";
+        public string ToPersistedString()
+        {
+            return quality.GetTargetHeight() is { } h ? $"{h}p" : "Best";
+        }
     }
 
     public static VideoQuality Parse(string? value)
@@ -120,21 +126,27 @@ public static class PreferredVideoCodecs
 {
     extension(PreferredVideoCodec codec)
     {
-        public string ToPersistedString() => codec switch
+        public string ToPersistedString()
         {
-            PreferredVideoCodec.Av1 => "AV1",
-            PreferredVideoCodec.Vp9 => "VP9",
-            PreferredVideoCodec.H264 => "H.264",
-            _ => "Any"
-        };
+            return codec switch
+            {
+                PreferredVideoCodec.Av1 => "AV1",
+                PreferredVideoCodec.Vp9 => "VP9",
+                PreferredVideoCodec.H264 => "H.264",
+                _ => "Any"
+            };
+        }
 
-        public string ToDisplayString() => codec switch
+        public string ToDisplayString()
         {
-            PreferredVideoCodec.Av1 => "AV1",
-            PreferredVideoCodec.Vp9 => "VP9",
-            PreferredVideoCodec.H264 => "H.264 / AVC",
-            _ => "No preference"
-        };
+            return codec switch
+            {
+                PreferredVideoCodec.Av1 => "AV1",
+                PreferredVideoCodec.Vp9 => "VP9",
+                PreferredVideoCodec.H264 => "H.264 / AVC",
+                _ => "No preference"
+            };
+        }
 
         public bool MatchesStreamCodec(string? codecName)
         {
@@ -158,8 +170,9 @@ public static class PreferredVideoCodecs
         }
     }
 
-    public static PreferredVideoCodec Parse(string? value) =>
-        string.IsNullOrWhiteSpace(value)
+    public static PreferredVideoCodec Parse(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
             ? PreferredVideoCodec.Any
             : value.Trim().ToUpperInvariant() switch
             {
@@ -168,6 +181,7 @@ public static class PreferredVideoCodecs
                 "H.264" or "H264" or "AVC" or "AVC1" => PreferredVideoCodec.H264,
                 _ => PreferredVideoCodec.Any
             };
+    }
 }
 
 public static class PlaybackBackends
@@ -180,9 +194,20 @@ public static class PlaybackBackends
 
     extension(PlaybackBackendKind kind)
     {
-        public string ToPersistedString() => kind == PlaybackBackendKind.Embedded ? EmbeddedPlayer : ExternalMpv;
-        public string ToDisplayName() => kind == PlaybackBackendKind.Embedded ? EmbeddedDisplayName : ExternalMpvDisplayName;
-        public string ToShortName() => kind == PlaybackBackendKind.Embedded ? EmbeddedShortName : ExternalMpv;
+        public string ToPersistedString()
+        {
+            return kind == PlaybackBackendKind.Embedded ? EmbeddedPlayer : ExternalMpv;
+        }
+
+        public string ToDisplayName()
+        {
+            return kind == PlaybackBackendKind.Embedded ? EmbeddedDisplayName : ExternalMpvDisplayName;
+        }
+
+        public string ToShortName()
+        {
+            return kind == PlaybackBackendKind.Embedded ? EmbeddedShortName : ExternalMpv;
+        }
     }
 
     public static PlaybackBackendKind Parse(string? backend)
@@ -205,18 +230,39 @@ public static class PlaybackBackends
 
 public sealed class VideoQualityConverter : PersistedEnumJsonConverter<VideoQuality>
 {
-    protected override VideoQuality ParseValue(string? value) => VideoQualities.Parse(value);
-    protected override string FormatValue(VideoQuality value) => value.ToPersistedString();
+    protected override VideoQuality ParseValue(string? value)
+    {
+        return VideoQualities.Parse(value);
+    }
+
+    protected override string FormatValue(VideoQuality value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PreferredVideoCodecConverter : PersistedEnumJsonConverter<PreferredVideoCodec>
 {
-    protected override PreferredVideoCodec ParseValue(string? value) => PreferredVideoCodecs.Parse(value);
-    protected override string FormatValue(PreferredVideoCodec value) => value.ToPersistedString();
+    protected override PreferredVideoCodec ParseValue(string? value)
+    {
+        return PreferredVideoCodecs.Parse(value);
+    }
+
+    protected override string FormatValue(PreferredVideoCodec value)
+    {
+        return value.ToPersistedString();
+    }
 }
 
 public sealed class PlaybackBackendKindConverter : PersistedEnumJsonConverter<PlaybackBackendKind>
 {
-    protected override PlaybackBackendKind ParseValue(string? value) => PlaybackBackends.Parse(value);
-    protected override string FormatValue(PlaybackBackendKind value) => value.ToPersistedString();
+    protected override PlaybackBackendKind ParseValue(string? value)
+    {
+        return PlaybackBackends.Parse(value);
+    }
+
+    protected override string FormatValue(PlaybackBackendKind value)
+    {
+        return value.ToPersistedString();
+    }
 }

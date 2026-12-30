@@ -296,9 +296,9 @@ public sealed class YouTubeStreamSelectorTests
             ],
             [
                 new AudioStreamInfo(140, "https://cdn.example/ja-140.m4a", "m4a", "audio/mp4", 128_000, null,
-                    "mp4a.40.2", "mp4a.40.2", 44100, 2, null, true, "ja", "ja.4", "Japanese original", false),
+                    "mp4a.40.2", "mp4a.40.2", 44100, 2, null, true, "ja", "ja.4", "Japanese original"),
                 new AudioStreamInfo(251, "https://cdn.example/ja-251.webm", "webm", "audio/webm", 160_000, null,
-                    "opus", "opus", 48000, 2, null, true, "ja", "ja.4", "Japanese original", false),
+                    "opus", "opus", 48000, 2, null, true, "ja", "ja.4", "Japanese original"),
                 new AudioStreamInfo(140, "https://cdn.example/en-140.m4a", "m4a", "audio/mp4", 128_000, null,
                     "mp4a.40.2", "mp4a.40.2", 44100, 2, null, false, "en", "en.3", "English", true),
                 new AudioStreamInfo(251, "https://cdn.example/en-251.webm", "webm", "audio/webm", 160_000, null,
@@ -338,11 +338,11 @@ public sealed class YouTubeStreamSelectorTests
             ],
             [
                 new AudioStreamInfo(251, "https://cdn.example/ja.webm", "webm", "audio/webm", 160_000, null,
-                    "opus", "opus", 48000, 2, null, true, "ja", "ja.4", "Japanese original", false),
+                    "opus", "opus", 48000, 2, null, true, "ja", "ja.4", "Japanese original"),
                 new AudioStreamInfo(251, "https://cdn.example/en-auto.webm", "webm", "audio/webm", 192_000, null,
                     "opus", "opus", 48000, 2, null, false, "en", "en.3", "English (auto-dubbed)", true),
                 new AudioStreamInfo(251, "https://cdn.example/en-human.webm", "webm", "audio/webm", 160_000, null,
-                    "opus", "opus", 48000, 2, null, false, "en", "en.2", "English", false)
+                    "opus", "opus", 48000, 2, null, false, "en", "en.2", "English")
             ],
             []);
 

@@ -152,7 +152,8 @@ public sealed partial class CommentRowView(
 
         var gifUrl = rowState.Comment.GifUrl;
         var preserveGif = sameCommentRebind && _commentGif is not null && _gifLoaded &&
-                          !string.IsNullOrEmpty(gifUrl) && string.Equals(_boundGifUrl, gifUrl, StringComparison.Ordinal);
+                          !string.IsNullOrEmpty(gifUrl) &&
+                          string.Equals(_boundGifUrl, gifUrl, StringComparison.Ordinal);
 
         if (!preserveGif && (_commentGif is not null || gifUrl is null))
             DisposeGifNow();
@@ -249,12 +250,15 @@ public sealed partial class CommentRowView(
             ? "Translating…"
             : !string.IsNullOrWhiteSpace(rowState.TranslationError)
                 ? rowState.TranslationError
-                : rowState.IsTranslated ? "Show original" : "Translate comment");
+                : rowState.IsTranslated
+                    ? "Show original"
+                    : "Translate comment");
 
         // Unified footer button: top-level "Show N replies" OR expanded thread's "Load more replies" (mutually exclusive).
         _boundLoadMoreRepliesParentId = rowState.LoadMoreRepliesParentId;
         var showLoadMore = !string.IsNullOrEmpty(rowState.LoadMoreRepliesParentId);
-        var showTopReplies = isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) && rowState.IsLastInThread;
+        var showTopReplies = isTopLevel && (rowState.ReplyCount > 0 || rowState.HasMoreReplies) &&
+                             rowState.IsLastInThread;
         CommentFooterButton.SetVisible(showLoadMore || showTopReplies);
         if (showLoadMore)
         {
@@ -451,7 +455,8 @@ public sealed partial class CommentRowView(
         Texture? texture = null;
         try
         {
-            texture = await ImagePixbufLoader.LoadTextureAsync(thumbnails!, avatarUrl, AvatarSize, AvatarSize, cts.Token)
+            texture = await ImagePixbufLoader
+                .LoadTextureAsync(thumbnails!, avatarUrl, AvatarSize, AvatarSize, cts.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -532,7 +537,10 @@ public sealed partial class CommentRowView(
         });
     }
 
-    private bool OnCommentTextActivateLink(Label.ActivateLinkSignalArgs args) => linkRouter.Activate(args.Uri);
+    private bool OnCommentTextActivateLink(Label.ActivateLinkSignalArgs args)
+    {
+        return linkRouter.Activate(args.Uri);
+    }
 
     private void OnFooterButtonClicked()
     {
@@ -650,7 +658,7 @@ public sealed partial class CommentRowView(
 
         if (!sameId || !wasReplying)
         {
-            composer.SetText(rowState.ReplyDraft ?? string.Empty, moveCursorToEnd: true);
+            composer.SetText(rowState.ReplyDraft ?? string.Empty, true);
             composer.Focus();
         }
 
@@ -690,7 +698,8 @@ public sealed partial class CommentRowView(
         }
 
         var scale = Math.Min(1.0, Math.Min((double)MaxGifWidth / w, (double)MaxGifHeight / h));
-        gifControls.Sizer.SetSizeRequest(Math.Max(1, (int)Math.Round(w * scale)), Math.Max(1, (int)Math.Round(h * scale)));
+        gifControls.Sizer.SetSizeRequest(Math.Max(1, (int)Math.Round(w * scale)),
+            Math.Max(1, (int)Math.Round(h * scale)));
     }
 
     private string? ResolveRailTargetId(int visualColumn)
@@ -699,7 +708,9 @@ public sealed partial class CommentRowView(
             return null;
         if (_boundAncestorCommentIds.Count <= MaxVisualDepth)
             return visualColumn < _boundAncestorCommentIds.Count ? _boundAncestorCommentIds[visualColumn] : null;
-        return visualColumn >= MaxVisualDepth - 1 ? _boundAncestorCommentIds[^1] : _boundAncestorCommentIds[visualColumn];
+        return visualColumn >= MaxVisualDepth - 1
+            ? _boundAncestorCommentIds[^1]
+            : _boundAncestorCommentIds[visualColumn];
     }
 
     private string? ResolveRailTargetIdAtX(double x)
@@ -963,8 +974,10 @@ public sealed partial class CommentRowView(
         }
     }
 
-    private static string FormatReplyCount(int replyCount) =>
-        replyCount == 1 ? "1 reply" : $"{replyCount:N0} replies";
+    private static string FormatReplyCount(int replyCount)
+    {
+        return replyCount == 1 ? "1 reply" : $"{replyCount:N0} replies";
+    }
 
     private MoreMenuControls EnsureMoreMenu()
     {
@@ -1142,15 +1155,15 @@ public sealed partial class CommentRowView(
             return _editComposer;
 
         _editComposer = new CommentComposerWidget(
-            submitLabel: "Save",
-            minHeight: 54,
-            maxHeight: 140,
-            onSubmit: text =>
+            "Save",
+            54,
+            140,
+            text =>
             {
                 if (!string.IsNullOrEmpty(BoundCommentId))
                     viewModel.SaveEditAsync(BoundCommentId, text).FireAndForget(Logger);
             },
-            onCancel: () =>
+            () =>
             {
                 if (!string.IsNullOrEmpty(BoundCommentId))
                     viewModel.CancelEdit(BoundCommentId);
@@ -1165,33 +1178,35 @@ public sealed partial class CommentRowView(
             return _replyComposer;
 
         _replyComposer = new CommentComposerWidget(
-            submitLabel: "Reply",
-            minHeight: 44,
-            maxHeight: 120,
-            onSubmit: text =>
+            "Reply",
+            44,
+            120,
+            text =>
             {
                 if (!string.IsNullOrEmpty(BoundCommentId))
                     viewModel.PostReplyAsync(BoundCommentId, text, account?.DisplayName, account?.AvatarUrl)
                         .FireAndForget(Logger);
             },
-            onCancel: () =>
+            () =>
             {
                 if (!string.IsNullOrEmpty(BoundCommentId))
                     viewModel.CancelReply(BoundCommentId);
             },
-            onTextChanged: text =>
+            text =>
             {
                 if (!string.IsNullOrEmpty(BoundCommentId))
                     viewModel.UpdateReplyDraft(BoundCommentId, text);
             },
-            placeholderText: "Add a reply…",
-            avatarSize: 24,
+            "Add a reply…",
+            24,
             containerCssClass: "comment-reply-box");
         CommentReplyRevealer.SetChild(_replyComposer.Root);
         return _replyComposer;
     }
 
     private sealed record MoreMenuControls(MenuButton MoreButton, Button EditButton, Button DeleteButton);
+
     private sealed record GifControls(Stack Stack, Bin Sizer, Picture Picture);
+
     private sealed record DeleteConfirmControls(Button CancelButton, Button ConfirmButton, Stack ConfirmStack);
 }

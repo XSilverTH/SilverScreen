@@ -43,7 +43,10 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
     {
         get
         {
-            lock (_lock) return _libraryDirectory;
+            lock (_lock)
+            {
+                return _libraryDirectory;
+            }
         }
     }
 
@@ -66,15 +69,22 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         return Path.Combine(LibraryDirectory, SanitizeVideoId(videoId));
     }
 
-    public LibraryEntry? TryGetEntry(string videoId) =>
-        TryGetEntryWithDirectory(videoId, out var entry, out _) ? entry : null;
+    public LibraryEntry? TryGetEntry(string videoId)
+    {
+        return TryGetEntryWithDirectory(videoId, out var entry, out _) ? entry : null;
+    }
 
-    public LibraryEntry? TryGetPlayableEntry(string videoId) =>
-        TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir) && entry.IsFileAvailable(libraryDir)
+    public LibraryEntry? TryGetPlayableEntry(string videoId)
+    {
+        return TryGetEntryWithDirectory(videoId, out var entry, out var libraryDir) && entry.IsFileAvailable(libraryDir)
             ? entry
             : null;
+    }
 
-    public bool ContainsPlayable(string videoId) => TryGetPlayableEntry(videoId) is not null;
+    public bool ContainsPlayable(string videoId)
+    {
+        return TryGetPlayableEntry(videoId) is not null;
+    }
 
     public string? TryGetThumbnailPath(string videoId)
     {
@@ -450,14 +460,10 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         if (deleteFileFromDisk)
         {
             if (bundleDirToDelete is not null)
-            {
                 DeleteBundleDirectoryBestEffort(bundleDirToDelete);
-            }
             else
-            {
                 foreach (var file in filesToDelete)
                     AtomicJsonFile.TryDelete(file);
-            }
         }
 
         if (changed)
@@ -556,7 +562,7 @@ public sealed class JsonLibraryService : ILibraryService, IDisposable
         try
         {
             if (Directory.Exists(bundleDir))
-                Directory.Delete(bundleDir, recursive: true);
+                Directory.Delete(bundleDir, true);
         }
         catch (Exception ex)
         {

@@ -63,13 +63,15 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     public bool YouTubePlaybackTelemetryEnabled
     {
         get => _preferences.YouTubePlaybackTelemetryEnabled;
-        set => SetPref(_preferences.YouTubePlaybackTelemetryEnabled, value, p => p with { YouTubePlaybackTelemetryEnabled = value });
+        set => SetPref(_preferences.YouTubePlaybackTelemetryEnabled, value,
+            p => p with { YouTubePlaybackTelemetryEnabled = value });
     }
 
     public bool DiscordRichPresenceEnabled
     {
         get => _preferences.DiscordRichPresenceEnabled;
-        set => SetPref(_preferences.DiscordRichPresenceEnabled, value, p => p with { DiscordRichPresenceEnabled = value });
+        set => SetPref(_preferences.DiscordRichPresenceEnabled, value,
+            p => p with { DiscordRichPresenceEnabled = value });
     }
 
     public bool RydEnabled
@@ -115,26 +117,6 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
                 _ => "Off"
             };
         }
-    }
-
-    public bool HasSponsorBlockCategory(string category) =>
-        _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
-
-    public void SetSponsorBlockCategory(string category, bool enabled)
-    {
-        if (HasSponsorBlockCategory(category) == enabled)
-            return;
-
-        var list = new List<string>(_preferences.SponsorBlockCategories);
-        if (enabled)
-            list.Add(category);
-        else
-            list.RemoveAll(c => string.Equals(c, category, StringComparison.Ordinal));
-
-        UpdateAndSave(
-            p => p with { SponsorBlockCategories = [.. list] },
-            nameof(SponsorBlockCategories),
-            nameof(SponsorBlockSummary));
     }
 
     public PlaybackBackendKind PlaybackBackend
@@ -223,14 +205,16 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
     }
 
     public bool CanResetLibraryDirectory =>
-        !string.Equals(_preferences.LibraryDirectory, AppPreferences.GetDefaultLibraryDirectory(), StringComparison.Ordinal);
+        !string.Equals(_preferences.LibraryDirectory, AppPreferences.GetDefaultLibraryDirectory(),
+            StringComparison.Ordinal);
 
     public int MaxConcurrentDownloads
     {
         get => _preferences.MaxConcurrentDownloads;
         set
         {
-            var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads, AppPreferences.MaxConcurrentDownloadsLimit);
+            var clamped = Math.Clamp(value, AppPreferences.MinConcurrentDownloads,
+                AppPreferences.MaxConcurrentDownloadsLimit);
             SetPref(_preferences.MaxConcurrentDownloads, clamped, p => p with { MaxConcurrentDownloads = clamped });
         }
     }
@@ -256,19 +240,47 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         _preferencesService.PreferencesChanged -= OnExternalPreferencesChanged;
     }
 
+    public bool HasSponsorBlockCategory(string category)
+    {
+        return _preferences.SponsorBlockCategories.Contains(category, StringComparer.Ordinal);
+    }
+
+    public void SetSponsorBlockCategory(string category, bool enabled)
+    {
+        if (HasSponsorBlockCategory(category) == enabled)
+            return;
+
+        var list = new List<string>(_preferences.SponsorBlockCategories);
+        if (enabled)
+            list.Add(category);
+        else
+            list.RemoveAll(c => string.Equals(c, category, StringComparison.Ordinal));
+
+        UpdateAndSave(
+            p => p with { SponsorBlockCategories = [.. list] },
+            nameof(SponsorBlockCategories),
+            nameof(SponsorBlockSummary));
+    }
+
     public event EventHandler<string>? PersistenceError;
 
-    public void CommitYouTubeLanguage() =>
+    public void CommitYouTubeLanguage()
+    {
         CommitDraft(_youTubeLanguageDraft, _preferences.YouTubeLanguage,
             static (p, v) => p with { YouTubeLanguage = v }, nameof(YouTubeLanguage));
+    }
 
-    public void CommitPreferredAudioLanguage() =>
+    public void CommitPreferredAudioLanguage()
+    {
         CommitDraft(_preferredAudioLanguageDraft, _preferences.PreferredAudioLanguage,
             static (p, v) => p with { PreferredAudioLanguage = v }, nameof(PreferredAudioLanguage));
+    }
 
-    public void CommitPreferredSubtitleLanguage() =>
+    public void CommitPreferredSubtitleLanguage()
+    {
         CommitDraft(_preferredSubtitleLanguageDraft, _preferences.PreferredSubtitleLanguage,
             static (p, v) => p with { PreferredSubtitleLanguage = v }, nameof(PreferredSubtitleLanguage));
+    }
 
     public void CommitMpvExecutablePath(bool normalizeEmptyToDefault = false)
     {
@@ -297,36 +309,52 @@ public sealed class PreferencesViewModel : ObservableObject, IDisposable
         CommitMpvExecutablePath(true);
     }
 
-    public void ResetLibraryDirectory() => LibraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
+    public void ResetLibraryDirectory()
+    {
+        LibraryDirectory = AppPreferences.GetDefaultLibraryDirectory();
+    }
 
     public void SaveDownloadPreset(DownloadPreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
         var list = new List<DownloadPreset>(_preferences.DownloadPresets);
         var idx = list.FindIndex(p => string.Equals(p.Id, preset.Id, StringComparison.Ordinal));
-        if (idx >= 0) list[idx] = preset; else list.Add(preset);
+        if (idx >= 0) list[idx] = preset;
+        else list.Add(preset);
         UpdateAndSave(p => p with { DownloadPresets = [.. list] }, nameof(DownloadPresets));
     }
 
-    public void DeleteDownloadPreset(string presetId) =>
+    public void DeleteDownloadPreset(string presetId)
+    {
         UpdateAndSave(
-            p => p with { DownloadPresets = [.. _preferences.DownloadPresets.Where(x => !string.Equals(x.Id, presetId, StringComparison.Ordinal))] },
+            p => p with
+            {
+                DownloadPresets =
+                [
+                    .. _preferences.DownloadPresets.Where(x =>
+                        !string.Equals(x.Id, presetId, StringComparison.Ordinal))
+                ]
+            },
             nameof(DownloadPresets));
+    }
 
-    private void CommitDraft(string draft, string current, Func<AppPreferences, string, AppPreferences> update, string propertyName)
+    private void CommitDraft(string draft, string current, Func<AppPreferences, string, AppPreferences> update,
+        string propertyName)
     {
         var trimmed = draft.Trim();
         if (!string.Equals(current, trimmed, StringComparison.Ordinal))
             UpdateAndSave(p => update(p, trimmed), propertyName);
     }
 
-    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform, [CallerMemberName] string propertyName = "")
+    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform,
+        [CallerMemberName] string propertyName = "")
     {
         if (!EqualityComparer<T>.Default.Equals(current, next))
             UpdateAndSave(transform, propertyName);
     }
 
-    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform, params string[] affectedProperties)
+    private void SetPref<T>(T current, T next, Func<AppPreferences, AppPreferences> transform,
+        params string[] affectedProperties)
     {
         if (!EqualityComparer<T>.Default.Equals(current, next))
             UpdateAndSave(transform, affectedProperties);

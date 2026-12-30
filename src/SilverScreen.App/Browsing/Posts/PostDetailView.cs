@@ -4,11 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using SilverScreen.Core.Browsing.Posts;
 using SilverScreen.Core.Common;
-using SilverScreen.Core.Player;
-using SilverScreen.Core.Player.Comments;
-using SilverScreen.Core.Preferences;
 using SilverScreen.Player.Comments;
-using SilverScreen.Player.RichText;
 
 namespace SilverScreen.Browsing.Posts;
 
@@ -31,9 +27,11 @@ public sealed partial class PostDetailView(
     private bool IsLoading =>
         ViewModel.State.IsLoading || commentsViewModel.State.Status == CommentsViewStatus.Loading;
 
-    public static void ConfigureServices(IServiceCollection services) =>
+    public static void ConfigureServices(IServiceCollection services)
+    {
         PostCommentsFeature.RegisterPostCommentsAndLinks<PostDetailViewModel>(
             services, static vm => vm.OpenExternalLink);
+    }
 
     public object SaveState()
     {

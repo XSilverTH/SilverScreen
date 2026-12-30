@@ -1,8 +1,8 @@
-using Adw;
 using Giral;
 using Giral.Adwaita;
 using Gtk;
 using SilverScreen.Core.Player.Live;
+using Dialog = Adw.Dialog;
 
 namespace SilverScreen.Player.Live;
 
@@ -12,7 +12,7 @@ public sealed record LiveRecordDialogRequest(bool IsDvrEnabled, IReadOnlyList<st
 public sealed partial class LiveRecordDialog(
     LiveRecordDialogRequest request,
     DialogTicket<LiveRecordingOptions> ticket)
-    : View<Adw.Dialog>
+    : View<Dialog>
 {
     private readonly List<string> _qualities = [];
 
@@ -25,12 +25,10 @@ public sealed partial class LiveRecordDialog(
         _qualities.Clear();
         _qualities.Add("Best");
         foreach (var q in request.QualityTracks)
-        {
             if (!string.IsNullOrWhiteSpace(q) &&
                 !q.Equals("Best", StringComparison.OrdinalIgnoreCase) &&
                 !_qualities.Contains(q, StringComparer.OrdinalIgnoreCase))
                 _qualities.Add(q);
-        }
         _qualities.Add("Audio only");
 
         QualityModel.Splice(0, QualityModel.GetNItems(), _qualities.ToArray());
@@ -50,9 +48,9 @@ public sealed partial class LiveRecordDialog(
         var audioOnly = selectedQuality.Equals("Audio only", StringComparison.OrdinalIgnoreCase);
 
         ticket.Complete(new LiveRecordingOptions(
-            FromStart: fromStart,
-            Quality: audioOnly ? "Best" : selectedQuality,
-            AudioOnly: audioOnly,
-            ArchiveChat: ArchiveChatRow.Active));
+            fromStart,
+            audioOnly ? "Best" : selectedQuality,
+            audioOnly,
+            ArchiveChatRow.Active));
     }
 }
