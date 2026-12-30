@@ -39,7 +39,9 @@ public sealed partial class PlayerCenterControlsView(PlayerViewModel viewModel) 
 
     private void ApplyVisibility()
     {
-        var hidden = viewModel.Loading.IsLoading || (viewModel.Live.IsUpcoming && !viewModel.HasMedia);
+        var hidden = viewModel.Loading.IsLoading ||
+                     viewModel.Loading.IsBuffering ||
+                     (viewModel.Live.IsUpcoming && !viewModel.HasMedia);
         PlayerRewindButton.SetVisible(!hidden);
         PlayerPlayPauseButton.SetVisible(!hidden);
         PlayerForwardButton.SetVisible(!hidden);

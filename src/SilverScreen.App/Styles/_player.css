@@ -22,35 +22,10 @@
     padding: 0;
 }
 
-/* YouTube Stream Delay Indicator */
-.player-delay-bar {
-    min-width: 280px;
-    min-height: 26px;
-}
-
-/* Video Buffering Indicator */
-.player-buffering-indicator {
-    margin-bottom: 28px;
-}
-
-.player-buffering-badge {
-    background-color: alpha(#161616, 0.90);
-    border: 1px solid alpha(#ffffff, 0.14);
-    border-radius: 9999px;
-    padding: 8px 18px;
-    box-shadow: 0 6px 20px alpha(#000000, 0.55);
-}
-
-.player-buffering-spinner {
-    color: #ffffff;
-}
-
-.player-buffering-label {
-    color: #ffffff;
-    font-size: 13px;
-    font-weight: 600;
-    font-feature-settings: "tnum";
-    letter-spacing: 0.2px;
+/* YouTube Stream Delay & Determinate Progress Indicator */
+.player-progress-ring {
+    min-width: 72px;
+    min-height: 72px;
 }
 
 /* Playback Error Screen */

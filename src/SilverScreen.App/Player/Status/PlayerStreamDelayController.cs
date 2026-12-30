@@ -1,79 +1,51 @@
 using Giral;
-using Gtk;
-using Pango;
-using SilverScreen.Common;
-using Context = Cairo.Context;
-using Functions = PangoCairo.Functions;
 
 namespace SilverScreen.Player.Status;
 
 /// <summary>
-///     Binds stream delay countdown and progress UI to libmpv events.
-///     Renders a native progress capsule with dynamic contrast text clipping.
+///     Tracks YouTube stream delay countdowns from <see cref="PlayerViewModel.StreamDelayDetected" />
+///     and notifies listeners with normalized progress updates.
 /// </summary>
 internal sealed class PlayerStreamDelayController
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(33); // ~30 FPS
     private readonly AsyncScope _async;
-    private readonly DrawingArea _drawingArea;
-    private readonly FontDescription _fontDescription;
     private readonly LifetimeScope _lifetime;
-    private readonly Revealer _revealer;
+    private readonly Action<bool, double> _onChanged;
     private readonly PlayerStreamDelayState _state;
-    private double _accentA = 1.0;
-    private double _accentB = 0.89;
-    private double _accentG = 0.52;
-    private bool _accentIsLight;
-    private double _accentR = 0.21;
-    private double _currentFraction;
-    private string _currentLabelText = string.Empty;
-    private bool _hasCachedAccent;
     private IDisposable? _tickInterval;
 
     public PlayerStreamDelayController(
         LifetimeScope lifetime,
         AsyncScope asyncScope,
         PlayerViewModel viewModel,
-        Revealer revealer,
-        DrawingArea drawingArea,
+        Action<bool, double> onChanged,
         PlayerStreamDelayState? state = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
         _async = asyncScope ?? throw new ArgumentNullException(nameof(asyncScope));
-        _revealer = revealer ?? throw new ArgumentNullException(nameof(revealer));
-        _drawingArea = drawingArea ?? throw new ArgumentNullException(nameof(drawingArea));
+        _onChanged = onChanged ?? throw new ArgumentNullException(nameof(onChanged));
         _state = state ?? new PlayerStreamDelayState();
-        _fontDescription = FontDescription.FromString("Sans Bold 9");
 
-        _revealer.SetVisible(false);
-        _revealer.RevealChild = false;
-        _revealer.BindAutoHideRevealer(_lifetime, onHidden: CancelTimer);
-        _drawingArea.SetDrawFunc(DrawDelayBar);
         viewModel.StreamDelayDetected += OnStreamDelayDetected;
 
         _lifetime.OnRetire(() =>
         {
             CancelTimer();
             viewModel.StreamDelayDetected -= OnStreamDelayDetected;
-            _fontDescription.Dispose();
             _state.Reset();
         });
     }
 
     public void Reset()
     {
-        var hadActivity = _state.IsActive || _tickInterval is not null || _revealer.RevealChild ||
-                          _revealer.GetVisible() ||
-                          !string.IsNullOrEmpty(_currentLabelText);
+        var hadActivity = _state.IsActive || _tickInterval is not null;
         CancelTimer();
         _state.Reset();
         if (!hadActivity) return;
-        _currentFraction = 0.0;
-        _currentLabelText = string.Empty;
-        _revealer.RevealChild = false;
-        _revealer.SetVisible(false);
-        _drawingArea.QueueDraw();
+
+        _onChanged(false, 0.0);
     }
 
     private void OnStreamDelayDetected(TimeSpan delay)
@@ -86,141 +58,34 @@ internal sealed class PlayerStreamDelayController
         if (!_lifetime.IsActive || delay <= TimeSpan.Zero) return;
 
         CancelTimer();
-        _hasCachedAccent = false;
         _state.Start(delay);
-
-        _currentFraction = 0.0;
-        _currentLabelText = PlayerStreamDelayState.FormatLabel(delay.TotalSeconds);
-
-        _revealer.SetVisible(true);
-        _revealer.RevealChild = true;
-        _drawingArea.QueueDraw();
+        _onChanged(true, 0.0);
 
         _tickInterval = _async.Repeat(TickInterval, OnTick);
     }
 
     private void OnTick()
     {
-        if (!_lifetime.IsActive || !_state.IsActive || !_revealer.GetVisible() || !_revealer.RevealChild)
+        if (!_lifetime.IsActive || !_state.IsActive)
         {
             CancelTimer();
             return;
         }
 
-        var (fraction, remainingSeconds, isComplete) = _state.Update();
+        var (fraction, _, isComplete) = _state.Update();
+        if (isComplete)
+        {
+            CancelTimer();
+            _onChanged(false, 1.0);
+            return;
+        }
 
-        _currentFraction = fraction;
-        _currentLabelText = PlayerStreamDelayState.FormatLabel(remainingSeconds);
-        _drawingArea.QueueDraw();
-
-        if (!isComplete) return;
-        CancelTimer();
-        _revealer.RevealChild = false;
+        _onChanged(true, fraction);
     }
 
     private void CancelTimer()
     {
         _tickInterval?.Dispose();
         _tickInterval = null;
-    }
-
-    private void EnsureAccentColor(DrawingArea area)
-    {
-        if (_hasCachedAccent) return;
-
-        var rgba = area.GetStyleContext().LookupColor("accent_bg_color", out var accentBg)
-            ? accentBg
-            : UiHelpers.GetAccentColorRgba();
-
-        _accentR = rgba.Red;
-        _accentG = rgba.Green;
-        _accentB = rgba.Blue;
-        _accentA = rgba.Alpha;
-        _accentIsLight = IsLightColor(rgba.Red, rgba.Green, rgba.Blue);
-        _hasCachedAccent = true;
-    }
-
-    private void DrawDelayBar(DrawingArea area, Context cr, int width, int height)
-    {
-        if (width <= 0 || height <= 0) return;
-
-        var radius = height / 2.0;
-
-        PathPill();
-        cr.SetSourceRgba(0.09, 0.09, 0.09, 0.95);
-        cr.FillPreserve();
-        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.15);
-        cr.LineWidth = 1.0;
-        cr.Stroke();
-
-        EnsureAccentColor(area);
-        var fillWidth = width * Math.Clamp(_currentFraction, 0.0, 1.0);
-
-        if (fillWidth > 0)
-        {
-            cr.Save();
-            PathPill();
-            cr.Clip();
-            cr.Rectangle(0, 0, fillWidth, height);
-            cr.SetSourceRgba(_accentR, _accentG, _accentB, _accentA);
-            cr.Fill();
-            cr.Restore();
-        }
-
-        var text = _currentLabelText;
-        if (string.IsNullOrEmpty(text)) return;
-
-        using var layout = area.CreatePangoLayout(text);
-        layout.SetFontDescription(_fontDescription);
-        layout.GetPixelSize(out var textWidth, out var textHeight);
-        var textX = (width - textWidth) / 2.0;
-        var textY = (height - textHeight) / 2.0;
-
-        cr.Save();
-        PathPill();
-        cr.Clip();
-        cr.Rectangle(fillWidth, 0, width - fillWidth, height);
-        cr.Clip();
-        cr.SetSourceRgba(1.0, 1.0, 1.0, 0.95);
-        cr.MoveTo(textX, textY);
-        Functions.ShowLayout(cr, layout);
-        cr.Restore();
-
-        if (!(fillWidth > 0)) return;
-        cr.Save();
-        PathPill();
-        cr.Clip();
-        cr.Rectangle(0, 0, fillWidth, height);
-        cr.Clip();
-
-        if (_accentIsLight)
-            cr.SetSourceRgba(0.0, 0.0, 0.0, 0.95);
-        else
-            cr.SetSourceRgba(1.0, 1.0, 1.0, 0.95);
-
-        cr.MoveTo(textX, textY);
-        Functions.ShowLayout(cr, layout);
-        cr.Restore();
-        return;
-
-        void PathPill()
-        {
-            cr.NewSubPath();
-            cr.Arc(width - radius, radius, radius, -Math.PI / 2.0, Math.PI / 2.0);
-            cr.Arc(radius, radius, radius, Math.PI / 2.0, 3 * Math.PI / 2.0);
-            cr.ClosePath();
-        }
-    }
-
-    internal static bool IsLightColor(double r, double g, double b)
-    {
-        var luminance = 0.2126 * ToLinear(r) + 0.7152 * ToLinear(g) + 0.0722 * ToLinear(b);
-        return luminance > 0.40;
-
-        static double ToLinear(double c)
-        {
-            var clamped = Math.Clamp(c, 0.0, 1.0);
-            return clamped <= 0.04045 ? clamped / 12.92 : Math.Pow((clamped + 0.055) / 1.055, 2.4);
-        }
     }
 }

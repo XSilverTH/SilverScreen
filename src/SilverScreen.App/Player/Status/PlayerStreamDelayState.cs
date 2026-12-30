@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 
 namespace SilverScreen.Player.Status;
 
@@ -54,10 +53,5 @@ public sealed class PlayerStreamDelayState(Func<long>? timestampProvider = null)
         var fraction = Math.Clamp(elapsedSeconds / totalSeconds, 0.0, 1.0);
         var remainingSeconds = Math.Max(0.0, totalSeconds - elapsedSeconds);
         return (fraction, remainingSeconds, false);
-    }
-
-    public static string FormatLabel(double remainingSeconds)
-    {
-        return $"YouTube ad-block delay… {remainingSeconds.ToString("0.0", CultureInfo.InvariantCulture)}s";
     }
 }
