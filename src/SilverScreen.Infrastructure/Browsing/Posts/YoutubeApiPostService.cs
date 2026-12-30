@@ -342,7 +342,7 @@ public sealed class YoutubeApiPostService(
         if (likeCount is { } current && post.IsLiked != like)
             likeCount = Math.Max(0, current + (like ? 1 : -1));
 
-        return post with { IsLiked = like, IsDisliked = like ? false : post.IsDisliked, LikeCount = likeCount };
+        return post with { IsLiked = like, IsDisliked = !like && post.IsDisliked, LikeCount = likeCount };
     }
 
     private static ApiPost ApplyDislikeUpdate(ApiPost post, bool dislike)
@@ -351,28 +351,26 @@ public sealed class YoutubeApiPostService(
         if (dislike && post.IsLiked && likeCount is { } current)
             likeCount = Math.Max(0, current - 1);
 
-        return post with { IsLiked = dislike ? false : post.IsLiked, IsDisliked = dislike, LikeCount = likeCount };
+        return post with { IsLiked = !dislike && post.IsLiked, IsDisliked = dislike, LikeCount = likeCount };
     }
 
     private static string MapActionError(Exception exception, string actionDescription)
     {
-        return exception switch
+        switch (exception)
         {
-            AuthenticationRequiredException => $"Sign in to YouTube to {actionDescription}.",
-            AuthenticationExpiredException or PermissionDeniedException =>
-                "Your YouTube session expired. Please sign in again.",
-            RateLimitedException => "You are making requests too quickly. Try again shortly.",
-            InvalidOperationException => LogAndReturn(exception, "Post interaction action token unavailable",
-                $"Could not {actionDescription}."),
-            _ => LogAndReturn(exception, "Failure during post interaction",
-                $"Could not {actionDescription}. Try again shortly.")
-        };
-    }
-
-    private static string LogAndReturn(Exception ex, string logMessage, string userMessage)
-    {
-        Logger.Warning(ex, logMessage);
-        return userMessage;
+            case AuthenticationRequiredException:
+                return $"Sign in to YouTube to {actionDescription}.";
+            case AuthenticationExpiredException or PermissionDeniedException:
+                return "Your YouTube session expired. Please sign in again.";
+            case RateLimitedException:
+                return "You are making requests too quickly. Try again shortly.";
+            case InvalidOperationException:
+                Logger.Warning(exception, "Post interaction action token unavailable");
+                return $"Could not {actionDescription}.";
+            default:
+                Logger.Warning(exception, "Failure during post interaction");
+                return $"Could not {actionDescription}. Try again shortly.";
+        }
     }
 
     private sealed record CachedApiPost(YouTubeClient Client, ApiPost Post);

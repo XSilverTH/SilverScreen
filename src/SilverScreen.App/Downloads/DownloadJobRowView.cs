@@ -77,8 +77,8 @@ public sealed partial class DownloadJobRowView(
 
     private void ConfigureActions(DownloadJob job, bool isCompleted)
     {
-        var canPlay = isCompleted && !job.IsPlaylist &&
-                      job.Options.DestinationKind == DownloadDestinationKind.Library &&
+        var canPlay = isCompleted &&
+                      job is { IsPlaylist: false, Options.DestinationKind: DownloadDestinationKind.Library } &&
                       library.ContainsPlayable(job.Video.Id);
         var canOpenFolder = isCompleted && !canPlay && !string.IsNullOrWhiteSpace(ResolveFolderPath(job));
 
@@ -156,7 +156,7 @@ public sealed partial class DownloadJobRowView(
 
         if (job.SpeedBytesPerSecond is > 0)
             parts.Add(DownloadActionHelper.FormatSpeed(job.SpeedBytesPerSecond.Value));
-        if (!job.IsPlaylist && job.Eta is { } eta)
+        if (job is { IsPlaylist: false, Eta: { } eta })
             parts.Add(DownloadActionHelper.FormatEta(eta));
 
         return string.Join(" · ", parts);

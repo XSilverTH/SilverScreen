@@ -69,10 +69,9 @@ public sealed record LibraryEntry(
 
     public string? ResolveThumbnailPath(string libraryDirectory)
     {
-        if (string.IsNullOrWhiteSpace(RelativeThumbnailPath))
-            return null;
-
-        return LibraryPathHelper.Resolve(libraryDirectory, RelativeThumbnailPath);
+        return string.IsNullOrWhiteSpace(RelativeThumbnailPath)
+            ? null
+            : LibraryPathHelper.Resolve(libraryDirectory, RelativeThumbnailPath);
     }
 
     public LibraryVideoTrack? GetPreferredVideoTrack(string libraryDirectory, string? requestedQuality = null)
@@ -85,16 +84,13 @@ public sealed record LibraryEntry(
         if (available.Length == 0)
             return null;
 
-        if (!string.IsNullOrWhiteSpace(requestedQuality) &&
-            !string.Equals(requestedQuality, "Best", StringComparison.OrdinalIgnoreCase))
-        {
-            var exact = available.FirstOrDefault(t =>
-                string.Equals(t.QualityLabel, requestedQuality, StringComparison.OrdinalIgnoreCase));
-            if (exact is not null)
-                return exact;
-        }
+        if (string.IsNullOrWhiteSpace(requestedQuality) ||
+            string.Equals(requestedQuality, "Best", StringComparison.OrdinalIgnoreCase))
+            return available[0];
 
-        return available[0];
+        return available.FirstOrDefault(t =>
+                   string.Equals(t.QualityLabel, requestedQuality, StringComparison.OrdinalIgnoreCase))
+               ?? available[0];
     }
 
     public LibraryAudioTrack? GetPreferredAudioTrack(string libraryDirectory, string? preferredTrackId = null)

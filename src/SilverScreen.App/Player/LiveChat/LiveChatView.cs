@@ -66,8 +66,11 @@ public sealed partial class LiveChatView(
 
     private void SyncHostVisibility()
     {
-        var visible = playerViewModel.ChatDisplayMode == LiveChatDisplayMode.Docked &&
-                      playerViewModel.Live.SupportsChat;
+        var visible = playerViewModel is
+        {
+            ChatDisplayMode: LiveChatDisplayMode.Docked,
+            Live.SupportsChat: true
+        };
         Root.SetHostVisible(visible);
         if (visible)
             ScrollToBottom();
@@ -122,13 +125,11 @@ public sealed partial class LiveChatView(
 
             _cooldownRemaining--;
             SyncComposer();
-            if (_cooldownRemaining <= 0)
-            {
-                _cooldownTimerId = 0;
-                return false;
-            }
+            if (_cooldownRemaining > 0)
+                return true;
 
-            return true;
+            _cooldownTimerId = 0;
+            return false;
         });
     }
 
@@ -142,7 +143,7 @@ public sealed partial class LiveChatView(
 
     private void SyncComposer()
     {
-        ComposerBox.Visible = chatViewModel.CanSendMessages && !chatViewModel.IsReplay;
+        ComposerBox.Visible = chatViewModel is { CanSendMessages: true, IsReplay: false };
         var canSend = !chatViewModel.IsSending && _cooldownRemaining <= 0;
         SendButton.Sensitive = canSend;
         SendButton.Label = _cooldownRemaining > 0 ? $"{_cooldownRemaining}s" : "↑";

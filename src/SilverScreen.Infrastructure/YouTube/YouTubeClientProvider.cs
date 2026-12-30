@@ -155,7 +155,7 @@ public sealed class YouTubeClientProvider : IYouTubeClientProvider, IDisposable
                 authentication = null;
             }
 
-        YouTubeClient? evicted = null;
+        YouTubeClient? evicted;
         YouTubeClient client;
         lock (_gate)
         {

@@ -21,15 +21,15 @@ public sealed class GioNetworkAvailabilityMonitor : INetworkAvailabilityMonitor
         try
         {
             _monitor = NetworkMonitorHelper.GetDefault();
-            if (_monitor is not null)
+            if (_monitor is null)
+                return;
+
+            _handler = (_, args) =>
             {
-                _handler = (_, args) =>
-                {
-                    if (_disposed) return;
-                    NetworkAvailabilityChanged?.Invoke(this, args.NetworkAvailable);
-                };
-                _monitor.OnNetworkChanged += _handler;
-            }
+                if (_disposed) return;
+                NetworkAvailabilityChanged?.Invoke(this, args.NetworkAvailable);
+            };
+            _monitor.OnNetworkChanged += _handler;
         }
         catch (Exception ex)
         {

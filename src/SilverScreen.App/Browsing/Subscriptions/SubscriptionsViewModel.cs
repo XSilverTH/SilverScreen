@@ -314,9 +314,7 @@ public sealed class SubscriptionsViewModel : ObservableObject, IVideoListSource
         if (page.IsSuccess)
         {
             var seen = new HashSet<string>(baseVideos.Select(static v => v.Id), StringComparer.Ordinal);
-            foreach (var v in page.Videos)
-                if (seen.Add(v.Id))
-                    merged.Add(v);
+            merged.AddRange(page.Videos.Where(v => seen.Add(v.Id)));
         }
 
         _engine.SetVideos(

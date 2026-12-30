@@ -163,32 +163,6 @@ public sealed class ChannelPostsViewModel
             PublishState();
     }
 
-    public void ResetForChannel(string? channelUrl)
-    {
-        lock (_lock)
-        {
-            if (_disposed || string.Equals(_channelUrl, channelUrl, StringComparison.Ordinal))
-                return;
-
-            CancelAllUnsafe();
-            _generation++;
-            _channelUrl = channelUrl;
-            _activeCommentsPostId = null;
-            _posts.Clear();
-            _nextContinuationToken = null;
-            _hasLoaded = false;
-            _isLoading = false;
-            _isLoadingMore = false;
-            _isSuccess = true;
-            _statusMessage = null;
-            _paginationError = null;
-            _mutatingVotePostIds.Clear();
-            _mutatingPollPostIds.Clear();
-        }
-
-        PublishState();
-    }
-
     public Task EnsureLoadedAsync(string channelUrl)
     {
         if (string.IsNullOrWhiteSpace(channelUrl))
@@ -196,8 +170,8 @@ public sealed class ChannelPostsViewModel
 
         lock (_lock)
         {
-            if (_disposed) return Task.CompletedTask;
-            if (string.Equals(_channelUrl, channelUrl, StringComparison.Ordinal) && (_hasLoaded || _isLoading))
+            if (_disposed ||
+                (string.Equals(_channelUrl, channelUrl, StringComparison.Ordinal) && (_hasLoaded || _isLoading)))
                 return Task.CompletedTask;
         }
 

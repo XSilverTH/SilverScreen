@@ -72,9 +72,9 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         if (ScrolledWindow.Vadjustment is { } vadj)
         {
             SignalHandler<Adjustment> onScroll = (_, _) => TryLoadMoreIfNeeded();
-            SignalHandler<Adjustment> onChanged = (adj, args) =>
+            SignalHandler<Adjustment> onChanged = (adj, _) =>
             {
-                ApplyRestoredScroll(adj, args);
+                ApplyRestoredScroll(adj);
                 ScheduleCheckLoadMore();
             };
             vadj.OnValueChanged += onScroll;
@@ -156,7 +156,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
         _async.Idle(() =>
         {
             if (ScrolledWindow.Vadjustment is { } adjustment)
-                ApplyRestoredScroll(adjustment, EventArgs.Empty);
+                ApplyRestoredScroll(adjustment);
         });
     }
 
@@ -372,7 +372,7 @@ internal sealed class ChannelSectionGrid<T> : IChannelSectionView, IDisposable
             adjustment.Value = 0;
     }
 
-    private void ApplyRestoredScroll(Adjustment adjustment, EventArgs args)
+    private void ApplyRestoredScroll(Adjustment adjustment)
     {
         var max = adjustment.Upper - adjustment.PageSize;
         if (_restoreScroll <= 0 || adjustment.PageSize <= 0 || max <= 0)

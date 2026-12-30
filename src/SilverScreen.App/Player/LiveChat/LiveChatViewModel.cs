@@ -6,14 +6,14 @@ using SilverScreen.Core.Player.Live;
 
 namespace SilverScreen.Player.LiveChat;
 
-public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
+public sealed partial class LiveChatViewModel(ILiveChatService? chatService, Action<Action> dispatch)
+    : ObservableObject, IDisposable
 {
     private const int MaxVisibleMessages = 300;
     private const int MaxTickerItems = 8;
     private static readonly ILogger Logger = Log.ForContext<LiveChatViewModel>();
 
-    private readonly ILiveChatService? _chatService;
-    private readonly Action<Action> _dispatch;
+    private readonly Action<Action> _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
     private readonly Queue<LiveChatItem> _replayBuffer = new();
     private ILiveChatSession? _activeSession;
     private TimeSpan _currentPosition;
@@ -24,74 +24,28 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
     private long _sessionVersion;
     private string? _videoId;
 
-    public LiveChatViewModel(ILiveChatService? chatService, Action<Action> dispatch)
-    {
-        _chatService = chatService;
-        _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
-    }
-
     public ObservableCollection<LiveChatItem> Messages { get; } = [];
     public ObservableCollection<LiveChatItem> SuperChatTicker { get; } = [];
 
-    public LiveChatFeedMode FeedMode
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = LiveChatFeedMode.TopChat;
+    [ObservableProperty] public partial LiveChatFeedMode FeedMode { get; private set; } = LiveChatFeedMode.TopChat;
 
-    public bool IsReplay
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsReplay { get; private set; }
 
-    public bool IsLoading
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsLoading { get; private set; }
 
-    public bool IsConnected
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsConnected { get; private set; }
 
-    public bool CanSendMessages
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool CanSendMessages { get; private set; }
 
-    public bool IsSending
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsSending { get; private set; }
 
-    public int SlowModeSeconds
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial int SlowModeSeconds { get; private set; }
 
-    public LiveChatPinnedBannerItem? PinnedBanner
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial LiveChatPinnedBannerItem? PinnedBanner { get; private set; }
 
-    public LiveChatPollItem? ActivePoll
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial LiveChatPollItem? ActivePoll { get; private set; }
 
-    public string? ErrorMessage
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial string? ErrorMessage { get; private set; }
 
     public void Dispose()
     {
@@ -166,7 +120,7 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
         if (_disposed || IsSending || !CanSendMessages || _activeSession is null)
             return false;
 
-        var trimmed = message?.Trim();
+        var trimmed = message.Trim();
         if (string.IsNullOrEmpty(trimmed))
             return false;
 
@@ -211,13 +165,12 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
         CancelCurrentSession();
         ClearState();
 
-        if (_chatService is null || string.IsNullOrWhiteSpace(_videoId))
+        if (chatService is null || string.IsNullOrWhiteSpace(_videoId))
             return;
 
         var videoId = _videoId;
         var mode = FeedMode;
         var offlinePath = _offlineArchivePath;
-        var isReplay = IsReplay;
         var version = ++_sessionVersion;
         var cts = new CancellationTokenSource();
         _sessionCts = cts;
@@ -240,7 +193,7 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                         CanSendMessages = false;
                     });
 
-                    await foreach (var item in _chatService
+                    await foreach (var item in chatService
                                        .ReadArchivedReplayAsync(offlinePath, replayStartOffset, token)
                                        .ConfigureAwait(false))
                     {
@@ -252,7 +205,7 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                     return;
                 }
 
-                var session = await _chatService
+                var session = await chatService
                     .ConnectAsync(videoId, mode, replayStartOffset, token)
                     .ConfigureAwait(false);
 
@@ -269,7 +222,7 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                     IsLoading = false;
                     IsConnected = true;
                     IsReplay = session.IsReplay;
-                    CanSendMessages = session.CanSendMessages && !session.IsReplay;
+                    CanSendMessages = session is { CanSendMessages: true, IsReplay: false };
                 });
 
                 await foreach (var item in session.ReadEventsAsync(token).ConfigureAwait(false))
@@ -399,12 +352,14 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(targetId)) return;
         for (var i = Messages.Count - 1; i >= 0; i--)
-            if (string.Equals(Messages[i].Id, targetId, StringComparison.Ordinal))
-            {
-                Messages.RemoveAt(i);
-                MessagesReset?.Invoke();
-                return;
-            }
+        {
+            if (!string.Equals(Messages[i].Id, targetId, StringComparison.Ordinal))
+                continue;
+
+            Messages.RemoveAt(i);
+            MessagesReset?.Invoke();
+            return;
+        }
     }
 
     private void RemoveByAuthor(string? channelId)
@@ -421,11 +376,11 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
                 LiveChatMembershipItem mem => mem.Author.ChannelId,
                 _ => null
             };
-            if (string.Equals(itemChannel, channelId, StringComparison.Ordinal))
-            {
-                Messages.RemoveAt(i);
-                removed = true;
-            }
+            if (!string.Equals(itemChannel, channelId, StringComparison.Ordinal))
+                continue;
+
+            Messages.RemoveAt(i);
+            removed = true;
         }
 
         if (removed)
@@ -482,18 +437,18 @@ public sealed partial class LiveChatViewModel : ObservableObject, IDisposable
             _sessionCts = null;
         }
 
-        if (_activeSession is not null)
-        {
-            try
-            {
-                _activeSession.Dispose();
-            }
-            catch
-            {
-            }
+        if (_activeSession is null)
+            return;
 
-            _activeSession = null;
+        try
+        {
+            _activeSession.Dispose();
         }
+        catch
+        {
+        }
+
+        _activeSession = null;
     }
 
     [GeneratedRegex(@"(\d+)\s*s", RegexOptions.IgnoreCase)]

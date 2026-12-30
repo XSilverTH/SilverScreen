@@ -526,7 +526,7 @@ public sealed class DesktopMediaIntegration(
                         markUnavailableLocked();
                 }
 
-                Logger.Warning(exception, errorMessage);
+                Logger.Warning(exception, "{Message}", errorMessage);
                 return false;
             }
         }

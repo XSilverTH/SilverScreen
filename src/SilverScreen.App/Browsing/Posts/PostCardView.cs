@@ -61,7 +61,7 @@ public sealed partial class PostCardView(
 
     protected override void OnViewModelBound()
     {
-        if (!TryGetViewModel(out var state) || state is null)
+        if (!TryGetViewModel(out var state))
             return;
 
         var post = state.Post;
@@ -109,20 +109,20 @@ public sealed partial class PostCardView(
 
         var hasAvatar = !string.IsNullOrWhiteSpace(post.AuthorAvatarUrl);
         MediaStackState.Reset(PostAvatarStack, hasAvatar);
-        if (hasAvatar)
-        {
-            var avatarUrl = post.AuthorAvatarUrl!;
-            Bind(PostAvatarPicture, p => p.Paintable)
-                .FromAsync(ct => ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, AvatarSize, AvatarSize, ct))
-                .LatestWins()
-                .Owned()
-                .PendingValue(null)
-                .OnStateChanged(s =>
-                {
-                    if (!IsRetired)
-                        MediaStackState.Apply(PostAvatarStack, s, PostAvatarPicture.Paintable is not null);
-                });
-        }
+        if (!hasAvatar)
+            return;
+
+        var avatarUrl = post.AuthorAvatarUrl!;
+        Bind(PostAvatarPicture, p => p.Paintable)
+            .FromAsync(ct => ImagePixbufLoader.LoadTextureAsync(thumbnails, avatarUrl, AvatarSize, AvatarSize, ct))
+            .LatestWins()
+            .Owned()
+            .PendingValue(null)
+            .OnStateChanged(s =>
+            {
+                if (!IsRetired)
+                    MediaStackState.Apply(PostAvatarStack, s, PostAvatarPicture.Paintable is not null);
+            });
     }
 
     private void ApplyBody(PostCardState state)
@@ -235,7 +235,7 @@ public sealed partial class PostCardView(
         {
             ImagePostAttachment img => $"img:{postId}:{img.Image.Url}",
             MultiImagePostAttachment multi =>
-                $"multi:{postId}:{multi.Images.Count}:{multi.Images.FirstOrDefault()?.Url}",
+                $"multi:{postId}:{multi.Images.Count}:{(multi.Images.Count > 0 ? multi.Images[0].Url : null)}",
             VideoPostAttachment vid => $"vid:{postId}:{vid.Video.Id}",
             PlaylistPostAttachment pl => $"pl:{postId}:{pl.PlaylistId}",
             SharedPostAttachment sh => $"sh:{postId}:{sh.OriginalPost.Id}",
@@ -247,7 +247,7 @@ public sealed partial class PostCardView(
         };
     }
 
-    private Widget BuildSingleImageWidget(ImagePostAttachment attachment, CancellationToken ct)
+    private Overlay BuildSingleImageWidget(ImagePostAttachment attachment, CancellationToken ct)
     {
         var image = attachment.Image;
         var targetHeight = EstimateDisplayHeight(image);
@@ -269,7 +269,7 @@ public sealed partial class PostCardView(
         return frame;
     }
 
-    private Widget BuildMultiImageGalleryWidget(MultiImagePostAttachment attachment, CancellationToken ct)
+    private Box BuildMultiImageGalleryWidget(MultiImagePostAttachment attachment, CancellationToken ct)
     {
         var images = attachment.Images;
         var wrapper = Box.New(Orientation.Vertical, 8);
@@ -368,13 +368,13 @@ public sealed partial class PostCardView(
 
         wrapper.Append(overlay);
 
-        if (images.Count > 1)
-        {
-            var dots = CarouselIndicatorDots.New();
-            dots.Carousel = carousel;
-            dots.Halign = Align.Center;
-            wrapper.Append(dots);
-        }
+        if (images.Count <= 1)
+            return wrapper;
+
+        var dots = CarouselIndicatorDots.New();
+        dots.Carousel = carousel;
+        dots.Halign = Align.Center;
+        wrapper.Append(dots);
 
         return wrapper;
     }
@@ -434,10 +434,10 @@ public sealed partial class PostCardView(
             var fillKind = PollFillKind.Neutral;
             string? iconName = null;
             string? iconCss = null;
-            if (isAnswered && choice.IsCorrect == true)
+            if (isAnswered && choice is { IsCorrect: true })
                 (buttonCss, fillKind, iconName, iconCss) =
                     ("post-quiz-correct", PollFillKind.Correct, "emblem-ok-symbolic", "post-quiz-correct-icon");
-            else if (choice.IsSelected && choice.IsCorrect == false)
+            else if (choice is { IsSelected: true, IsCorrect: false })
                 (buttonCss, fillKind, iconName, iconCss) =
                     ("post-quiz-wrong", PollFillKind.Wrong, "window-close-symbolic", "post-quiz-wrong-icon");
             else if (choice.IsSelected)
@@ -460,7 +460,7 @@ public sealed partial class PostCardView(
             isAnswered ? quiz.Explanation : null, isMutating, CancellationToken.None);
     }
 
-    private Widget BuildChoicePollWidget(
+    private Box BuildChoicePollWidget(
         ChoiceRowDescriptor[] choices,
         long? totalVotes,
         string? totalVotesText,
@@ -630,7 +630,7 @@ public sealed partial class PostCardView(
         cr.Fill();
     }
 
-    private Widget BuildEmbeddedMediaCard(
+    private Box BuildEmbeddedMediaCard(
         string? thumbnailUrl,
         Widget? badgeOverlay,
         string title,
@@ -719,15 +719,15 @@ public sealed partial class PostCardView(
         click.Button = 0;
         SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = (sender, _) =>
         {
-            var btn = sender.GetCurrentButton();
-            if (btn == 1)
+            switch (sender.GetCurrentButton())
             {
-                playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger);
-            }
-            else if (btn == 2)
-            {
-                queue.Add(video);
-                notifications?.ShowToast($"Added “{video.Title}” to Watch Queue");
+                case 1:
+                    playback.PlayAsync(new PlaybackRequest([video])).FireAndForget(Logger);
+                    break;
+                case 2:
+                    queue.Add(video);
+                    notifications?.ShowToast($"Added “{video.Title}” to Watch Queue");
+                    break;
             }
         };
         click.OnReleased += onReleased;
@@ -765,7 +765,7 @@ public sealed partial class PostCardView(
         return card;
     }
 
-    private Widget BuildSharedPostWidget(YouTubePost original, CancellationToken ct)
+    private Box BuildSharedPostWidget(YouTubePost original, CancellationToken ct)
     {
         var card = Box.New(Orientation.Vertical, 8);
         card.Hexpand = true;
@@ -855,7 +855,7 @@ public sealed partial class PostCardView(
         return card;
     }
 
-    private Widget BuildUnknownAttachmentWidget(string postUrl)
+    private Box BuildUnknownAttachmentWidget(string postUrl)
     {
         var row = Box.New(Orientation.Horizontal, 10);
         row.Valign = Align.Center;
@@ -976,7 +976,7 @@ public sealed partial class PostCardView(
             return;
 
         PostMorePopover.Popdown();
-        await LaunchExternalUrlAsync(state.Post.Url, ct);
+        await LaunchExternalUrlAsync(state.Post.Url);
     }
 
     private void OnReadMoreClicked()
@@ -1017,7 +1017,7 @@ public sealed partial class PostCardView(
         return linkRouter.Activate(args.Uri);
     }
 
-    private Task LaunchExternalUrlAsync(string url, CancellationToken ct = default)
+    private Task LaunchExternalUrlAsync(string url)
     {
         return UiHelpers.OpenExternalUrlAsync(Root, url, notifications);
     }

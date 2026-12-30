@@ -66,10 +66,8 @@ internal sealed class MpvIpcPlaybackObserver : IDisposable
             if (socket is null) return;
 
             await using var stream = new NetworkStream(socket, false);
-            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true)
-            {
-                AutoFlush = true
-            };
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true);
+            writer.AutoFlush = true;
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
             await SubscribeAsync(writer, _cancellation.Token).ConfigureAwait(false);
 

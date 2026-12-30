@@ -28,7 +28,7 @@ public sealed partial class LiveWaitingRoomView(PlayerViewModel viewModel)
     private void SyncState()
     {
         var live = viewModel.Live;
-        var show = live.IsUpcoming && !viewModel.HasMedia && viewModel.Error is null;
+        var show = live.IsUpcoming && viewModel is { HasMedia: false, Error: null };
         Root.SetHostVisible(show, true);
 
         if (!show)

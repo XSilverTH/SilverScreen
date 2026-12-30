@@ -59,7 +59,7 @@ public sealed class HomeFeedCoordinatorTests
     {
         // Arrange
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
@@ -135,7 +135,7 @@ public sealed class HomeFeedCoordinatorTests
     {
         // Arrange
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         // Step 1: Successful load to populate videos
@@ -177,7 +177,7 @@ public sealed class HomeFeedCoordinatorTests
     public async Task RejectedSessionKeepsHomeOutOfEmptyStateAndOffersSignInAgain()
     {
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
         var firstPage = fakeFeed.ExpectLoadFirstPage();
         firstPage.SetResult(new AuthenticatedFeedResult(
@@ -205,7 +205,7 @@ public sealed class HomeFeedCoordinatorTests
     {
         // Arrange
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         // Expect load first page but block it
@@ -221,7 +221,7 @@ public sealed class HomeFeedCoordinatorTests
         Assert.False(cancellationToken.IsCancellationRequested);
 
         // Clear the session.
-        sessionService.ClearSession();
+        await sessionService.ClearSessionAsync();
 
         // The cancellation token must be canceled immediately.
         Assert.True(cancellationToken.IsCancellationRequested);
@@ -236,7 +236,7 @@ public sealed class HomeFeedCoordinatorTests
     {
         // Arrange
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         // We will trigger two requests.
@@ -284,7 +284,7 @@ public sealed class HomeFeedCoordinatorTests
     {
         // Arrange
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         // Step 1: Successful load to populate videos
@@ -329,7 +329,7 @@ public sealed class HomeFeedCoordinatorTests
     public async Task RefreshAndLoadMore_WithCustomCount_PropagatesCountToService()
     {
         var sessionService = new InMemorySessionService();
-        sessionService.SetManualSession(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
+        await sessionService.SetManualSessionAsync(FakeCookieContent, SessionCookieFormat.NetscapeCookiesText);
         var fakeFeed = new FakeAuthenticatedHomeFeedService();
 
         var firstPageTcs = fakeFeed.ExpectLoadFirstPage();
@@ -414,11 +414,6 @@ public sealed class HomeFeedCoordinatorTests
             var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
             tcs.Task.ContinueWith(_ => registration.Dispose(), TaskScheduler.Default);
             return tcs.Task;
-        }
-
-        public FeedPage GetHomeFeed()
-        {
-            return FeedPage.Empty;
         }
 
         public void ResetCalledTasks()

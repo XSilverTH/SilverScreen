@@ -96,7 +96,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
     }
 
     public IMpvEngine Engine => _engine;
-    public ResolvedMedia? CurrentResolvedMedia { get; private set; }
+    private ResolvedMedia? CurrentResolvedMedia { get; set; }
 
     public AvailableVideoTracks? CurrentAvailableOnlineTracks { get; private set; }
 
@@ -110,23 +110,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     private PlaybackRequest? Request { get; set; }
 
-    public MpvState PlaybackState
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = MpvState.Idle;
+    [ObservableProperty] public partial MpvState PlaybackState { get; private set; } = MpvState.Idle;
 
-    public VideoSummary? CurrentVideo
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial VideoSummary? CurrentVideo { get; private set; }
 
-    public int CurrentPlaylistIndex
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = -1;
+    [ObservableProperty] public partial int CurrentPlaylistIndex { get; private set; } = -1;
 
     public bool HasMedia
     {
@@ -160,77 +148,33 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     public bool IsPlaying => _hasMedia && !_isPaused && !_isEnded;
 
-    public PlayerLoadingState Loading
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerLoadingState.Idle;
+    [ObservableProperty] public partial PlayerLoadingState Loading { get; private set; } = PlayerLoadingState.Idle;
 
-    public PlayerAudioState Audio
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerAudioState.Default;
+    [ObservableProperty] public partial PlayerAudioState Audio { get; private set; } = PlayerAudioState.Default;
 
-    public double Speed
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = 1.0;
+    [ObservableProperty] public partial double Speed { get; private set; } = 1.0;
 
-    public IReadOnlyList<MpvSubtitleTrack> SubtitleTracks
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [];
+    [ObservableProperty] public partial IReadOnlyList<MpvSubtitleTrack> SubtitleTracks { get; private set; } = [];
 
-    public IReadOnlyList<MpvAudioTrack> AudioTracks
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [];
+    [ObservableProperty] public partial IReadOnlyList<MpvAudioTrack> AudioTracks { get; private set; } = [];
 
-    public IReadOnlyList<MpvChapter> EffectiveChapters
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [];
+    [ObservableProperty] public partial IReadOnlyList<MpvChapter> EffectiveChapters { get; private set; } = [];
 
-    public IReadOnlyList<SponsorBlockSegment> SponsorBlockSegments
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [];
+    [ObservableProperty]
+    public partial IReadOnlyList<SponsorBlockSegment> SponsorBlockSegments { get; private set; } = [];
 
-    public IReadOnlyList<YouTubeReplayHeatmapSegment> ReplayHeatmap
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [];
+    [ObservableProperty]
+    public partial IReadOnlyList<YouTubeReplayHeatmapSegment> ReplayHeatmap { get; private set; } = [];
 
-    public PlayerQueueState Queue
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerQueueState.Empty;
+    [ObservableProperty] public partial PlayerQueueState Queue { get; private set; } = PlayerQueueState.Empty;
 
-    public IReadOnlyList<QualityOption> QualityOptions
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = [new("Best", "Best", false)];
+    [ObservableProperty]
+    public partial IReadOnlyList<QualityOption> QualityOptions { get; private set; } = [new("Best", "Best", false)];
 
-    public int SelectedQualityIndex
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial int SelectedQualityIndex { get; private set; }
 
-    public PlayerVideoDetailsState VideoDetails
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerVideoDetailsState.Empty;
+    [ObservableProperty]
+    public partial PlayerVideoDetailsState VideoDetails { get; private set; } = PlayerVideoDetailsState.Empty;
 
     public PlayerEngagementState Engagement
     {
@@ -238,35 +182,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         private set => SetProperty(ref _engagement, value);
     }
 
-    public PlayerPromptState Prompt
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerPromptState.None;
+    [ObservableProperty] public partial PlayerPromptState Prompt { get; private set; } = PlayerPromptState.None;
 
-    public PlayerErrorState? Error
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial PlayerErrorState? Error { get; private set; }
 
-    public bool IsInfoPanelOpen
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsInfoPanelOpen { get; private set; }
 
-    public bool IsStatsOpen
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsStatsOpen { get; private set; }
 
-    public bool IsCommentsOpen
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsCommentsOpen { get; private set; }
 
     public bool IsQueueOpen
     {
@@ -278,23 +202,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         }
     }
 
-    public bool IsFullscreen
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsFullscreen { get; private set; }
 
-    public bool IsChromeVisible
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = true;
+    [ObservableProperty] public partial bool IsChromeVisible { get; private set; } = true;
 
-    public bool IsScrubbing
-    {
-        get;
-        set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial bool IsScrubbing { get; set; }
 
     private bool CanVote => !IsOfflineMode &&
                             CurrentVideo is { } v &&
@@ -554,7 +466,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
 
     public void SeekToFraction(double fraction)
     {
-        if (_disposed || !HasMedia || (PlaybackState.IsLive && !PlaybackState.IsDvrEnabled)) return;
+        if (_disposed || !HasMedia || PlaybackState is { IsLive: true, IsDvrEnabled: false }) return;
         var duration = PlaybackState.Duration > TimeSpan.Zero
             ? PlaybackState.Duration
             : CurrentVideo?.Duration ?? TimeSpan.Zero;
@@ -630,7 +542,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDesktopPlayback
         PresentAsync(new PlaybackRequest(videos, index, true)).FireAndForget(Logger);
     }
 
-    public void PlayPlaylistIndex(int index)
+    private void PlayPlaylistIndex(int index)
     {
         if (_disposed || Request is null || index < 0 || index >= Request.Videos.Length)
             return;

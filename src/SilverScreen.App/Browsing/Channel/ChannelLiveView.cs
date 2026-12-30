@@ -29,12 +29,11 @@ public sealed partial class ChannelLiveView : View<Bin>, IFeatureScope, IChannel
     {
         if (string.Equals(channel, _channel, StringComparison.Ordinal))
         {
-            if (!string.IsNullOrWhiteSpace(name))
-            {
-                _channelName = name;
-                _feed.UpdateChannelName(name);
-            }
+            if (string.IsNullOrWhiteSpace(name))
+                return;
 
+            _channelName = name;
+            _feed.UpdateChannelName(name);
             return;
         }
 
@@ -62,7 +61,7 @@ public sealed partial class ChannelLiveView : View<Bin>, IFeatureScope, IChannel
         if (_feed.IsLoading && feed.Videos.Count == 0)
             return null;
 
-        if (feed.HasMore && feed.ContinuationToken is null)
+        if (feed is { HasMore: true, ContinuationToken: null })
             feed = feed with { ContinuationToken = _preRefreshContinuation };
 
         return new Snapshot(_channel, _channelName, feed, _pendingScroll ?? _list.Vadjustment?.Value ?? 0);

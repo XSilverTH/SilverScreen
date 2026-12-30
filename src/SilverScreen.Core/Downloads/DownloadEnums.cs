@@ -67,11 +67,6 @@ public static class DownloadDestinationKinds
         {
             return kind == DownloadDestinationKind.CustomFolder ? "CustomFolder" : "Library";
         }
-
-        public string ToDisplayString()
-        {
-            return kind == DownloadDestinationKind.CustomFolder ? "Choose folder…" : "Library";
-        }
     }
 
     public static DownloadDestinationKind Parse(string? value)
@@ -84,17 +79,6 @@ public static class DownloadDestinationKinds
     }
 }
 
-public static class DownloadMediaModes
-{
-    extension(DownloadMediaMode mode)
-    {
-        public string ToDisplayString()
-        {
-            return mode == DownloadMediaMode.AudioOnly ? "Audio only" : "Video + Audio";
-        }
-    }
-}
-
 public static class DownloadContainerFormats
 {
     public static readonly DownloadContainerFormat[] VideoContainers =
@@ -103,7 +87,7 @@ public static class DownloadContainerFormats
         DownloadContainerFormat.Webm
     ];
 
-    public static readonly DownloadContainerFormat[] AudioContainers =
+    private static readonly DownloadContainerFormat[] AudioContainers =
     [
         DownloadContainerFormat.Auto, DownloadContainerFormat.M4A, DownloadContainerFormat.Opus,
         DownloadContainerFormat.Mp3, DownloadContainerFormat.Flac
@@ -157,38 +141,6 @@ public static class DownloadContainerFormats
                Enum.IsDefined(parsed)
             ? parsed
             : DownloadContainerFormat.Auto;
-    }
-}
-
-public static class DownloadSubtitleModes
-{
-    extension(DownloadSubtitleMode mode)
-    {
-        public string ToDisplayString()
-        {
-            return mode switch
-            {
-                DownloadSubtitleMode.Embedded => "Embedded",
-                DownloadSubtitleMode.Sidecar => "Sidecar (.vtt)",
-                _ => "Off"
-            };
-        }
-    }
-}
-
-public static class SponsorBlockDownloadModes
-{
-    extension(SponsorBlockDownloadMode mode)
-    {
-        public string ToDisplayString()
-        {
-            return mode switch
-            {
-                SponsorBlockDownloadMode.Strip => "Strip segments",
-                SponsorBlockDownloadMode.Off => "Off",
-                _ => "Mark as chapters"
-            };
-        }
     }
 }
 

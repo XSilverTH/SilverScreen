@@ -158,11 +158,9 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri)
-            {
-                Version = _httpClient.DefaultRequestVersion,
-                VersionPolicy = _httpClient.DefaultVersionPolicy
-            };
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Version = _httpClient.DefaultRequestVersion;
+            request.VersionPolicy = _httpClient.DefaultVersionPolicy;
             request.Headers.TryAddWithoutValidation("Accept", "image/webp,image/png,image/jpeg,*/*;q=0.8");
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -287,9 +285,11 @@ public sealed class ThumbnailCacheService : IThumbnailService, IDisposable
             _initialized = true;
         }
 
-        if (filesToDelete is not null)
-            foreach (var file in filesToDelete)
-                AtomicJsonFile.TryDelete(file);
+        if (filesToDelete is null)
+            return;
+
+        foreach (var file in filesToDelete)
+            AtomicJsonFile.TryDelete(file);
     }
 
     private void RecordAccess(string cachePath, bool isNewEntry)

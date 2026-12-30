@@ -186,7 +186,9 @@ internal static class PlayerTimelineRenderer
         var drag = Math.Clamp(model.DragProgress, 0.0, 1.0);
         var interaction = Math.Max(hover, drag);
 
-        var progressFraction = model.IsLive && !model.CanSeek ? 1.0 : Math.Clamp(model.ProgressFraction, 0.0, 1.0);
+        var progressFraction = model is { IsLive: true, CanSeek: false }
+            ? 1.0
+            : Math.Clamp(model.ProgressFraction, 0.0, 1.0);
         var progressX = HorizontalPadding + progressFraction * trackWidth;
 
         double? hoverX = model.HoverFraction is { } hf
@@ -498,8 +500,7 @@ internal static class PlayerTimelineRenderer
         }
 
         var isEmphasized = !layout.HasMultipleChapters ||
-                           (layout.ActiveFraction is { } af &&
-                            layout.Interaction > 0.01 &&
+                           (layout is { ActiveFraction: { } af, Interaction: > 0.01 } &&
                             af >= chapter.StartFraction &&
                             (af < chapter.EndFraction || (isLast && af <= chapter.EndFraction)));
         segment = new ChapterSegmentGeometry(

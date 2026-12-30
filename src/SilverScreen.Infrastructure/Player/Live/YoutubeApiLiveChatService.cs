@@ -42,7 +42,7 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
         if (string.IsNullOrWhiteSpace(archiveFilePath) || !File.Exists(archiveFilePath))
             yield break;
 
-        using var stream = new FileStream(archiveFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+        await using var stream = new FileStream(archiveFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
             64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var reader = new StreamReader(stream);
 
@@ -76,7 +76,7 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
         }
     }
 
-    internal static LiveChatItem MapEvent(LiveChatEvent evt)
+    private static LiveChatItem MapEvent(LiveChatEvent evt)
     {
         return evt switch
         {
@@ -107,8 +107,10 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
                 mc.Id, mc.Timestamp, mc.VideoOffset, mc.Text, mc.Subtext),
             LiveChatPollUpdate poll => new LiveChatPollItem(
                 poll.Id, poll.Timestamp, poll.VideoOffset, poll.PollId, poll.Question, poll.MetadataText,
-                poll.Choices.Select(static c =>
-                    new LiveChatPollOption(c.Text, c.VoteRatio, c.VotePercentage, c.IsSelected)).ToArray(),
+                [
+                    .. poll.Choices.Select(static c =>
+                        new LiveChatPollOption(c.Text, c.VoteRatio, c.VotePercentage, c.IsSelected))
+                ],
                 poll.IsClosed),
             LiveChatPollClosed pc => new LiveChatPollClosedItem(
                 pc.Id, pc.Timestamp, pc.VideoOffset, pc.TargetPanelId),
@@ -130,9 +132,11 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
             author.ChannelId?.Value,
             author.Name,
             PickThumb(author.Thumbnails),
-            author.Badges.Select(static b => new LiveChatAuthorBadge(
-                b.Label, b.IconType, PickThumb(b.Thumbnails),
-                b.IsOwner, b.IsModerator, b.IsMember, b.IsVerified)).ToArray(),
+            [
+                .. author.Badges.Select(static b => new LiveChatAuthorBadge(
+                    b.Label, b.IconType, PickThumb(b.Thumbnails),
+                    b.IsOwner, b.IsModerator, b.IsMember, b.IsVerified))
+            ],
             author.IsOwner,
             author.IsModerator,
             author.IsMember,
@@ -141,12 +145,15 @@ public sealed partial class YoutubeApiLiveChatService(IYouTubeClientProvider cli
 
     private static LiveChatTextRun[] MapRuns(IReadOnlyList<LiveChatMessageRun> runs)
     {
-        return runs.Select(static r => new LiveChatTextRun(
-            r.Text,
-            r.Emoji is { } e
-                ? new LiveChatEmojiInfo(e.EmojiId, e.Shortcut, e.AccessibilityLabel, e.IsCustomEmoji,
-                    PickThumb(e.Thumbnails))
-                : null)).ToArray();
+        return
+        [
+            .. runs.Select(static r => new LiveChatTextRun(
+                r.Text,
+                r.Emoji is { } e
+                    ? new LiveChatEmojiInfo(e.EmojiId, e.Shortcut, e.AccessibilityLabel, e.IsCustomEmoji,
+                        PickThumb(e.Thumbnails))
+                    : null))
+        ];
     }
 
     private static LiveChatColorPalette MapColors(LiveChatColors c)

@@ -54,7 +54,7 @@ internal static class LiveChatMessageWidgetFactory
         return text.Replace('\n', ' ').Trim();
     }
 
-    private static Widget CreateTextMessageRow(LiveChatMessageItem msg, bool isOverlay, bool showTimestamp)
+    private static Label CreateTextMessageRow(LiveChatMessageItem msg, bool isOverlay, bool showTimestamp)
     {
         var label = Label.New(null);
         label.SetXalign(0);
@@ -68,7 +68,7 @@ internal static class LiveChatMessageWidgetFactory
         return label;
     }
 
-    private static Widget CreateSuperChatRow(LiveChatSuperChatItem sc, bool isOverlay)
+    private static Box CreateSuperChatRow(LiveChatSuperChatItem sc, bool isOverlay)
     {
         var card = Box.New(Orientation.Vertical, 2);
         card.AddCssClass("live-chat-superchat");
@@ -93,21 +93,21 @@ internal static class LiveChatMessageWidgetFactory
         card.Append(header);
 
         var bodyText = FormatRunsPlain(sc.Runs, sc.Message);
-        if (!string.IsNullOrWhiteSpace(bodyText))
-        {
-            var body = Label.New(bodyText);
-            body.SetXalign(0);
-            body.SetWrap(true);
-            body.SetWrapMode(WrapMode.WordChar);
-            body.SetMaxWidthChars(34);
-            body.AddCssClass("live-chat-superchat-body");
-            card.Append(body);
-        }
+        if (string.IsNullOrWhiteSpace(bodyText))
+            return card;
+
+        var body = Label.New(bodyText);
+        body.SetXalign(0);
+        body.SetWrap(true);
+        body.SetWrapMode(WrapMode.WordChar);
+        body.SetMaxWidthChars(34);
+        body.AddCssClass("live-chat-superchat-body");
+        card.Append(body);
 
         return card;
     }
 
-    private static Widget CreateSuperStickerRow(LiveChatSuperStickerItem ss, bool isOverlay)
+    private static Box CreateSuperStickerRow(LiveChatSuperStickerItem ss, bool isOverlay)
     {
         var card = Box.New(Orientation.Horizontal, 8);
         card.AddCssClass("live-chat-supersticker");
@@ -126,17 +126,17 @@ internal static class LiveChatMessageWidgetFactory
         info.Append(amount);
         card.Append(info);
 
-        if (!string.IsNullOrWhiteSpace(ss.StickerLabel))
-        {
-            var sticker = Label.New(ss.StickerLabel);
-            sticker.AddCssClass("caption");
-            card.Append(sticker);
-        }
+        if (string.IsNullOrWhiteSpace(ss.StickerLabel))
+            return card;
+
+        var sticker = Label.New(ss.StickerLabel);
+        sticker.AddCssClass("caption");
+        card.Append(sticker);
 
         return card;
     }
 
-    private static Widget CreateMembershipRow(LiveChatMembershipItem mem, bool isOverlay)
+    private static Box CreateMembershipRow(LiveChatMembershipItem mem, bool isOverlay)
     {
         var card = Box.New(Orientation.Vertical, 2);
         card.AddCssClass("live-chat-membership");
@@ -165,21 +165,21 @@ internal static class LiveChatMessageWidgetFactory
         card.Append(header);
 
         var bodyText = FormatRunsPlain(mem.Runs, mem.Message ?? string.Empty);
-        if (!string.IsNullOrWhiteSpace(bodyText))
-        {
-            var body = Label.New(bodyText);
-            body.SetXalign(0);
-            body.SetWrap(true);
-            body.SetWrapMode(WrapMode.WordChar);
-            body.SetMaxWidthChars(34);
-            body.AddCssClass("live-chat-membership-body");
-            card.Append(body);
-        }
+        if (string.IsNullOrWhiteSpace(bodyText))
+            return card;
+
+        var body = Label.New(bodyText);
+        body.SetXalign(0);
+        body.SetWrap(true);
+        body.SetWrapMode(WrapMode.WordChar);
+        body.SetMaxWidthChars(34);
+        body.AddCssClass("live-chat-membership-body");
+        card.Append(body);
 
         return card;
     }
 
-    private static Widget CreateGiftMembershipRow(LiveChatGiftMembershipItem gift, bool isOverlay)
+    private static Box CreateGiftMembershipRow(LiveChatGiftMembershipItem gift, bool isOverlay)
     {
         var card = Box.New(Orientation.Horizontal, 6);
         card.AddCssClass("live-chat-membership");
@@ -195,7 +195,7 @@ internal static class LiveChatMessageWidgetFactory
         return card;
     }
 
-    private static Widget CreateNoticeRow(string text, bool isOverlay)
+    private static Label CreateNoticeRow(string text, bool isOverlay)
     {
         var label = Label.New(text);
         label.SetHalign(Align.Center);
@@ -241,7 +241,7 @@ internal static class LiveChatMessageWidgetFactory
         return sb.ToString();
     }
 
-    internal static string FormatRunsPlain(IReadOnlyList<LiveChatTextRun> runs, string fallback)
+    private static string FormatRunsPlain(IReadOnlyList<LiveChatTextRun> runs, string fallback)
     {
         if (runs.Count == 0)
             return fallback;

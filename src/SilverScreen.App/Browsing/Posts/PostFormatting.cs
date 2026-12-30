@@ -147,8 +147,8 @@ internal static class PostMediaLoader
 
 internal static class PostFormatting
 {
-    public const int CollapseCharThreshold = 420;
-    public const int CollapseLineThreshold = 7;
+    private const int CollapseCharThreshold = 420;
+    private const int CollapseLineThreshold = 7;
 
     public static string FormatCompactCount(long? count)
     {
@@ -185,13 +185,11 @@ internal static class PostFormatting
         if (!string.IsNullOrWhiteSpace(percentageText))
             return percentageText.Trim();
 
-        if (ratio is { } r)
-        {
-            var clamped = Math.Clamp(r, 0.0, 1.0);
-            return $"{Math.Round(clamped * 100.0):0}%";
-        }
+        if (ratio is not { } r)
+            return string.Empty;
 
-        return string.Empty;
+        var clamped = Math.Clamp(r, 0.0, 1.0);
+        return $"{Math.Round(clamped * 100.0):0}%";
     }
 
     public static bool ShouldCollapseBody(string? text)

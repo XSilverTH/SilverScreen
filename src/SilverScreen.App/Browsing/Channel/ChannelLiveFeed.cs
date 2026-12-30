@@ -60,7 +60,7 @@ internal sealed class ChannelLiveFeed(IChannelService service) : PagedFeedEngine
             if (!string.IsNullOrWhiteSpace(video.ChannelName))
                 continue;
 
-            updated ??= videos.ToArray();
+            updated ??= [.. videos];
             updated[i] = video with { ChannelName = name };
         }
 

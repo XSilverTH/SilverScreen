@@ -79,7 +79,7 @@ public sealed class YoutubeApiLiveStreamService(IYouTubeClientProvider clientPro
                 update.ObservedAt);
     }
 
-    internal static VideoBroadcastState MapBroadcastState(LiveBroadcastState state)
+    private static VideoBroadcastState MapBroadcastState(LiveBroadcastState state)
     {
         return state switch
         {

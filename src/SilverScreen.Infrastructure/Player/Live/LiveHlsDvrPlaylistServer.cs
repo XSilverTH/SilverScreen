@@ -22,7 +22,6 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
     private static readonly TimeSpan DefaultDvrWindow = TimeSpan.FromHours(4);
     private static readonly TimeSpan MaxDvrWindow = TimeSpan.FromHours(12);
     private static readonly ILogger Logger = Log.ForContext<LiveHlsDvrPlaylistServer>();
-    private readonly Task _acceptLoop;
 
     private readonly IYouTubeClientProvider _clientProvider;
     private readonly CancellationTokenSource _cts = new();
@@ -54,7 +53,7 @@ public sealed partial class LiveHlsDvrPlaylistServer : IDisposable
         _listener.Start();
         var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         PlaylistUrl = $"http://127.0.0.1:{port}/live.m3u8";
-        _acceptLoop = Task.Run(AcceptLoopAsync);
+        _ = Task.Run(AcceptLoopAsync);
     }
 
     public string PlaylistUrl { get; }

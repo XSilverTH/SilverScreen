@@ -52,12 +52,6 @@ public sealed class TaskExtensionsTests
         var tcs = new TaskCompletionSource();
         var expectedException = new InvalidOperationException("ValueTask test fault");
 
-        async ValueTask FailingValueTask()
-        {
-            await tcs.Task;
-            throw expectedException;
-        }
-
         FailingValueTask().FireAndForget(logger, "Custom value task fault message");
         tcs.SetResult();
 
@@ -68,6 +62,13 @@ public sealed class TaskExtensionsTests
         var logEvent = sink.Events[0];
         Assert.Equal(LogEventLevel.Error, logEvent.Level);
         Assert.Same(expectedException, logEvent.Exception);
+        return;
+
+        async ValueTask FailingValueTask()
+        {
+            await tcs.Task;
+            throw expectedException;
+        }
     }
 
     [Fact]

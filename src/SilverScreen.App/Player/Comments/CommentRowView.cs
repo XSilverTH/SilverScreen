@@ -394,11 +394,11 @@ public sealed partial class CommentRowView(
         CommentDeleteConfirmSlot.SetVisible(false);
         CommentReplyRevealer.SetRevealChild(false);
         _editComposer?.Reset();
-        if (_replyComposer is not null)
-        {
-            _replyComposer.SetAvatarTexture(null);
-            _replyComposer.Reset();
-        }
+        if (_replyComposer is null)
+            return;
+
+        _replyComposer.SetAvatarTexture(null);
+        _replyComposer.Reset();
     }
 
     private void DisposeGifNow()
@@ -408,12 +408,12 @@ public sealed partial class CommentRowView(
         _commentGif?.Dispose();
         _commentGif = null;
         CommentGifSlot.SetVisible(false);
-        if (_gifControls is { } gif)
-        {
-            gif.Sizer.SetSizeRequest(-1, -1);
-            gif.Picture.SetPaintable(null);
-            gif.Stack.VisibleChildName = MediaStackState.Loading;
-        }
+        if (_gifControls is not { } gif)
+            return;
+
+        gif.Sizer.SetSizeRequest(-1, -1);
+        gif.Picture.SetPaintable(null);
+        gif.Stack.VisibleChildName = MediaStackState.Loading;
     }
 
     private void ClearCommentAvatar()
@@ -588,7 +588,7 @@ public sealed partial class CommentRowView(
             var moreMenu = EnsureMoreMenu();
             moreMenu.EditButton.SetVisible(rowState.CanEdit);
             moreMenu.DeleteButton.SetVisible(rowState.CanDelete);
-            moreMenu.MoreButton.SetSensitive(!rowState.IsEditing && !rowState.IsDeleting);
+            moreMenu.MoreButton.SetSensitive(rowState is { IsEditing: false, IsDeleting: false });
         }
 
         if (!sameId)
@@ -882,30 +882,26 @@ public sealed partial class CommentRowView(
             return;
         }
 
-        if (changed)
-        {
-            SyncOverlayState();
-            _expandAnimator.AnimateTo(
-                target,
-                ExpandAnimationDurationMs,
-                Easing.EaseInOutCubic,
-                _ =>
-                {
-                    if (IsRetired) return;
-                    ApplyClipHeight();
-                    SyncFadeOpacity();
-                },
-                () =>
-                {
-                    if (IsRetired) return;
-                    ApplyClipHeight();
-                    SyncOverlayState();
-                });
-        }
-        else
-        {
-            SyncOverlayState();
-        }
+        SyncOverlayState();
+        if (!changed)
+            return;
+
+        _expandAnimator.AnimateTo(
+            target,
+            ExpandAnimationDurationMs,
+            Easing.EaseInOutCubic,
+            _ =>
+            {
+                if (IsRetired) return;
+                ApplyClipHeight();
+                SyncFadeOpacity();
+            },
+            () =>
+            {
+                if (IsRetired) return;
+                ApplyClipHeight();
+                SyncOverlayState();
+            });
     }
 
     private void ScheduleOverlaySync()

@@ -11,9 +11,9 @@ namespace SilverScreen.Player.Controls;
 /// </summary>
 internal sealed class PlayerSubtitlePositionController
 {
-    internal const double DefaultSubtitlePosition = 100.0;
+    private const double DefaultSubtitlePosition = 100.0;
     internal const double MinSubtitlePosition = 50.0;
-    internal const double TransitionDurationMs = 250.0;
+    private const double TransitionDurationMs = 250.0;
     private const double PositionEpsilon = 0.05;
 
     private readonly Widget _controlsBar;
@@ -132,14 +132,12 @@ internal sealed class PlayerSubtitlePositionController
         var next = InterpolateEaseOut(_animationStartPosition, _targetPosition, elapsedMs);
         ApplyPosition(next);
 
-        if (elapsedMs >= TransitionDurationMs || Math.Abs(_targetPosition - next) < PositionEpsilon)
-        {
-            ApplyPosition(_targetPosition);
-            _tickCallbackId = 0;
-            return false;
-        }
+        if (elapsedMs < TransitionDurationMs && Math.Abs(_targetPosition - next) >= PositionEpsilon)
+            return true;
 
-        return true;
+        ApplyPosition(_targetPosition);
+        _tickCallbackId = 0;
+        return false;
     }
 
     private void ApplyPosition(double position)

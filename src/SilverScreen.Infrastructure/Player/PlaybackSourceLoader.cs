@@ -105,11 +105,11 @@ public sealed class PlaybackSourceLoader(
             return new PlaybackSourceLoadResult.Failure("No media resolver is configured for embedded playback.");
 
         var result = await (options.Mode == MediaResolutionMode.Stock
-                ? mediaResolver.ResolveStockMediaAsync(video.Id, options.Quality, cancellationToken,
-                    options.PreferredAudioTrackOverride)
+                ? mediaResolver.ResolveStockMediaAsync(video.Id, options.Quality,
+                    options.PreferredAudioTrackOverride, cancellationToken)
                 : mediaResolver.ResolveMediaAsync(
-                    video.Id, options.Quality, options.Mode == MediaResolutionMode.Refresh, cancellationToken,
-                    options.PreferredAudioTrackOverride))
+                    video.Id, options.Quality, options.Mode == MediaResolutionMode.Refresh,
+                    options.PreferredAudioTrackOverride, cancellationToken))
             .ConfigureAwait(false);
 
         if (result is YouTubeMediaResolutionResult.Success(var media) &&
@@ -117,8 +117,8 @@ public sealed class PlaybackSourceLoader(
             IsExpiringSoon(media.ExpiresAt))
         {
             var refreshed = await mediaResolver
-                .ResolveMediaAsync(video.Id, options.Quality, true, cancellationToken,
-                    options.PreferredAudioTrackOverride)
+                .ResolveMediaAsync(video.Id, options.Quality, true,
+                    options.PreferredAudioTrackOverride, cancellationToken)
                 .ConfigureAwait(false);
 
             switch (refreshed)

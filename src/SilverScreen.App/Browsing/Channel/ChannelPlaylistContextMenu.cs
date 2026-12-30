@@ -20,7 +20,7 @@ namespace SilverScreen.Browsing.Channel;
 
 internal static class ChannelPlaylistActions
 {
-    public static string BuildPlaylistUrl(string playlistId)
+    private static string BuildPlaylistUrl(string playlistId)
     {
         return $"https://www.youtube.com/playlist?list={Uri.EscapeDataString(playlistId)}";
     }
@@ -35,9 +35,7 @@ internal static class ChannelPlaylistActions
         var videos = new List<VideoSummary>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (alreadyLoaded is not null)
-            foreach (var video in alreadyLoaded)
-                if (seen.Add(video.Id))
-                    videos.Add(video);
+            videos.AddRange(alreadyLoaded.Where(video => seen.Add(video.Id)));
 
         var token = startToken;
         if (alreadyLoaded is not null && string.IsNullOrEmpty(token))
@@ -154,13 +152,13 @@ internal sealed class ChannelPlaylistContextMenu(
         _dynamicDownloadLifetime?.Retire();
         _dynamicDownloadLifetime = null;
 
-        if (_popoverMenu is not null)
-        {
-            _popoverMenu.Popdown();
-            _popoverMenu.Unparent();
-            _popoverMenu.InsertActionGroup("playlist", null);
-            _popoverMenu = null;
-        }
+        if (_popoverMenu is null)
+            return;
+
+        _popoverMenu.Popdown();
+        _popoverMenu.Unparent();
+        _popoverMenu.InsertActionGroup("playlist", null);
+        _popoverMenu = null;
     }
 
     public void AttachTo(Widget parent)
@@ -238,42 +236,46 @@ internal sealed class ChannelPlaylistContextMenu(
             var prefs = preferences.GetPreferences();
             var behavior = DownloadActionHelper.GetBehavior(prefs);
 
-            if (behavior == DownloadTriggerBehavior.OpenDialog)
+            switch (behavior)
             {
-                _actions.Add("download-custom", () =>
+                case DownloadTriggerBehavior.OpenDialog:
+                    _actions.Add("download-custom", () =>
+                    {
+                        if (CreatePlaylistTarget() is { } target)
+                            DownloadActionHelper.PresentPlaylistOptionsDialog(
+                                _parentWidget, context, target, downloads, notifications);
+                    }, routeLifetime: _dynamicDownloadLifetime);
+                    downloadSection.Append("Download Playlist…", "playlist.download-custom");
+                    break;
+                case DownloadTriggerBehavior.ImmediatePreset:
                 {
-                    if (CreatePlaylistTarget() is { } target)
-                        DownloadActionHelper.PresentPlaylistOptionsDialog(
-                            _parentWidget, context, target, downloads, notifications);
-                }, routeLifetime: _dynamicDownloadLifetime);
-                downloadSection.Append("Download Playlist…", "playlist.download-custom");
-            }
-            else if (behavior == DownloadTriggerBehavior.ImmediatePreset)
-            {
-                var preset = prefs.DownloadPresets[0];
-                _actions.Add("download-preset", () =>
+                    var preset = prefs.DownloadPresets[0];
+                    _actions.Add("download-preset", () =>
+                    {
+                        if (CreatePlaylistTarget() is { } target)
+                            DownloadActionHelper.EnqueuePlaylistAsync(
+                                    target, preset.Options, preset.Name, downloads, notifications)
+                                .FireAndForget(Logger);
+                    }, routeLifetime: _dynamicDownloadLifetime);
+                    downloadSection.Append($"Download Playlist ({preset.Name})", "playlist.download-preset");
+                    break;
+                }
+                default:
                 {
-                    if (CreatePlaylistTarget() is { } target)
-                        DownloadActionHelper.EnqueuePlaylistAsync(
-                                target, preset.Options, preset.Name, downloads, notifications)
-                            .FireAndForget(Logger);
-                }, routeLifetime: _dynamicDownloadLifetime);
-                downloadSection.Append($"Download Playlist ({preset.Name})", "playlist.download-preset");
-            }
-            else
-            {
-                var subBuilder = NativeMenu.Create();
-                DownloadActionHelper.PopulatePlaylistMenuSection(
-                    subBuilder,
-                    _actions,
-                    _dynamicDownloadLifetime,
-                    prefs,
-                    CreatePlaylistTarget,
-                    _parentWidget,
-                    context,
-                    downloads,
-                    notifications);
-                downloadSection.AppendSubmenu("Download Playlist", subBuilder.Menu);
+                    var subBuilder = NativeMenu.Create();
+                    DownloadActionHelper.PopulatePlaylistMenuSection(
+                        subBuilder,
+                        _actions,
+                        _dynamicDownloadLifetime,
+                        prefs,
+                        CreatePlaylistTarget,
+                        _parentWidget,
+                        context,
+                        downloads,
+                        notifications);
+                    downloadSection.AppendSubmenu("Download Playlist", subBuilder.Menu);
+                    break;
+                }
             }
 
             _menuModel.AppendSection(null, downloadSection);

@@ -13,11 +13,9 @@ internal static class HttpClientExtensions
         JsonTypeInfo<T> typeInfo,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl)
-        {
-            Version = httpClient.DefaultRequestVersion,
-            VersionPolicy = httpClient.DefaultVersionPolicy
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        request.Version = httpClient.DefaultRequestVersion;
+        request.VersionPolicy = httpClient.DefaultVersionPolicy;
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         using var response = await httpClient

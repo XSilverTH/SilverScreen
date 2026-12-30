@@ -48,9 +48,10 @@ public sealed class PersistentCacheTests : IDisposable
 
         var updated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.StateChanged += (_, _) => updated.TrySetResult();
-        vm.PropertyChanged += (_, e) =>
+        vm.PropertyChanged += (sender, e) =>
         {
-            if (e.PropertyName == nameof(AccountViewModel.DisplayName) && vm.DisplayName == "Fresh User")
+            if (sender is AccountViewModel model && e.PropertyName == nameof(AccountViewModel.DisplayName) &&
+                model.DisplayName == "Fresh User")
                 updated.TrySetResult();
         };
 

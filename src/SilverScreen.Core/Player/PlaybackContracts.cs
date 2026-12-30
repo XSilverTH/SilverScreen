@@ -27,11 +27,11 @@ public interface IYouTubeMediaResolver
 {
     Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
         string videoId, string? preferredQuality = null, bool forceRefresh = false,
-        CancellationToken cancellationToken = default, string? preferredAudioTrack = null);
+        string? preferredAudioTrack = null, CancellationToken cancellationToken = default);
 
     Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
-        string videoId, string? preferredQuality = null, CancellationToken cancellationToken = default,
-        string? preferredAudioTrack = null);
+        string videoId, string? preferredQuality = null, string? preferredAudioTrack = null,
+        CancellationToken cancellationToken = default);
 
     Task<YouTubeVideoDetailsResult> GetVideoDetailsAsync(
         string videoId, bool forceRefresh = false, CancellationToken cancellationToken = default);

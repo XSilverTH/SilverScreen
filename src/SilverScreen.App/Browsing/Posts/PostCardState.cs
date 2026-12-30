@@ -38,7 +38,8 @@ internal static class PostCommentsFeature
     private static readonly ILogger Logger = Log.ForContext(typeof(PostCommentsFeature));
 
     public static void RegisterPostCommentsAndLinks<
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TVm>(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+        TVm>(
         IServiceCollection services,
         Func<TVm, Action<string>> externalLinkSelector)
         where TVm : class, IPostInteractionHandler
@@ -69,7 +70,7 @@ internal static class PostCommentsFeature
 
 internal static class PostMutationsHelper
 {
-    public static YouTubePost ApplyOptimisticLike(YouTubePost post, bool targetLike)
+    private static YouTubePost ApplyOptimisticLike(YouTubePost post, bool targetLike)
     {
         var likeCount = post.LikeCount is { } count && post.IsLiked != targetLike
             ? Math.Max(0, count + (targetLike ? 1 : -1))
@@ -77,23 +78,23 @@ internal static class PostMutationsHelper
 
         return post with
         {
-            IsLiked = targetLike, IsDisliked = targetLike ? false : post.IsDisliked, LikeCount = likeCount
+            IsLiked = targetLike, IsDisliked = !targetLike && post.IsDisliked, LikeCount = likeCount
         };
     }
 
-    public static YouTubePost ApplyOptimisticDislike(YouTubePost post, bool targetDislike)
+    private static YouTubePost ApplyOptimisticDislike(YouTubePost post, bool targetDislike)
     {
-        var likeCount = targetDislike && post.IsLiked && post.LikeCount is { } count
+        var likeCount = targetDislike && post is { IsLiked: true, LikeCount: { } count }
             ? Math.Max(0, count - 1)
             : post.LikeCount;
 
         return post with
         {
-            IsLiked = targetDislike ? false : post.IsLiked, IsDisliked = targetDislike, LikeCount = likeCount
+            IsLiked = !targetDislike && post.IsLiked, IsDisliked = targetDislike, LikeCount = likeCount
         };
     }
 
-    public static YouTubePost ApplyOptimisticPollVote(YouTubePost post, int? selectedChoiceIndex)
+    private static YouTubePost ApplyOptimisticPollVote(YouTubePost post, int? selectedChoiceIndex)
     {
         if (post.Attachment is not PollPostAttachment poll) return post;
         var updated = new YouTubePollChoice[poll.Choices.Count];
@@ -102,7 +103,7 @@ internal static class PostMutationsHelper
         return post with { Attachment = poll with { Choices = [.. updated] } };
     }
 
-    public static YouTubePost ApplyOptimisticQuizAnswer(YouTubePost post, int selectedChoiceIndex)
+    private static YouTubePost ApplyOptimisticQuizAnswer(YouTubePost post, int selectedChoiceIndex)
     {
         if (post.Attachment is not QuizPostAttachment quiz) return post;
         var updated = new YouTubeQuizChoice[quiz.Choices.Count];

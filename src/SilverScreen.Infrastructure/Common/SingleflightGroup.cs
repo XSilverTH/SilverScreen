@@ -32,11 +32,6 @@ internal sealed class SingleflightGroup<TKey, TValue>(IEqualityComparer<TKey>? c
         }
     }
 
-    public void Clear()
-    {
-        _inFlight.Clear();
-    }
-
     private async Task<TValue> ExecuteAndCleanupAsync(
         TKey key,
         StrongBox<Lazy<Task<TValue>>> box,

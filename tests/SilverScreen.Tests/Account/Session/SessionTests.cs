@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using SilverScreen.Core.Account.Profile;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Infrastructure.Account.Session;
 
@@ -85,7 +84,7 @@ public sealed class SessionTests
     {
         var store = new FakeCookieSecretStore();
         await store.SaveAsync(
-            "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsession-only\n"u8.ToArray());
+            [.. "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsession-only\n"u8]);
         var service = new SecretServiceSessionService(store);
 
         Assert.True(service.IsAvailable);
@@ -394,12 +393,6 @@ public sealed class SessionTests
 
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        void OnChanged(object? _, EventArgs __)
-        {
-            if (service.GetCurrentSession().IsSignedIn == signedIn)
-                changed.TrySetResult();
-        }
-
         service.SessionChanged += OnChanged;
         try
         {
@@ -410,6 +403,14 @@ public sealed class SessionTests
         {
             service.SessionChanged -= OnChanged;
         }
+
+        return;
+
+        void OnChanged(object? _, EventArgs __)
+        {
+            if (service.GetCurrentSession().IsSignedIn == signedIn)
+                changed.TrySetResult();
+        }
     }
 
     private static async Task WaitForAvailabilityAsync(SecretServiceSessionService service, bool available)
@@ -418,12 +419,6 @@ public sealed class SessionTests
             return;
 
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        void OnChanged(object? _, EventArgs __)
-        {
-            if (service.IsAvailable == available)
-                changed.TrySetResult();
-        }
 
         service.SessionChanged += OnChanged;
         try
@@ -434,6 +429,14 @@ public sealed class SessionTests
         finally
         {
             service.SessionChanged -= OnChanged;
+        }
+
+        return;
+
+        void OnChanged(object? _, EventArgs __)
+        {
+            if (service.IsAvailable == available)
+                changed.TrySetResult();
         }
     }
 
@@ -468,16 +471,6 @@ public sealed class SessionTests
         Assert.Null(await store.LoadAsync());
     }
 
-
-    private sealed class FakeProfileService(
-        Func<Task<AccountProfileResult>> getProfile) : IAccountProfileService
-    {
-        public Task<AccountProfileResult> GetCurrentProfileAsync(
-            CancellationToken cancellationToken = default)
-        {
-            return getProfile();
-        }
-    }
 
     private sealed class FakeCookieSecretStore : ICookieSecretStore
     {

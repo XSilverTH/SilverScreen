@@ -427,7 +427,8 @@ public sealed partial class MainWindow(
         }
         else
         {
-            _embeddedPlayer?.Deactivate();
+            if (_embeddedPlayer is not null)
+                await _embeddedPlayer.DeactivateAsync();
             MainStack.VisibleChildName = "shell";
             Root.Unfullscreen();
             EnableShellEscapeShortcut();
@@ -498,13 +499,11 @@ public sealed partial class MainWindow(
         {
             if (IsRetired) return;
             ApplyOfflineShellState(e.IsOfflineMode);
-            if (e.IsOfflineMode)
-            {
-                if (navigator.CurrentPage is not (NavigationPage.Library or NavigationPage.Player))
-                    navigator.NavigateTo(NavigationPage.Library);
-                if (downloads is DownloadCoordinatorService coordinator)
-                    coordinator.PauseAllActiveAsync().FireAndForget(Logger);
-            }
+            if (!e.IsOfflineMode) return;
+            if (navigator.CurrentPage is not (NavigationPage.Library or NavigationPage.Player))
+                navigator.NavigateTo(NavigationPage.Library);
+            if (downloads is DownloadCoordinatorService coordinator)
+                coordinator.PauseAllActiveAsync().FireAndForget(Logger);
         });
     }
 

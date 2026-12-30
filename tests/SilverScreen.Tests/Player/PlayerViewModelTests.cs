@@ -594,11 +594,21 @@ public sealed class PlayerViewModelTests : IDisposable
         public string? AvailabilityError => null;
         public MpvState State { get; private set; } = MpvState.Idle;
 
-        public event EventHandler? RenderRequested;
+        public event EventHandler? RenderRequested
+        {
+            add { }
+            remove { }
+        }
+
         public event EventHandler<MpvState>? StateChanged;
         public event EventHandler<MpvMediaEndedEventArgs>? MediaEnded;
         public event EventHandler<string>? EngineError;
-        public event EventHandler<TimeSpan>? StreamDelayDetected;
+
+        public event EventHandler<TimeSpan>? StreamDelayDetected
+        {
+            add { }
+            remove { }
+        }
 
         public void InitializeRenderer()
         {
@@ -784,7 +794,11 @@ public sealed class PlayerViewModelTests : IDisposable
 
     private sealed class FakeSession(AccountSession session) : ISessionService
     {
-        public event EventHandler? SessionChanged;
+        public event EventHandler? SessionChanged
+        {
+            add { }
+            remove { }
+        }
 
         public AccountSession GetCurrentSession()
         {
@@ -842,23 +856,15 @@ public sealed class PlayerViewModelTests : IDisposable
 
     private sealed class FakeCookieProvider : ICookieFileProvider
     {
-        public Func<CookieFileLease?>? CookieFileFactory { get; set; }
-
         public CookieFileLease? CreateCookieFile()
         {
-            return CookieFileFactory?.Invoke();
+            return null;
         }
     }
 
     private sealed class TrackingCoordinator : IDisposable
     {
-        public TrackingCoordinator()
-        {
-            Coordinator = new PlaybackCoordinator(CookieProvider);
-        }
-
-        public FakeCookieProvider CookieProvider { get; } = new();
-        public PlaybackCoordinator Coordinator { get; }
+        public PlaybackCoordinator Coordinator { get; } = new(new FakeCookieProvider());
 
         public void Dispose()
         {

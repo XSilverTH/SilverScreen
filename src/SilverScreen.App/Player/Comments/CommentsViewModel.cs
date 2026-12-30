@@ -679,15 +679,15 @@ public sealed class CommentsViewModel(
             "Failed to toggle like for comment {CommentId}",
             success =>
             {
-                if (!success)
-                {
-                    if (_commentsById.ContainsKey(commentId))
-                        _commentsById[commentId] = original;
-                    PublishVisibleState();
-                    shouldShowNotification = true;
-                }
+                if (success)
+                    return true;
 
-                return success;
+                if (_commentsById.ContainsKey(commentId))
+                    _commentsById[commentId] = original;
+                PublishVisibleState();
+                shouldShowNotification = true;
+
+                return false;
             },
             false).ConfigureAwait(false);
 
@@ -997,7 +997,7 @@ public sealed class CommentsViewModel(
         }
     }
 
-    private void AddReplies(string parentId, IReadOnlyList<YouTubeComment> replies)
+    private void AddReplies(string parentId, List<YouTubeComment> replies)
     {
         if (!_repliesByParentId.TryGetValue(parentId, out var list))
             _repliesByParentId[parentId] = list = new List<YouTubeComment>(replies.Count);
@@ -1012,7 +1012,7 @@ public sealed class CommentsViewModel(
         return trimmed.Length > 0 ? trimmed : null;
     }
 
-    internal static string? ExtractLeadingMention(string? text)
+    private static string? ExtractLeadingMention(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return null;

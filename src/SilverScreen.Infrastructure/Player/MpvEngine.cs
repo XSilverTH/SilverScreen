@@ -314,13 +314,15 @@ public sealed partial class MpvEngine : IMpvEngine
                 var selectedAudioTrack = _state.AudioTracks.FirstOrDefault(static t => t.IsSelected);
                 var updatedAudioTracks = selectedAudioTrack is not null &&
                                          _currentSource.ExternalAudioTracks is { Count: > 0 } audioTracks
-                    ? audioTracks
-                        .Select(a => a with
-                        {
-                            IsSelected = string.Equals(a.TrackId, selectedAudioTrack.TrackId,
-                                StringComparison.OrdinalIgnoreCase)
-                        })
-                        .ToArray()
+                    ?
+                    [
+                        .. audioTracks
+                            .Select(a => a with
+                            {
+                                IsSelected = string.Equals(a.TrackId, selectedAudioTrack.TrackId,
+                                    StringComparison.OrdinalIgnoreCase)
+                            })
+                    ]
                     : _currentSource.ExternalAudioTracks;
                 var updatedAudioUri = updatedAudioTracks?.FirstOrDefault(static a => a.IsSelected)?.Url ??
                                       _currentSource.AudioUri;
@@ -427,7 +429,7 @@ public sealed partial class MpvEngine : IMpvEngine
         if (trackId < 0)
         {
             MpvExternalSubtitle? deferred = null;
-            string? userAgent = null;
+            string? userAgent;
             long generation;
             lock (_gate)
             {
@@ -1321,23 +1323,14 @@ public sealed partial class MpvEngine : IMpvEngine
             var slot = _externalAudioSlots[i];
             if (slot.NativeId is { } existingId && nativeById.ContainsKey(existingId))
                 continue;
-            if (!slot.IsLoading && slot.NativeId is null)
+            if (slot is { IsLoading: false, NativeId: null })
                 continue;
 
-            MpvAudioTrack? matched = null;
-            foreach (var candidate in nativeTracks)
-            {
-                if (claimedNativeIds.Contains(candidate.Id))
-                    continue;
-
-                if (string.Equals(candidate.Label, slot.Track.DisplayName, StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(slot.Track.LanguageCode) &&
-                     string.Equals(candidate.Language, slot.Track.LanguageCode, StringComparison.OrdinalIgnoreCase)))
-                {
-                    matched = candidate;
-                    break;
-                }
-            }
+            var matched = nativeTracks.FirstOrDefault(candidate =>
+                !claimedNativeIds.Contains(candidate.Id) &&
+                (string.Equals(candidate.Label, slot.Track.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                 (!string.IsNullOrWhiteSpace(slot.Track.LanguageCode) &&
+                  string.Equals(candidate.Language, slot.Track.LanguageCode, StringComparison.OrdinalIgnoreCase))));
 
             matched ??= nativeTracks.FirstOrDefault(t => !claimedNativeIds.Contains(t.Id));
             if (matched is not null)

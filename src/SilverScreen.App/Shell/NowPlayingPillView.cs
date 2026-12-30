@@ -89,7 +89,7 @@ public sealed partial class NowPlayingPillView(
 
         if (!show)
         {
-            Root.SetHostVisible(Root.ChildRevealed, false);
+            Root.SetHostVisible(Root.ChildRevealed);
             Root.CanTarget = false;
             if (Root.GetParent() is ViewHost hiddenHost) hiddenHost.CanTarget = false;
             Root.RevealChild = false;
@@ -145,21 +145,18 @@ public sealed partial class NowPlayingPillView(
             return hasChannel ? $"{channel} · {liveLabel}" : liveLabel;
         }
 
-        if (snapshot.Video?.BroadcastState == VideoBroadcastState.Upcoming &&
-            snapshot.Video.ScheduledStartTime is { } scheduled)
+        if (snapshot.Video is { BroadcastState: VideoBroadcastState.Upcoming, ScheduledStartTime: { } scheduled })
         {
             var timeStr = scheduled.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
             return hasChannel ? $"{channel} · {timeStr}" : timeStr;
         }
 
-        if (snapshot.Duration > TimeSpan.Zero)
-        {
-            var timing =
-                $"{PlayerTimelineState.FormatTime(snapshot.Position)} / {PlayerTimelineState.FormatTime(snapshot.Duration)}";
-            return hasChannel ? $"{channel} · {timing}" : timing;
-        }
+        if (snapshot.Duration <= TimeSpan.Zero)
+            return hasChannel ? channel! : string.Empty;
 
-        return hasChannel ? channel! : string.Empty;
+        var timing =
+            $"{PlayerTimelineState.FormatTime(snapshot.Position)} / {PlayerTimelineState.FormatTime(snapshot.Duration)}";
+        return hasChannel ? $"{channel} · {timing}" : timing;
     }
 
     private void UpdateThumbnail(VideoSummary? video)

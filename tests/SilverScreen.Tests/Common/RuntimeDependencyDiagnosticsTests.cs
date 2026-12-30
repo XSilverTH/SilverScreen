@@ -60,8 +60,7 @@ public sealed class RuntimeDependencyDiagnosticsTests
 
         public string MpvExecutablePath
         {
-            get => _preferences.MpvExecutablePath;
-            set => _preferences.MpvExecutablePath = value;
+            init => _preferences.MpvExecutablePath = value;
         }
 
         public event EventHandler<AppPreferences>? PreferencesChanged;

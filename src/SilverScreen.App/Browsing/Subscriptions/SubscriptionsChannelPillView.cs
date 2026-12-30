@@ -45,14 +45,12 @@ public sealed partial class SubscriptionsChannelPillView(
         ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onLeftKey =
             (_, args) =>
             {
-                if (args.Keyval == Constants.KEY_Left && _itemContext?.Index == 0 &&
-                    barActions.FocusAllButton is not null)
-                {
-                    barActions.FocusAllButton();
-                    return true;
-                }
+                if (args.Keyval != Constants.KEY_Left || _itemContext?.Index != 0 ||
+                    barActions.FocusAllButton is null)
+                    return false;
 
-                return false;
+                barActions.FocusAllButton();
+                return true;
             };
         leftKey.OnKeyPressed += onLeftKey;
         Root.AddController(leftKey);
@@ -155,7 +153,7 @@ public sealed partial class SubscriptionsChannelPillView(
         try
         {
             return await ImagePixbufLoader.LoadTextureAsync(
-                thumbnails, channel.AvatarUrl, AvatarSize, AvatarSize, ct, AvatarSemaphore).ConfigureAwait(false);
+                thumbnails, channel.AvatarUrl, AvatarSize, AvatarSize, AvatarSemaphore, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

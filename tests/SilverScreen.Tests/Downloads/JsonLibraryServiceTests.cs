@@ -116,7 +116,7 @@ public sealed class JsonLibraryServiceTests : IDisposable
 
         Assert.True(library.ContainsPlayable("dQw4w9WgXcQ"));
 
-        await library.RemoveVideoTrackAsync("dQw4w9WgXcQ", "720p", true);
+        await library.RemoveVideoTrackAsync("dQw4w9WgXcQ", "720p");
 
         Assert.False(library.ContainsPlayable("dQw4w9WgXcQ"));
         Assert.False(Directory.Exists(bundleDir));

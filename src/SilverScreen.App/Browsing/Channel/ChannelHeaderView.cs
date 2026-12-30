@@ -384,15 +384,16 @@ public sealed partial class ChannelHeaderView(
         if (IsRetired)
             return false;
 
-        if (args.Dy < -0.01)
+        switch (args.Dy)
         {
-            _isUserScrollingUp = true;
-            _lastUserScrollTicks = Environment.TickCount64;
-        }
-        else if (args.Dy > 0.01)
-        {
-            _isUserScrollingUp = false;
-            _lastUserScrollTicks = _lastScrollDownTicks = Environment.TickCount64;
+            case < -0.01:
+                _isUserScrollingUp = true;
+                _lastUserScrollTicks = Environment.TickCount64;
+                break;
+            case > 0.01:
+                _isUserScrollingUp = false;
+                _lastUserScrollTicks = _lastScrollDownTicks = Environment.TickCount64;
+                break;
         }
 
         return false;

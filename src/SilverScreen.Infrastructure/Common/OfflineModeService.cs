@@ -10,7 +10,7 @@ namespace SilverScreen.Infrastructure.Common;
 /// </summary>
 public sealed class OfflineModeService : IOfflineModeService
 {
-    public static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(3);
     private static readonly ILogger Logger = Log.ForContext<OfflineModeService>();
 
     private readonly Func<CancellationToken, Task<bool>> _checkReachabilityAsync;
@@ -96,7 +96,7 @@ public sealed class OfflineModeService : IOfflineModeService
 
     public void SetOfflineMode(bool offline, OfflineModeReason reason = OfflineModeReason.Manual)
     {
-        OfflineModeChangedEventArgs? args = null;
+        OfflineModeChangedEventArgs args;
         lock (_lock)
         {
             if (_disposed) return;

@@ -49,11 +49,6 @@ public sealed class ReturnYouTubeDislikeService : IVideoEngagementService, IDisp
         _disposeHttpClient = disposeHttpClient;
     }
 
-    public ReturnYouTubeDislikeService(HttpClient httpClient, bool disposeHttpClient)
-        : this(httpClient, null, disposeHttpClient)
-    {
-    }
-
     public void Dispose()
     {
         _disposeCts.Cancel();

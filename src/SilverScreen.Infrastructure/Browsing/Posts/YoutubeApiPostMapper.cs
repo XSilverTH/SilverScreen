@@ -99,7 +99,7 @@ internal static class YoutubeApiPostMapper
 
         return items.Count == 0
             ? null
-            : new MultiImagePostAttachment(new EquatableArray<YouTubePostImage>([.. items]));
+            : new MultiImagePostAttachment([.. items]);
     }
 
     private static YouTubePostImage? MapImage(IReadOnlyList<Thumbnail> thumbnails)
@@ -146,7 +146,7 @@ internal static class YoutubeApiPostMapper
             poll.IsImagePoll,
             poll.TotalVotes,
             poll.TotalVotesText,
-            new EquatableArray<YouTubePollChoice>(choices));
+            [.. choices]);
     }
 
     private static QuizPostAttachment MapQuizAttachment(ApiQuizAttachment quiz)
@@ -169,7 +169,7 @@ internal static class YoutubeApiPostMapper
         return new QuizPostAttachment(
             quiz.TotalVotes,
             quiz.TotalVotesText,
-            new EquatableArray<YouTubeQuizChoice>(choices));
+            [.. choices]);
     }
 
     private static PlaylistPostAttachment MapPlaylistAttachment(ApiPlaylistAttachment attachment)

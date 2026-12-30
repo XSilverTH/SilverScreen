@@ -34,7 +34,7 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
 
     private bool _subscribed;
 
-    protected ISessionService SessionService { get; } =
+    private ISessionService SessionService { get; } =
         InitSession(sessionService ?? throw new ArgumentNullException(nameof(sessionService)));
 
     protected IYouTubeClientProvider ClientProvider { get; } =
@@ -46,6 +46,7 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
     {
         if (_subscribed)
             SessionService.SessionChanged -= OnSessionChanged;
+        GC.SuppressFinalize(this);
     }
 
     private static ISessionService InitSession(ISessionService session)
@@ -209,7 +210,7 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
         }
     }
 
-    protected FeedPage GetCachedFeedPage()
+    private FeedPage GetCachedFeedPage()
     {
         lock (_lock)
         {
@@ -246,7 +247,7 @@ public abstract class YoutubeApiAuthenticatedFeedServiceBase<TContinuation>(
         }
     }
 
-    protected long BeginRequest()
+    private long BeginRequest()
     {
         lock (_lock)
         {

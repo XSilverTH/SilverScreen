@@ -190,7 +190,7 @@ public sealed partial class ShortcutsPreferencesPage(PreferencesViewModel viewMo
     {
         return (command.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
                || (command.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-               || (command.DisplayAccelerators?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+               || command.DisplayAccelerators.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed record ShortcutCategorySection(

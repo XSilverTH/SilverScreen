@@ -109,7 +109,7 @@ public sealed record QuizPostAttachment(
     string? TotalVotesText,
     EquatableArray<YouTubeQuizChoice> Choices) : YouTubePostAttachment
 {
-    public YouTubeQuizChoice? SelectedChoice
+    private YouTubeQuizChoice? SelectedChoice
     {
         get
         {
@@ -120,7 +120,7 @@ public sealed record QuizPostAttachment(
         }
     }
 
-    public YouTubeQuizChoice? CorrectChoice
+    private YouTubeQuizChoice? CorrectChoice
     {
         get
         {

@@ -31,7 +31,7 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
     private string? _targetId;
     private TThreadContinuation? _threadContinuation;
 
-    protected IYouTubeClientProvider ClientProvider { get; } =
+    private IYouTubeClientProvider ClientProvider { get; } =
         clientProvider ?? throw new ArgumentNullException(nameof(clientProvider));
 
     protected abstract ILogger Logger { get; }
@@ -47,6 +47,7 @@ public abstract class YoutubeApiCommentServiceBase<TTargetId, TThreadContinuatio
         _disposed = true;
         Clear();
         _requestGate.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public void Clear()

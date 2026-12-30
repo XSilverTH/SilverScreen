@@ -131,30 +131,27 @@ public static class YouTubeUrlParser
                 : new YouTubeUrlParseResult.Playlist(playlistId);
         }
 
-        if (firstSegment.Equals("channel", StringComparison.OrdinalIgnoreCase)
-            || firstSegment.Equals("c", StringComparison.OrdinalIgnoreCase)
-            || firstSegment.Equals("user", StringComparison.OrdinalIgnoreCase)
-            || firstSegment.Equals("u", StringComparison.OrdinalIgnoreCase)
-            || firstSegment.Equals("handle", StringComparison.OrdinalIgnoreCase)
-            || firstSegment.StartsWith('@'))
-        {
-            var communitySegmentIndex = firstSegment.StartsWith('@') ? 1 : 2;
-            var tabSegment = GetPathSegment(uri, communitySegmentIndex);
-            if (tabSegment is not null &&
-                (tabSegment.Equals("community", StringComparison.OrdinalIgnoreCase) ||
-                 tabSegment.Equals("posts", StringComparison.OrdinalIgnoreCase)))
-            {
-                var lb = GetQueryValue(uri.Query, "lb");
-                if (!string.IsNullOrWhiteSpace(lb))
-                    return IsValidPostId(lb)
-                        ? new YouTubeUrlParseResult.Post(lb)
-                        : new YouTubeUrlParseResult.Invalid();
-            }
+        if (!firstSegment.Equals("channel", StringComparison.OrdinalIgnoreCase)
+            && !firstSegment.Equals("c", StringComparison.OrdinalIgnoreCase)
+            && !firstSegment.Equals("user", StringComparison.OrdinalIgnoreCase)
+            && !firstSegment.Equals("u", StringComparison.OrdinalIgnoreCase)
+            && !firstSegment.Equals("handle", StringComparison.OrdinalIgnoreCase)
+            && !firstSegment.StartsWith('@'))
+            return new YouTubeUrlParseResult.UnknownYouTube();
 
+        var communitySegmentIndex = firstSegment.StartsWith('@') ? 1 : 2;
+        var tabSegment = GetPathSegment(uri, communitySegmentIndex);
+        if (tabSegment is null ||
+            (!tabSegment.Equals("community", StringComparison.OrdinalIgnoreCase) &&
+             !tabSegment.Equals("posts", StringComparison.OrdinalIgnoreCase)))
             return new YouTubeUrlParseResult.Channel(uri.AbsolutePath.Trim('/'));
-        }
 
-        return new YouTubeUrlParseResult.UnknownYouTube();
+        var lb = GetQueryValue(uri.Query, "lb");
+        return !string.IsNullOrWhiteSpace(lb)
+            ? IsValidPostId(lb)
+                ? new YouTubeUrlParseResult.Post(lb)
+                : new YouTubeUrlParseResult.Invalid()
+            : new YouTubeUrlParseResult.Channel(uri.AbsolutePath.Trim('/'));
     }
 
     private static bool IsSupportedScheme(Uri uri)
@@ -242,7 +239,7 @@ public static class YouTubeUrlParser
                 return null;
             path = uri.AbsolutePath;
         }
-        else if (path.AsSpan().IndexOfAny('?', '#') is var end && end >= 0)
+        else if (path.AsSpan().IndexOfAny('?', '#') is >= 0 and var end)
         {
             path = path[..end];
         }
@@ -250,7 +247,7 @@ public static class YouTubeUrlParser
         var segments = path.Split(PathSeparators, StringSplitOptions.RemoveEmptyEntries);
         return segments switch
         {
-            [var handle, var tab] when handle.Length > 1 && handle[0] == '@' =>
+            [var handle, var tab] when handle is ['@', _, ..] =>
                 SafeUnescape(tab).ToLowerInvariant(),
             [var kind, _, var tab] when kind.ToLowerInvariant() is "channel" or "c" or "user" or "u" or "handle" =>
                 SafeUnescape(tab).ToLowerInvariant(),

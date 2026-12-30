@@ -47,7 +47,7 @@ public sealed class YoutubeApiLiveRecordingService(
 
     public IReadOnlyList<LiveRecordingProgress> GetActiveRecordings()
     {
-        return _active.Values.Select(static r => r.Current).ToArray();
+        return [.. _active.Values.Select(static r => r.Current)];
     }
 
     public Task<bool> StartRecordingAsync(
@@ -58,10 +58,7 @@ public sealed class YoutubeApiLiveRecordingService(
         ArgumentNullException.ThrowIfNull(video);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (_disposed || string.IsNullOrWhiteSpace(video.Id))
-            return Task.FromResult(false);
-
-        if (_active.ContainsKey(video.Id))
+        if (_disposed || string.IsNullOrWhiteSpace(video.Id) || _active.ContainsKey(video.Id))
             return Task.FromResult(false);
 
         var prefs = preferencesService.GetPreferences();

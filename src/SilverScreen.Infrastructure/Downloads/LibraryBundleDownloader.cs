@@ -89,10 +89,12 @@ internal sealed class LibraryBundleDownloader(
                 KeepPartialOnInterruption = true
             };
 
+            var bytesBeforeTrack = completedBytes;
             var result = await RunYoutubeApiDownloadAsync(
                 videoId,
                 apiOptions,
-                p => ReportAggregateProgress(p, completedBytes, totalBytes, $"Downloading {qualityLabel}…", onProgress),
+                p => ReportAggregateProgress(p, bytesBeforeTrack, totalBytes, $"Downloading {qualityLabel}…",
+                    onProgress),
                 cancellationToken).ConfigureAwait(false);
 
             var finalSize = new FileInfo(result.Path).Length;
@@ -137,10 +139,11 @@ internal sealed class LibraryBundleDownloader(
                 KeepPartialOnInterruption = true
             };
 
+            var bytesBeforeTrack = completedBytes;
             var result = await RunYoutubeApiDownloadAsync(
                 videoId,
                 apiOptions,
-                p => ReportAggregateProgress(p, completedBytes, totalBytes, $"Downloading audio ({displayName})…",
+                p => ReportAggregateProgress(p, bytesBeforeTrack, totalBytes, $"Downloading audio ({displayName})…",
                     onProgress),
                 cancellationToken).ConfigureAwait(false);
 
@@ -406,9 +409,8 @@ internal sealed class LibraryBundleDownloader(
     {
         if (candidate.Itag != targetItag)
             return false;
-        if (string.IsNullOrWhiteSpace(targetTrackId))
-            return true;
-        return string.Equals(candidate.AudioTrackId, targetTrackId, StringComparison.OrdinalIgnoreCase);
+        return string.IsNullOrWhiteSpace(targetTrackId) ||
+               string.Equals(candidate.AudioTrackId, targetTrackId, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task SaveStaticMetadataBestEffortAsync(VideoSummary video, CancellationToken ct)
@@ -645,9 +647,9 @@ internal sealed class LibraryBundleDownloader(
     {
         if (!string.IsNullOrWhiteSpace(stream.AudioTrackId))
             return stream.AudioTrackId.Trim();
-        if (!string.IsNullOrWhiteSpace(stream.AudioLanguage))
-            return stream.AudioLanguage.Trim();
-        return "default";
+        return !string.IsNullOrWhiteSpace(stream.AudioLanguage)
+            ? stream.AudioLanguage.Trim()
+            : "default";
     }
 
     private static string ExtractCodecName(string raw)

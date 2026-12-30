@@ -158,7 +158,7 @@ internal sealed class CommentComposerWidget : IDisposable
         _cleanup();
     }
 
-    public string GetText()
+    private string GetText()
     {
         if (_textView.Buffer is not { } buffer)
             return string.Empty;

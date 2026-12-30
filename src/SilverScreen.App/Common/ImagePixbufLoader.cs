@@ -12,12 +12,12 @@ internal static class ImagePixbufLoader
     private static readonly SemaphoreSlim DefaultDecodeSemaphore =
         new(DefaultMaxConcurrentDecodes, DefaultMaxConcurrentDecodes);
 
-    public static async Task<Pixbuf?> DecodeAsync(
+    private static async Task<Pixbuf?> DecodeAsync(
         string path,
         int width,
         int height,
-        CancellationToken cancellationToken = default,
-        SemaphoreSlim? decodeSemaphore = null)
+        SemaphoreSlim? decodeSemaphore = null,
+        CancellationToken cancellationToken = default)
     {
         var semaphore = decodeSemaphore ?? DefaultDecodeSemaphore;
         var acquired = false;
@@ -38,13 +38,23 @@ internal static class ImagePixbufLoader
         }
     }
 
+    public static Task<Texture?> LoadTextureAsync(
+        IThumbnailService thumbnailService,
+        string? url,
+        int width,
+        int height,
+        CancellationToken cancellationToken = default)
+    {
+        return LoadTextureAsync(thumbnailService, url, width, height, null, cancellationToken);
+    }
+
     public static async Task<Texture?> LoadTextureAsync(
         IThumbnailService thumbnailService,
         string? url,
         int width,
         int height,
-        CancellationToken cancellationToken = default,
-        SemaphoreSlim? decodeSemaphore = null)
+        SemaphoreSlim? decodeSemaphore,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(url))
             return null;
@@ -53,7 +63,7 @@ internal static class ImagePixbufLoader
         if (result is null || cancellationToken.IsCancellationRequested || !File.Exists(result.LocalPath))
             return null;
 
-        return await DecodeTextureFromFileAsync(result.LocalPath, width, height, cancellationToken, decodeSemaphore)
+        return await DecodeTextureFromFileAsync(result.LocalPath, width, height, decodeSemaphore, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -63,8 +73,7 @@ internal static class ImagePixbufLoader
         int width,
         int height,
         ILibraryService? libraryService = null,
-        CancellationToken cancellationToken = default,
-        SemaphoreSlim? decodeSemaphore = null)
+        CancellationToken cancellationToken = default)
     {
         string? localPath = null;
         if (libraryService?.TryGetThumbnailPath(video.Id) is { } offlineThumb && File.Exists(offlineThumb))
@@ -81,18 +90,27 @@ internal static class ImagePixbufLoader
         if (localPath is null || cancellationToken.IsCancellationRequested)
             return null;
 
-        return await DecodeTextureFromFileAsync(localPath, width, height, cancellationToken, decodeSemaphore)
+        return await DecodeTextureFromFileAsync(localPath, width, height, null, cancellationToken)
             .ConfigureAwait(false);
     }
 
-    public static async Task<Texture?> DecodeTextureFromFileAsync(
+    public static Task<Texture?> DecodeTextureFromFileAsync(
         string localPath,
         int width,
         int height,
-        CancellationToken cancellationToken = default,
-        SemaphoreSlim? decodeSemaphore = null)
+        CancellationToken cancellationToken = default)
     {
-        using var pixbuf = await DecodeAsync(localPath, width, height, cancellationToken, decodeSemaphore)
+        return DecodeTextureFromFileAsync(localPath, width, height, null, cancellationToken);
+    }
+
+    private static async Task<Texture?> DecodeTextureFromFileAsync(
+        string localPath,
+        int width,
+        int height,
+        SemaphoreSlim? decodeSemaphore,
+        CancellationToken cancellationToken = default)
+    {
+        using var pixbuf = await DecodeAsync(localPath, width, height, decodeSemaphore, cancellationToken)
             .ConfigureAwait(false);
         if (pixbuf is null || cancellationToken.IsCancellationRequested)
             return null;

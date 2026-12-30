@@ -347,7 +347,7 @@ public sealed class SubscriptionsViewModelTests
 
         Assert.Single(viewModel.State.Videos);
 
-        session.ClearSession();
+        await session.ClearSessionAsync();
 
         Assert.Equal(AuthenticatedFeedStatus.AuthenticationRequired, viewModel.State.Status);
         Assert.Empty(viewModel.State.Videos);

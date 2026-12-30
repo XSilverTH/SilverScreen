@@ -87,7 +87,7 @@ public static class YouTubeSocialLinkParser
 
     private static string? ParseAtHandle(string[] s)
     {
-        return s.Length == 1 && s[0].Length > 1 && s[0][0] == '@' ? s[0] : null;
+        return s.Length == 1 && s[0] is ['@', _, ..] ? s[0] : null;
     }
 
     private static string? ParseYouTube(string[] s)

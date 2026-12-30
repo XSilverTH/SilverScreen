@@ -67,12 +67,11 @@ internal sealed class BoundedLruCache<TKey, TValue>(
             if (_lookup.TryGetValue(key, out var existing))
             {
                 existing.Value = new CacheItem(key, value, expiresAt);
-                if (existing != _lru.Last)
-                {
-                    _lru.Remove(existing);
-                    _lru.AddLast(existing);
-                }
+                if (existing == _lru.Last)
+                    return;
 
+                _lru.Remove(existing);
+                _lru.AddLast(existing);
                 return;
             }
 
@@ -86,9 +85,11 @@ internal sealed class BoundedLruCache<TKey, TValue>(
             }
         }
 
-        if (evicted is not null)
-            foreach (var item in evicted)
-                onEvict!(item.Key, item.Value);
+        if (evicted is null)
+            return;
+
+        foreach (var item in evicted)
+            onEvict!(item.Key, item.Value);
     }
 
     public bool Remove(TKey key)

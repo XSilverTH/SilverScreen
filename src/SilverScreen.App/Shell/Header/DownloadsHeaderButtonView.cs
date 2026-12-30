@@ -24,8 +24,7 @@ public sealed partial class DownloadsHeaderButtonView(IDownloadService downloads
             2.2,
             0.16,
             false,
-            0.06,
-            CircularProgressTone.Accent);
+            0.06);
         SetButtonVisible(false);
 
         downloads.JobsChanged += OnJobsChanged;

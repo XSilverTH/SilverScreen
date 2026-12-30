@@ -361,16 +361,14 @@ public sealed class PostsViewModelsAndFormattingTests
     public async Task SearchViewModel_AndPlayerLinkRouter_RoutePostUrls()
     {
         string? openedPost = null;
-        using var searchVm = new SearchViewModel(new NoOpSearchService(), new NoOpPlaybackService())
+        using var searchVm = new SearchViewModel(new NoOpSearchService(), new NoOpPlaybackService());
+        searchVm.OpenPostRequested = postId =>
         {
-            OpenPostRequested = postId =>
-            {
-                openedPost = postId;
-                return Task.CompletedTask;
-            }
+            openedPost = postId;
+            return Task.CompletedTask;
         };
 
-        var url = $"https://www.youtube.com/post/{SamplePostId}";
+        const string url = $"https://www.youtube.com/post/{SamplePostId}";
         Assert.True(SearchViewModel.IsPostTarget(url));
         var notice = await searchVm.SubmitAsync(url);
         Assert.Null(notice);
@@ -434,10 +432,8 @@ public sealed class PostsViewModelsAndFormattingTests
         public Func<string, string?, Task<YouTubePostsPage>>? OnGetChannelPosts { get; init; }
         public Func<string, Task<YouTubePostResult>>? OnGetPost { get; init; }
         public Func<string, bool, Task<YouTubePostActionResult>>? OnSetLike { get; init; }
-        public Func<string, bool, Task<YouTubePostActionResult>>? OnSetDislike { get; init; }
         public Func<string, int, Task<YouTubePostActionResult>>? OnVotePoll { get; init; }
         public Func<string, Task<YouTubePostActionResult>>? OnUnvotePoll { get; init; }
-        public Func<string, int, Task<YouTubePostActionResult>>? OnAnswerQuiz { get; init; }
 
         public event EventHandler<YouTubePost>? PostUpdated;
 
@@ -465,8 +461,7 @@ public sealed class PostsViewModelsAndFormattingTests
         public Task<YouTubePostActionResult> SetDislikeAsync(string postId, bool dislike,
             CancellationToken cancellationToken = default)
         {
-            return OnSetDislike?.Invoke(postId, dislike)
-                   ?? Task.FromResult(new YouTubePostActionResult(true));
+            return Task.FromResult(new YouTubePostActionResult(true));
         }
 
         public Task<YouTubePostActionResult> VotePollAsync(string postId, int choiceIndex,
@@ -486,8 +481,7 @@ public sealed class PostsViewModelsAndFormattingTests
         public Task<YouTubePostActionResult> AnswerQuizAsync(string postId, int choiceIndex,
             CancellationToken cancellationToken = default)
         {
-            return OnAnswerQuiz?.Invoke(postId, choiceIndex)
-                   ?? Task.FromResult(new YouTubePostActionResult(true));
+            return Task.FromResult(new YouTubePostActionResult(true));
         }
 
         public IYouTubeCommentService CreatePostCommentService()

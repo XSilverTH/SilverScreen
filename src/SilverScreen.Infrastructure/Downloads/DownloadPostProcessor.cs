@@ -135,17 +135,16 @@ internal static class DownloadPostProcessor
 
     private static string ResolveTargetExtension(DownloadOptions options, string currentExt, bool hasStyledEmbeddedSubs)
     {
-        if (options.MediaMode == DownloadMediaMode.VideoAndAudio)
-        {
-            if (hasStyledEmbeddedSubs || options.RequiresMkvContainer)
-                return "mkv";
+        if (options.MediaMode != DownloadMediaMode.VideoAndAudio)
+            return currentExt;
 
-            if (options.Container != DownloadContainerFormat.Auto &&
-                !options.Container.IsAudioContainer())
-                return options.Container.ToPersistedString();
-        }
+        if (hasStyledEmbeddedSubs || options.RequiresMkvContainer)
+            return "mkv";
 
-        return currentExt;
+        return options.Container != DownloadContainerFormat.Auto &&
+               !options.Container.IsAudioContainer()
+            ? options.Container.ToPersistedString()
+            : currentExt;
     }
 
     private static void AddMetadataArgs(List<string> args, DownloadJob job)

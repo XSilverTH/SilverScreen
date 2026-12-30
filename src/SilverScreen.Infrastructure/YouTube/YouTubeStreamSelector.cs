@@ -216,7 +216,7 @@ public static class YouTubeStreamSelector
         PreferredVideoCodec preferredCodec) where T : class, IVideoStreamInfo
     {
         var eligible = maxHeight.HasValue
-            ? videoStreams.Where(s => s.Height.HasValue && s.Height.Value <= maxHeight.Value).ToList()
+            ? [.. videoStreams.Where(s => s.Height.HasValue && s.Height.Value <= maxHeight.Value)]
             : videoStreams;
 
         if (eligible.Count == 0)
@@ -285,9 +285,9 @@ public static class YouTubeStreamSelector
         tracks.Sort(static (a, b) =>
         {
             var nameCmp = StringComparer.CurrentCultureIgnoreCase.Compare(a.DisplayName, b.DisplayName);
-            if (nameCmp != 0)
-                return nameCmp;
-            return StringComparer.OrdinalIgnoreCase.Compare(a.TrackId, b.TrackId);
+            return nameCmp != 0
+                ? nameCmp
+                : StringComparer.OrdinalIgnoreCase.Compare(a.TrackId, b.TrackId);
         });
 
         return tracks;
@@ -297,23 +297,32 @@ public static class YouTubeStreamSelector
         List<AudioStreamInfo> audioStreams,
         string? preferredAudioTrack = null)
     {
-        if (!string.IsNullOrWhiteSpace(preferredAudioTrack))
-        {
-            var trimmed = preferredAudioTrack.Trim();
-            var exactTrackMatches = audioStreams
-                .Where(s => string.Equals(GetAudioTrackKey(s), trimmed, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (exactTrackMatches.Count > 0)
-                return SelectHighestQualityAudio(exactTrackMatches);
-
-            var languageMatches = audioStreams
-                .Where(s => AudioLanguageMatches(s.AudioLanguage, trimmed))
-                .ToList();
-            if (languageMatches.Count > 0)
+        if (string.IsNullOrWhiteSpace(preferredAudioTrack))
+            return audioStreams.MaxBy(static candidate =>
             {
-                var nonAutoDubbed = languageMatches.Where(static s => !s.IsAutoDubbed).ToList();
-                return SelectHighestQualityAudio(nonAutoDubbed.Count > 0 ? nonAutoDubbed : languageMatches);
-            }
+                var quality = GetAudioQualityRank(candidate);
+                return (
+                    IsDefault: candidate.IsDefault ? 1 : 0,
+                    IsOriginalOrHuman: !candidate.IsAutoDubbed ? 1 : 0,
+                    quality.IsItag251,
+                    quality.IsOpus,
+                    quality.Bitrate);
+            });
+
+        var trimmed = preferredAudioTrack.Trim();
+        var exactTrackMatches = audioStreams
+            .Where(s => string.Equals(GetAudioTrackKey(s), trimmed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (exactTrackMatches.Count > 0)
+            return SelectHighestQualityAudio(exactTrackMatches);
+
+        var languageMatches = audioStreams
+            .Where(s => AudioLanguageMatches(s.AudioLanguage, trimmed))
+            .ToList();
+        if (languageMatches.Count > 0)
+        {
+            var nonAutoDubbed = languageMatches.Where(static s => !s.IsAutoDubbed).ToList();
+            return SelectHighestQualityAudio(nonAutoDubbed.Count > 0 ? nonAutoDubbed : languageMatches);
         }
 
         return audioStreams.MaxBy(static candidate =>
@@ -357,12 +366,12 @@ public static class YouTubeStreamSelector
             return stream.AudioTrackId.Trim();
         if (!string.IsNullOrWhiteSpace(stream.AudioLanguage))
             return stream.AudioLanguage.Trim();
-        if (!string.IsNullOrWhiteSpace(stream.AudioTrackDisplayName))
-            return stream.AudioTrackDisplayName.Trim();
-        return string.Empty;
+        return !string.IsNullOrWhiteSpace(stream.AudioTrackDisplayName)
+            ? stream.AudioTrackDisplayName.Trim()
+            : string.Empty;
     }
 
-    internal static bool AudioLanguageMatches(string? language, string preferredLanguage)
+    private static bool AudioLanguageMatches(string? language, string preferredLanguage)
     {
         if (string.IsNullOrWhiteSpace(language) || string.IsNullOrWhiteSpace(preferredLanguage))
             return false;

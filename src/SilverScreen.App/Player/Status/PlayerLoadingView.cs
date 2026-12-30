@@ -72,7 +72,7 @@ public sealed partial class PlayerLoadingView(PlayerViewModel viewModel) : View<
             return;
         }
 
-        if (!_loading.IsLoading && _loading.IsBuffering && _loading.BufferingPercent > 0)
+        if (_loading is { IsLoading: false, IsBuffering: true, BufferingPercent: > 0 })
         {
             _progressRing?.SetProgress(_loading.BufferingPercent / 100.0, CircularProgressTone.Light);
             PlayerIndicatorStack.VisibleChildName = ProgressPage;

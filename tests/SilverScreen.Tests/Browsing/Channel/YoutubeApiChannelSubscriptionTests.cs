@@ -50,7 +50,7 @@ public sealed class YoutubeApiChannelSubscriptionTests
         public List<(string Method, ChannelReference Reference)> Calls { get; } = [];
         public Func<ChannelReference, CancellationToken, Task<ApiChannel>>? GetChannel { get; set; }
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        protected override object Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var reference = (ChannelReference)args![0]!;
             Calls.Add((targetMethod!.Name, reference));

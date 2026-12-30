@@ -77,7 +77,7 @@ public static class MpvTrackParser
         return chapters;
     }
 
-    internal static List<PlaybackStatsTrack> ReadAllTracks(ILibMpvNativeApi native, nint handle)
+    private static List<PlaybackStatsTrack> ReadAllTracks(ILibMpvNativeApi native, nint handle)
     {
         var trackListJson = native.GetPropertyString(handle, "track-list");
         if (string.IsNullOrWhiteSpace(trackListJson))
@@ -253,7 +253,7 @@ public static class MpvTrackParser
             : $"{title} ({language})";
     }
 
-    internal static string FormatAudioLabel(string? title, string? language, long trackId)
+    private static string FormatAudioLabel(string? title, string? language, long trackId)
     {
         if (string.IsNullOrWhiteSpace(title))
             return string.IsNullOrWhiteSpace(language) ? $"Audio {trackId}" : language;

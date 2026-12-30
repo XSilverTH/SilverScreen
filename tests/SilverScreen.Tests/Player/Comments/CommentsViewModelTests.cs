@@ -330,7 +330,7 @@ public sealed class CommentsViewModelTests
             "Replies loaded."));
 
         await WaitForStateAsync(viewModel, state =>
-            state is { VisibleComments.Count: 3 } && !state.VisibleComments[0].IsLoadingReplies);
+            state is { VisibleComments: [{ IsLoadingReplies: false }, _, _] });
 
         Assert.Equal(["root", "reply1", "reply2"], viewModel.State.VisibleComments.Select(r => r.Comment.Id));
         Assert.Equal(0, viewModel.State.VisibleComments[0].Depth);

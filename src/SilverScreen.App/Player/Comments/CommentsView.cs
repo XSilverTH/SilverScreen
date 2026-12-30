@@ -130,11 +130,11 @@ public sealed partial class CommentsView(
             return;
 
         _isSidebarVisible = visible;
-        if (visible)
-        {
-            viewModel.EnsureLoaded();
-            SyncVisibleRows();
-        }
+        if (!visible)
+            return;
+
+        viewModel.EnsureLoaded();
+        SyncVisibleRows();
     }
 
     protected override void OnInitialized()
@@ -212,26 +212,26 @@ public sealed partial class CommentsView(
 
         ViewBindings.Observe(viewModel, static vm => vm.State, Render);
 
-        if (playerViewModel is not null)
+        if (playerViewModel is null)
+            return;
+
+        _isSidebarVisible = playerViewModel.IsCommentsOpen;
+        var playerBindings = ViewBindings.For(playerViewModel);
+        playerBindings.Observe(static vm => vm.CurrentVideo, video =>
         {
-            _isSidebarVisible = playerViewModel.IsCommentsOpen;
-            var playerBindings = ViewBindings.For(playerViewModel);
-            playerBindings.Observe(static vm => vm.CurrentVideo, video =>
-            {
-                viewModel.SetVideo(video?.Id);
-                if (video is not null && playerViewModel.IsCommentsOpen)
-                    viewModel.EnsureLoaded();
-            });
-            playerBindings.Observe(static vm => vm.IsCommentsOpen, open =>
-            {
-                _isSidebarVisible = open;
-                if (open)
-                {
-                    viewModel.EnsureLoaded();
-                    SyncVisibleRows();
-                }
-            });
-        }
+            viewModel.SetVideo(video?.Id);
+            if (video is not null && playerViewModel.IsCommentsOpen)
+                viewModel.EnsureLoaded();
+        });
+        playerBindings.Observe(static vm => vm.IsCommentsOpen, open =>
+        {
+            _isSidebarVisible = open;
+            if (!open)
+                return;
+
+            viewModel.EnsureLoaded();
+            SyncVisibleRows();
+        });
     }
 
     private void OnCloseButtonClicked()
@@ -305,11 +305,11 @@ public sealed partial class CommentsView(
 
                 var bodyBottom = bodyTop + bodyHeight;
                 var visibleHeight = Math.Min(viewportHeight, bodyBottom) - Math.Max(0.0, bodyTop);
-                if (bodyBottom > viewportHeight + 8.0 && visibleHeight >= 48.0)
-                {
-                    nextTargetId = row.BoundCommentId;
-                    break;
-                }
+                if (bodyBottom <= viewportHeight + 8.0 || visibleHeight < 48.0)
+                    continue;
+
+                nextTargetId = row.BoundCommentId;
+                break;
             }
 
         _stickyCollapseCommentId = nextTargetId;
@@ -398,7 +398,7 @@ public sealed partial class CommentsView(
         {
             ClearMountedRows();
         }
-        else if (state.Status == CommentsViewStatus.List && state.VisibleComments.Count > 0)
+        else if (state is { Status: CommentsViewStatus.List, VisibleComments.Count: > 0 })
         {
             var snapshot = state.VisibleComments;
             _ = Task.Run(() => rowContext.PrebuildMarkup(snapshot));
@@ -413,10 +413,15 @@ public sealed partial class CommentsView(
             CommentsPaginationErrorLabel.SetText(state.PaginationError!);
         CommentsPaginationErrorRevealer.RevealChild = showPaginationError;
 
-        if (state.Status == CommentsViewStatus.Error)
-            CommentsErrorPage.Description = state.StatusMessage;
-        else if (state.Status == CommentsViewStatus.Empty)
-            CommentsEmptyPage.Description = state.StatusMessage;
+        switch (state.Status)
+        {
+            case CommentsViewStatus.Error:
+                CommentsErrorPage.Description = state.StatusMessage;
+                break;
+            case CommentsViewStatus.Empty:
+                CommentsEmptyPage.Description = state.StatusMessage;
+                break;
+        }
 
         CommentsStack.VisibleChildName = state.Status switch
         {
@@ -445,8 +450,9 @@ public sealed partial class CommentsView(
                 previousIds.Add(row.Comment.Id);
 
             foreach (var row in next)
-                if (row.Depth > 0 && !row.IsCollapsing && !previousIds.Contains(row.Comment.Id) &&
-                    row.AncestorCommentIds is { Count: > 0 } ancestors && previousIds.Contains(ancestors[0]))
+                if (row is { Depth: > 0, IsCollapsing: false, AncestorCommentIds.Count: > 0 } &&
+                    !previousIds.Contains(row.Comment.Id) &&
+                    previousIds.Contains(row.AncestorCommentIds[0]))
                     rowContext.MarkPendingEnter(row.Comment.Id);
         }
 

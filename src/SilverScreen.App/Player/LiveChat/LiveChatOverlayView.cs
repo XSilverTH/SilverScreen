@@ -77,8 +77,11 @@ public sealed partial class LiveChatOverlayView(
 
     private void SyncVisibility()
     {
-        var visible = playerViewModel.ChatDisplayMode == LiveChatDisplayMode.Overlay &&
-                      playerViewModel.Live.SupportsChat;
+        var visible = playerViewModel is
+        {
+            ChatDisplayMode: LiveChatDisplayMode.Overlay,
+            Live.SupportsChat: true
+        };
         Root.SetHostVisible(visible, true);
         if (visible)
             ScrollToBottom();
@@ -86,7 +89,7 @@ public sealed partial class LiveChatOverlayView(
 
     private void SyncComposer()
     {
-        var canCompose = chatViewModel.CanSendMessages && !chatViewModel.IsReplay;
+        var canCompose = chatViewModel is { CanSendMessages: true, IsReplay: false };
         OverlayComposerRow.Visible = canCompose;
         if (!canCompose && OverlayComposeToggle.Active)
             OverlayComposeToggle.Active = false;

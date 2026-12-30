@@ -51,11 +51,13 @@ public static class PlaybackStatsFormatter
         var hasContainer = containerFps is > 0 && double.IsFinite(containerFps.Value);
         var hasEstimated = estimatedFps is > 0 && double.IsFinite(estimatedFps.Value);
 
-        if (hasContainer && hasEstimated)
-            return $"{containerFps!.Value:0.00} fps (container) / {estimatedFps!.Value:0.00} fps (estimated)";
-        if (hasContainer)
-            return $"{containerFps!.Value:0.00} fps";
-        return hasEstimated ? $"{estimatedFps!.Value:0.00} fps (estimated)" : "—";
+        return (hasContainer, hasEstimated) switch
+        {
+            (true, true) => $"{containerFps!.Value:0.00} fps (container) / {estimatedFps!.Value:0.00} fps (estimated)",
+            (true, false) => $"{containerFps!.Value:0.00} fps",
+            (false, true) => $"{estimatedFps!.Value:0.00} fps (estimated)",
+            (false, false) => "—"
+        };
     }
 
     private static string FormatResolution(int? w, int? h, int? dw, int? dh, double? aspect)
@@ -87,9 +89,13 @@ public static class PlaybackStatsFormatter
         var hasSec = seconds is >= 0 && double.IsFinite(seconds.Value);
         var hasBytes = bytes is > 0;
 
-        if (hasSec && hasBytes) return $"{seconds!.Value:0.0} s ({FormatBytes(bytes)})";
-        if (hasSec) return $"{seconds!.Value:0.0} s";
-        return hasBytes ? FormatBytes(bytes) : "—";
+        return (hasSec, hasBytes) switch
+        {
+            (true, true) => $"{seconds!.Value:0.0} s ({FormatBytes(bytes)})",
+            (true, false) => $"{seconds!.Value:0.0} s",
+            (false, true) => FormatBytes(bytes),
+            (false, false) => "—"
+        };
     }
 
     private static string FormatTime(TimeSpan position, TimeSpan duration, double? percent)

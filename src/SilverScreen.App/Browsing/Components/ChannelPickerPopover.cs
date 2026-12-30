@@ -96,11 +96,9 @@ public sealed class ChannelPickerPopover(
 
     public void Dismiss()
     {
-        if (_popover is not null && IsOpen)
-        {
-            _loadCts?.Cancel();
-            _popover.Popdown();
-        }
+        if (_popover is null || !IsOpen) return;
+        _loadCts?.Cancel();
+        _popover.Popdown();
     }
 
     private void EnsurePopover(Widget parentWidget)

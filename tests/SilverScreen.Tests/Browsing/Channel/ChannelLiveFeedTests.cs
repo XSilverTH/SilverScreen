@@ -53,7 +53,7 @@ public sealed class ChannelLiveFeedTests
         failOnce = false;
         await restored.LoadMoreAsync();
 
-        Assert.Equal(new[] { live, replay }, restored.State.Videos);
+        Assert.Equal([live, replay], restored.State.Videos);
         Assert.Null(restored.State.PaginationError);
         Assert.False(restored.HasMore);
     }

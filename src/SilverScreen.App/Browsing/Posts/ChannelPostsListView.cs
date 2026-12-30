@@ -75,7 +75,7 @@ public sealed partial class ChannelPostsListView(ChannelPostsViewModel viewModel
             PostsPaginationErrorLabel.SetText(state.PaginationError!);
         PostsPaginationErrorRevealer.RevealChild = showPaginationError;
 
-        if (state.IsLoading && state.Posts.Count == 0)
+        if (state is { IsLoading: true, Posts.Count: 0 })
         {
             PostsStack.VisibleChildName = "loading";
         }

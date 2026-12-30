@@ -15,32 +15,24 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
     public ConcurrentQueue<(string VideoId, string? Quality, string? PreferredAudioTrack)> StockResolveCalls { get; } =
         [];
 
-    public ConcurrentQueue<string[]> PreloadCalls { get; } = [];
     public ConcurrentQueue<string> InvalidatedIds { get; } = [];
-    public TaskCompletionSource? ResolutionStarted { get; init; }
-    public TaskCompletionSource<YouTubeMediaResolutionResult>? ResolutionGate { get; init; }
     public ResolvedMedia? StockMedia { get; set; }
     public Dictionary<string, YouTubeVideoDetails> VideoDetails { get; } = new(StringComparer.Ordinal);
 
-    public async Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
+    public Task<YouTubeMediaResolutionResult> ResolveMediaAsync(
         string videoId,
         string? preferredQuality = null,
         bool forceRefresh = false,
-        CancellationToken cancellationToken = default,
-        string? preferredAudioTrack = null)
+        string? preferredAudioTrack = null,
+        CancellationToken cancellationToken = default)
     {
         ResolveCalls.Enqueue((videoId, preferredQuality, forceRefresh, preferredAudioTrack));
-        if (ResolutionGate is not null)
-        {
-            ResolutionStarted!.TrySetResult();
-            return await ResolutionGate.Task.WaitAsync(cancellationToken);
-        }
 
         if (forceRefresh && _forceRefreshById.TryGetValue(videoId, out var forced))
-            return new YouTubeMediaResolutionResult.Success(forced);
+            return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(forced));
 
         if (_byId.TryGetValue(videoId, out var media))
-            return new YouTubeMediaResolutionResult.Success(media);
+            return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(media));
 
         var fallback = new ResolvedMedia(
             $"https://cdn.example.com/{videoId}.webm",
@@ -48,14 +40,14 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
             preferredQuality ?? "Best",
             DateTimeOffset.UtcNow.AddHours(6),
             null);
-        return new YouTubeMediaResolutionResult.Success(fallback);
+        return Task.FromResult<YouTubeMediaResolutionResult>(new YouTubeMediaResolutionResult.Success(fallback));
     }
 
     public Task<YouTubeMediaResolutionResult> ResolveStockMediaAsync(
         string videoId,
         string? preferredQuality = null,
-        CancellationToken cancellationToken = default,
-        string? preferredAudioTrack = null)
+        string? preferredAudioTrack = null,
+        CancellationToken cancellationToken = default)
     {
         StockResolveCalls.Enqueue((videoId, preferredQuality, preferredAudioTrack));
         return Task.FromResult<YouTubeMediaResolutionResult>(StockMedia is { } media
@@ -82,7 +74,6 @@ internal sealed class FakeMediaResolver : IYouTubeMediaResolver
 
     public void PreloadUpcoming(IReadOnlyList<string> videoIds, int maxCount = 3)
     {
-        PreloadCalls.Enqueue([.. videoIds.Take(maxCount)]);
     }
 
     public void Invalidate(string videoId)

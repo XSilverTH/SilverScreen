@@ -89,9 +89,9 @@ public sealed partial class DownloadsPopoverView(IDownloadService downloads)
             parts.Add($"{summary.PausedCount} paused");
         }
 
-        if (summary.ActiveCount == 0 && summary.FailedCount > 0)
+        if (summary is { ActiveCount: 0, FailedCount: > 0 })
             parts.Add($"{summary.FailedCount} failed");
-        if (summary.ActiveCount == 0 && summary.CompletedCount > 0)
+        if (summary is { ActiveCount: 0, CompletedCount: > 0 })
             parts.Add($"{summary.CompletedCount} completed");
 
         return parts.Count > 0 ? string.Join(" · ", parts) : $"{jobs.Length} recent";

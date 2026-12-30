@@ -152,17 +152,18 @@ public abstract class EquatableArrayJsonConverter<T> : JsonConverter<EquatableAr
 
         var list = new List<T>();
         while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.EndArray)
-                return list.Count == 0 ? EquatableArray<T>.Empty : [.. list];
-
-            if (reader.TokenType == JsonTokenType.Null)
-                continue;
-
-            var item = JsonSerializer.Deserialize(ref reader, ElementTypeInfo);
-            if (item is not null)
-                list.Add(item);
-        }
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.EndArray:
+                    return list.Count == 0 ? EquatableArray<T>.Empty : [.. list];
+                case JsonTokenType.Null:
+                    continue;
+                default:
+                    var item = JsonSerializer.Deserialize(ref reader, ElementTypeInfo);
+                    if (item is not null)
+                        list.Add(item);
+                    break;
+            }
 
         throw new JsonException("Expected EndArray token, but reached end of input");
     }

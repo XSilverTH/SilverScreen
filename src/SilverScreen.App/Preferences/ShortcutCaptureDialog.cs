@@ -73,17 +73,18 @@ public sealed partial class ShortcutCaptureDialog(
         var defaultModMask = Gtk.Functions.AcceleratorGetDefaultModMask();
         var mods = args.State & defaultModMask;
 
-        if (mods == 0 && args.Keyval == Constants.KEY_Escape)
+        if (mods == 0)
         {
-            ticket.Close();
-            return true;
-        }
-
-        if (mods == 0 && args.Keyval == Constants.KEY_BackSpace)
-        {
-            registry.ClearShortcut(request.Command.Id);
-            ticket.Close();
-            return true;
+            switch (args.Keyval)
+            {
+                case Constants.KEY_Escape:
+                    ticket.Close();
+                    return true;
+                case Constants.KEY_BackSpace:
+                    registry.ClearShortcut(request.Command.Id);
+                    ticket.Close();
+                    return true;
+            }
         }
 
         var trigger = FormatCapturedTrigger(args.Keyval, args.State);

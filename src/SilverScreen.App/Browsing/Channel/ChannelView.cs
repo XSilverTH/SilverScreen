@@ -297,13 +297,13 @@ public sealed partial class ChannelView(
             _ => "videos"
         };
 
-        if (!string.Equals(ChannelSectionStack.VisibleChildName, pageName, StringComparison.Ordinal))
-        {
-            ChannelSectionStack.VisibleChildName = pageName;
-            if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
-                header.SetActiveSection(section);
-            refreshCoordinator.NotifyLoadingChanged();
-        }
+        if (string.Equals(ChannelSectionStack.VisibleChildName, pageName, StringComparison.Ordinal))
+            return;
+
+        ChannelSectionStack.VisibleChildName = pageName;
+        if (ChannelHeaderHost.MountedView is ChannelHeaderView header)
+            header.SetActiveSection(section);
+        refreshCoordinator.NotifyLoadingChanged();
     }
 
     private void OnLoadingChanged(object? sender, bool _)

@@ -67,25 +67,25 @@ public sealed class YoutubeApiChannelService(
             var apiSort = continuation?.Sort ?? ToApiSort(sort);
             var channelKey = channelReference.Value;
 
-            if (continuation is null)
+            if (continuation is not null)
             {
-                if (_firstPageCache.TryGetValue((channelKey, sort), out var cachedPage) &&
-                    ReferenceEquals(cachedPage.Client, client))
-                {
-                    Logger.Debug("Channel first-page cache hit");
-                    return cachedPage.Page;
-                }
-
-                return await _inFlightFirstPages.RunAsync(
-                    (channelKey, sort),
-                    () => ExecuteFirstPageAsync(
-                        client, channelReference, channelKey, channelUrl, fallbackName, apiSort, (channelKey, sort)),
-                    cancellationToken).ConfigureAwait(false);
+                var videosPage = await client.Channels.GetVideosPageAsync(continuation, cancellationToken)
+                    .ConfigureAwait(false);
+                return BuildChannelPage(channelUrl, fallbackName, null, null, null, apiSort, videosPage);
             }
 
-            var videosPage = await client.Channels.GetVideosPageAsync(continuation, cancellationToken)
-                .ConfigureAwait(false);
-            return BuildChannelPage(channelUrl, fallbackName, null, null, null, apiSort, videosPage);
+            if (_firstPageCache.TryGetValue((channelKey, sort), out var cachedPage) &&
+                ReferenceEquals(cachedPage.Client, client))
+            {
+                Logger.Debug("Channel first-page cache hit");
+                return cachedPage.Page;
+            }
+
+            return await _inFlightFirstPages.RunAsync(
+                (channelKey, sort),
+                () => ExecuteFirstPageAsync(
+                    client, channelReference, channelKey, channelUrl, fallbackName, apiSort, (channelKey, sort)),
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is YouTubeException or FormatException or ArgumentException)
         {
@@ -118,7 +118,7 @@ public sealed class YoutubeApiChannelService(
             : await channels.GetLiveStreamsPageAsync(ChannelLiveStreamsContinuation.Import(continuationToken),
                 cancellationToken).ConfigureAwait(false);
 
-        return new ChannelTabPage<VideoSummary>(page.Items.Select(MapBroadcast).ToArray(), page.Next?.Export());
+        return new ChannelTabPage<VideoSummary>([.. page.Items.Select(MapBroadcast)], page.Next?.Export());
     }
 
     public async Task<ChannelTabPage<ChannelPlaylist>> GetPlaylistsPageAsync(
@@ -194,7 +194,7 @@ public sealed class YoutubeApiChannelService(
         return new ChannelTabPage<FeaturedChannel>(channels, page.Next?.Export());
     }
 
-    internal static VideoSummary MapBroadcast(ApiVideoSummary broadcast)
+    private static VideoSummary MapBroadcast(ApiVideoSummary broadcast)
     {
         var video = YoutubeApiFeedHelpers.MapVideo(broadcast);
         return video with

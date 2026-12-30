@@ -1,4 +1,3 @@
-using Adw;
 using SilverScreen.Browsing.Channel;
 using SilverScreen.Core.Account.Session;
 using SilverScreen.Core.Browsing;
@@ -422,10 +421,6 @@ public sealed class ChannelViewModelTests
         public void ShowToast(string message)
         {
             LastMessage = message;
-        }
-
-        public void ShowToast(Toast toast)
-        {
         }
     }
 

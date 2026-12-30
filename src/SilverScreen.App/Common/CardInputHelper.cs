@@ -25,8 +25,15 @@ internal static class CardInputHelper
             SignalHandler<GestureClick, GestureClick.ReleasedSignalArgs> onReleased = (_, _) =>
             {
                 var btn = click.GetCurrentButton();
-                if (btn == 1) onActivate?.Invoke();
-                else if (btn == 2) onMiddleClick?.Invoke();
+                switch (btn)
+                {
+                    case 1:
+                        onActivate?.Invoke();
+                        break;
+                    case 2:
+                        onMiddleClick?.Invoke();
+                        break;
+                }
             };
             click.OnReleased += onReleased;
             target.AddController(click);
@@ -55,36 +62,36 @@ internal static class CardInputHelper
             });
         }
 
-        if (onActivate is not null || onKeyboardContextMenu is not null)
-        {
-            var key = EventControllerKey.New();
-            ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
-                (_, args) =>
-                {
-                    if (onActivate is not null &&
-                        args.Keyval is Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space)
-                    {
-                        onActivate();
-                        return true;
-                    }
+        if (onActivate is null && onKeyboardContextMenu is null)
+            return;
 
-                    if (onKeyboardContextMenu is not null &&
-                        (args.Keyval == Constants.KEY_Menu ||
-                         (args.Keyval == Constants.KEY_F10 && args.State.HasFlag(ModifierType.ShiftMask))))
-                    {
-                        onKeyboardContextMenu();
-                        return true;
-                    }
-
-                    return false;
-                };
-            key.OnKeyPressed += onKey;
-            target.AddController(key);
-            lifetime.OnRetire(() =>
+        var key = EventControllerKey.New();
+        ReturningSignalHandler<EventControllerKey, EventControllerKey.KeyPressedSignalArgs, bool> onKey =
+            (_, args) =>
             {
-                key.OnKeyPressed -= onKey;
-                target.RemoveController(key);
-            });
-        }
+                if (onActivate is not null &&
+                    args.Keyval is Constants.KEY_Return or Constants.KEY_KP_Enter or Constants.KEY_space)
+                {
+                    onActivate();
+                    return true;
+                }
+
+                if (onKeyboardContextMenu is not null &&
+                    (args.Keyval == Constants.KEY_Menu ||
+                     (args.Keyval == Constants.KEY_F10 && args.State.HasFlag(ModifierType.ShiftMask))))
+                {
+                    onKeyboardContextMenu();
+                    return true;
+                }
+
+                return false;
+            };
+        key.OnKeyPressed += onKey;
+        target.AddController(key);
+        lifetime.OnRetire(() =>
+        {
+            key.OnKeyPressed -= onKey;
+            target.RemoveController(key);
+        });
     }
 }

@@ -151,7 +151,7 @@ public sealed partial class PlayerControlsBarView(
         var live = viewModel.Live;
         var show = viewModel.Error is null &&
                    (live.IsLive || live.IsUpcoming) &&
-                   live.ConcurrentViewers is { } viewers and >= 0;
+                   live.ConcurrentViewers is >= 0;
         PlayerLiveViewersBox.Visible = show;
         if (show)
             PlayerLiveViewersLabel.SetText(PresentationFormatting.FormatCompactNumber(live.ConcurrentViewers!.Value));

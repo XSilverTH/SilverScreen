@@ -37,12 +37,12 @@ internal static class UiHelpers
         root.Visible = visible;
         if (syncCanTarget)
             root.CanTarget = visible;
-        if (root.GetParent() is ViewHost host)
-        {
-            host.Visible = visible;
-            if (syncCanTarget)
-                host.CanTarget = visible;
-        }
+        if (root.GetParent() is not ViewHost host)
+            return;
+
+        host.Visible = visible;
+        if (syncCanTarget)
+            host.CanTarget = visible;
     }
 
     public static void BindAutoHideRevealer(

@@ -50,13 +50,13 @@ public sealed partial class PostImageDialog(
             CancelAndReleaseMedia();
         });
 
-        if (_pendingImages is not null)
-        {
-            var images = _pendingImages;
-            var index = _pendingIndex;
-            _pendingImages = null;
-            ApplyImages(images, index);
-        }
+        if (_pendingImages is null)
+            return;
+
+        var images = _pendingImages;
+        var index = _pendingIndex;
+        _pendingImages = null;
+        ApplyImages(images, index);
     }
 
     public void BindImages(IReadOnlyList<YouTubePostImage> images, int initialIndex = 0)

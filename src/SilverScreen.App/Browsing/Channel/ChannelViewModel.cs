@@ -396,28 +396,28 @@ public sealed class ChannelViewModel : ObservableObject, IVideoListSource
 
         lock (_lock)
         {
-            if (!ct.IsCancellationRequested && requestGeneration == _channelGeneration)
+            if (ct.IsCancellationRequested || requestGeneration != _channelGeneration)
+                return new FeedPageResult(page.Videos, page.NextContinuationToken, true, page.StatusMessage);
+
+            var isFirst = token is null;
+            _meta = _meta with
             {
-                var isFirst = token is null;
-                _meta = _meta with
-                {
-                    Url = !string.IsNullOrWhiteSpace(page.Url) ? page.Url : _meta.Url,
-                    ChannelId = !string.IsNullOrWhiteSpace(page.ChannelId) ? page.ChannelId : _meta.ChannelId,
-                    IsSubscribed = page.IsSubscribed ?? _meta.IsSubscribed,
-                    Name = isFirst || !string.IsNullOrWhiteSpace(page.Name) ? page.Name : _meta.Name,
-                    Description = isFirst || !string.IsNullOrWhiteSpace(page.Description)
-                        ? page.Description
-                        : _meta.Description,
-                    AvatarUrl =
-                    isFirst || !string.IsNullOrWhiteSpace(page.AvatarUrl) ? page.AvatarUrl : _meta.AvatarUrl,
-                    BannerUrl =
-                    isFirst || !string.IsNullOrWhiteSpace(page.BannerUrl) ? page.BannerUrl : _meta.BannerUrl,
-                    Handle = isFirst || !string.IsNullOrWhiteSpace(page.Handle) ? page.Handle : _meta.Handle,
-                    SubscriberCount = isFirst || page.SubscriberCount.HasValue
-                        ? page.SubscriberCount
-                        : _meta.SubscriberCount
-                };
-            }
+                Url = !string.IsNullOrWhiteSpace(page.Url) ? page.Url : _meta.Url,
+                ChannelId = !string.IsNullOrWhiteSpace(page.ChannelId) ? page.ChannelId : _meta.ChannelId,
+                IsSubscribed = page.IsSubscribed ?? _meta.IsSubscribed,
+                Name = isFirst || !string.IsNullOrWhiteSpace(page.Name) ? page.Name : _meta.Name,
+                Description = isFirst || !string.IsNullOrWhiteSpace(page.Description)
+                    ? page.Description
+                    : _meta.Description,
+                AvatarUrl =
+                isFirst || !string.IsNullOrWhiteSpace(page.AvatarUrl) ? page.AvatarUrl : _meta.AvatarUrl,
+                BannerUrl =
+                isFirst || !string.IsNullOrWhiteSpace(page.BannerUrl) ? page.BannerUrl : _meta.BannerUrl,
+                Handle = isFirst || !string.IsNullOrWhiteSpace(page.Handle) ? page.Handle : _meta.Handle,
+                SubscriberCount = isFirst || page.SubscriberCount.HasValue
+                    ? page.SubscriberCount
+                    : _meta.SubscriberCount
+            };
         }
 
         return new FeedPageResult(page.Videos, page.NextContinuationToken, true, page.StatusMessage);

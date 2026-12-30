@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using SilverScreen.Core.Domain;
 using SilverScreen.Core.Player;
 using SilverScreen.Core.Player.Live;
@@ -10,23 +11,12 @@ public sealed partial class PlayerViewModel
     private CancellationTokenSource? _liveMetadataCts;
     private CancellationTokenSource? _liveWaitingCts;
 
-    public PlayerLiveState Live
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = PlayerLiveState.None;
+    [ObservableProperty] public partial PlayerLiveState Live { get; private set; } = PlayerLiveState.None;
 
-    public LiveChatDisplayMode ChatDisplayMode
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    } = LiveChatDisplayMode.Off;
+    [ObservableProperty]
+    public partial LiveChatDisplayMode ChatDisplayMode { get; private set; } = LiveChatDisplayMode.Off;
 
-    public LiveRecordingProgress? ActiveRecording
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
+    [ObservableProperty] public partial LiveRecordingProgress? ActiveRecording { get; private set; }
 
     public void SeekToLiveEdge()
     {
@@ -36,14 +26,6 @@ public sealed partial class PlayerViewModel
         _engine.SeekToLiveEdge();
         if (IsPaused)
             _engine.SetPaused(false);
-    }
-
-    public void SetChatDisplayMode(LiveChatDisplayMode mode)
-    {
-        if (_disposed)
-            return;
-
-        ChatDisplayMode = mode;
     }
 
     public void CycleChatDisplayMode()
@@ -75,7 +57,7 @@ public sealed partial class PlayerViewModel
         Live = Live with { WaitingNotify = !Live.WaitingNotify };
     }
 
-    internal void InitializeLiveStateForVideo(VideoSummary video)
+    private void InitializeLiveStateForVideo(VideoSummary video)
     {
         CancelLiveTasks();
 
@@ -95,8 +77,6 @@ public sealed partial class PlayerViewModel
             video.ScheduledStartTime,
             null,
             null,
-            false,
-            true,
             false);
 
         if (isLive || isUpcoming)
@@ -117,7 +97,7 @@ public sealed partial class PlayerViewModel
             StartWaitingForLive(video);
     }
 
-    internal void ApplyResolvedLiveMedia(ResolvedMedia resolved)
+    private void ApplyResolvedLiveMedia(ResolvedMedia resolved)
     {
         if (!resolved.IsLive)
             return;
@@ -145,7 +125,7 @@ public sealed partial class PlayerViewModel
             ApplyQualityTracks(resolved.LiveQualityTracks, ActiveQuality, CurrentLibraryEntry, false);
     }
 
-    internal void ApplyLiveVideoDetails(YouTubeVideoDetails details)
+    private void ApplyLiveVideoDetails(YouTubeVideoDetails details)
     {
         var isLive = details.IsLive || details.BroadcastState == VideoBroadcastState.Live;
         var isUpcoming = details.BroadcastState == VideoBroadcastState.Upcoming;
@@ -186,7 +166,7 @@ public sealed partial class PlayerViewModel
         }
     }
 
-    internal void OnLiveRecordingUpdated(LiveRecordingProgress progress)
+    private void OnLiveRecordingUpdated(LiveRecordingProgress progress)
     {
         Dispatch(() =>
         {
@@ -195,9 +175,12 @@ public sealed partial class PlayerViewModel
                 return;
 
             ActiveRecording = progress.IsActive ? progress : null;
-            if (!progress.IsActive && !string.IsNullOrWhiteSpace(progress.OutputPath))
+            if (progress.IsActive)
+                return;
+
+            if (!string.IsNullOrWhiteSpace(progress.OutputPath))
                 _dependencies.Notifications?.ShowToast("Recording saved");
-            else if (!progress.IsActive && !string.IsNullOrWhiteSpace(progress.ErrorMessage))
+            else if (!string.IsNullOrWhiteSpace(progress.ErrorMessage))
                 _dependencies.Notifications?.ShowToast($"Recording failed: {progress.ErrorMessage}");
         });
     }

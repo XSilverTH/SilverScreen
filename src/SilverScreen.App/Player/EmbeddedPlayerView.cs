@@ -740,7 +740,7 @@ public sealed partial class EmbeddedPlayerView(
             return;
         }
 
-        var isReplay = !live.IsLive && !live.IsUpcoming;
+        var isReplay = live is { IsLive: false, IsUpcoming: false };
         var offlineArchive = TryFindOfflineChatArchive(video);
         if (viewModel.IsOfflineMode && offlineArchive is null)
         {

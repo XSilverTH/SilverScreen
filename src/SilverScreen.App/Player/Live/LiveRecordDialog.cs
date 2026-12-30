@@ -31,7 +31,7 @@ public sealed partial class LiveRecordDialog(
                 _qualities.Add(q);
         _qualities.Add("Audio only");
 
-        QualityModel.Splice(0, QualityModel.GetNItems(), _qualities.ToArray());
+        QualityModel.Splice(0, QualityModel.GetNItems(), [.. _qualities]);
         QualityRow.Selected = 0;
     }
 

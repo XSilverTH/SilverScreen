@@ -61,9 +61,9 @@ public sealed class AccountViewModelTests
         Assert.Equal(AccountProfilePresentationStatus.Checking, vm.ProfileStatus);
 
         var unavailable = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        vm.StateChanged += (_, _) =>
+        vm.StateChanged += (sender, _) =>
         {
-            if (vm.ProfileStatus == AccountProfilePresentationStatus.Unavailable)
+            if (sender is AccountViewModel model && model.ProfileStatus == AccountProfilePresentationStatus.Unavailable)
                 unavailable.TrySetResult();
         };
         profileRequest.SetException(new TaskCanceledException("Profile request timed out."));
@@ -184,9 +184,9 @@ public sealed class AccountViewModelTests
                 Interlocked.Increment(ref dispatchCount);
                 action();
             });
-        vm.StateChanged += (_, _) =>
+        vm.StateChanged += (sender, _) =>
         {
-            if (vm.ProfileStatus == AccountProfilePresentationStatus.Ready)
+            if (sender is AccountViewModel model && model.ProfileStatus == AccountProfilePresentationStatus.Ready)
                 profileReady.TrySetResult();
         };
 

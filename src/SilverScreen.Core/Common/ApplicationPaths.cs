@@ -31,18 +31,14 @@ public static class ApplicationPaths
         if (string.IsNullOrWhiteSpace(searchPath))
             return null;
 
-        foreach (var directory in searchPath.Split(Path.PathSeparator))
-        {
-            var candidate = Path.Combine(string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory,
-                trimmed);
-            if (IsExecutableFile(candidate))
-                return candidate;
-        }
-
-        return null;
+        return searchPath.Split(Path.PathSeparator)
+            .Select(directory => Path.Combine(
+                string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : directory,
+                trimmed))
+            .FirstOrDefault(IsExecutableFile);
     }
 
-    public static bool IsExecutableFile(string path)
+    private static bool IsExecutableFile(string path)
     {
         try
         {
