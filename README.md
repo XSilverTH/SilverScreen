@@ -81,8 +81,6 @@ dotnet publish src/SilverScreen.App/SilverScreen.App.csproj /p:DebugType=None /p
 
 ## Todo
 
-* Full livestream support
-
 * Full Youtube playlist support
 
 * Youtube Music
