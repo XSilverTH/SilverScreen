@@ -54,6 +54,31 @@
     <url type="homepage">https://github.com/XSilverTH/SilverScreen</url>
     <url type="bugtracker">https://github.com/XSilverTH/SilverScreen/issues</url>
     <releases>
+        <release version="0.7.0" date="2026-12-31">
+            <description>
+                <ul>
+                    <li>Added support for YouTube livestreams and premieres, including rewinding, live viewer counts,
+                        returning to live, and a waiting room with a countdown, notification toggle, and auto-play
+                        option.
+                    </li>
+                    <li>Added live chat as an overlay or side panel with message sending, synchronized chat replay on
+                        past streams, and livestream recording to the Library with optional chat archiving.
+                    </li>
+                    <li>Added Offline Mode (activated automatically when YouTube is unreachable or toggled from the
+                        account menu) and local watch progress saving for offline videos.
+                    </li>
+                    <li>Added multi-track offline downloads so multiple video qualities, audio tracks, and subtitles can
+                        be saved and managed per video while still allowing switching to online tracks when connected.
+                    </li>
+                    <li>Added support for YouTube's multiple audio tracks with an auto-dubbed indicator and a preferred
+                        audio language setting.
+                    </li>
+                    <li>Preserved YouTube subtitle formatting, colors, and positioning via .ass conversion, slid bottom
+                        subtitles above the controls bar, and unified the player loading spinner and progress ring.
+                    </li>
+                </ul>
+            </description>
+        </release>
         <release version="0.6.0" date="2026-12-28">
             <description>
                 <ul>

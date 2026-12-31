@@ -2,6 +2,39 @@
 
 All notable changes to SilverScreen are documented in this file.
 
+## [0.7.0] - 2026-12-31
+
+### Livestreams
+
+- **Live playback:** Proper support for YouTube livestreams and premieres, including rewinding, live viewer counts, and
+  returning to the live broadcast.
+- **Live chat:** View chat as an overlay or in a side panel (`C`), send messages when signed in, and replay chat in sync
+  on past livestreams.
+- **Upcoming & premieres:** Scheduled streams and premieres open a waiting room with a countdown, a notification toggle,
+  and an auto-play option.
+- **Recording:** Record active livestreams to the Library from the current time or the start of the broadcast, with an
+  option to save chat for offline replay.
+
+### Offline Mode & Downloads
+
+- **Offline Mode:** SilverScreen now opens in Offline Mode automatically when YouTube is unreachable, hiding
+  network-dependent features. You can also switch to it manually from the account menu and go back online once
+  connectivity returns.
+- **Multiple offline tracks:** You can now keep multiple video qualities, audio tracks, and subtitles downloaded for the
+  same video and switch between them offline (while still being able to switch to online-only tracks when connected).
+- **Updated download dialog & management:** Choose specific qualities, audio tracks, and subtitles directly when
+  downloading, and add or remove individual tracks later from **Manage Offline**.
+- **Local watch progress:** Playback position for offline videos is now saved locally so they resume where you left off.
+
+### Player, Audio & Subtitles
+
+- **Audio tracks:** Support for YouTube's multiple audio tracks in the player, with an indicator for auto-dubbed tracks
+  and a preferred audio language setting in Preferences.
+- **Subtitles:** Subtitles now preserve YouTube's formatting, colors, and positioning (by converting them to `.ass`),
+  and slide above the controls bar when it is visible.
+- **Loading indicator:** Replaced the separate buffering badge and stream delay bar with a unified centered spinner and
+  circular progress ring.
+
 ## [0.6.0] - 2026-12-28
 
 ### New Features
