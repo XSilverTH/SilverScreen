@@ -1,3 +1,6 @@
+using Giral;
+using Microsoft.Extensions.DependencyInjection;
+using SilverScreen.Browsing.Components;
 using SilverScreen.Browsing.Search;
 using SilverScreen.Core.Browsing.Search;
 using SilverScreen.Core.Domain;
@@ -394,6 +397,60 @@ public sealed class ViewModelTests
         Assert.Equal(SearchViewModel.EmptyQueryMessage, notice);
         Assert.Equal("Enter search terms to find videos.", notice);
         Assert.Empty(service.Requests);
+    }
+
+    [Fact]
+    public async Task SearchResultsView_FeatureScopeDisposal_DoesNotDisposeWindowScopedSearchViewModel()
+    {
+        var searchService = new ControlledSearchService();
+        var suggestionService = new FakeSearchSuggestionService(["second result"]);
+        using var viewModel = new SearchViewModel(searchService, new FakePlaybackService(), suggestionService);
+
+        var parentServices = new ServiceCollection()
+            .AddSingleton(viewModel)
+            .BuildServiceProvider();
+
+        // First search: SearchResultsView mounts a feature scope forwarding IVideoListSource -> SearchViewModel,
+        // then retires and disposes that feature scope when navigating back.
+        await using (var parentLifetime = new LifetimeScope())
+        {
+            var parentContext = new ViewContext(parentServices, parentLifetime, new ImmediateUiDispatcher());
+            var firstFeatureContext = FeatureScope.Create(parentContext, SearchResultsView.ConfigureServices);
+            var firstSource = firstFeatureContext.Services.GetRequiredService<IVideoListSource>();
+            Assert.Same(viewModel, firstSource);
+
+            await firstFeatureContext.Lifetime.DisposeAsync();
+        }
+
+        // Second search: shared SearchViewModel must still be usable for suggestions, submit, and state capture.
+        var suggestions = await viewModel.FetchSuggestionsAsync("sec");
+        Assert.Equal(["second result"], suggestions);
+
+        var secondSearch = viewModel.SubmitAsync("second query");
+        var secondVideo = new VideoSummary("second12345", "Second", "Channel", TimeSpan.FromMinutes(2), "", false);
+        searchService.Requests[0].Completion.SetResult(new SearchResultPage([secondVideo]));
+        var notice = await secondSearch;
+
+        Assert.Null(notice);
+        Assert.Equal("second query", viewModel.CurrentQuery);
+        Assert.Equal([secondVideo], viewModel.State.Videos);
+
+        var captured = viewModel.CaptureNavigationState();
+        Assert.Equal("second query", captured.Query);
+    }
+
+    private sealed class ImmediateUiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+        public void VerifyAccess() { }
+        public void Post(Action action) => action();
+
+        public Task InvokeAsync(Action action, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            action();
+            return Task.CompletedTask;
+        }
     }
 
 
